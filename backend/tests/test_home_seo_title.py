@@ -20,3 +20,13 @@ def test_served_home_card_matches_search_title():
     assert "히트맵" in home["title"] and "급등주" in home["title"]
     assert "오늘 증시" in home["description"]
     assert "히트맵" in cards["/map"]["description"]
+
+
+def test_world_markets_card_targets_search_terms():
+    import json
+
+    cards = json.loads((Path(__file__).resolve().parents[1] / "app" / "data" / "social_cards.json").read_text(encoding="utf-8"))
+    card = cards["/world-markets"]
+    assert card["title"].startswith("세계 증시")
+    assert "K Stock Hub" not in card["title"]
+    assert "나스닥" in card["title"] and "세계 증시" in card["description"]
