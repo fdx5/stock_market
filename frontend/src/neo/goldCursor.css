@@ -1,3 +1,4 @@
-html[data-neon-cursor="gold"],html[data-neon-cursor="gold"] body,html[data-neon-cursor="gold"] * { cursor: url("/neo/codex-gold-pointer-v3.svg") 3 2, auto !important; }
-html[data-neon-cursor="gold"] :is(a,button,[role="button"],summary,label[for]) { cursor: url("/neo/codex-gold-pointer-v3.svg") 3 2, pointer !important; }
+html[data-neon-cursor="gold"] { cursor: url("/neo/codex-gold-pointer-v3.svg") 3 2, auto; }
+html[data-neon-cursor="gold"] :is(a[href],area[href],button,select,summary,label[for],[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="option"],[role="switch"],[role="checkbox"],[role="radio"],input:is([type="button"],[type="submit"],[type="reset"],[type="checkbox"],[type="radio"],[type="file"],[type="color"],[type="image"]),[data-neon-hand]) { cursor: url("/neo/codex-gold-hand-v1.svg") 8 2, pointer !important; }
+html[data-neon-cursor="gold"] body :is(:disabled,[aria-disabled="true"],[data-neon-arrow]) { cursor: url("/neo/codex-gold-pointer-v3.svg") 3 2, default !important; }
 html[data-neon-cursor="gold"] :is(input:not([type="button"]):not([type="submit"]):not([type="range"]):not([type="checkbox"]):not([type="radio"]),textarea,[contenteditable="true"]) { cursor: url("/neo/gold-text-cursor.svg") 16 20, text !important; }
