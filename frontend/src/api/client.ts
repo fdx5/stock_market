@@ -1705,7 +1705,7 @@ export const api = {
       `${BASE}/market/kosdaq-map?limit=${limit}&fresh=${fresh}`, signal
     ),
   scannerLeaders: (market: Exclude<ScannerStockMarket, "kospi">, signal: AbortSignal) =>
-    getJSONFresh<{ items: ScannerStockQuote[] }>(`${BASE}/market/scanner-leaders?market=${market}`, signal),
+    getJSONFresh<{ basis?: "turnover" | "marcap"; items: ScannerStockQuote[] }>(`${BASE}/market/scanner-leaders?market=${market}`, signal),
   scannerRanges: (codes: string[], market: "kr" | "us", signal: AbortSignal) =>
     getJSONFresh<{ items: Record<string, ScannerStockRange> }>(
       `${BASE}/market/scanner-ranges?market=${market}&codes=${encodeURIComponent(codes.join(","))}`, signal,

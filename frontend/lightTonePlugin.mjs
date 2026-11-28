@@ -122,6 +122,12 @@ export function lightValue(value, prop = "") {
   return value.replace(COLOR_RE, t => lightColor(t, role));
 }
 
+function isLightPlate(value) {
+  const tokens = value.match(COLOR_RE) ?? [];
+  COLOR_RE.lastIndex = 0;
+  return tokens.length > 0 && tokens.every(t => { const c = parse(t); return c && toOklch(c).at(0) > .85; });
+}
+
 // ---- keyframes registry (animations whose frames carry colour) ----------
 function scanKeyframes(root) {
   const names = new Set();
@@ -192,6 +198,9 @@ export default function lightTone({ include }) {
             if (ANIM_NAMES.test(node.value)) { ANIM_NAMES.lastIndex = 0; decls.push(node.clone({ value: node.value.replace(ANIM_NAMES, "$1--lt") })); }
             return;
           }
+          // A logo's white plate is part of the image: dark-on-transparent marks need it
+          // on every tone. Folding it would turn it black on the light page (2026-11-28).
+          if (/^background(-color)?$/i.test(prop) && rule.selectors.some(sel => /logo/i.test(sel)) && isLightPlate(node.value)) return;
           if (COLOR_PROP.test(prop)) decls.push(node.clone({ value: lightValue(node.value, prop) }));
         });
         if (!decls.length) return;

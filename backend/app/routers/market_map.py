@@ -148,7 +148,7 @@ def stock_board(
 @router.get("/scanner-leaders")
 def scanner_leaders(market: str = Query(..., pattern="^(kosdaq|nasdaq100)$")):
     try:
-        return {"items": get_scanner_leaders(market)}
+        return get_scanner_leaders(market)
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=503, detail="거래대금 순위를 가져오지 못했습니다.") from exc
 

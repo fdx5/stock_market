@@ -38,6 +38,7 @@ function formatMarketCap(value: number | null, us: boolean, korean: boolean) {
 function useScannerLeaders(market: ScannerStockMarket, enabled: boolean, retry: number) {
   const [items, setItems] = useState<ScannerStockQuote[]>([]);
   const [failed, setFailed] = useState(false);
+  const [basis, setBasis] = useState<"turnover" | "marcap">("turnover");
   useEffect(() => {
     if (!enabled || market === "kospi") return;
     const controller = new AbortController();
@@ -49,6 +50,7 @@ function useScannerLeaders(market: ScannerStockMarket, enabled: boolean, retry: 
         const response = await api.scannerLeaders(market, controller.signal);
         if (!controller.signal.aborted) {
           setItems(response.items.slice(0, SCANNER_DEFAULT_COUNT));
+          setBasis(response.basis ?? "turnover");
           setFailed(false);
         }
       } catch {
@@ -61,7 +63,7 @@ function useScannerLeaders(market: ScannerStockMarket, enabled: boolean, retry: 
     const stop = startVisibilityAwareInterval(load, LEADER_REFRESH_MS);
     return () => { controller.abort(); stop(); };
   }, [enabled, market, retry]);
-  return { items, failed };
+  return { items, failed, basis };
 }
 
 function useMissingQuotes(market: ScannerStockMarket, missingCodes: string) {
@@ -180,7 +182,7 @@ export default function ScannerStockCards({ market, snapshot }: { market: Scanne
   const [retry, retryLeaders] = useState(0);
   const editButton = useRef<HTMLButtonElement>(null);
   const [memoryOnly, setMemoryOnly] = useState(false);
-  const { items: leaders, failed } = useScannerLeaders(market, saved === null && !collapsed, retry);
+  const { items: leaders, failed, basis } = useScannerLeaders(market, saved === null && !collapsed, retry);
   const defaults = market === "kospi" ? KOSPI_SCANNER_STOCKS : leaders.length ? leaders : EMPTY_STOCKS;
   const stocks = saved ?? defaults;
   const us = market === "nasdaq100";
@@ -219,7 +221,7 @@ export default function ScannerStockCards({ market, snapshot }: { market: Scanne
     <header className="sc-pins-head">
       <div>
         <h3 id={heading}>{L("종목 카드", "Stock cards")}</h3>
-        <span>{saved !== null ? L("내 목록", "My list") : market === "kospi" ? L("기본 구성", "Default list") : market === "nasdaq100" ? L("정규장 거래대금 추정 상위", "Estimated regular-session turnover") : L("거래대금 상위", "Top turnover")}</span>
+        <span>{saved !== null ? L("내 목록", "My list") : market === "kospi" ? L("기본 구성", "Default list") : market === "nasdaq100" ? (basis === "marcap" ? L("지수 비중 상위", "Top index weight") : L("정규장 거래대금 추정 상위", "Estimated regular-session turnover")) : L("거래대금 상위", "Top turnover")}</span>
       </div>
       <div className="sc-pins-actions">
         {!collapsed && <button ref={editButton} className="sc-pin-edit" type="button" onClick={() => setEditing(true)}>

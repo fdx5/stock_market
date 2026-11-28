@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 from app.data import korea_fundamentals_fetcher as naver
+from app.data import yahoo_bulk_quote
 from app.data.naver_price_fetcher import fetch_kosdaq_turnover_page
 from app.services.cache import cache
 from app.services.us_market_map import get_nasdaq100_map
@@ -20,12 +21,40 @@ def _nasdaq_turnover(row: dict) -> float:
     return price * volume
 
 
-def _leaders(market: str) -> list[dict]:
+def _volume_quotes(codes: list[str]) -> dict[str, dict]:
+    return yahoo_bulk_quote.get_quotes(codes)
+
+
+def _nasdaq_ranked() -> tuple[str, list[tuple[float, dict]]]:
+    rows = get_nasdaq100_map()
+    ranked = [(_nasdaq_turnover(row), row) for row in rows]
+    if any(turnover > 0 for turnover, _ in ranked):
+        return "turnover", ranked
+    # The chart fallback carries no volume; fill it from the bulk quote feed.
+    try:
+        quotes = cache.get_or_set("scanner_leaders:nasdaq100:volumes", 600,
+                                  lambda: _volume_quotes([row["code"] for row in rows]))
+    except Exception:
+        quotes = {}
+    merged = []
+    for row in rows:
+        quote = quotes.get(row["code"]) or {}
+        merged.append({**row, "volume": row.get("volume") or quote.get("volume"),
+                       "regular_close": row.get("regular_close") or quote.get("regular_close")})
+    ranked = [(_nasdaq_turnover(row), row) for row in merged]
+    if any(turnover > 0 for turnover, _ in ranked):
+        return "turnover", ranked
+    # Last resort: the index weight, labelled as such by the caller.
+    return "marcap", [(float(row.get("marcap") or 0), row) for row in rows]
+
+
+def _leaders(market: str) -> dict:
+    basis = "turnover"
     if market == "kosdaq":
         rows = fetch_kosdaq_turnover_page()
         ranked = [(row["turnover"], row) for row in rows]
     else:
-        ranked = [(_nasdaq_turnover(row), row) for row in get_nasdaq100_map()]
+        basis, ranked = _nasdaq_ranked()
 
     seen: set[str] = set()
     items = []
@@ -38,10 +67,10 @@ def _leaders(market: str) -> list[dict]:
             break
     if not items:
         raise ValueError("market turnover unavailable")
-    return items
+    return {"basis": basis, "items": items}
 
 
-def get_scanner_leaders(market: str) -> list[dict]:
+def get_scanner_leaders(market: str) -> dict:
     return cache.get_or_set(f"scanner_leaders:{market}", 45, lambda: _leaders(market))
 
 

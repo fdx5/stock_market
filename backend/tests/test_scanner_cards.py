@@ -14,7 +14,7 @@ def test_kosdaq_leaders_use_turnover_and_skip_non_stocks(monkeypatch):
     monkeypatch.setattr(naver_price_fetcher, "_read_page", lambda *_: {"stocks": rows})
     monkeypatch.setattr(scanner_cards, "fetch_kosdaq_turnover_page", naver_price_fetcher._fetch_kosdaq_turnover_page)
 
-    leaders = scanner_cards._leaders("kosdaq")
+    leaders = scanner_cards._leaders("kosdaq")["items"]
 
     assert [row["code"] for row in leaders] == [f"{i:06}" for i in range(8, 2, -1)]
     assert leaders[0]["change"] == -300
@@ -28,10 +28,24 @@ def test_nasdaq_turnover_uses_regular_price_with_regular_volume(monkeypatch):
         {"code": "GHI", "name": "GHI", "close": 900, "volume": 0},
     ])
 
-    leaders = scanner_cards._leaders("nasdaq100")
+    result = scanner_cards._leaders("nasdaq100")
 
-    assert [row["code"] for row in leaders] == ["DEF", "ABC"]
-    assert leaders[1]["close"] == 100
+    assert result["basis"] == "turnover"
+    assert [row["code"] for row in result["items"]] == ["DEF", "ABC"]
+    assert result["items"][1]["close"] == 100
+
+
+def test_nasdaq_fills_missing_volume_then_falls_back_to_weight(monkeypatch):
+    rows = [{"code": f"T{i}", "name": f"T{i}", "close": 10.0, "regular_close": 10.0, "marcap": float(i)} for i in range(1, 9)]
+    monkeypatch.setattr(scanner_cards, "get_nasdaq100_map", lambda: rows)
+    monkeypatch.setattr(scanner_cards.cache, "get_or_set", lambda key, ttl, fn: fn())
+    monkeypatch.setattr(scanner_cards, "_volume_quotes", lambda codes: {c: {"volume": 100 - i} for i, c in enumerate(codes)})
+    filled = scanner_cards._leaders("nasdaq100")
+    assert filled["basis"] == "turnover" and filled["items"][0]["code"] == "T1"
+
+    monkeypatch.setattr(scanner_cards, "_volume_quotes", lambda codes: (_ for _ in ()).throw(RuntimeError("blocked")))
+    weighted = scanner_cards._leaders("nasdaq100")
+    assert weighted["basis"] == "marcap" and weighted["items"][0]["code"] == "T8"
 
 
 def test_52_week_range_reads_the_provider_quote_fields(monkeypatch):
