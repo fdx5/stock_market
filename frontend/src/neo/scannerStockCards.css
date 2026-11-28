@@ -309,3 +309,31 @@
 @media (prefers-reduced-motion: reduce) {
   .sc-pin-card { transition: none; }
 }
+.rq { position: relative; display: inline-block; white-space: nowrap; }
+.rq--rolling > .rq-text { color: transparent; }
+.rq-reel { position: absolute; inset: 0; display: block; overflow: hidden; white-space: nowrap; pointer-events: none; }
+.rq-char { position: relative; display: inline-block; white-space: pre; }
+.rq-ghost { visibility: hidden; }
+.rq-strip {
+  position: absolute;
+  inset: 0 0 auto;
+  display: block;
+  text-align: center;
+  transform: translateY(var(--rq-to));
+  animation: rq-roll 900ms cubic-bezier(.16, 1, .3, 1) var(--rq-delay, 0ms) both;
+}
+.rq-strip > span { display: block; white-space: pre; }
+@keyframes rq-roll {
+  from { transform: translateY(var(--rq-from)); }
+  to { transform: translateY(var(--rq-to)); }
+}
+.rq--up { --rq-flash: var(--market-up); }
+.rq--down { --rq-flash: var(--market-down); }
+.rq--rolling > .rq-reel { animation: rq-flash 1150ms ease-out both; }
+@keyframes rq-flash {
+  0%, 30% { color: var(--rq-flash); text-shadow: 0 0 12px color-mix(in srgb, var(--rq-flash) 55%, transparent); }
+  100% { color: inherit; text-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rq-strip, .rq--rolling > .rq-reel { animation: none; }
+}

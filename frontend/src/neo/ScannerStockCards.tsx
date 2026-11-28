@@ -6,6 +6,7 @@ import { startVisibilityAwareInterval } from "../pollVisibility";
 import { Link } from "../router";
 import { quoteChange, quotePct } from "./marketQuote";
 import NeoIcon from "./NeoIcon";
+import RollingQuote from "./RollingQuote";
 import ScannerStockEditor from "./ScannerStockEditor";
 import { KOSPI_SCANNER_STOCKS, readScannerPreferences, saveScannerPreferences, SCANNER_DEFAULT_COUNT, SCANNER_PREFS_KEY, type ScannerPreferences, type ScannerStock } from "./scannerStockPreferences";
 import "./scannerStockCards.css";
@@ -138,6 +139,11 @@ function StockCard({ stock, quote, cap, range, us }: {
   const movement = quote?.change_pct ?? quote?.change;
   const tone = movement != null && movement > 0 ? "up" : movement != null && movement < 0 ? "down" : "flat";
   const close = quote?.close;
+  // Direction of the latest tick (not the day's change) colours the roll.
+  const lastClose = useRef(close);
+  const tick = useRef<"up" | "down" | undefined>(undefined);
+  if (positive(close) && positive(lastClose.current) && close !== lastClose.current) tick.current = close > lastClose.current ? "up" : "down";
+  lastClose.current = close;
   const low = range?.week52_low, high = range?.week52_high;
   const position = positive(close) && positive(low) && positive(high) && high > low
     ? Math.min(100, Math.max(0, (close - low) / (high - low) * 100))
@@ -149,10 +155,10 @@ function StockCard({ stock, quote, cap, range, us }: {
       <span className="sc-pin-name"><strong title={stock.name}>{stock.name}</strong></span>
     </span>
     <span className="sc-pin-quote">
-      <span className="sc-pin-price"><strong>{price(close)}</strong>{positive(close) && <small>{us ? "USD" : lang === "ko" ? "원" : "KRW"}</small>}</span>
+      <span className="sc-pin-price"><strong><RollingQuote text={price(close)} tick={tick.current} /></strong>{positive(close) && <small>{us ? "USD" : lang === "ko" ? "원" : "KRW"}</small>}</span>
       <span className="sc-pin-change" aria-label={lang === "ko" ? "전일 대비 등락" : "Change from previous close"}>
-        <span>{positive(close) ? quoteChange(quote?.change, digits) : "—"}</span>
-        <b>{positive(close) ? quotePct(quote?.change_pct) : "—"}</b>
+        <span><RollingQuote text={positive(close) ? quoteChange(quote?.change, digits) : "—"} tick={tick.current} /></span>
+        <b><RollingQuote text={positive(close) ? quotePct(quote?.change_pct) : "—"} tick={tick.current} /></b>
       </span>
     </span>
     <span className="sc-pin-range">
