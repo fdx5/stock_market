@@ -1,5 +1,6 @@
 import { useT } from "../i18n/LanguageContext";
 import { Link } from "../router";
+import { SITE_CONTACT_EMAIL } from "../siteContact";
 import BattleIcon from "./BattleIcon";
 import DashboardIcon from "./DashboardIcon";
 import EtfIcon from "./EtfIcon";
@@ -90,8 +91,8 @@ export default function Footer() {
           <span className="app-footer-copy-sep" aria-hidden="true">·</span>
           <span className="app-footer-copy-line">
             Contact:{" "}
-            <a href="mailto:fdx5555@gmail.com" className="app-footer-contact-link">
-              fdx5555@gmail.com
+            <a href={`mailto:${SITE_CONTACT_EMAIL}`} className="app-footer-contact-link">
+              {SITE_CONTACT_EMAIL}
             </a>
           </span>
           <Link to="/admin" className="app-footer-admin-link" aria-label="Admin" title="Admin">

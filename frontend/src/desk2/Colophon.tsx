@@ -1,5 +1,6 @@
 import { useLanguage } from "../i18n/LanguageContext";
 import { Link } from "../router";
+import { SITE_CONTACT_EMAIL } from "../siteContact";
 import Logo from "../components/Logo";
 import { useL } from "./lib";
 
@@ -124,7 +125,7 @@ export default function Colophon({ home = "/hub" }: { home?: string } = {}) {
           <span>© {year} K-Stock Hub</span>
           <span>Developed by TJ Choi</span>
           <span>
-            Contact <a href="mailto:fdx5555@gmail.com">fdx5555@gmail.com</a>
+            Contact <a href={`mailto:${SITE_CONTACT_EMAIL}`}>{SITE_CONTACT_EMAIL}</a>
           </span>
           <Link to="/admin" className="d2-colophon-admin" aria-label="Admin" title="Admin">
             ⚙
