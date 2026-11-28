@@ -87,6 +87,29 @@ export default function DeepDiveBackground({
     }
   }, [cinema, camPreset, manual]);
 
+  // Cinema overlays along the bottom (ticker, and the spotlight card on narrow screens) must not
+  // cover the figure: report how much of the frame's centre column they occupy.
+  useEffect(() => {
+    const s = scene.current;
+    if (!s) return;
+    if (!cinema) { s.setBottomInset(0); return; }
+    const measure = () => {
+      const view = canvas.current?.getBoundingClientRect();
+      if (!view || !view.height) return;
+      const left = view.left + view.width * 0.35, right = view.left + view.width * 0.65;
+      let top = view.bottom;
+      document.querySelectorAll<HTMLElement>(".pb-cinema-ticker, .pb-cinema-spot").forEach(element => {
+        const box = element.getBoundingClientRect();
+        if (box.height && box.right > left && box.left < right && box.top > view.top + view.height * 0.4) top = Math.min(top, box.top);
+      });
+      scene.current?.setBottomInset(view.bottom - top);
+    };
+    measure();
+    const id = window.setInterval(measure, 500);
+    window.addEventListener("resize", measure);
+    return () => { window.clearInterval(id); window.removeEventListener("resize", measure); scene.current?.setBottomInset(0); };
+  }, [cinema]);
+
   // Trigger clean canvas resize when promoting to / exiting fullscreen Cinema View
   useEffect(() => {
     const id = window.setTimeout(() => window.dispatchEvent(new Event("resize")), 40);

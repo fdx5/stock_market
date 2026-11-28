@@ -63,6 +63,9 @@ const FIGH_NEAR = -0.3, FIGH_FAR = 6, FIGH_R = 3.4;
 const goldDensity = (pct: number) => 1 + 0.2 * Math.floor(Math.min(GOLD_MAX_PCT, Math.max(1, pct)) - 1);
 type U = { value: unknown };
 
+/** Fraction of the frame height from the view offset line to the kneeling body's base. */
+const SUBJECT_BASE = 0.82;
+
 export class DeepDive {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -486,8 +489,21 @@ export class DeepDive {
     this.camera.aspect = w / h;
     // The subject sits low in the frame (~64 % down), clear of the board above it.
     // (lower still on short landscape screens, where the site header takes the top third)
-    this.camera.setViewOffset(w, h, 0, -h * (w < h * 0.8 ? 0.09 : h < 560 ? 0.17 : 0.14), w, h); // (portrait phones: clear of the tab bar)
+    let lower = w < h * 0.8 ? 0.09 : h < 560 ? 0.17 : 0.14; // (portrait phones: clear of the tab bar)
+    // Cinema overlays (ticker, spotlight card) cover the bottom of the frame: lift the subject so
+    // its base rests above them. The body's base sits ~SUBJECT_BASE of the frame below the offset.
+    if (this.bottomInset > 0) lower = Math.min(lower, (h - this.bottomInset) / h - 0.05 - SUBJECT_BASE);
+    this.camera.setViewOffset(w, h, 0, -h * lower, w, h);
     this.camera.updateProjectionMatrix();
+  }
+
+  private bottomInset = 0;
+  /** Pixels at the bottom of the canvas covered by overlay UI (0 = none). */
+  setBottomInset(px: number) {
+    const next = Math.max(0, Math.round(px));
+    if (Math.abs(next - this.bottomInset) < 4) return;
+    this.bottomInset = next;
+    this.resize();
   }
 
   // ------------------------------------------------------------------ build
