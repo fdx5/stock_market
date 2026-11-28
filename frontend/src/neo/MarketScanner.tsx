@@ -7,11 +7,12 @@ import { useMarketIndices } from "../useMarketIndices";
 import { useMarketTicker } from "../useMarketTicker";
 import { pct, toneOf } from "../desk2/lib";
 import { useAtlasMiniMaps, type AtlasMarket } from "./useAtlasMiniMaps";
-import { hasReturn, quoteColor, quotePct, tickerChangePct, tradingValue } from "./marketQuote";
+import { hasReturn, quoteChange, quoteColor, quotePct, tickerChangePct, tradingValue } from "./marketQuote";
 import { marketScanner, type ScannerOrder } from "./marketScannerModel";
 import { useFxLevel } from "./settings";
 import StockLogo from "../components/StockLogo";
 import PulseInvestorFlow from "./PulseInvestorFlow";
+import ScannerStockCards from "./ScannerStockCards";
 import { useContentScroll } from "../useContentScroll";
 import { pinnedScrollOffset } from "../scrollNavigation";
 import "./marketScanner.css";
@@ -60,7 +61,7 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
   const animations=useRef<Animation[]>([]),fx=useFxLevel();
   const indices=useMarketIndices(),ticker=useMarketTicker(),snapshots=useAtlasMiniMaps();
   const ndx=ticker.find(item=>item.symbol==="^NDX"),snapshot=snapshots[market];
-  const quotes={kospi:{price:indices.kospi?.close,change:indices.kospi?.change_pct,at:indices.kospi?.updated_at},kosdaq:{price:indices.kosdaq?.close,change:indices.kosdaq?.change_pct,at:indices.kosdaq?.updated_at},nasdaq100:{price:ndx?.price,change:tickerChangePct(ndx),at:ndx?.quote_time}};
+  const quotes={kospi:{price:indices.kospi?.close,change:indices.kospi?.change_pct,points:indices.kospi?.change,at:indices.kospi?.updated_at},kosdaq:{price:indices.kosdaq?.close,change:indices.kosdaq?.change_pct,points:indices.kosdaq?.change,at:indices.kosdaq?.updated_at},nasdaq100:{price:ndx?.price,change:tickerChangePct(ndx),points:ndx?.change,at:ndx?.quote_time}};
   const model=useMemo(()=>marketScanner(snapshot.items,order,sector),[snapshot.items,order,sector]);
   const en=useEnglishNames(useMemo(()=>snapshot.items.flatMap(item=>[item.name,item.sector]),[snapshot.items]));
   const visible=expanded?model.stocks:model.stocks.slice(0,DEFAULT_STOCK_LIMIT);
@@ -167,12 +168,13 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
     <div className="sc-markets" role="group" aria-label={L("시장 선택","Select market")}>{MARKETS.map(config=>{
       const quote=quotes[config.key],points=config.key==="nasdaq100"?ndx?.points??[]:(history[config.key]??[]).map(point=>point.close);
       const description=config.key==="nasdaq100"?L("제공 추세. 시간 간격 미제공.","Supplied trend; time intervals unavailable."):L("최근 30거래일 종가","Last 30 daily closes");
-      return <button type="button" key={config.key} aria-pressed={market===config.key} onClick={()=>switchMarket(config.key)} title={`${description} · ${quoteTime(quote.at)}`}><span>{config.label}<small>{config.key==="nasdaq100"?"US":"KR"}</small></span><div><strong>{price(quote.price)}</strong><b className={`is-${toneOf(quote.change)}`}>{quotePct(quote.change)}</b></div><MiniTrend values={points} tone={toneOf(quote.change)} label={`${config.label} · ${description}`}/></button>;
+      return <button type="button" key={config.key} aria-pressed={market===config.key} onClick={()=>switchMarket(config.key)} title={`${description} · ${quoteTime(quote.at)}`}><span>{config.label}<small>{config.key==="nasdaq100"?"US":"KR"}</small></span><div><strong>{price(quote.price)}</strong><b className={`sc-index-move is-${toneOf(quote.points??quote.change)}`}><span>{quoteChange(quote.points)}{quote.points!=null&&Number.isFinite(quote.points)&&<span className="sc-index-unit">P</span>}</span><span>{quotePct(quote.change)}</span></b></div><MiniTrend values={points} tone={toneOf(quote.change)} label={`${config.label} · ${description}`}/></button>;
     })}</div>
     <div className="sc-breadth"><div><span>{L("등락 분포","Breadth")}</span><b className="sc-up">↑ {model.up}</b><b className="sc-down">↓ {model.down}</b><small>{L("보합","Flat")} {model.flat}</small>{model.unknown>0&&<small>{L("미확인","Unknown")} {model.unknown}</small>}</div><div className="sc-breadth-track" role="img" aria-label={`${model.up} up, ${model.down} down, ${model.flat} flat, ${model.unknown} unknown`}>{[[model.up,"up"],[model.flat,"flat"],[model.down,"down"],[model.unknown,"unknown"]].map(([count,tone])=><i key={tone} className={`sc-${tone}`} style={{flex:Number(count)}}/>)}</div><Link to={config.to}>{L("전체 맵","Full map")} ↗</Link></div>
     {market !== "nasdaq100" && <PulseInvestorFlow key={market} market={market} inline
       source={market === "kospi" ? indices.kospiInvestor : indices.kosdaqInvestor}
       quote={market === "kospi" ? indices.kospi : indices.kosdaq} />}
+    <ScannerStockCards key={market} market={market} snapshot={snapshot.items} />
     <div ref={controlsRef} className="sc-controls"><div className="sc-count"><strong>{L("주요 종목","Leading stocks")}</strong><span>{visible.length}<small> / {model.stocks.length}</small></span></div><div role="group" aria-label={L("종목 정렬","Sort stocks")}>{filters.map(([key,label])=><button key={key} aria-pressed={order===key} onClick={()=>setOrder(key)}>{label}</button>)}</div><label className="sc-sector-filter"><span className="sc-sr-only">{L("업종 선택","Select sector")}</span><select aria-label={L("업종 선택","Select sector")} value={sector??""} onChange={event=>{setSector(event.target.value||null);setSelected(null);setExpanded(false);}}><option value="">{L("전체 업종","All sectors")}</option>{model.sectors.map(group=><option key={group.name} value={group.name}>{en(group.name)} ({group.count})</option>)}</select></label></div>
     <div id={gridId} ref={gridRef} className="sc-grid" style={{"--sc-columns":columns} as CSSProperties} role="group" aria-label={L("종목 시세","Stock quotes")}>
       {visible.map(item=>{

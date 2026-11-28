@@ -12,6 +12,12 @@ export function tickerChangePct(item?:MarketTickerItem) {
 /** A move too small for two places keeps its sign and shows a third digit. */
 export const quotePct=(value?:number|null)=>value!=null&&value!==0&&Math.abs(value)<.005?pct(value,3):pct(value);
 
+export function quoteChange(value?: number | null, digits = 2) {
+  if (value == null || !Number.isFinite(value)) return "—";
+  const amount = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return `${value > 0 ? "+" : value < 0 ? "−" : ""}${amount}`;
+}
+
 /** Upstream fallback zeroes are unverified, rather than a confirmed flat quote. */
 export const hasReturn = (item:MarketMapItem) => Number.isFinite(item.change_pct) &&
   !(item.change_pct===0&&!item.volume&&!item.turnover&&!item.quote_time);

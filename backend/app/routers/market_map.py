@@ -1,5 +1,6 @@
 import datetime as dt
 import os
+import re
 import secrets
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,7 @@ from app.services.market_map import (
 )
 from app.services.stock_board import BOARD_LIMIT, MARKETS, get_board
 from app.services.public_markets import sp500_ranking
+from app.services.scanner_cards import get_scanner_leaders, get_scanner_ranges
 from app.services.stock_universe_page import MARKET_KEYS as UNIVERSE_MARKETS
 from app.services.stock_universe_page import PAGE_SIZE, get_page
 from app.services.us_market_map import (
@@ -141,6 +143,26 @@ def stock_board(
     if market not in MARKETS:  # pragma: no cover - the pattern above already rejects these
         raise HTTPException(status_code=404, detail=f"지원하지 않는 시장입니다: {market}")
     return get_board(market, limit, fresh=fresh, slim=slim)
+
+
+@router.get("/scanner-leaders")
+def scanner_leaders(market: str = Query(..., pattern="^(kosdaq|nasdaq100)$")):
+    try:
+        return {"items": get_scanner_leaders(market)}
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail="거래대금 순위를 가져오지 못했습니다.") from exc
+
+
+@router.get("/scanner-ranges")
+def scanner_ranges(
+    codes: str = Query(..., min_length=1, max_length=155),
+    market: str = Query("kr", pattern="^(kr|us)$"),
+):
+    requested = list(dict.fromkeys(code.strip().upper() for code in codes.split(",") if code.strip()))
+    pattern = r"\d[A-Z0-9]{5}" if market == "kr" else r"[A-Z][A-Z0-9.-]{0,11}"
+    if not 1 <= len(requested) <= 12 or any(re.fullmatch(pattern, code) is None for code in requested):
+        raise HTTPException(status_code=400, detail="최대 12개 종목의 52주 범위를 조회할 수 있습니다.")
+    return {"items": get_scanner_ranges(requested, market)}
 
 
 @router.get("/stock-list")

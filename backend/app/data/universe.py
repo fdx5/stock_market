@@ -126,15 +126,17 @@ def _get_english_names_if_ready() -> dict[str, str] | None:
     return None
 
 
-def search_stocks(query: str, limit: int = 30) -> list[dict]:
+def search_stocks(query: str, limit: int = 30, market: str | None = None) -> list[dict]:
     query = query.strip()
     if not query:
         return []
 
     df = get_universe()
-    mask = df["Code"].astype(str).str.contains(query, case=False, na=False) | df[
+    if market:
+        df = df[df["Market"] == market]
+    mask = df["Code"].astype(str).str.contains(query, case=False, na=False, regex=False) | df[
         "Name"
-    ].astype(str).str.contains(query, case=False, na=False)
+    ].astype(str).str.contains(query, case=False, na=False, regex=False)
 
     english_names = _get_english_names_if_ready()
     if english_names:

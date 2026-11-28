@@ -166,9 +166,40 @@ def _fetch_market_cap_page(page: int, sosok: int = 0) -> list[dict]:
     return rows
 
 
-def fetch_market_cap_page(page: int, sosok: int = 0) -> list[dict]:
+def _fetch_kosdaq_turnover_page() -> list[dict]:
+    url = "https://m.stock.naver.com/api/stocks/priceTop/KOSDAQ"
+    payload = _read_page(url, {"page": 1, "pageSize": NAVER_PAGE_SIZE})
+    items = payload.get("stocks") if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        raise ValueError("invalid Naver turnover ranking")
+    rows = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("stockEndType") != "stock":
+            continue
+        close = _parse_signed(item.get("closePriceRaw") or item.get("closePrice"))
+        turnover = _parse_signed(item.get("accumulatedTradingValueRaw"))
+        if turnover <= 0:
+            turnover = _parse_signed(item.get("accumulatedTradingValue")) * 1_000_000
+        if not item.get("itemCode") or not item.get("stockName") or close <= 0 or turnover <= 0:
+            continue
+        change = item.get("compareToPreviousClosePriceRaw")
+        change_pct = item.get("fluctuationsRatio")
+        rows.append({
+            "code": item["itemCode"],
+            "name": item["stockName"],
+            "close": close,
+            "change": None if change in (None, "", "N/A") else _parse_signed(change),
+            "change_pct": None if change_pct in (None, "", "N/A") else _parse_signed(change_pct),
+            "turnover": turnover,
+            "marcap": _parse_signed(item.get("marketValueRaw")) or None,
+        })
+    if not rows:
+        raise ValueError("empty Naver turnover ranking")
+    return rows
+
+
+def _fetch_ranked_page(key, fetch) -> list[dict]:
     """Bound host concurrency; recover closed sockets; preserve a whole good page."""
-    key = (_MARKET_CATEGORY.get(sosok, "KOSPI"), page)
     acquired = False
     generation = None
     reason = None
@@ -180,7 +211,7 @@ def fetch_market_cap_page(page: int, sosok: int = 0) -> list[dict]:
             raise MarketPageUnavailable("Naver market ranking request slots busy")
         generation = _begin()
         try:
-            rows = _fetch_market_cap_page(page, sosok)
+            rows = fetch()
         except requests.HTTPError as error:
             status = error.response.status_code if error.response is not None else None
             if status == 429 or status in (401, 403) or status is not None and status >= 500:
@@ -211,3 +242,14 @@ def fetch_market_cap_page(page: int, sosok: int = 0) -> list[dict]:
             _finish(generation, reason, retry_after, succeeded=succeeded)
         if acquired:
             _slots.release()
+
+
+def fetch_market_cap_page(page: int, sosok: int = 0) -> list[dict]:
+    return _fetch_ranked_page(
+        (_MARKET_CATEGORY.get(sosok, "KOSPI"), page),
+        lambda: _fetch_market_cap_page(page, sosok),
+    )
+
+
+def fetch_kosdaq_turnover_page() -> list[dict]:
+    return _fetch_ranked_page(("KOSDAQ:turnover", 1), _fetch_kosdaq_turnover_page)

@@ -4,11 +4,13 @@ from fastapi import APIRouter, Query
 
 from app.data import kr_etf_directory, us_listing_directory
 from app.data.universe import get_stock_market, search_stocks
+from app.data.us_company_korean_names import KOREAN_NAMES
 from app.data.us_universe import get_us_stock_item, search_us_stocks
 from app.schemas import StockSearchResult
 from app.services import stock_search_store
 from app.services.cache import cache
 from app.services.etf_market import search_etfs
+from app.services.us_market_map import get_nasdaq100_map
 
 router = APIRouter()
 
@@ -21,7 +23,19 @@ TTL_POPULAR_SECONDS = 600  # GROUP BY over 24h of searches on Turso; a 10-minute
 
 
 @router.get("/search", response_model=list[StockSearchResult])
-def search(q: str = Query(..., min_length=1), limit: int = 30, include_etf: bool = False):
+def search(q: str = Query(..., min_length=1), limit: int = 30, include_etf: bool = False,
+           scope: str | None = Query(None, pattern="^(kospi|kosdaq|nasdaq100)$")):
+    if scope in ("kospi", "kosdaq"):
+        return search_stocks(q, limit=limit, market=scope.upper())
+    if scope == "nasdaq100":
+        needle = q.strip().casefold()
+        matches = []
+        for row in get_nasdaq100_map() if needle else []:
+            code, name = row["code"], row["name"]
+            if any(needle in field.casefold() for field in (code, name, KOREAN_NAMES.get(code, ""))):
+                matches.append({"code": code, "name": name, "market": "US"})
+        return sorted(matches, key=lambda row: (row["code"].casefold() != needle,
+                                               not row["code"].casefold().startswith(needle)))[:limit]
     # ETF matches lead when present so an exact code such as SPY or 069500 cannot be
     # crowded out by a large stock result set. The asset marker lets /stock/:code
     # select the ETF-specific detail case after the user chooses the result.

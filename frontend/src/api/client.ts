@@ -815,6 +815,21 @@ export interface MarketSparkline {
   returns: MarketReturns;
 }
 
+export type ScannerStockMarket = "kospi" | "kosdaq" | "nasdaq100";
+export interface ScannerStockRange {
+  week52_low: number;
+  week52_high: number;
+}
+export interface ScannerStockQuote {
+  code: string;
+  name: string;
+  close: number | null;
+  change: number | null;
+  change_pct: number | null;
+  marcap?: number | null;
+  market_cap?: number | null;
+}
+
 export interface EtfItem {
   code: string;
   naver_code: string;
@@ -911,6 +926,7 @@ export interface UsStockQuote extends ExtendedHours {
   close: number;
   change: number;
   change_pct: number;
+  market_cap?: number | null;
   session: MarketSession;
 }
 
@@ -1642,6 +1658,8 @@ export const api = {
       `${BASE}/etfs/${encodeURIComponent(code)}/toss-discussion?limit=${limit}${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`
     ),
   search: (q: string, signal?: AbortSignal, includeEtf = false) => getJSON<StockSearchResult[]>(`${BASE}/search?q=${encodeURIComponent(q)}${includeEtf ? "&include_etf=true" : ""}`, { signal }),
+  scannerStockSearch: (market: ScannerStockMarket, q: string, signal: AbortSignal) =>
+    getJSON<StockSearchResult[]>(`${BASE}/search?scope=${market}&q=${encodeURIComponent(q)}&limit=12`, { signal }),
   /* `market` narrows the ranking to one side. The log is overwhelmingly KR, so a
      US-only strip taken from the combined top 20 is empty most days — the backend
      ranks a deeper pool and filters it, which is the only way the global page can
@@ -1685,6 +1703,12 @@ export const api = {
   kosdaqMap: (limit = 200, fresh = false, signal?: AbortSignal) =>
     getJSONFresh<MarketMapResponse>(
       `${BASE}/market/kosdaq-map?limit=${limit}&fresh=${fresh}`, signal
+    ),
+  scannerLeaders: (market: Exclude<ScannerStockMarket, "kospi">, signal: AbortSignal) =>
+    getJSONFresh<{ items: ScannerStockQuote[] }>(`${BASE}/market/scanner-leaders?market=${market}`, signal),
+  scannerRanges: (codes: string[], market: "kr" | "us", signal: AbortSignal) =>
+    getJSONFresh<{ items: Record<string, ScannerStockRange> }>(
+      `${BASE}/market/scanner-ranges?market=${market}&codes=${encodeURIComponent(codes.join(","))}`, signal,
     ),
   /** 20일/120일 등락률 for just the given codes — call with the rows actually on
    * screen (a ranking table's 50 or 20 codes), not a whole screened universe. */

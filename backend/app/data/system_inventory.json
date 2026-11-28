@@ -145,7 +145,7 @@
     "/world-markets",
     "/yield-curve-lab"
   ],
-  "source_files": 1082,
+  "source_files": 1099,
   "workers": [
     "frontend/src/components/budgetForestWorker.ts",
     "frontend/src/components/coastGeometryWorker.ts",
@@ -223,6 +223,18 @@
       "file": "frontend/src/components/ComplexHologram.tsx",
       "hosts": [
         "www.openstreetmap.org"
+      ]
+    },
+    {
+      "file": "frontend/src/components/discussion/stockDiscussionFeed.ts",
+      "hosts": [
+        "m.stock.naver.com"
+      ]
+    },
+    {
+      "file": "frontend/src/components/DiscussionExplorerPage.tsx",
+      "hosts": [
+        "m.stock.naver.com"
       ]
     },
     {
@@ -674,6 +686,7 @@
         "50 15 * * 1-5",
         "50 21 * * 1-5",
         "0 8 * * *",
+        "0 9 * * 6",
         "7,27,47 * * * *"
       ],
       "endpoints": []
