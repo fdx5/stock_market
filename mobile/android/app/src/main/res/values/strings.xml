@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KOSPIMAP</string>
+    <string name="title_activity_main">KOSPIMAP</string>
+    <string name="package_name">com.kospimap.app</string>
+    <string name="custom_url_scheme">com.kospimap.app</string>
+</resources>

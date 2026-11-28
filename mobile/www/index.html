@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KOSPIMAP</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: #0d0d0d; color: #e6e9f2;
+         font: 15px/1.6 system-ui, -apple-system, "Noto Sans KR", sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+  h1 { font-size: 20px; margin: 0 0 8px; letter-spacing: .02em; }
+  p { margin: 0 0 22px; color: #9aa3b8; }
+  button { border: 1px solid #3a4560; background: #151a26; color: #e6e9f2; border-radius: 10px; padding: 12px 26px; font: inherit; }
+  button:active { background: #1d2433; }
+</style>
+</head>
+<body>
+  <main>
+    <h1>연결할 수 없습니다</h1>
+    <p>인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>
+    <button type="button" onclick="location.replace('https://kospimap.com/')">다시 시도</button>
+  </main>
+  <script>
+    // Retry on its own once the connection is back (and once shortly after launch,
+    // when the network can still be coming up).
+    var go = function () { location.replace('https://kospimap.com/'); };
+    window.addEventListener('online', go);
+    setTimeout(function () { if (navigator.onLine) go(); }, 4000);
+  </script>
+</body>
+</html>

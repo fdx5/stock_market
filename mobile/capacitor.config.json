@@ -1,0 +1,28 @@
+{
+  "appId": "com.kospimap.app",
+  "appName": "KOSPIMAP",
+  "webDir": "www",
+  "appendUserAgent": "KOSPIMAPApp/1.0",
+  "backgroundColor": "#0d0d0d",
+  "server": {
+    "url": "https://kospimap.com",
+    "androidScheme": "https",
+    "errorPath": "offline.html",
+    "allowNavigation": ["kospimap.com", "*.kospimap.com"]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "style": "DARK"
+    },
+    "SplashScreen": {
+      "launchShowDuration": 600,
+      "backgroundColor": "#0d0d0d",
+      "showSpinner": false
+    }
+  }
+}
