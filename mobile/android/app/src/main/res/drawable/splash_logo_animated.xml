@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/splash_logo">
+    <target android:name="frame" android:animation="@animator/splash_frame" />
+    <target android:name="ticks" android:animation="@animator/splash_ticks" />
+    <target android:name="k" android:animation="@animator/splash_k_scale" />
+    <target android:name="k_path" android:animation="@animator/splash_k_fill" />
+    <target android:name="arrow" android:animation="@animator/splash_arrow_rise" />
+    <target android:name="arrow_shaft" android:animation="@animator/splash_arrow_shaft" />
+    <target android:name="arrow_head" android:animation="@animator/splash_arrow_head" />
+    <target android:name="ring" android:animation="@animator/splash_ring_scale" />
+    <target android:name="ring_path" android:animation="@animator/splash_ring_fade" />
+</animated-vector>

@@ -8,7 +8,10 @@
     "url": "https://kospimap.com",
     "androidScheme": "https",
     "errorPath": "offline.html",
-    "allowNavigation": ["kospimap.com", "*.kospimap.com"]
+    "allowNavigation": [
+      "kospimap.com",
+      "*.kospimap.com"
+    ]
   },
   "android": {
     "allowMixedContent": false,
@@ -20,9 +23,10 @@
       "style": "DARK"
     },
     "SplashScreen": {
-      "launchShowDuration": 600,
+      "launchShowDuration": 1500,
       "backgroundColor": "#0d0d0d",
-      "showSpinner": false
+      "showSpinner": false,
+      "launchFadeOutDuration": 350
     }
   }
 }

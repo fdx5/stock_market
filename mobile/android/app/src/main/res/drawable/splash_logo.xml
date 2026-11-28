@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- KOSPIMAP mark (frontend/src/neo/NeoLogo.tsx) on a 72-unit splash canvas. The 48-unit mark
+     sits inside the centred two-thirds circle that the system splash leaves unmasked. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+
+    <group android:name="ring" android:pivotX="36" android:pivotY="36" android:scaleX="0.8" android:scaleY="0.8">
+        <path android:name="ring_path"
+            android:pathData="M36,12a24,24 0,1 1,0 48a24,24 0,1 1,0 -48"
+            android:strokeColor="#d6b54e"
+            android:strokeWidth="0.6"
+            android:strokeAlpha="0" />
+    </group>
+
+    <group android:translateX="12" android:translateY="12">
+        <path android:name="ticks"
+            android:pathData="M2,24h3m38,0h3M24,43v3"
+            android:strokeColor="#bf85ff"
+            android:strokeWidth="1"
+            android:strokeAlpha="0" />
+
+        <path android:name="frame"
+            android:pathData="M31,5H13L5,13v22l8,8h22l8,-8V17"
+            android:strokeWidth="1.5"
+            android:strokeLineCap="round"
+            android:trimPathEnd="0">
+            <aapt:attr name="android:strokeColor">
+                <gradient android:type="linear" android:startX="5" android:startY="5" android:endX="44" android:endY="44"
+                    android:startColor="#bf85ff" android:endColor="#d6b54e" />
+            </aapt:attr>
+        </path>
+
+        <group android:name="k" android:pivotX="24" android:pivotY="24" android:scaleX="0.55" android:scaleY="0.55">
+            <path android:name="k_path"
+                android:pathData="M14,34V14h5v8l10,-8h7L24,24l13,10h-8l-10,-8v8h-5Z"
+                android:fillAlpha="0">
+                <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="5" android:startY="5" android:endX="44" android:endY="44"
+                    android:startColor="#bf85ff" android:endColor="#d6b54e" />
+            </aapt:attr>
+            </path>
+        </group>
+
+        <group android:name="arrow" android:translateY="4">
+            <path android:name="arrow_shaft"
+                android:pathData="M35,17V4"
+                android:strokeColor="#f27560"
+                android:strokeWidth="1.6"
+                android:strokeLineCap="round"
+                android:trimPathEnd="0" />
+            <path android:name="arrow_head"
+                android:pathData="M28,9l7,-5 7,5"
+                android:strokeColor="#f27560"
+                android:strokeWidth="1.6"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeAlpha="0" />
+        </group>
+    </group>
+</vector>
