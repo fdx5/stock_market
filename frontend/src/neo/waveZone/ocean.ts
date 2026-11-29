@@ -223,8 +223,14 @@ void main() {
 }`;
 
 const coastProfile = `
+float westBank(float x) {
+  return smoothstep(11.4, 17.6, -x);
+}
+float westLandMask(float x, float z) {
+  return smoothstep(11.8, 14.4, -x) * smoothstep(-10.8, -7.8, z);
+}
 float shore(float x) {
-  return -10.5 - .023*x + .68*sin(x*.172+.72) + .31*sin(x*.40-1.3);
+  return -10.5 - .023*x + .68*sin(x*.172+.72) + .31*sin(x*.40-1.3) - 2.8 * westBank(x);
 }
 float bed(float x, float z) {
   float distance = shore(x) - z;
@@ -333,9 +339,10 @@ function foamTransport(renderer: THREE.WebGLRenderer, field: THREE.Texture, cloc
 
         float crestA = pow(.5 + .5 * cos(phaseA + .42 * sin(phaseA)), 3.6) * smoothstep(.20, .74, packetA) * surfZone;
         float crestB = pow(.5 + .5 * cos(phaseB + .38 * sin(phaseB)), 3.5) * smoothstep(.24, .76, packetB) * surfZone * .84;
-        float surge = (.40 * sin(phaseA - .72) + .16 * sin(phaseB - .32) + cuspFlow * .11) * (1. - smoothstep(-1.1, 3.6, distance));
+        float surge = (.40 * sin(phaseA - .72) + .16 * sin(phaseB - .32) + cuspFlow * .11) * smoothstep(-2.4, -.5, distance) * (1. - smoothstep(-1.1, 3.6, distance));
+        float landBlock = westLandMask(p.x, p.y);
         float waterLevel = -.96 + (crestA * .78 + crestB * .46) + surge;
-        float depth = waterLevel - bed(p.x, p.y);
+        float depth = waterLevel - (bed(p.x, p.y) + landBlock * 2.2);
         float waveEdge = smoothstep(-.06, .16, depth) * (1. - smoothstep(.18, .78, depth));
 
         // Irregular turbulent foam injection (rich passionate whitewater churn!)
@@ -343,11 +350,11 @@ function foamTransport(renderer: THREE.WebGLRenderer, field: THREE.Texture, cloc
         float collisionBoost = backwashMask * crestA * 3.4;
         float rate = (crestA * 5.2 * (.40 + .95 * breakPatch) + crestB * 3.8 * (.44 + .85 * turb.b) + waveEdge * 1.65 + collisionBoost) * (.48 + .96 * turb.b);
         float dissipation = .19 + .18 * max(0., distance) / 18. + (1. - smoothstep(-.28, .05, depth)) * 1.35;
-        float foam = prev.r * exp(-dissipation * dt) + rate * (1. - prev.r) * dt;
+        float foam = (prev.r * exp(-dissipation * dt) + rate * (1. - prev.r) * dt) * (1. - landBlock);
 
         float submerged = smoothstep(-.04, .08, depth);
         float wetPrev = texture2D(history, at).g * hasHistory;
-        float wetness = max(wetPrev * exp(-.085 * dt), submerged);
+        float wetness = max(wetPrev * exp(-.085 * dt), submerged) * (1. - landBlock);
 
         gl_FragColor = vec4(clamp(foam, 0., 1.), clamp(wetness, 0., 1.), 0., 1.);
       }
@@ -469,7 +476,7 @@ void main() {
   // Powerful scalloped swash run-up, SHORE-BREAK COLLISION BORE & rushing backwash along beach cusps!
   float cuspScallop = .16 * sin(p.x * .38 + .9) + .11 * sin(p.x * .87 - clock * .22) + .07 * cos(p.x * 1.45 + clock * .28);
   float swashOsc = .44 * sin(phaseA - .68) + .18 * sin(phaseB - .28) + cuspScallop;
-  float shoreZone = 1. - smoothstep(-1.25, 3.8, distance);
+  float shoreZone = smoothstep(-2.4, -.5, distance) * (1. - smoothstep(-1.25, 3.8, distance));
   float surge = swashOsc * shoreZone;
 
   // Dedicated SHORE-IMPACT BREAKING BORE: right where the wave slams into the wet sand (-1.0..+2.8m),
@@ -484,7 +491,10 @@ void main() {
   // Steep bore face slope so moonlight & lounge light sculpt the tumbling water wall at the beach!
   slope.y += impactBand * sin(borePhase) * boreWave * .85;
 
-  point = vec3(p.x, -.96, p.y) + waves * farFalloff;
+  // Keep wave surface tucked beneath the left forested headland & coastal walkway so water never spills onto the path
+  float landBlock = westLandMask(p.x, p.y);
+  waves *= (1. - landBlock);
+  point = vec3(p.x, -.96 - landBlock * .65, p.y) + waves * farFalloff;
   // Combine shoaling crest peak, Jacobian surface folding, AND active shore-break bore energy
   float jacobianFold = smoothstep(.22, .78, jComp * .95 + bumpA * .82 + bumpB * .62);
   float shoreImpact = clamp(shoreBoreH * 2.4, 0., 1.);
@@ -522,7 +532,8 @@ void main() {
   vec2 p = point.xz;
   vec3 V = normalize(cameraPosition - point);
   float range = distance(cameraPosition, point);
-  float rawDepth = point.y - bed(p.x, p.y);
+  float landBlock = westLandMask(p.x, p.y);
+  float rawDepth = point.y - (bed(p.x, p.y) + landBlock * 2.2);
   float depth = max(0., rawDepth);
   float shoreRange = shore(p.x) - p.y;
   float nearDetail = 1. - smoothstep(45., 165., range);
@@ -746,7 +757,7 @@ void main() {
 
   // Crisp frothy shore-impact lip edge (stays bold & visible when slamming in, dissolves organically on retreat!)
   float edgeNoise = (fizzMicro - .5) * .022 + (irregularFine - .5) * .014;
-  float edgeAlpha = smoothstep(-.012, .038, rawDepth + edgeNoise + clamp(swashEdge, 0., 1.) * .042);
+  float edgeAlpha = smoothstep(-.012, .038, rawDepth + edgeNoise + clamp(swashEdge, 0., 1.) * .042) * (1. - smoothstep(.12, .55, landBlock));
   if (edgeAlpha < .004) discard;
 
   gl_FragColor = vec4(col, edgeAlpha);
@@ -854,9 +865,10 @@ function coast(
         float swashWet = hist.g;
 
         // Crisp scalloped mirror-wet tideline separating obsidian glossy wet sand from dry matte sand
+        float landBlock = westLandMask(point.x, point.z);
         float cuspLine = (macroSand - .5) * 1.15;
         float tideWet = 1. - smoothstep(.06, 1.95, distanceToWater + cuspLine + grit.b * .32 - 1.45 * max(washed * .85, swashWet * .95));
-        float wet = clamp(max(tideWet, swashWet * .98), 0., 1.);
+        float wet = clamp(max(tideWet, swashWet * .98), 0., 1.) * (1. - landBlock);
         float filmGloss = smoothstep(.26, .86, wet);
         // Crisp dark moisture absorption rim right along the high-water soak line
         float soakRim = smoothstep(.14, .44, wet) * (1. - smoothstep(.48, .82, wet));
@@ -910,7 +922,7 @@ function coast(
         vec2 sandFoam = texture2D(shoreFoam, point.xz * vec2(.42, .54) + grit.rg * .16).rg;
         float laceFiligree = smoothstep(.50, .86, sandFoam.x * .56 + fineGrit.a * .46 + grit.a * .24);
         float bubblePatch = smoothstep(.32, .80, washed) * smoothstep(.42, .78, macroSand * .62 + grit.b * .38);
-        float stranded = bubblePatch * laceFiligree * (1. - smoothstep(-.2, 1.55, distanceToWater));
+        float stranded = bubblePatch * laceFiligree * (1. - smoothstep(-.2, 1.55, distanceToWater)) * (1. - landBlock);
         vec3 strandedCol = vec3(.52, .62, .74) + vec3(.24, .15, .07) * warmSpill;
         col = mix(col, strandedCol, stranded * .48);
 
@@ -998,6 +1010,7 @@ function rollingSurf(
         if (surfNormal.y < -.4) surfNormal = -surfNormal;
 
         point = vec3(x, baseElev + archY, shore(x) - distance + archZ);
+        activeWave *= (1. - smoothstep(.05, .45, westLandMask(point.x, point.z)));
         stripe = vec2(x, t);
         gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.);
       }`,
@@ -1039,7 +1052,7 @@ function rollingSurf(
         float threads = smoothstep(.18, .86, frothDensity);
 
         // Organic frothy spray-lip curls fused seamlessly into the churning surf (zero solid whitewall!)
-        float xFade = 1. - smoothstep(14.0, 20.0, abs(stripe.x));
+        float xFade = (1. - smoothstep(14.0, 20.0, stripe.x)) * (1. - smoothstep(11.6, 15.8, -stripe.x));
         float burstMask = smoothstep(.32, .82, irregularBurst * .88 + breakup.b * .34);
         float tailErode = smoothstep(.16 + .24 * (1. - irregularBurst), .48, stripe.y);
         float tipErode = 1. - smoothstep(.30 + .38 * irregularBurst + .16 * fineLace.b, .92, stripe.y);
@@ -1133,7 +1146,8 @@ function coastalMist(random: () => number, clock: { value: number }, field: THRE
 
         particleAge = clamp(t / life, 0., 1.);
         vKind = aKind;
-        alpha = smoothstep(0., .07, t) * (1. - smoothstep(.32, 1., particleAge)) * smoothstep(.20, .78, impact) * shelf;
+        alpha = smoothstep(0., .07, t) * (1. - smoothstep(.32, 1., particleAge)) * smoothstep(.20, .78, impact) * shelf
+              * (1. - smoothstep(.05, .50, westLandMask(p.x, p.z)));
 
         float baseSize = isCrashPuff
           ? (42. + (52. + 64. * position.z) * pow(particleAge, .68))
