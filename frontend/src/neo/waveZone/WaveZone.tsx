@@ -7,7 +7,10 @@ import { tickerChangePct } from "../marketQuote";
 import PulseStockPanel from "../PulseStockPanel";
 import { enterRoom } from "./scene";
 import { marketNames, type MarketSelection, type WaveMarket } from "./marketWindows";
+import WaveHotNewsLed from "./WaveHotNewsLed";
 import "./waveZone.css";
+
+type WavePanelMode = WaveMarket | "HOT_NEWS";
 
 const paths = {
   wave: "M1 10c4 0 4-6 8-6s4 6 8 6 5-5 7-5M1 16c4 0 4-6 8-6s4 6 8 6 5-5 7-5M1 22c4 0 4-6 8-6s4 6 8 6 5-5 7-5",
@@ -32,13 +35,16 @@ function isMobileOrTablet(): boolean {
 export default function WaveZone() {
   const canvas = useRef<HTMLCanvasElement | null>(null), viewport = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
+  const newsOverlay = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof enterRoom>>();
   const [failure, fail] = useState(false), [version, retry] = useState(0);
   const [status, setStatus] = useState(""), [led, setLed] = useState(true), [seated, sit] = useState(false);
   const [expanded, expand] = useState(isMobileOrTablet), [guide, showGuide] = useState(false);
   const [stock, selectStock] = useState<MarketSelection | null>(null);
-  const [market, setMarket] = useState<WaveMarket>("KOSPI");
+  const [mode, setMode] = useState<WavePanelMode>("KOSPI");
+  const [focusNews, setFocusNews] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const hotNewsActive = led && !failure && mode === "HOT_NEWS";
   const { lang } = useLanguage();
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const indices = useMarketIndices();
@@ -60,19 +66,23 @@ export default function WaveZone() {
     viewport.current!.appendChild(el);
     canvas.current = el;
     try {
-      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!, setZoom);
+      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!, setZoom, newsOverlay.current);
       el.focus({ preventScroll: true });
     } catch (error) { console.error("Wave Zone", error); fail(true); }
     return () => { scene.current?.dispose(); scene.current = undefined; canvas.current = null; el.remove(); };
   }, [version]);
-  useEffect(() => { scene.current?.setLed(led); }, [led, version]);
-  useEffect(() => { scene.current?.setMarket(market); }, [market, version]);
+  useEffect(() => { scene.current?.setLed(led && mode !== "HOT_NEWS"); }, [led, mode, version]);
+  useEffect(() => { if (mode !== "HOT_NEWS") scene.current?.setMarket(mode); }, [mode, version]);
   useEffect(() => { scene.current?.setSeated(seated); if (!seated) setZoom(1); }, [seated, version]);
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { expand(false); showGuide(false); selectStock(null); } };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (focusNews) { setFocusNews(false); return; }
+      expand(false); showGuide(false); selectStock(null);
+    };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, []);
+  }, [focusNews]);
   const stick = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const r = event.currentTarget.getBoundingClientRect();
@@ -84,8 +94,39 @@ export default function WaveZone() {
   };
   return <section className="wz" data-expanded={expanded || undefined} aria-label="Wave Zone">
     <div ref={viewport} className="wz-viewport" aria-label={L("파도 라운지 3D 탐험. WASD 이동, 드래그로 둘러보기, 착석 시 스크롤·핀치 확대", "Wave lounge. WASD to walk, drag to look, scroll or pinch to zoom while seated.")} />
-    <div className="wz-window-controls" ref={controls} hidden={!led || failure} role="group" aria-label={L("중앙창 시장 선택", "Select a market on the center window")}>
-      {marketNames.map(name => <button type="button" key={name} aria-pressed={market === name} onClick={() => { setMarket(name); selectStock(null); }}>{name}</button>)}
+    <div
+      ref={newsOverlay}
+      className={`wz-led-news${focusNews ? " is-focused" : ""}`}
+      data-focused={focusNews ? "true" : undefined}
+      hidden={!hotNewsActive}
+      aria-label={L("투명 LED 오늘의 핫 뉴스", "Transparent LED Today's Hot News")}
+    >
+      <WaveHotNewsLed
+        active={hotNewsActive}
+        focused={focusNews}
+        onToggleFocus={() => setFocusNews(f => !f)}
+        lang={lang}
+      />
+    </div>
+    <div className="wz-window-controls" ref={controls} hidden={!led || failure} role="group" aria-label={L("중앙창 시장 및 핫 뉴스 선택", "Select a market or hot news on the center window")}>
+      {marketNames.map(name => (
+        <button
+          type="button"
+          key={name}
+          aria-pressed={mode === name}
+          onClick={() => { setMode(name); setFocusNews(false); selectStock(null); }}
+        >
+          {name}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="wz-window-news-btn"
+        aria-pressed={mode === "HOT_NEWS"}
+        onClick={() => { setMode("HOT_NEWS"); selectStock(null); }}
+      >
+        {L("오늘의 핫 뉴스", "Hot News")}
+      </button>
     </div>
     <header className="wz-head"><div className="wz-title"><Icon name="wave" /><h1>Wave Zone</h1></div>
       <div className="wz-options"><button aria-label={L("탐험 도움말", "Controls")} aria-expanded={guide} onClick={() => showGuide(!guide)}><Icon name="info" /></button><button aria-label={expanded ? L("기본 화면", "Exit immersive view") : L("몰입 화면", "Immersive view")} aria-pressed={expanded} onClick={() => expand(!expanded)}><Icon name="expand" /></button></div>

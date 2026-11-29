@@ -14,7 +14,7 @@ import { floorReflection } from "./floorReflection";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
 import { buildCoastalGarden } from "./coastalGarden";
-import { buildMarketWindows, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
+import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
 export function enterRoom(
   canvas: HTMLCanvasElement,
@@ -23,6 +23,7 @@ export function enterRoom(
   select: (stock: MarketSelection | null) => void,
   controls: HTMLDivElement,
   onZoomChange?: (zoom: number) => void,
+  newsOverlay?: HTMLDivElement | null,
 ) {
   const mobile = matchMedia("(pointer:coarse)").matches;
   const maxDpr = mobile ? 1.5 : 1.75;
@@ -99,7 +100,16 @@ export function enterRoom(
   }
 
   const projectedControls = new THREE.Vector3(), cameraSpace = new THREE.Vector3();
-  let cssWidth = 0, cssHeight = 0, lastAnchor = "";
+  const halfLedW = panelWidth * 0.5, ledCy = panelCenter(1), halfLedH = panelHeight * 0.5;
+  const ledWorldCorners = [
+    new THREE.Vector3(-halfLedW, ledCy + halfLedH, panelZ),
+    new THREE.Vector3( halfLedW, ledCy + halfLedH, panelZ),
+    new THREE.Vector3( halfLedW, ledCy - halfLedH, panelZ),
+    new THREE.Vector3(-halfLedW, ledCy - halfLedH, panelZ),
+  ];
+  const ledCam = new THREE.Vector3(), ledProj = new THREE.Vector3();
+  const ledPts = new Float64Array(8);
+  let cssWidth = 0, cssHeight = 0, lastAnchor = "", lastNewsTransform = "";
   const events = new AbortController();
   const { signal } = events;
   const pressed = new Set<string>();
@@ -330,14 +340,75 @@ export function enterRoom(
     cameraSpace.copy(windowControlsAnchor).applyMatrix4(camera.matrixWorldInverse);
     projectedControls.copy(windowControlsAnchor).project(camera);
     const visible = cameraSpace.z < 0 && Math.abs(projectedControls.x) < .99 && Math.abs(projectedControls.y) < .93;
-    const inset = Math.min(137, cssWidth / 2);
+    const inset = Math.min(Math.max(137, (controls.offsetWidth || 340) * .5 + 8), cssWidth / 2);
     const x = THREE.MathUtils.clamp((.5 + projectedControls.x * .5) * cssWidth, inset, cssWidth - inset);
-    const y = (.5 - projectedControls.y * .5) * cssHeight;
+    const rawY = (.5 - projectedControls.y * .5) * cssHeight;
+    const y = cssHeight <= 540 ? Math.min(rawY, cssHeight - 66) : rawY;
     const transform = visible ? `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)` : "";
     if (transform !== lastAnchor) {
       lastAnchor = transform;
       controls.style.visibility = visible ? "visible" : "hidden";
       controls.style.transform = transform;
+    }
+
+    if (newsOverlay && !newsOverlay.hidden) {
+      if (newsOverlay.dataset.focused === "true") {
+        if (lastNewsTransform !== "focused") {
+          lastNewsTransform = "focused";
+          newsOverlay.style.transform = "";
+          newsOverlay.style.visibility = "visible";
+        }
+      } else if (cssWidth > 0 && cssHeight > 0) {
+        let inFront = true;
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < 4; i++) {
+          ledCam.copy(ledWorldCorners[i]).applyMatrix4(camera.matrixWorldInverse);
+          if (ledCam.z >= -0.25) { inFront = false; break; }
+          ledProj.copy(ledWorldCorners[i]).project(camera);
+          const sx = (0.5 + ledProj.x * 0.5) * cssWidth;
+          const sy = (0.5 - ledProj.y * 0.5) * cssHeight;
+          ledPts[i * 2] = sx;
+          ledPts[i * 2 + 1] = sy;
+          if (sx < minX) minX = sx;
+          if (sx > maxX) maxX = sx;
+          if (sy < minY) minY = sy;
+          if (sy > maxY) maxY = sy;
+        }
+        const onScreen = inFront && maxX > 0 && minX < cssWidth && maxY > 0 && minY < cssHeight;
+        let nextNews = "";
+        if (onScreen) {
+          const x0 = ledPts[0], y0 = ledPts[1];
+          const x1 = ledPts[2], y1 = ledPts[3];
+          const x2 = ledPts[4], y2 = ledPts[5];
+          const x3 = ledPts[6], y3 = ledPts[7];
+          const area2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0) + (x2 - x0) * (y3 - y0) - (y2 - y0) * (x3 - x0);
+          const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+          const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+          const denom = dx1 * dy2 - dx2 * dy1;
+          const nw = newsOverlay.offsetWidth || 1280;
+          const nh = newsOverlay.offsetHeight || 675;
+          if (area2 > 400 && Math.abs(denom) > 1e-4) {
+            const g = (dx3 * dy2 - dx2 * dy3) / denom;
+            const h = (dx1 * dy3 - dx3 * dy1) / denom;
+            const a = (x1 - x0 + g * x1) / nw;
+            const b = (x3 - x0 + h * x3) / nh;
+            const c = x0;
+            const d = (y1 - y0 + g * y1) / nw;
+            const e = (y3 - y0 + h * y3) / nh;
+            const f = y0;
+            const gW = g / nw;
+            const hH = h / nh;
+            nextNews = `matrix3d(${a.toFixed(6)},${d.toFixed(6)},0,${gW.toFixed(8)},${b.toFixed(6)},${e.toFixed(6)},0,${hH.toFixed(8)},0,0,1,0,${c.toFixed(2)},${f.toFixed(2)},0,1)`;
+          }
+        }
+        if (nextNews !== lastNewsTransform) {
+          lastNewsTransform = nextNews;
+          newsOverlay.style.visibility = nextNews ? "visible" : "hidden";
+          newsOverlay.style.transform = nextNews;
+        }
+      }
+    } else if (lastNewsTransform) {
+      lastNewsTransform = "";
     }
   }
 
