@@ -22,6 +22,13 @@ import { PoseRig, loadMocap, sample, blend, type Clip, type Pose, type RootMotio
 import { Worlds } from "./worlds";
 import { AbyssSky, Embers, LightFall, MarineSnow } from "./abyss";
 import { CANOPY, CEILING, Cave, GoldRain, LightCanopy, RedBeam } from "./rise";
+import {
+  buildCathedralEnvironment,
+  buildDiveCathedralTunnel,
+  buildWalkCathedral,
+  createLiquidChromeMaterial,
+  type DiveTunnelRig,
+} from "./cathedral";
 
 const LOOP = 600;           // seconds in one take: ten minutes, mostly the fall
 const RISE_LOOP = 60;       // the rally take: meditation, the raised arm and beam, the gold rain
@@ -92,8 +99,7 @@ export class DeepDive {
   private rig?: PoseRig;
   private walk?: Clip; private idle?: Clip;
   private chamber = new THREE.Group();
-  private tunnel = new THREE.Group();
-  private tunnelSegs: THREE.Object3D[] = [];
+  private tunnelRig!: DiveTunnelRig;
   private abyss?: THREE.Mesh;
   private rain!: THREE.Mesh; private dust!: THREE.Points; private sparks!: THREE.Points;
   private ribbons = new THREE.Group();
@@ -239,10 +245,11 @@ export class DeepDive {
     this.buildShaft();
     this.buildTunnel();
     this.buildRain();
+    this.buildRibbons();
     this.worlds = new Worlds(this.scene, this.u, COMMON, NOISE);
     this.sky = new AbyssSky(this.scene, this.u, COMMON, NOISE);
-    this.snow = new MarineSnow(this.scene, this.u, COMMON, quality === "high" ? 2400 : 1300);
-    this.lightFall = new LightFall(this.scene, this.u, COMMON, quality === "high" ? 320 : 180);
+    this.snow = new MarineSnow(this.scene, this.u, COMMON, quality === "high" ? 2000 : 1100);
+    this.lightFall = new LightFall(this.scene, this.u, COMMON, quality === "high" ? 130 : 80);
     this.embers = new Embers(this.scene, this.u, COMMON, quality === "high" ? 900 : 500);
     this.gold = new GoldRain(this.scene, this.u, COMMON, quality === "high" ? 8400 : 4400, goldDensity(GOLD_MAX_PCT));
     this.gold.setDensity(this.goldMult);
@@ -324,11 +331,11 @@ export class DeepDive {
           // contrast: mid-tones settle, highlights keep their punch
           float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col *= mix(0.62, 1.0, smoothstep(0.05, 0.9, lum));
-          // split tone: the shadows lean a touch cool and deep, the highlights a touch warm
-          col = mix(col, col * vec3(0.92, 0.96, 1.1), smoothstep(0.3, 0.0, lum) * 0.5);
-          col = mix(col, col * vec3(1.06, 1.02, 0.95), smoothstep(0.4, 1.4, lum) * 0.4);
-          // a soft shoulder: the brightest light rolls off gently instead of glaring
-          col = col / (1.0 + max(lum - 1.2, 0.0) * 0.35);
+          // split tone: deep rich sapphire shadows, crisp neutral-ice highlights (keeps cyan electric, never lavender!)
+          col = mix(col, col * vec3(0.86, 0.95, 1.12), smoothstep(0.32, 0.0, lum) * 0.55);
+          col = mix(col, col * vec3(0.98, 1.02, 1.04), smoothstep(0.45, 1.4, lum) * 0.25);
+          // a smooth eye-friendly highlight rolloff: bright centers never clip into blinding white glare
+          col = col / (1.0 + max(lum - 0.82, 0.0) * 0.55);
           col = mix(col, vec3(1.0) * 0.6 + uMood * 0.8, clamp(uFlare, 0.0, 1.0)); // the loop's flare
           // fine film grain, which also dithers away banding in the dark gradients
           float g = fract(sin(dot(vUv*uRes + fract(uTime*7.13)*91.0, vec2(12.9898, 78.233)))*43758.5453) - 0.5;
@@ -403,12 +410,12 @@ export class DeepDive {
       // be other programs, and the real ones would still compile on first use)
       const prev = r.getRenderTarget();
       r.setRenderTarget(this.composer.readBuffer);
-      const until = performance.now() + 4;
+      const until = performance.now() + 2.5;
       while (todo.length && performance.now() < until) {
         try { r.compile(todo.shift()!, this.camera, this.scene); } catch { /* compiled on first use instead */ }
       }
       r.setRenderTarget(prev);
-      if (todo.length) setTimeout(step, 20);
+      if (todo.length) setTimeout(step, 40);
     };
     step();
   }
@@ -432,6 +439,7 @@ export class DeepDive {
     if (rise !== this.riseMode) {
       // a different take: start it from its beginning (it opens on a soft flare)
       this.riseMode = rise; this.t0 = performance.now(); this.camInit = false;
+      this.resize();
     }
   }
 
@@ -487,9 +495,11 @@ export class DeepDive {
     this.bloom.setSize(w, h);
     ((this.finish.uniforms as Record<string, { value: unknown }>).uRes.value as THREE.Vector2).set(w, h);
     this.camera.aspect = w / h;
-    // The subject sits low in the frame (~64 % down), clear of the board above it.
-    // (lower still on short landscape screens, where the site header takes the top third)
-    let lower = w < h * 0.8 ? 0.09 : h < 560 ? 0.17 : 0.14; // (portrait phones: clear of the tab bar)
+    // Keep the rally take's exact framing; center the falling cathedral & dive scenes cleanly so
+    // head-to-toe reflection, ceiling oculus, and upper portal ring all sit inside the frame!
+    let lower = this.riseMode
+      ? (w < h * 0.8 ? 0.09 : h < 560 ? 0.17 : 0.14)
+      : (w < h * 0.8 ? 0.04 : 0.03);
     // Cinema overlays (ticker, spotlight card) cover the bottom of the frame: lift the subject so
     // its base rests above them. The body's base sits ~SUBJECT_BASE of the frame below the offset.
     if (this.bottomInset > 0) lower = Math.min(lower, (h - this.bottomInset) / h - 0.05 - SUBJECT_BASE);
@@ -507,25 +517,9 @@ export class DeepDive {
   }
 
   // ------------------------------------------------------------------ build
-  /** A dark, cool studio for the chrome to reflect: a blue band and a bright overhead disc. */
+  /** High-contrast liquid-chrome HDR studio environment (screenshot1 & screenshot2 specular contrast). */
   private environment() {
-    const env = new THREE.Scene();
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: `varying vec3 vD; void main(){ float y=vD.y;
-        vec3 c = vec3(0.004,0.008,0.02);
-        c += vec3(0.10,0.35,0.9) * exp(-abs(y-0.08)*9.0) * 0.9;     // horizon band
-        c += vec3(0.6,0.85,1.0) * pow(max(y,0.0), 18.0) * 6.0;     // overhead light
-        c += vec3(0.05,0.2,0.6) * pow(max(-y,0.0), 3.0) * 0.6;     // glow from the pit
-        float az = atan(vD.z, vD.x);
-        c += vec3(0.35,0.7,1.0) * pow(max(0.0, sin(az*9.0)), 40.0) * smoothstep(-0.1, 0.5, y) * 2.5; // tall light strips for the chrome to catch
-        gl_FragColor = vec4(c,1.0); }`,
-    }));
-    env.add(sky);
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(env, 0.02).texture;
-    pm.dispose();
+    this.scene.environment = buildCathedralEnvironment(this.renderer);
   }
 
   private buildFloor() {
@@ -579,50 +573,62 @@ export class DeepDive {
           float r = length(vWorld.xz);
           if (uHole > 0.5 && r < uPortalR - 0.05) discard;
           float a = atan(vWorld.z, vWorld.x);
-          // wet stone: broad ripples bend the reflection a little
-          vec2 nn = vec2(n3(vec3(vWorld.xz*0.9, uTime*0.05)), n3(vec3(vWorld.xz*0.9+7.0, uTime*0.05))) - 0.5;
-          // (round the seated figure the water lies still, so its reflection stays clear)
-          float still = uFigHOn > 0.5 ? mix(0.06, 1.0, smoothstep(2.5, 16.0, length(vWorld.xz - uFocus.xz))) : 1.0;
-          vec4 uv = vUv; uv.xy += nn * 0.035 * still * uv.w;
+          // Photorealistic wet obsidian-titanium mirror floor: multi-scale puddle sheen + fine water micro-ripples!
+          float puddle = fbm3(vec3(vWorld.xz * 0.24, 1.3));
+          float microA = n3(vec3(vWorld.xz * 2.1, uTime * 0.06)) - 0.5;
+          float microB = n3(vec3(vWorld.xz * 2.1 + 7.4, uTime * 0.06)) - 0.5;
+          float fineRip = n3(vec3(vWorld.xz * 6.5, uTime * 0.09)) - 0.5;
+          vec2 nn = vec2(microA + fineRip * 0.35, microB + fineRip * 0.35);
+          // Keep water glassy-calm right under the figure & stepping reflection for a razor-sharp silhouette!
+          float still = uFigHOn > 0.5
+            ? mix(0.06, 1.0, smoothstep(2.5, 16.0, length(vWorld.xz - uFocus.xz)))
+            : mix(0.28, 1.0, smoothstep(1.2, 8.0, length(vWorld.xz - uFocus.xz)));
+          vec4 uv = vUv; uv.xy += nn * mix(0.012, 0.032, smoothstep(0.35, 0.72, puddle)) * still * uv.w;
           vec3 refl = texture2DProj(tDiffuse, uv).rgb;
-          // inlaid rings and radial seams around the portal
-          float dr = abs(fract(r/2.4 + 0.5) - 0.5) * 2.4;
-          float rings = (1.0 - smoothstep(0.015, 0.06, dr)) * smoothstep(40.0, 6.0, r);
-          float seg = 6.2831853 / 32.0, da = abs(fract(a/seg + 0.5) - 0.5) * seg * r;
-          float seams = (1.0 - smoothstep(0.01, 0.05, da)) * smoothstep(34.0, 8.0, r) * step(uPortalR + 0.6, r);
-          // four pulse patterns, crossfaded in turn: evaluate only active weights (skips ~75% of floor trig/pow!)
-          float sp = uTime*(0.9 + uBass*1.6);
-          float waveVal = 0.0;
-          if (uW.x > 0.001) waveVal += uW.x * pow(0.5 + 0.5*sin(r*0.75 - sp), 10.0);
-          if (uW.y > 0.001) waveVal += uW.y * pow(0.5 + 0.5*sin(r*0.55 + a*3.0 - sp), 10.0);
-          if (uW.z > 0.001) { float sweepA = mod(a - uTime*0.7, 6.2831853); waveVal += uW.z * exp(-sweepA*2.2) * 2.0 * smoothstep(34.0, 6.0, r); }
-          if (uW.w > 0.001) { float hb = fract(uTime*0.85); float beat2 = exp(-pow(hb*9.0, 2.0)) + 0.65*exp(-pow((hb-0.2)*9.0, 2.0)); waveVal += uW.w * beat2 * exp(-(r - uPortalR)*0.08) * (0.6 + 0.4*pow(0.5+0.5*sin(r*1.4 - uTime*6.0), 4.0)); }
-          float wave = waveVal * (0.25 + uBass*1.8 + uBeat*1.2);
-          float near = exp(-max(r - uPortalR, 0.0) * 0.45) * mix(0.25, 1.0, uHole);
-          vec3 base = vec3(0.004, 0.007, 0.012) * (0.6 + 0.8*n3(vec3(vWorld.xz*0.35, 1.0)));
-          float focus = 0.15 + 0.85*exp(-length(vWorld.xz - uFocus.xz) / 9.0);
-          vec3 glow = uMood * ((rings*0.55 + seams*0.35) * (0.05 + wave) * (0.4 + 0.6*near) * focus + near * (0.7 + uEnergy*1.4 + uBeat));
-          // footfalls: skip completely when no step is active (100% of rally & dive!)
+
+          // Subtle inlaid architectural metallic seams & concentric portal bevel rings (not a noisy bright grid!)
+          float dr = abs(fract(r / 3.4 + 0.5) - 0.5) * 3.4;
+          float rings = (1.0 - smoothstep(0.012, 0.045, dr)) * smoothstep(28.0, 5.0, r);
+          float seg = 6.2831853 / 16.0, da = abs(fract(a / seg + 0.5) - 0.5) * seg * r;
+          float seams = (1.0 - smoothstep(0.010, 0.040, da)) * smoothstep(26.0, 6.5, r) * step(uPortalR + 0.8, r);
+
+          // Intense ice-cyan portal rim wash spilling wetly across the dark obsidian stone
+          float near = exp(-max(r - uPortalR, 0.0) * 0.58) * mix(0.22, 1.0, uHole);
+          float innerBevel = exp(-pow((r - (uPortalR + 0.22)) * 3.6, 2.0)) * mix(0.0, 1.35, uHole);
+          float sp = uTime * (0.9 + uBass * 1.4);
+          float wave = pow(max(0.0001, 0.5 + 0.5 * sin(r * 0.65 - sp)), 8.0) * (0.18 + uBass * 1.1 + uBeat * 0.7);
+
+          vec3 base = vec3(0.002, 0.005, 0.012) * (0.55 + 0.75 * puddle);
+          // Grazing wet-slate specular streaks catching the overhead oculus light
+          vec3 V = normalize(cameraPosition - vWorld);
+          float grazing = pow(max(0.0001, 1.0 - max(V.y, 0.001)), 3.0);
+          float wetSpec = smoothstep(0.34, 0.74, puddle) * (0.35 + 0.65 * abs(fineRip * 2.0));
+          vec3 oculusSheen = mix(vec3(0.04, 0.42, 0.92), vec3(0.54, 0.82, 1.0), 0.30) * wetSpec * exp(-abs(vWorld.x) * 0.18) * (0.07 + 0.16 * grazing);
+
+          float focus = 0.22 + 0.78 * exp(-length(vWorld.xz - uFocus.xz) / 11.0);
+          vec3 ice = mix(uMood * 1.1, vec3(0.45, 0.84, 1.0), 0.30);
+          vec3 glow = ice * ((rings * 0.18 + seams * 0.12) * (0.05 + wave * 0.35) * focus + near * (0.24 + uEnergy * 0.32 + uBeat * 0.18) + innerBevel * (0.42 + uEnergy * 0.32));
+
+          // Footfalls: crisp luminous ripple directly under each sole
           if (uStepsOn > 0.5) {
             for (int i = 0; i < 4; i++) {
               vec4 st = uSteps[i]; float age = uTime - st.z;
               if (age < 0.0 || age > 2.2) continue;
-              float d = length(vWorld.xz - st.xy), life = 1.0 - age/2.2;
-              float ring = exp(-pow((d - age*1.8)*7.0, 2.0)) * life * life;
-              float core = exp(-d*5.0) * exp(-age*3.5) * 2.4;
-              float arc = pow(n3(vec3(vWorld.xz*7.0, uTime*14.0 + float(i)*3.0)), 7.0) * 9.0 * exp(-d*1.4) * exp(-age*2.2);
-              float lines = (rings + seams) * exp(-d*0.6) * exp(-age*1.6) * 1.6;
-              glow += (uMood*1.3 + vec3(0.15)) * (ring*1.4 + core + arc + lines) * st.w;
+              float d = length(vWorld.xz - st.xy), life = 1.0 - age / 2.2;
+              float ring = exp(-pow((d - age * 1.6) * 7.5, 2.0)) * life * life;
+              float core = exp(-d * 6.0) * exp(-age * 3.8) * 1.1;
+              glow += (ice + vec3(0.08)) * (ring * 0.65 + core) * st.w;
             }
           }
-          float fres = 0.55;
+          float fres = mix(0.48, 0.72, clamp(grazing * 0.55 + (1.0 - puddle) * 0.45, 0.0, 1.0));
           float sh = figShadow(vWorld.xz), lit = 1.0 - sh * 0.92;
-          // the figure's own light pooled on the floor round it, which its shadow cuts into
           float fd = length(vWorld.xz - uFocus.xz);
-          vec3 pool = uFigHOn > 0.5 ? uFigMood * (0.55 * exp(-fd / 1.8) + 0.12 * exp(-fd / 6.0)) * (0.8 + uEnergy * 0.6) : vec3(0.0);
-          vec3 col = base * lit + refl * fres * (1.0 - sh * 0.55) + (glow + pool) * lit;
+          vec3 pool = uFigHOn > 0.5
+            ? uFigMood * (0.55 * exp(-fd / 1.8) + 0.12 * exp(-fd / 6.0)) * (0.8 + uEnergy * 0.6)
+            : ice * (0.12 * exp(-fd / 1.5) + 0.03 * exp(-fd / 3.8)) * (0.75 + uEnergy * 0.25);
+          vec3 col = base * lit + refl * fres * (1.0 - sh * 0.55) + (glow + pool + oculusSheen) * lit;
           float d = length(cameraPosition - vWorld);
-          col = mix(col, uFog, 1.0 - exp(-d*0.018));
+          col = mix(col, uFog, 1.0 - exp(-d * 0.011));
           gl_FragColor = vec4(col, 1.0);
         }`,
     };
@@ -649,35 +655,36 @@ export class DeepDive {
           float k = uPower * flow * (1.0 + uEnergy*1.8 + uBeat*1.5 + uStrength*0.8);
           gl_FragColor = vec4(uMood * k + vec3(k*0.08), 1.0); }`,
     });
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(PORTAL_R, 0.07, 16, 256), ringMat(0.07, 3.2));
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(PORTAL_R, 0.065, 16, 256), ringMat(0.065, 1.05));
     rim.rotation.x = -Math.PI / 2; rim.position.y = 0.03; rim.matrixAutoUpdate = false; rim.updateMatrix();
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(PORTAL_R + 0.55, 0.03, 12, 256), ringMat(0.03, 1.2));
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(PORTAL_R + 0.45, 0.025, 12, 256), ringMat(0.025, 0.35));
     halo.rotation.x = -Math.PI / 2; halo.position.y = 0.02; halo.matrixAutoUpdate = false; halo.updateMatrix();
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(PORTAL_R - 0.05, 0.22, 24, 192), new THREE.MeshStandardMaterial({ color: 0x0b0e15, metalness: 1, roughness: 0.18 }));
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(PORTAL_R - 0.05, 0.22, 24, 192), new THREE.MeshStandardMaterial({ color: 0x060910, metalness: 1, roughness: 0.14 }));
     lip.rotation.x = -Math.PI / 2; lip.position.y = -0.12; lip.matrixAutoUpdate = false; lip.updateMatrix();
     this.scene.add(rim, halo, lip);
     this.portalParts = [rim, halo, lip];
-    // The abyss under it: a shaft wall of glowing bands drifting down into a bright core.
-    const abyss = new THREE.Mesh(new THREE.CylinderGeometry(PORTAL_R - 0.1, PORTAL_R - 0.6, 70, 128, 1, true), new THREE.ShaderMaterial({
-      uniforms: { ...this.u }, side: THREE.BackSide, transparent: true,
+    // The abyss under it: pitch-black mirror void right beneath the portal rim (exact screenshot1.png contrast!),
+    // transitioning into faint deep glowing sapphire bands far below.
+    const abyss = new THREE.Mesh(new THREE.CylinderGeometry(PORTAL_R - 0.1, PORTAL_R - 0.6, 70, 96, 1, true), new THREE.ShaderMaterial({
+      uniforms: { ...this.u }, side: THREE.BackSide, transparent: false,
       vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: /* glsl */`${COMMON}${NOISE} varying vec2 vUv; varying vec3 vW;
         void main(){ float depth = -vW.y; float a = vUv.x*6.2831853;
-          float bands = pow(0.5+0.5*sin(depth*1.3 + uTime*(3.0+uBass*4.0)), 18.0);
-          float streak = pow(n3(vec3(a*7.0, depth*0.08 + uTime*0.6, 0.0)), 6.0) * 2.0;
-          float fade = smoothstep(0.0, 6.0, depth) * exp(-depth*0.015);
-          vec3 col = uMood * (bands*1.4 + streak*0.8) * (0.5+uEnergy*1.5) * fade + uMood * smoothstep(40.0, 68.0, depth) * 3.0;
-          gl_FragColor = vec4(col + vec3(0.002,0.004,0.01), 1.0); }`,
+          float bands = pow(max(0.0001, 0.5+0.5*sin(depth*1.3 + uTime*(3.0+uBass*4.0))), 18.0);
+          float streak = pow(max(0.0001, n3(vec3(a*7.0, depth*0.08 + uTime*0.6, 0.0))), 6.0) * 1.4;
+          float fade = smoothstep(9.0, 22.0, depth) * exp(-depth*0.016);
+          vec3 col = uMood * (bands*1.2 + streak*0.6) * (0.45+uEnergy*1.1) * fade + uMood * smoothstep(46.0, 68.0, depth) * 2.2;
+          gl_FragColor = vec4(col + vec3(0.001,0.002,0.006), 1.0); }`,
     }));
     abyss.position.y = -35; abyss.matrixAutoUpdate = false; abyss.updateMatrix();
     this.abyss = abyss;
-    const core = new THREE.Mesh(new THREE.CircleGeometry(PORTAL_R, 64), new THREE.ShaderMaterial({
+    const core = new THREE.Mesh(new THREE.CircleGeometry(PORTAL_R, 48), new THREE.ShaderMaterial({
       uniforms: { ...this.u }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: /* glsl */`${COMMON}${NOISE} varying vec2 vUv; void main(){ vec2 c=vUv-0.5; float r=length(c)*2.0; float a=atan(c.y,c.x);
         float swirl = n3(vec3(a*3.0 + r*6.0 - uTime*1.2, r*4.0, uTime*0.2));
-        float k = exp(-r*3.0)*3.0 + swirl*0.6*exp(-r*1.5);
-        gl_FragColor = vec4(uMood*k*(0.8+uEnergy*1.5) + vec3(k*0.15), 1.0); }`,
+        float k = exp(-r*3.0)*2.2 + swirl*0.5*exp(-r*1.5);
+        gl_FragColor = vec4(uMood*k*(0.7+uEnergy*1.1) + vec3(k*0.12), 1.0); }`,
     }));
     // (a child of the abyss, so it goes when the abyss does: the fall passes its depth
     // later, and flying through it whited out the frame)
@@ -686,235 +693,121 @@ export class DeepDive {
     this.scene.add(abyss);
   }
 
-  /** A tapered tube along a curve (radius r0 → r1), uv.x along, uv.y around. */
-  private tube(curve: THREE.Curve<THREE.Vector3>, seg: number, rad: number, r0: number, r1: number) {
-    const frames = curve.computeFrenetFrames(seg, false), pos: number[] = [], uv: number[] = [], idx: number[] = [];
-    for (let i = 0; i <= seg; i++) {
-      const u = i / seg, p = curve.getPointAt(u), r = lerp(r0, r1, Math.pow(u, 0.8)) * (1 + 0.035 * Math.sin(u * 40));
-      for (let j = 0; j <= rad; j++) {
-        const v = (j / rad) * Math.PI * 2, n = frames.normals[i].clone().multiplyScalar(Math.cos(v)).addScaledVector(frames.binormals[i], Math.sin(v));
-        pos.push(p.x + n.x * r, p.y + n.y * r, p.z + n.z * r); uv.push(u, j / rad);
-      }
-    }
-    for (let i = 0; i < seg; i++) for (let j = 0; j < rad; j++) { const a = i * (rad + 1) + j, b = a + rad + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    return g;
-  }
-
-  /** Tag a rib geometry with its per-rib (phase, slots) metadata so all ribs share ONE material & 1 draw call! */
-  private tagRibMeta(g: THREE.BufferGeometry, phase: number, slots: number) {
-    const count = g.attributes.position.count;
-    const meta = new Float32Array(count * 2);
-    for (let i = 0; i < count; i++) { meta[i * 2] = phase; meta[i * 2 + 1] = slots; }
-    g.setAttribute("aRibMeta", new THREE.BufferAttribute(meta, 2));
-    return g;
-  }
-
-  /** Slender ribs of polished dark metal lit from within: ONE shared PBR shader program across
-   *  all chamber ribs and dive tunnel segments (cuts 42 separate PBR shader programs -> 1!). */
+  /** High-gloss liquid-chrome PBR shader shared across cathedral arches, floor curbs, and dive tunnel rings. */
   private ribMaterial() {
     if (this.sharedRibMat) return this.sharedRibMat;
-    const m = new THREE.MeshStandardMaterial({ color: 0x1a2232, metalness: 1, roughness: 0.16, envMapIntensity: 2.6 });
-    const u = this.u;
-    m.customProgramCacheKey = () => "pb2-rib-shared";
-    m.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, u);
-      sh.vertexShader = sh.vertexShader
-        .replace("#include <common>", "#include <common>\nattribute vec2 aRibMeta;\nvarying vec2 vRib; varying vec3 vRibW; varying vec2 vRibMeta;")
-        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvRib = uv; vRibMeta = aRibMeta;")
-        .replace("#include <project_vertex>", "#include <project_vertex>\nvRibW = (modelMatrix*vec4(transformed,1.0)).xyz;");
-      sh.fragmentShader = sh.fragmentShader
-        .replace("#include <common>", `#include <common>\nvarying vec2 vRib; varying vec3 vRibW; varying vec2 vRibMeta;\n${COMMON}`)
-        .replace("#include <emissivemap_fragment>", /* glsl */`#include <emissivemap_fragment>
-          {
-            float u = vRib.x, v = vRib.y;
-            float phase = vRibMeta.x, slots = vRibMeta.y;
-            // elongated slots on one face of the rib, like lit gills
-            // lit oval cells set into the inner face, irregular like living tissue
-            float side = smoothstep(0.78, 0.96, 0.5 + 0.5*sin(v*6.2831853));
-            float cu = u*slots, ci = floor(cu), cell = fract(cu);
-            float on = step(0.66, fract(sin(ci*12.9898 + phase*3.1)*43758.5453));
-            float slot = side * on * smoothstep(0.5, 0.15, length(vec2(cell - 0.5, (v - 0.25) * 4.0)));
-            float sp = uTime*(1.2 + uBass*2.5);
-            float pulse = 0.0;
-            if (uW.x > 0.001) pulse += uW.x * pow(0.5 + 0.5*sin(u*28.0 - sp + phase), 10.0);
-            if (uW.y > 0.001) pulse += uW.y * pow(0.5 + 0.5*sin(u*20.0 + sp*0.8 + phase), 12.0);
-            if (uW.z > 0.001) { float hb = fract(uTime*0.85 + phase*0.05); pulse += uW.z * (exp(-pow(hb*9.0,2.0)) + 0.65*exp(-pow((hb-0.2)*9.0,2.0))) * 0.9; }
-            if (uW.w > 0.001) pulse += uW.w * pow(0.5 + 0.5*sin(u*9.0 + phase*2.0 + uTime*0.35), 12.0) * pow(0.5 + 0.5*sin(uTime*0.5 + phase), 2.0) * 1.6;
-            // a thin glowing seam along the rib, brighter where the pulse passes
-            float seam = (1.0 - smoothstep(0.0, 0.035, abs(v - 0.25))) * (0.25 + pulse*2.5);
-            // fine filaments, always alight, on both flanks
-            float fil = (1.0 - smoothstep(0.0, 0.018, abs(v - 0.5))) + (1.0 - smoothstep(0.0, 0.018, abs(fract(v + 0.5) - 0.5)));
-            // lit cells mostly dark until a pulse passes; all of it brightest near the figure
-            float dFocus = length(vRibW - uFocus);
-            float focus = 0.1 + 0.9*exp(-dFocus / 11.0);
-            vec3 Vr = normalize(vViewPosition); float ndv = 1.0 - abs(dot(normal, Vr));
-            float rim2 = ndv * ndv; float rimR = rim2 * rim2;
-            float far = exp(-dFocus / 26.0);
-            vec3 lum = uMood * 1.2 + vec3(0.06, 0.08, 0.1);
-            // a glowing rim, so a rib reads as a line of light, never a dark mass
-            totalEmissiveRadiance += lum * rim2 * (0.22 + uEnergy*0.2 + pulse*0.4) * (0.4 + 0.6*far);
-            totalEmissiveRadiance += lum * fil * (0.55 + uEnergy*0.5 + pulse*1.6) * (0.35 + 0.65*far);
-            totalEmissiveRadiance += uMood * 0.05;
-            totalEmissiveRadiance += uMood * rimR * (0.10 + uEnergy*0.12 + pulse*0.25) * (0.25 + 0.75*far);
-            totalEmissiveRadiance += uMood * (slot * (0.25 + uEnergy*1.2 + uBeat*0.9) * (0.25 + pulse*2.2) + seam*(0.15 + uEnergy*0.6)*(0.3 + pulse)) * focus;
-          }`);
-    };
-    this.sharedRibMat = m;
-    return m;
+    this.sharedRibMat = createLiquidChromeMaterial(this.u, COMMON);
+    return this.sharedRibMat;
   }
 
   private buildChamber() {
-    // Ribs all round the hall but the aisle the figure walks in (from +z), which the
-    // camera follows: never a rib between the camera and the walk.
-    // Batch all ~42 static chamber ribs into 4 radial quadrants (NE/NW/SE/SW) sharing 1 PBR shader:
-    // cuts 42 draws -> 4 while preserving tight frustum culling on the back half of the hall!
-    const N = 16;
-    const ribQuads: THREE.BufferGeometry[][] = [[], [], [], []];
-    for (let k = 0; k < N; k++) {
-      const a = (k / N) * Math.PI * 2 + 0.11, tw = 0.35;
-      const aisle = Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2)));
-      if (aisle < 0.42) continue;
-      const qIdx = (Math.cos(a) >= 0 ? 1 : 0) + (Math.sin(a) >= 0 ? 2 : 0);
-      const at = (r: number, y: number, s: number) => new THREE.Vector3(Math.cos(a + s * tw) * r, y, Math.sin(a + s * tw) * r);
-      const curve = new THREE.CatmullRomCurve3([at(23, -2, 0), at(22.5, 7, 0.12), at(20, 17, 0.32), at(15, 26, 0.55), at(9, 32, 0.8), at(5.4, 36, 1)], false, "centripetal");
-      ribQuads[qIdx].push(this.tagRibMeta(this.tube(curve, 180, 16, 0.5, 0.16), k * 1.3, 22));
-      // two branches peeling off each rib, like roots
-      for (const s of [-1, 1]) {
-        const b = new THREE.CatmullRomCurve3([at(22, 3, 0.1), at(20 + s * 1.5, 10, 0.1 + s * 0.35), at(17, 15, s * 0.55), at(13.5, 17, s * 0.75)], false, "centripetal");
-        ribQuads[qIdx].push(this.tagRibMeta(this.tube(b, 90, 10, 0.2, 0.06), k * 1.3 + s, 12));
-      }
-    }
-    const ribMat = this.ribMaterial();
-    for (const geos of ribQuads) {
-      if (!geos.length) continue;
-      const mergedRibs = mergeGeometries(geos, false);
-      geos.forEach(g => g.dispose());
-      if (mergedRibs) {
-        mergedRibs.computeBoundingSphere();
-        const ribsMesh = new THREE.Mesh(mergedRibs, ribMat);
-        ribsMesh.matrixAutoUpdate = false; ribsMesh.updateMatrix();
-        this.chamber.add(ribsMesh);
-      }
-    }
-    // a far wall of arches, each with a lit oval pod, ringing the hall
-    const podMat = new THREE.ShaderMaterial({
-      uniforms: { ...this.u }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0); }`,
-      // tall slits of light set in the wall: a hot core line, a soft gradient glow, a slow
-      // flicker of light travelling up each, brighter toward the floor
-      fragmentShader: /* glsl */`${COMMON} varying vec2 vUv; void main(){
-        float x = abs(vUv.x - 0.5) * 2.0, y = vUv.y;
-        float ends = smoothstep(0.0, 0.08, y) * smoothstep(1.0, 0.85, y);
-        float core = exp(-x*x*90.0), glow = exp(-x*x*6.0) * 0.18;
-        float run = pow(0.5 + 0.5*sin(y*9.0 - uTime*(0.8 + uBass*1.5) + gl_FragCoord.x*0.002), 6.0);
-        float k = (core * (0.5 + run*1.2) + glow) * ends * (1.2 - y*0.6);
-        gl_FragColor = vec4((uMood*1.2 + vec3(0.05))*k*(0.18+uEnergy*0.45), 1.0); }`,
-    });
-    const M = 64, pods = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, 7.5), podMat, M * 2);
-    const tmp = new THREE.Object3D();
-    for (let i = 0; i < M * 2; i++) {
-      const row = i < M ? 0 : 1, a = ((i % M) / M) * Math.PI * 2, r = 44 + row * 2;
-      tmp.position.set(Math.cos(a + row * 0.049) * r, 3.9 + row * 10, Math.sin(a + row * 0.049) * r); tmp.lookAt(0, tmp.position.y, 0); tmp.scale.setScalar(1 - row * 0.25); tmp.updateMatrix();
-      pods.setMatrixAt(i, tmp.matrix);
-    }
-    pods.matrixAutoUpdate = false; pods.updateMatrix();
-    const wall = new THREE.Mesh(new THREE.CylinderGeometry(46, 46, 60, 96, 1, true), new THREE.MeshStandardMaterial({ color: 0x05070c, metalness: 0.9, roughness: 0.35, side: THREE.BackSide }));
-    wall.position.y = 26; wall.matrixAutoUpdate = false; wall.updateMatrix();
-    const band = new THREE.Mesh(new THREE.TorusGeometry(45.6, 0.08, 8, 360), new THREE.ShaderMaterial({
-      uniforms: { ...this.u }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: `${COMMON} varying vec2 vUv; void main(){ float a=vUv.x*6.2831853; float run=pow(0.5+0.5*sin(a*3.0 - uTime*0.4),4.0);
-        gl_FragColor = vec4((uMood*1.4+vec3(0.08))*(0.35+run*0.9)*(0.6+uEnergy*0.6), 1.0); }`,
-    }));
-    band.rotation.x = Math.PI / 2; band.position.y = 0.15; band.matrixAutoUpdate = false; band.updateMatrix();
-    this.chamber.add(pods, wall, band);
-    this.chamber.matrixAutoUpdate = false; this.chamber.updateMatrix();
+    buildWalkCathedral(this.chamber, this.u, COMMON, NOISE, this.ribMaterial(), PORTAL_R);
+    this.chamber.matrixAutoUpdate = false;
+    this.chamber.updateMatrix();
     this.scene.add(this.chamber);
   }
 
-  /** The light falling through the ceiling's opening onto the portal. */
+  /** Blazing ceiling oculus (y=9.8m, cleanly framed top-center like docs/screenshot1.png!)
+   *  pouring gossamer vertical god-ray striations without milky fog washout. */
   private buildShaft() {
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(3.2, PORTAL_R, 52, 64, 1, true), new THREE.ShaderMaterial({
-      uniforms: { ...this.u, uShaft: this.shaftVis }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-      vertexShader: `varying vec3 vN; varying vec3 vW; varying float vY; void main(){ vN = normalize(normalMatrix*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; vY=position.y; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: /* glsl */`${COMMON}${NOISE} uniform float uShaft; varying vec3 vN; varying vec3 vW; varying float vY;
-        void main(){ vec3 V = normalize(cameraPosition - vW); float face = pow(abs(dot(normalize(vN), V)), 2.0);
-          float a = atan(vW.z, vW.x);
-          float streak = 0.35 + pow(n3(vec3(a*9.0, vW.y*0.05 + uTime*0.35, 0.0)), 3.0) * 1.6;
-          float fade = smoothstep(-26.0, -18.0, vY) * smoothstep(26.0, 14.0, vY);
-          float k = face * streak * fade * (0.28 + uEnergy*0.45 + uBeat*0.25) * uShaft;
-          gl_FragColor = vec4((uMood*0.8 + vec3(0.25)) * k, 1.0); }`,
-    }));
-    shaft.position.y = 26; shaft.matrixAutoUpdate = false; shaft.updateMatrix();
-    const top = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.12, 12, 160), new THREE.ShaderMaterial({
-      uniforms: { ...this.u }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-      vertexShader: `void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: `${COMMON} void main(){ gl_FragColor = vec4(uMood*(2.2+uEnergy*2.0)+vec3(0.3), 1.0); }`,
-    }));
-    top.rotation.x = Math.PI / 2; top.position.y = 50; top.matrixAutoUpdate = false; top.updateMatrix();
-    this.scene.add(shaft, top);
+    const OCULUS_Y = 9.8;
+    const OCULUS_R = 2.75;
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(OCULUS_R - 0.15, OCULUS_R + 0.55, OCULUS_Y, 64, 1, true),
+      new THREE.ShaderMaterial({
+        uniforms: { ...this.u, uShaft: this.shaftVis },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec3 vN; varying vec3 vW; varying vec2 vUv; void main(){ vUv=uv; vN = normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+        fragmentShader: /* glsl */`${COMMON}${NOISE} uniform float uShaft; varying vec3 vN; varying vec3 vW; varying vec2 vUv;
+          void main(){
+            vec3 V = normalize(cameraPosition - vW);
+            float face = pow(max(0.0001, abs(dot(normalize(vN), V))), 1.75);
+            float a = atan(vW.z, vW.x);
+            // Crisp vertical god-ray striations ONLY (zero flat opaque haze!)
+            float rays = pow(max(0.0001, n3(vec3(a * 12.0, vUv.y * 1.1 + uTime * 0.22, 0.0))), 3.4) * 1.9;
+            float crisp = pow(max(0.0001, 0.5 + 0.5 * sin(a * 28.0 + sin(a * 6.0) * 1.3)), 12.0) * 0.95;
+            float topBoost = 0.55 + 1.45 * smoothstep(0.52, 1.0, vUv.y);
+            // Fade softly above the floor so the dark circular portal hole stays pitch-black!
+            float fade = smoothstep(0.06, 0.36, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
+            float k = face * (rays + crisp) * topBoost * fade * (0.11 + uEnergy * 0.10 + uBeat * 0.05) * uShaft;
+            vec3 col = mix(vec3(0.04, 0.46, 0.94), vec3(0.62, 0.86, 1.0), 0.20 + 0.28 * smoothstep(0.65, 1.0, vUv.y));
+            gl_FragColor = vec4(col * k, 1.0);
+          }`,
+      }),
+    );
+    shaft.position.y = OCULUS_Y * 0.5;
+    shaft.matrixAutoUpdate = false;
+    shaft.updateMatrix();
+
+    // Inner vertical core beam directly under the oculus center (velvety low-glare!)
+    const innerShaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.15, 1.55, OCULUS_Y, 40, 1, true),
+      new THREE.ShaderMaterial({
+        uniforms: { ...this.u, uShaft: this.shaftVis },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec3 vN, vW; varying vec2 vUv; void main(){ vUv=uv; vN=normalize(mat3(modelMatrix)*normal); vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+        fragmentShader: /* glsl */`${COMMON}${NOISE} uniform float uShaft; varying vec3 vN, vW; varying vec2 vUv;
+          void main(){
+            vec3 V = normalize(cameraPosition - vW);
+            float face = pow(max(0.0001, abs(dot(normalize(vN), V))), 2.4);
+            float a = atan(vW.z, vW.x);
+            float streak = pow(max(0.0001, n3(vec3(a * 16.0, vUv.y * 1.6 + uTime * 0.22, 1.7))), 3.0) * 1.25;
+            float fade = smoothstep(0.14, 0.44, vUv.y) * (0.35 + 1.05 * smoothstep(0.55, 1.0, vUv.y));
+            vec3 col = mix(vec3(0.06, 0.48, 0.94), vec3(0.64, 0.86, 1.0), 0.35);
+            gl_FragColor = vec4(col * face * streak * fade * 0.085 * uShaft, 1.0);
+          }`,
+      }),
+    );
+    innerShaft.position.y = OCULUS_Y * 0.5;
+    innerShaft.matrixAutoUpdate = false;
+    innerShaft.updateMatrix();
+
+    // Calm glowing circular ceiling oculus ring + soft skylight disc at y=9.8m (zero glare!)
+    const top = new THREE.Mesh(
+      new THREE.TorusGeometry(OCULUS_R, 0.11, 14, 96),
+      new THREE.ShaderMaterial({
+        uniforms: { ...this.u, uShaft: this.shaftVis },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        vertexShader: `void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `${COMMON} uniform float uShaft; void main(){ gl_FragColor = vec4(vec3(0.22, 0.62, 0.96) * (0.55 + uEnergy * 0.25) * uShaft, 1.0); }`,
+      }),
+    );
+    top.rotation.x = Math.PI / 2;
+    top.position.y = OCULUS_Y - 0.08;
+    top.matrixAutoUpdate = false;
+    top.updateMatrix();
+
+    const oculusDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(OCULUS_R, 48),
+      new THREE.ShaderMaterial({
+        uniforms: { ...this.u, uShaft: this.shaftVis },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+        fragmentShader: `${COMMON} uniform float uShaft; varying vec2 vUv; void main(){ float r = length(vUv - 0.5) * 2.0; float core = exp(-r * r * 2.5) * 0.52 + smoothstep(0.75, 1.0, r) * 0.22; gl_FragColor = vec4(mix(vec3(0.06, 0.46, 0.94), vec3(0.56, 0.84, 1.0), exp(-r * 2.2)) * core * uShaft, 1.0); }`,
+      }),
+    );
+    oculusDisc.rotation.x = Math.PI / 2;
+    oculusDisc.position.y = OCULUS_Y + 0.08;
+    oculusDisc.matrixAutoUpdate = false;
+    oculusDisc.updateMatrix();
+
+    this.scene.add(shaft, innerShaft, top, oculusDisc);
   }
 
-  /** The endless fall: ring segments recycled below the diver (154 draw calls -> 28 via 3 shared merged segment geometries!). */
+  /** Monumental sculpted liquid-chrome dive tunnel with illuminated arched gallery bays (docs/screenshot2.png!). */
   private buildTunnel() {
-    const ringMat = this.ribMaterial();
-    const glowMat = new THREE.ShaderMaterial({
-      uniforms: { ...this.u }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: /* glsl */`${COMMON} varying vec2 vUv; void main(){ float a=vUv.x*6.2831853; float hb=fract(uTime*0.85); float k = dot(uW, vec4(0.8+0.6*sin(a*6.0 - uTime*1.2), 0.5+1.0*pow(0.5+0.5*sin(a*3.0 + uTime*2.0),6.0), 0.6+1.2*pow(max(0.0,cos(a - uTime*1.5)),12.0), 0.5+1.4*(exp(-pow(hb*9.0,2.0))+0.65*exp(-pow((hb-0.2)*9.0,2.0)))))*(1.0+uEnergy*2.0+uBeat*1.5);
-        gl_FragColor = vec4(uMood*k*k*0.55, 1.0); }`,
-    });
-    // Build only 3 unique segment templates (for i % 3 radii) with 3 frustum-cullable 120° rib sectors + 1 ring!
-    const segRingGeos: THREE.BufferGeometry[] = [];
-    const segRibSectors: THREE.BufferGeometry[][] = [];
-    const segGlowGeos: THREE.BufferGeometry[] = [];
-    for (let rIdx = 0; rIdx < 3; rIdx++) {
-      const R = 9 + rIdx * 1.5;
-      const ringGeo = new THREE.TorusGeometry(R, 0.16, 14, 200);
-      ringGeo.rotateX(Math.PI / 2);
-      this.tagRibMeta(ringGeo, 0, 40);
-      ringGeo.computeBoundingSphere();
-      segRingGeos.push(ringGeo);
-      const sectors: THREE.BufferGeometry[] = [];
-      for (let sec = 0; sec < 3; sec++) {
-        const parts: THREE.BufferGeometry[] = [];
-        for (let j = 0; j < 3; j++) {
-          const k = sec * 3 + j;
-          const a = (k / 9) * Math.PI * 2;
-          const at = (r: number, y: number, s: number) => new THREE.Vector3(Math.cos(a + s) * r, y, Math.sin(a + s) * r);
-          const c = new THREE.CatmullRomCurve3([at(R, 0, 0), at(R + 2.2, -2.2, 0.18), at(R + 1.4, -4.6, 0.38), at(R, -6, 0.5)]);
-          parts.push(this.tagRibMeta(this.tube(c, 48, 8, 0.075, 0.05), 0, 40));
-        }
-        const merged = mergeGeometries(parts, false)!;
-        parts.forEach(p => p.dispose());
-        merged.computeBoundingSphere();
-        sectors.push(merged);
-      }
-      segRibSectors.push(sectors);
-      const lineGeo = new THREE.TorusGeometry(R - 0.32, 0.03, 8, 240);
-      lineGeo.rotateX(Math.PI / 2);
-      segGlowGeos.push(lineGeo);
-    }
-    for (let i = 0; i < 14; i++) {
-      const seg = new THREE.Group();
-      const rIdx = i % 3;
-      const ring = new THREE.Mesh(segRingGeos[rIdx], ringMat);
-      ring.matrixAutoUpdate = false; ring.updateMatrix();
-      const line = new THREE.Mesh(segGlowGeos[rIdx], glowMat);
-      line.matrixAutoUpdate = false; line.updateMatrix();
-      seg.add(ring, line);
-      for (const secGeo of segRibSectors[rIdx]) {
-        const sm = new THREE.Mesh(secGeo, ringMat);
-        sm.matrixAutoUpdate = false; sm.updateMatrix();
-        seg.add(sm);
-      }
-      seg.visible = false;
-      this.tunnel.add(seg);
-      this.tunnelSegs.push(seg);
-    }
-    this.scene.add(this.tunnel);
+    this.tunnelRig = buildDiveCathedralTunnel(this.scene, this.u, COMMON, NOISE, this.ribMaterial());
   }
 
   /** Falling streaks of light (down in the hall, rushing up past the diver) and drifting dust. */
@@ -951,21 +844,30 @@ export class DeepDive {
           vec3 p = vec3(aSeed.x + sin(uTime*0.2 + aSeed.w*30.0)*0.6, y, aSeed.z + cos(uTime*0.17 + aSeed.w*20.0)*0.6);
           vec4 mv = viewMatrix*vec4(p,1.0); gl_PointSize = (0.8 + aSeed.w*2.2) * 45.0 * uPxScale / max(1.0,-mv.z); vA = smoothstep(45.0, 25.0, abs(y-uBase)) * (0.4+aSeed.w);
           gl_Position = projectionMatrix*mv; }`,
-      fragmentShader: /* glsl */`${COMMON} varying float vA; void main(){ float r=length(gl_PointCoord-0.5); float k=smoothstep(0.5,0.0,r)*vA*(0.5+uMid*1.4);
-        gl_FragColor = vec4((uMood*1.4+vec3(0.1))*k, 1.0); }`,
+      fragmentShader: /* glsl */`${COMMON} varying float vA; void main(){ float r=length(gl_PointCoord-0.5); if(r>0.5)discard; float k=exp(-r*r*18.0)*vA*(0.24+uMid*0.55);
+        gl_FragColor = vec4((vec3(0.08,0.62,1.0)+vec3(0.20))*k, 1.0); }`,
     }));
     this.dust.frustumCulled = false;
     this.scene.add(this.dust);
   }
 
-  /** Luminous ribbons spiralling round the diver; merged into 1 single draw call & 1 shader program! */
+  /** Delicate, minimal silk-like plasma ribbon curving softly around the diver during the opening tunnel. */
   private buildRibbons() {
     const geos: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 4; k++) {
-      const pts: THREE.Vector3[] = [], turns = 1.4 + k * 0.3, r0 = 0.9 + k * 0.35, h = 3.2 + k * 0.6, ph = k * 1.6;
-      for (let i = 0; i <= 120; i++) { const t = i / 120, a = ph + t * turns * Math.PI * 2, r = r0 * (0.8 + 0.4 * Math.sin(t * 3 + k)); pts.push(new THREE.Vector3(Math.cos(a) * r, t * h - 0.3, Math.sin(a) * r)); }
-      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 300, 0.006 + (k % 2) * 0.004, 6, false);
-      const ak = new Float32Array(g.attributes.position.count); ak.fill(k);
+    for (let k = 0; k < 2; k++) {
+      const pts: THREE.Vector3[] = [];
+      const turns = 1.15 + k * 0.25;
+      const r0 = 2.3 + k * 0.85;
+      const h = 4.2 + k * 1.0;
+      const ph = k * Math.PI;
+      for (let i = 0; i <= 96; i++) {
+        const t = i / 96;
+        const a = ph + t * turns * Math.PI * 2;
+        const r = r0 * (0.78 + 0.28 * Math.sin(t * Math.PI));
+        pts.push(new THREE.Vector3(Math.cos(a) * r, (t - 0.5) * h, Math.sin(a) * r));
+      }
+      const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 160, 0.011 + k * 0.004, 5, false);
+      const ak = new Float32Array(g.attributes.position.count).fill(k);
       g.setAttribute("aK", new THREE.BufferAttribute(ak, 1));
       geos.push(g);
     }
@@ -973,39 +875,48 @@ export class DeepDive {
     geos.forEach(g => g.dispose());
     if (merged) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { ...this.u }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+        uniforms: { ...this.u },
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
         vertexShader: `attribute float aK; varying vec2 vUv; varying float vK; void main(){ vUv=uv; vK=aK; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
         fragmentShader: /* glsl */`${COMMON} varying vec2 vUv; varying float vK;
-          void main(){ float u=vUv.x; float sp = uTime*(3.0+uMid*6.0);
-            float run = dot(uW, vec4(pow(0.5+0.5*sin(u*46.0 - sp - vK*2.0), 8.0), pow(0.5+0.5*sin(u*30.0 + sp*0.7 - vK), 10.0),
-              pow(0.5+0.5*sin(u*6.0 - sp*0.4 - vK), 6.0), (exp(-pow(fract(uTime*0.85)*9.0,2.0)) + 0.6*exp(-pow((fract(uTime*0.85)-0.2)*9.0,2.0)))));
-            float ends = smoothstep(0.0,0.12,u)*smoothstep(1.0,0.75,u);
-            float k = (0.15 + run*1.8) * ends * (0.45 + uEnergy*1.4 + uBeat*0.7);
-            gl_FragColor = vec4((uMood*1.5 + vec3(0.12))*k, 1.0); }`,
+          void main(){
+            float u = vUv.x;
+            float sp = uTime * (1.3 + uMid * 2.0);
+            float run = pow(max(0.0001, 0.5 + 0.5 * sin(u * 24.0 - sp - vK * 2.4)), 6.0);
+            float sparkle = pow(max(0.0001, 0.5 + 0.5 * sin(u * 86.0 + sp * 1.1 + vK * 5.0)), 22.0);
+            float ends = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.82, u);
+            float k = (0.18 + run * 0.78 + sparkle * 1.15) * ends * (0.55 + uEnergy * 0.55 + uBeat * 0.25);
+            vec3 c = mix(vec3(0.06, 0.56, 1.0), vec3(0.72, 0.92, 1.0), clamp(run * 0.35 + sparkle * 0.55, 0.0, 0.85));
+            gl_FragColor = vec4(c * k, 1.0);
+          }`,
       });
       this.ribbons.add(new THREE.Mesh(merged, mat));
     }
+    this.ribbons.visible = false;
     this.scene.add(this.ribbons);
   }
 
-  /** Low drifting mist over the floor: 4 layers merged into 1 draw call + exact early-out before fbm3 (~65% less ALU)! */
+  /** Soft volumetric floor mist pooling around arch bases & outer portal rim (keeps portal center dark!). */
   private buildMist() {
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...this.u }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: /* glsl */`${COMMON}${NOISE} varying vec3 vW; void main(){
         float r2 = dot(vW.xz, vW.xz);
-        if (r2 >= 1600.0 || r2 <= ${(PORTAL_R * PORTAL_R).toFixed(2)}) discard;
+        if (r2 >= 625.0 || r2 <= ${(PORTAL_R * PORTAL_R * 1.15).toFixed(2)}) discard;
         float r = sqrt(r2);
-        float m = fbm3(vec3(vW.xz*0.12 + vec2(uTime*0.02, uTime*0.013), vW.y*0.3 + uTime*0.03));
-        float k = smoothstep(0.45, 0.85, m) * smoothstep(40.0, 12.0, r) * smoothstep(${PORTAL_R.toFixed(1)}, ${(PORTAL_R + 3.0).toFixed(1)}, r) * 0.05;
-        gl_FragColor = vec4((uMood*0.5 + vec3(0.18,0.22,0.3))*k, 1.0); }`,
+        float m = fbm3(vec3(vW.xz * 0.18 + vec2(uTime * 0.022, uTime * 0.014), vW.y * 0.4 + uTime * 0.04));
+        float ringEnv = smoothstep(24.0, 9.0, r) * smoothstep(${(PORTAL_R + 0.5).toFixed(1)}, ${(PORTAL_R + 3.2).toFixed(1)}, r);
+        float k = smoothstep(0.38, 0.84, m) * ringEnv * (0.068 + uEnergy * 0.032);
+        gl_FragColor = vec4((vec3(0.06, 0.44, 0.92) * 0.7 + vec3(0.18, 0.36, 0.52)) * k, 1.0); }`,
     });
     const geos: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 4; i++) {
-      const g = new THREE.PlaneGeometry(90, 90);
+      const g = new THREE.PlaneGeometry(52, 52);
       g.rotateX(-Math.PI / 2);
-      g.translate(0, 0.25 + i * 0.35, 0);
+      g.translate(0, 0.22 + i * 0.38, 0);
       geos.push(g);
     }
     const merged = mergeGeometries(geos, false);
@@ -1028,43 +939,60 @@ export class DeepDive {
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vObj;\n${COMMON}${NOISE}`)
           .replace("#include <opaque_fragment>", /* glsl */`
             {
-              vec3 V = normalize(vViewPosition); float ndv = abs(dot(normal, V));
-              float fres = pow(1.0 - ndv, 2.4);
-              // currents of light flowing up through the body, veins brighter on the beat
-              vec3 p = vObj * 5.0;
-              float flow = fbm3(p*0.6 + vec3(0.0, -uTime*0.9, uTime*0.2));
-              float vein = pow(1.0 - abs(n3(p*1.4 + vec3(uTime*0.25, -uTime*0.6, 0.0))*2.0 - 1.0), 7.0);
-              // a fine second web of capillaries, and a slow scan of light sweeping up the body
-              float cap = pow(1.0 - abs(n3(p*3.6 + vec3(0.0, -uTime*0.4, uTime*0.3))*2.0 - 1.0), 14.0);
-              float scanY = fract(uTime*0.11) * 2.6 - 0.3;
-              float scan = exp(-pow((vObj.y - scanY) * 14.0, 2.0)) * (0.6 + uBeat*0.8);
-              // depth: the body's middle reads as a dense, darker glass; its edges burn
-              float core = pow(ndv, 3.0);
-              vec3 hot = mix(uFigMood, vec3(1.0), 0.3);            // highlights run toward white
-              vec3 deep = uFigMood * vec3(0.55, 0.6, 0.75);         // the glass's depth, cooler
-              vec3 col = deep * (0.35 + flow*0.9) * (0.6 + core*0.5)
-                + uFigMood * vein * (1.6 + uEnergy*2.6 + uBeat*1.8)
-                + hot * (cap * (0.35 + uHigh*0.9) + scan * 0.9)
-                + hot * fres * (2.6 + uEnergy*1.6)
-                + vec3(0.02 + fres*0.18 + vein*0.12);
-              gl_FragColor = vec4(col, clamp(0.68 + fres*0.32 + scan*0.1, 0.0, 1.0));
+              // High-definition sculptural sapphire-plasma anatomy (1:1 docs/screenshot1.png & screenshot2.png!)
+              vec3 N = normalize(normal);
+              vec3 V = normalize(vViewPosition);
+              float ndv = clamp(abs(dot(N, V)), 0.0001, 1.0);
+              float fres = pow(1.0 - ndv, 2.5);
+              float crispRim = pow(1.0 - ndv, 5.8);
+              // Sculpted 3D anatomical muscle relief (carves out deltoids, traps, spine groove, glutes, quads, abs, calves!)
+              float topKey = clamp(dot(N, normalize(vec3(0.0, 0.86, 0.42))) * 0.5 + 0.5, 0.0, 1.0);
+              float sideRimL = pow(clamp(dot(N, normalize(vec3(-0.85, 0.25, 0.45))), 0.0001, 1.0), 2.4);
+              float sideRimR = pow(clamp(dot(N, normalize(vec3( 0.85, 0.25, 0.45))), 0.0001, 1.0), 2.4);
+              float muscleRelief = pow(ndv, 1.35) * (0.22 + 0.78 * topKey) + (sideRimL + sideRimR) * 0.42;
+
+              // Domain-warped organic sweeping plasma meridians (graceful diagonal ribbons, NOT uniform cobweb!)
+              vec3 p = vObj * 3.4;
+              vec3 q = vec3(
+                fbm3(p * 0.55 + vec3(0.0, -uTime * 0.35, 0.0)),
+                fbm3(p * 0.55 + vec3(3.1, -uTime * 0.30, 1.7)),
+                fbm3(p * 0.55 + vec3(1.4, 2.2, uTime * 0.25))
+              );
+              float flow = fbm3(p * 0.65 + (q - 0.5) * 1.45 + vec3(0.0, -uTime * 0.48, 0.0));
+              // Primary sweeping bright cyan-white energy ribbons flowing diagonally across spine, chest & thighs
+              float swirlA = sin(vObj.y * 6.2 + vObj.x * 5.5 + q.x * 5.8 - uTime * 1.0);
+              float swirlB = sin(vObj.y * 9.0 - vObj.x * 6.2 + q.y * 5.0 + uTime * 0.72);
+              float ribbonVein = pow(max(0.0001, 1.0 - abs(swirlA)), 14.0) * 1.4 + pow(max(0.0001, 1.0 - abs(swirlB)), 18.0) * 0.85;
+              // Delicate subtle internal energy threads (kept soft so sculpted anatomy stays the hero!)
+              float fineVein = pow(max(0.0001, 1.0 - abs(n3(p * 1.9 + (q - 0.5) * 1.2 + vec3(0.0, -uTime * 0.4, 0.0)) * 2.0 - 1.0)), 14.0);
+
+              // Shift blue fall mood into rich velvety sapphire-cyan (eye-friendly, zero white glare; keeps red flush in riseMode!)
+              float isBlue = step(uFigMood.r, uFigMood.b);
+              vec3 figTint = mix(uFigMood, vec3(0.03, 0.46, 0.98), isBlue * 0.82);
+              vec3 deepCore = figTint * vec3(0.16, 0.34, 0.68);
+              vec3 midPlasma = mix(figTint * 1.25, vec3(0.22, 0.80, 1.0), isBlue * 0.48);
+              vec3 hotRim = mix(figTint * 1.05, vec3(0.76, 0.94, 1.0), 0.54);
+
+              vec3 col = deepCore * (0.30 + flow * 0.62) * (0.34 + muscleRelief * 0.84)
+                + midPlasma * (ribbonVein * (1.15 + uEnergy * 0.75 + uBeat * 0.45) + fineVein * (0.28 + uEnergy * 0.25))
+                + hotRim * (fres * (1.02 + uEnergy * 0.45) + crispRim * (1.52 + uBeat * 0.55));
+              gl_FragColor = vec4(col, clamp(0.95 + fres * 0.05, 0.0, 1.0));
             }
             #include <opaque_fragment>`.replace("#include <opaque_fragment>", ""));
       };
-      // An aura: a second skin a few centimetres out, only its silhouette glows, so the
-      // body sits in a soft halo of its own light. (Shares the skeleton: no extra skinning work.)
+      // Tight crisp electric aura halo hugging the sculpted silhouette (zero milky bloat!)
       const aura = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
       aura.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * 0.035;").replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * 0.016;").replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${COMMON}`)
           .replace("#include <opaque_fragment>", /* glsl */`
-            { vec3 V = normalize(vViewPosition); float ndv = abs(dot(normal, V));
-              float halo = pow(1.0 - ndv, 3.2) * smoothstep(0.0, 0.25, ndv + 0.05);
-              gl_FragColor = vec4(uFigMood * halo * (0.45 + uEnergy*0.5 + uBeat*0.4), 1.0); }`);
+            { vec3 V = normalize(vViewPosition); float ndv = clamp(abs(dot(normalize(normal), V)), 0.0001, 1.0);
+              float halo = pow(1.0 - ndv, 4.4) * smoothstep(0.0, 0.22, ndv + 0.03);
+              gl_FragColor = vec4(mix(uFigMood * 1.35, vec3(0.75, 0.96, 1.0), 0.42) * halo * (0.26 + uEnergy * 0.25 + uBeat * 0.2), 1.0); }`);
       };
       const auras: [THREE.Object3D, THREE.Object3D][] = [];
-      g.scene.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isMesh) { m.material = mat; m.frustumCulled = false; if (m.isSkinnedMesh) { const a = m.clone(); a.material = aura; a.renderOrder = 2; auras.push([m, a]); } } });
+      g.scene.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isMesh) { m.material = mat; m.frustumCulled = false; m.renderOrder = 4; if (m.isSkinnedMesh) { const a = m.clone(); a.material = aura; a.renderOrder = 5; auras.push([m, a]); } } });
       for (const [src, a] of auras) (src.parent ?? g.scene).add(a);
       g.scene.scale.setScalar(0.93);
       this.body = g.scene;
@@ -1091,18 +1019,18 @@ export class DeepDive {
       if (walk) this.walk = { name: "walk", duration: (walk.frames / walk.fps) / 0.85, loop: true, keys: [{ t: 0, pose: {} }], mocap: walk, mocapStart: 0, mocapSpeed: 0.85, inPlace: true };
       if (idle) this.idle = { name: "idle", duration: idle.frames / idle.fps, loop: true, keys: [{ t: 0, pose: {} }], mocap: idle, mocapStart: 0, inPlace: true };
     }).catch(e => console.warn("deep dive figure", e));
-    // energy sparks orbiting the figure
-    const S = 180, sp = new Float32Array(S * 4);
-    for (let i = 0; i < S; i++) sp.set([Math.random() * Math.PI * 2, 0.3 + Math.random() * 1.7, 0.25 + Math.random() * 0.6, Math.random()], i * 4);
+    // Ultra-fine sparkling stardust motes clinging tightly around the figure's silhouette (screenshot1.png!)
+    const S = 240, sp = new Float32Array(S * 4);
+    for (let i = 0; i < S; i++) sp.set([Math.random() * Math.PI * 2, 0.15 + Math.random() * 1.75, 0.18 + Math.random() * 0.44, Math.random()], i * 4);
     const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(S * 3), 3)); sg.setAttribute("aSeed", new THREE.BufferAttribute(sp, 4));
     this.sparks = new THREE.Points(sg, new THREE.ShaderMaterial({
       uniforms: { ...this.u }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
       vertexShader: /* glsl */`attribute vec4 aSeed; uniform float uTime, uPxScale; varying float vA;
-        void main(){ float a = aSeed.x + uTime*(0.6+aSeed.w); float y = aSeed.y + sin(uTime*1.3 + aSeed.w*9.0)*0.15;
+        void main(){ float a = aSeed.x + uTime*(0.45+aSeed.w*0.7); float y = aSeed.y + sin(uTime*1.1 + aSeed.w*9.0)*0.12;
           vec3 p = vec3(cos(a)*aSeed.z, y, sin(a)*aSeed.z);
-          vec4 mv = modelViewMatrix*vec4(p,1.0); gl_PointSize = (0.6+aSeed.w*1.2)*40.0*uPxScale/max(0.5,-mv.z); vA = 0.4+aSeed.w*0.6; gl_Position = projectionMatrix*mv; }`,
-      fragmentShader: `${COMMON} varying float vA; void main(){ float r=length(gl_PointCoord-0.5); float k=smoothstep(0.5,0.0,r)*vA*(0.6+uHigh*1.5+uBeat);
-        gl_FragColor = vec4((uFigMood*1.6+vec3(0.2))*k, 1.0); }`,
+          vec4 mv = modelViewMatrix*vec4(p,1.0); gl_PointSize = (0.38+aSeed.w*0.72)*24.0*uPxScale/max(0.6,-mv.z); vA = 0.45+aSeed.w*0.55; gl_Position = projectionMatrix*mv; }`,
+      fragmentShader: `${COMMON} varying float vA; void main(){ float r=length(gl_PointCoord-0.5); if(r>0.5)discard; float k=exp(-r*r*26.0)*vA*(0.55+uHigh*1.1+uBeat*0.5);
+        gl_FragColor = vec4((uFigMood*1.4+vec3(0.45,0.65,0.85))*k, 1.0); }`,
     }));
     this.sparks.frustumCulled = false;
     this.figure.add(this.sparks);
@@ -1121,26 +1049,51 @@ export class DeepDive {
   private shot(i: number, q: number, s: number) {
     const k = ((i % 6) + 6) % 6, e = smooth(q);
     switch (k) {
-      // 0. over it, looking down past the body into the depths it falls toward
-      case 0: return { r: lerp(2.3, 1.2, e), th: 0.3 + e * 0.95, y: lerp(6.2, 4.6, e), ly: lerp(-9, -12, e), f: lerp(60, 55, e), roll: 0 };
-      // 1. side profile on a long lens, a slow track round
-      case 1: return { r: 7.2, th: 1.4 + s * 0.045, y: 0.6 - 0.6 * e, ly: -0.3, f: 34, roll: 0.05 };
-      // 2. ahead of it, looking back up: it comes at the lens, the world streaming away behind
-      case 2: return { r: 3.0 + 0.6 * e, th: 2.6 + s * 0.08, y: -6.4 + 1.8 * e, ly: 1.0, f: 64, roll: -0.07 };
-      // 3. a push in from wide to a close portrait
-      case 3: return { r: 7.4 - 4.2 * e, th: 3.9 - s * 0.06, y: -1.4 + 1.0 * e, ly: -0.7, f: 58 - 14 * e, roll: 0.04 };
-      // 4. a spiral crane: half a turn round it, rising from below to above
-      case 4: return { r: 4.6, th: 4.9 + e * 2.6, y: lerp(-4.2, 4.2, e), ly: lerp(0.8, -2.4, e), f: 54, roll: 0.03 * Math.sin(e * 3.14) };
-      // 5. close behind the feet, the whole body laid out down the frame to the glow below
-      default: return { r: 1.5, th: 5.6 + s * 0.035, y: 3.4 - 0.4 * e, ly: -6, f: 68, roll: 0.06 * Math.sin(s * 0.2) };
+      // 0. Hero Concept Shot (1:1 docs/screenshot2.png!):
+      //    Mathematically framed with blazing circular portal ring cleanly at top-center (zero occlusion!),
+      //    huge wide-winged frontal diver dead-center (~48% height), concentric chrome arcade tunnel rings,
+      //    floating crystal shards, orbital plasma ribbons, and radiant vortex core at bottom-center!
+      case 0: return { r: lerp(3.75, 3.50, e), th: lerp(-0.03, 0.06, e), y: lerp(2.75, 2.55, e), ly: lerp(-0.48, -0.60, e), f: lerp(63, 60, e), roll: 0 };
+      // 1. Hero close-up portrait orbiting around the outstretched arms & luminous plasma veins
+      case 1: return { r: 4.8, th: 0.75 + s * 0.06, y: 0.5 - 0.5 * e, ly: -0.65, f: 46, roll: 0.03 };
+      // 2. Dramatic low-upward hero shot looking back up at the diver plunging straight toward the lens
+      case 2: return { r: 3.1 + 0.5 * e, th: 2.3 + s * 0.07, y: -4.2 + 1.2 * e, ly: 0.4, f: 62, roll: -0.05 };
+      // 3. Push-in from wide chrome tunnel cathedral right into a bold torso & anatomy close-up
+      case 3: return { r: 6.0 - 2.6 * e, th: 3.6 - s * 0.05, y: 0.2 + 0.8 * e, ly: -0.8, f: 58 - 10 * e, roll: 0.03 };
+      // 4. Graceful spiral crane around the diver showcasing both the upper portal ring & lower vortex
+      case 4: return { r: 4.3, th: 4.8 + e * 2.4, y: lerp(-2.6, 2.4, e), ly: lerp(0.2, -1.8, e), f: 56, roll: 0.025 * Math.sin(e * 3.14) };
+      // 5. High behind the pointed feet gazing straight down past the wide arms into the blazing vortex core
+      default: return { r: 2.2, th: 5.9 + s * 0.035, y: 3.1 - 0.35 * e, ly: -5.2, f: 68, roll: 0.04 * Math.sin(s * 0.2) };
     }
   }
+  // Pure anatomical 58° wrist dorsiflexion (0° axial wrist twist, 0° ulnar/radial break — solved
+  // directly from energy_human.glb's orthogonal wrist hinge axis so the palm opens smoothly to the sky).
+  static PALM_UP: [number, number, number] = [-40, -26.3, -32.4];
+  static PALM_UP_L: [number, number, number] = [-40, 26.3, 32.4];
+  // Expressive sculpted fingers for open-palm diving & energy offering (soft organic cascade + open thumb).
+  private static FINGERS_R: Pose = {
+    index_01_r: [2.9, -8.6, -4.4], index_02_r: [3.8, 4.8, 5.3], index_03_r: [2.9, 3.6, 3.9],
+    middle_01_r: [-0.6, -3.6, -2.6], middle_02_r: [4.7, 6.1, 6.7], middle_03_r: [3.8, 4.8, 5.3],
+    ring_01_r: [-1.8, 5.6, 2.4], ring_02_r: [7.2, 10, 10.9], ring_03_r: [5.6, 7.4, 8.1],
+    pinky_01_r: [-3.5, 13.3, 5.3], pinky_02_r: [8.6, 12.7, 13.8], pinky_03_r: [6.4, 8.7, 9.5],
+    thumb_01_r: [5, -14.7, -8.1], thumb_02_r: [1.4, -7.3, -4.2], thumb_03_r: [2, 2.4, 2.6],
+  };
+  private static FINGERS_L: Pose = {
+    index_01_l: [2.9, 8.6, 4.4], index_02_l: [3.8, -4.8, -5.3], index_03_l: [2.9, -3.6, -3.9],
+    middle_01_l: [-0.6, 3.6, 2.6], middle_02_l: [4.7, -6.1, -6.7], middle_03_l: [3.8, -4.8, -5.3],
+    ring_01_l: [-1.8, -5.6, -2.4], ring_02_l: [7.2, -10, -10.9], ring_03_l: [5.6, -7.4, -8.1],
+    pinky_01_l: [-3.5, -13.3, -5.3], pinky_02_l: [8.6, -12.7, -13.8], pinky_03_l: [6.4, -8.7, -9.5],
+    thumb_01_l: [5, 14.7, 8.1], thumb_02_l: [1.4, 7.3, 4.2], thumb_03_l: [2, -2.4, -2.6],
+  };
   private static DIVE: Pose = {
-    // a swan dive held loosely: arms opened wide from the A-pose and a little forward, elbows
-    // softly bent, wrists straight in line with the forearms; back gently arched, toes pointed
-    upperarm_l: [-12, 8, 34], upperarm_r: [-12, -8, -34], lowerarm_l: [-16, 0, 0], lowerarm_r: [-16, 0, 0],
-    clavicle_l: [0, 0, 6], clavicle_r: [0, 0, -6], spine_01: [-4, 0, 0], spine_02: [-6, 0, 0], spine_03: [-5, 0, 0], neck: [-8, 0, 0], head: [-12, 0, 0],
-    thigh_l: [3, 0, -2], thigh_r: [5, 0, 2], calf_l: [8, 0, 0], calf_r: [4, 0, 0], foot_l: [32, 0, 0], foot_r: [30, 0, 0],
+    // Iconic wide-winged head-first plunge matching docs/screenshot2.png:
+    // arms spread gracefully wide outward & slightly back (~55° V-wings), open palms with splayed fingers,
+    // legs cleanly pressed together with pointed toes aimed straight up toward the blazing portal ring!
+    upperarm_l: [-8, 12, 16], upperarm_r: [-8, -12, -16], lowerarm_l: [-6, 0, 5], lowerarm_r: [-6, 0, -5],
+    clavicle_l: [0, 0, 6], clavicle_r: [0, 0, -6], spine_01: [-2, 0, 0], spine_02: [-4, 0, 0], spine_03: [-4, 0, 0], neck: [-6, 0, 0], head: [-10, 0, 0],
+    thigh_l: [2, 0, -7.5], thigh_r: [2, 0, 7.5], calf_l: [2, 0, 0], calf_r: [2, 0, 0], foot_l: [44, 0, 0], foot_r: [44, 0, 0],
+    ...DeepDive.FINGERS_L,
+    ...DeepDive.FINGERS_R,
   };
   // At the rim: the arms open a little from the sides, chest lifted, chin up toward the light.
   private static PREP: Pose = {
@@ -1214,13 +1167,16 @@ export class DeepDive {
     u.uStrength.value = lerp(u.uStrength.value as number, this.strengthTarget, 1 - Math.exp(-dt * 1.4));
     const fogC = (u.uFog.value as THREE.Color).copy(u.uMood.value as THREE.Color).multiplyScalar(0.035).add(DeepDive.FOG_BASE);
     (this.scene.fog as THREE.FogExp2).color.copy(fogC);
-    // (the cavern is seen across 30-60 m: a thinner haze there, so its rock stays legible)
-    (this.scene.fog as THREE.FogExp2).density = this.riseMode ? 0.0055 : 0.011 + 0.007 * (u.uDeep.value as number);
-    (this.scene.background as THREE.Color).copy(fogC).multiplyScalar(0.7);
+    // Keep deep obsidian clarity in both the cathedral hall & dive tunnel (zero pale milky fog wash!)
+    (this.scene.fog as THREE.FogExp2).density = this.riseMode ? 0.0055 : 0.0055 + 0.0035 * (u.uDeep.value as number);
+    (this.scene.background as THREE.Color).copy(fogC).multiplyScalar(0.5);
     (u.uFigHOn.value as number) = this.riseMode && this.skin ? 1 : 0;
-    if (this.riseMode) { this.riseFrame(T, dt); this.renderFigH(); this.post(T % RISE_LOOP, RISE_LOOP, dt, false); return; }
+    if (this.riseMode) { if (this.floor) this.floor.visible = true; this.riseFrame(T, dt); this.renderFigH(); this.post(T % RISE_LOOP, RISE_LOOP, dt, false); return; }
     this.gold.update(-1, 0); this.beam.update(this._fv, -1, 0, 0); this.beamL.update(this._fv, -1, 0, 0); this.beamM.update(this._fv, -1, 0, 0); this.canopy.update(this._fv, -1, 0); this.rain.visible = true; this.shaftVis.value = 1;
-    this.chamber.visible = true; this.cave.update(false, 0, 0); this.figure.scale.setScalar(1);
+    this.chamber.visible = true; this.cave.update(false, 0, 0);
+    // Hero scale: commanding ~50% height in walk (1.36) and bold ~50% height in dive (1.52) matching screenshot1 & screenshot2!
+    const figScale = lerp(1.36, 1.52, smooth((t - 20.0) / 4.0));
+    this.figure.scale.setScalar(figScale);
     this.caveSun.intensity = 0; this.caveFill.intensity = 0;
     (u.uHole.value as number) = 1; for (const o of this.portalParts) o.visible = true;
     this.legFill(0); this.updateThighFix(false);
@@ -1229,38 +1185,44 @@ export class DeepDive {
     // ---- the take
     const fig = this.figure, cam = this.camera;
     // The walk keeps the capture's stride: speed = stride length x playback rate, so the feet
-    // never slide. A slow, solemn pace.
-    const WALK_RATE = 0.62, WALK_SPEED = 1.05 * WALK_RATE;
-    const zStart = 18, zEdge = PORTAL_R + 0.7;
-    const WALK0 = 2, WALK1 = WALK0 + (zStart - zEdge) / WALK_SPEED, EDGE1 = WALK1 + 5, FALL1 = EDGE1 + 6, G = 1.5;
+    // never slide. ~10.7s stately walk across the grand cathedral runway (seamless loop duration!).
+    const WALK_RATE = 0.56, WALK_SPEED = 1.05 * WALK_RATE * 1.36;
+    const zStart = 13.6, zEdge = PORTAL_R + 0.85;
+    const WALK0 = 1.5, WALK1 = WALK0 + (zStart - zEdge) / WALK_SPEED, EDGE1 = WALK1 + 4.5, FALL1 = EDGE1 + 5.5, G = 1.65;
     let figY = 0, figZ = zStart, figTilt = 0, diveMix = 0;
     const drop = (x: number) => -Math.pow(Math.max(0, x), 2) * G * 0.5;
     if (t < WALK0) figZ = zStart;
     else if (t < WALK1) figZ = lerp(zStart, zEdge, (t - WALK0) / (WALK1 - WALK0));
     else if (t < EDGE1) figZ = zEdge;
-    else if (t < FALL1) { const k = (t - EDGE1) / (FALL1 - EDGE1); figZ = lerp(zEdge, 1.2, smooth(k * 1.6)); figY = drop(t - EDGE1 - 1.2); figTilt = smooth((t - EDGE1 - 0.8) / 4.2) * Math.PI; diveMix = smooth((t - EDGE1 - 0.3) / 3.5); }
-    else { figZ = 1.2; figY = drop(FALL1 - EDGE1 - 1.2) - (t - FALL1) * 0.25; figTilt = Math.PI; diveMix = 1; }
+    else if (t < FALL1) { const k = (t - EDGE1) / (FALL1 - EDGE1); figZ = lerp(zEdge, 0.0, smooth(k * 1.5)); figY = drop(t - EDGE1 - 1.1); figTilt = smooth((t - EDGE1 - 0.7) / 4.0) * Math.PI; diveMix = smooth((t - EDGE1 - 0.25) / 3.2); }
+    else { figZ = 0.0; figY = drop(FALL1 - EDGE1 - 1.1) - (t - FALL1) * 0.25; figTilt = Math.PI; diveMix = 1; }
     const walking = t >= WALK0 && t < WALK1;
     // At the edge: it stands, breathes, opens its arms and lifts its chest toward the light,
     // then sinks into a crouch with the arms swung back, and springs out over the portal.
-    const prepMix = smooth((t - (WALK1 + 1.2)) / 2.4) * (1 - smooth((t - (EDGE1 - 0.9)) / 0.6));
-    const crouchMix = smooth((t - (EDGE1 - 1.1)) / 0.8) * (1 - smooth((t - (EDGE1 + 0.05)) / 0.45));
-    figY -= crouchMix * 0.09;
+    const prepMix = smooth((t - (WALK1 + 1.0)) / 2.2) * (1 - smooth((t - (EDGE1 - 0.85)) / 0.55));
+    const crouchMix = smooth((t - (EDGE1 - 1.05)) / 0.75) * (1 - smooth((t - (EDGE1 + 0.05)) / 0.45));
+    figY -= crouchMix * 0.11;
     // the spring: a lift off the floor as the legs extend
-    if (t >= EDGE1 && t < EDGE1 + 1.4) figY += Math.sin(Math.PI * (t - EDGE1) / 1.4) * 0.35;
+    if (t >= EDGE1 && t < EDGE1 + 1.4) figY += Math.sin(Math.PI * (t - EDGE1) / 1.4) * 0.42;
     fig.position.set(0, figY, figZ);
     fig.rotation.set(0, Math.PI, 0);
-    if (figTilt > 0) { fig.rotation.x = -figTilt; fig.position.y += Math.sin(Math.min(figTilt, Math.PI) / 2) * 1.0; }
+    if (figTilt > 0) { fig.rotation.x = -figTilt; fig.position.y += Math.sin(Math.min(figTilt, Math.PI) / 2) * 1.18; }
     if (t >= FALL1) {
-      // a weightless drift: the long axis sways slowly, the body turns about it
-      const tf = t - FALL1, e = smooth(tf / 8);
-      fig.rotation.x = -Math.PI + e * (0.2 * Math.sin(tf * 0.13) + 0.08 * Math.sin(tf * 0.31 + 1.1));
-      fig.rotation.y = Math.PI + tf * 0.1 + e * 0.5 * Math.sin(tf * 0.05);
-      fig.rotation.z = e * (0.16 * Math.sin(tf * 0.09 + 1.0) + 0.05 * Math.sin(tf * 0.27));
+      // Hold iconic frontal symmetry facing straight toward the camera during Shot 0 (screenshot2.png!),
+      // then ease into a slow majestic zero-gravity drift in later shots.
+      const tf = t - FALL1, drift = smooth((tf - 24) / 14);
+      fig.rotation.x = -Math.PI + 0.04 * Math.sin(tf * 0.25) + drift * (0.12 * Math.sin(tf * 0.13) + 0.04 * Math.sin(tf * 0.31 + 1.1));
+      fig.rotation.y = Math.PI + 0.05 * Math.sin(tf * 0.21) + drift * ((tf - 24) * 0.075 + 0.28 * Math.sin(tf * 0.05));
+      fig.rotation.z = 0.03 * Math.sin(tf * 0.18 + 1.0) + drift * (0.08 * Math.sin(tf * 0.09 + 1.0));
     }
     if (this.rig) {
       const r = this._root; r.x = 0; r.y = 0; r.z = 0; r.yaw = 0;
-      if (this.walk) { this.walk.mocapSpeed = WALK_RATE; sample(this.walk, t - WALK0, this.tmpA, r); } else for (const k in this.tmpA) delete this.tmpA[k];
+      if (this.walk && this.walk.mocap) {
+        // Exact seamless cycle duration matching WALK_RATE (frame 32 === frame 0 -> zero 2nd-step pop!)
+        this.walk.mocapSpeed = WALK_RATE;
+        this.walk.duration = ((this.walk.mocap.frames - 1) / this.walk.mocap.fps) / WALK_RATE;
+        sample(this.walk, t - WALK0, this.tmpA, r);
+      } else for (const k in this.tmpA) delete this.tmpA[k];
       if (this.idle) sample(this.idle, T, this.tmpB, r); else for (const k in this.tmpB) delete this.tmpB[k];
       // walk -> stand eased over a stride, stand -> dive over the fall's first seconds
       const standMix = t < WALK0 ? 1 : t < WALK1 - 1.0 ? 0 : smooth((t - (WALK1 - 1.0)) / 1.4);
@@ -1300,50 +1262,47 @@ export class DeepDive {
     // the spring off the edge leaves a shock on the floor
     if (this.body && t >= EDGE1 && this.lastT < EDGE1 && t - this.lastT < 1) { const s = this.u.uSteps.value as THREE.Vector4[]; s[this.stepIdx++ % 4].set(0, zEdge - 0.2, T, 1.5); }
 
-    (u.uFocus.value as THREE.Vector3).set(fig.position.x, fig.position.y + (figTilt > 1.5 ? -1 : 1), fig.position.z);
+    (u.uFocus.value as THREE.Vector3).set(fig.position.x, fig.position.y + (figTilt > 1.5 ? -1.15 : 1.15), fig.position.z);
     // ---- camera
     const figPos = fig.position;
     const pos = this._cp.set(0, 0, 0), look = this._cl.set(0, 0, 0);
-    let fov = 52, roll = 0;
+    let fov = 56, roll = 0;
     if (t < WALK1) {
-      // behind and a little to the side, a slow arc round as it walks
-      const k = (t - WALK0) / (WALK1 - WALK0);
-      pos.set(lerp(1.6, 0.4, smooth(k)) + Math.sin(k * 2.4) * 0.5, lerp(2.4, 2.0, k), figZ + lerp(9.0, 6.2, smooth(k)));
-      look.set(0, lerp(2.6, 1.8, k), figZ - 9);
-      roll = -0.03 * Math.sin(k * 2.4);
+      // Wide majestic opening establishing the ENTIRE cathedral hall (arches, arcade, curbs, oculus),
+      // then smoothly gliding closer to hero framing as the figure walks ~10.7s toward the portal!
+      const k = Math.max(0, (t - WALK0) / Math.max(0.01, WALK1 - WALK0));
+      pos.set(lerp(0.28, 0.0, smooth(k)) + Math.sin(k * 2.0) * 0.14, lerp(2.25, 1.50, smooth(k)), figZ + lerp(7.8, 4.65, smooth(k)));
+      look.set(0, lerp(2.65, 2.05, smooth(k)), figZ - 11.5);
+      fov = lerp(63, 56, smooth(k));
+      roll = -0.01 * Math.sin(k * 2.0);
     } else if (t < EDGE1) {
-      // round to the side and up: the figure at the rim, the portal opening at its feet
+      // Smoothly arcs slightly right & rises to reveal the abyss portal glowing right at the figure's feet
       const k = smooth((t - WALK1) / (EDGE1 - WALK1));
-      pos.set(lerp(0.4, 4.6, k), lerp(2.0, 3.2, k) + smooth((t - (EDGE1 - 1.6)) / 1.6) * 1.6, lerp(zEdge + 6.2, zEdge + 4.4, k));
-      look.set(0, lerp(1.8, 0.7, k), lerp(zEdge - 9, zEdge - (cam.aspect < 0.8 ? 0.3 : 1.4), k));
-      fov = lerp(52, 48, k);
-      roll = 0.04 * k;
-    } else if (t < FALL1 + 4) {
-      // The leap: the camera cranes up overhead as the body arcs out over the opening, then
-      // drops through the portal after it, finishing directly above it looking down into
-      // the depths — where the first view of the fall begins.
-      const k = smooth((t - EDGE1) / (FALL1 + 4 - EDGE1));
-      const F = this._cf.set(0, figPos.y - 0.9, figPos.z);
+      pos.set(lerp(0.0, 2.6, k), lerp(1.50, 2.45, k) + smooth((t - (EDGE1 - 1.5)) / 1.5) * 1.15, lerp(zEdge + 4.65, zEdge + 3.6, k));
+      look.set(0, lerp(2.05, 0.85, k), lerp(zEdge - 11.5, zEdge - (cam.aspect < 0.8 ? 1.2 : 2.6), k));
+      fov = lerp(56, 52, k);
+      roll = 0.022 * k;
+    } else if (t < FALL1 + 3.5) {
+      // The leap: smoothly glides over the portal rim and settles straight into Shot 0 (docs/screenshot2.png!)
+      const k = smooth((t - EDGE1) / (FALL1 + 3.5 - EDGE1));
+      const F = this._cf.set(0, figPos.y - 1.1, figPos.z);
       const bz = (a: number, c1: number, c2: number, d: number) => { const m = 1 - k; return m * m * m * a + 3 * m * m * k * c1 + 3 * m * k * k * c2 + k * k * k * d; };
       const s0 = this.shot(0, 0, 0);
-      pos.set(bz(4.6, 3.6, 1.0, Math.sin(s0.th) * s0.r), bz(4.0, 8.5, 9.0, s0.y), bz(4.4, 3.0, 1.4, Math.cos(s0.th) * s0.r)).add(F);
+      pos.set(bz(2.8, 2.6, 1.4, Math.sin(s0.th) * s0.r), bz(3.8, 6.2, 4.6, s0.y), bz(3.6, 3.4, 3.8, Math.cos(s0.th) * s0.r)).add(F);
       const under = smooth((-F.y - 0.2) / 1.8) * (1 - smooth((-pos.y - 10) / 6));
-      const rr = Math.hypot(pos.x, pos.z), maxR = lerp(99, PORTAL_R - 1.0, under);
+      const rr = Math.hypot(pos.x, pos.z), maxR = lerp(99, PORTAL_R + 0.6, under);
       if (rr > maxR) { pos.x *= maxR / rr; pos.z *= maxR / rr; }
-      look.set(0, lerp(0.5, s0.ly, smooth((k - 0.35) / 0.65)), 0).add(F);
-      fov = lerp(48, s0.f, k);
-      roll = lerp(0.04, 0, k);
+      look.set(0, lerp(0.5, s0.ly, smooth((k - 0.3) / 0.7)), 0).add(F);
+      fov = lerp(52, s0.f, k);
+      roll = lerp(0.025, 0, k);
     } else {
-      // Six ways of watching the fall, each held ~28 s with a slow move inside it, crossfaded
-      // over 7 s in cylindrical coordinates round the diver so the camera swings round the
-      // body and never cuts through it.
-      const tf = t - (FALL1 + 4), F = this._cf.set(0, figPos.y - 0.9, figPos.z);
-      const HOLD = 28, BLEND = 7, idx = Math.floor(tf / HOLD), within = tf - idx * HOLD;
+      // Six hero views of the abyssal dive, cycling smoothly every 14 s alongside changing worlds!
+      const tf = t - (FALL1 + 3.5), F = this._cf.set(0, figPos.y - 1.1, figPos.z);
+      const HOLD = 14, BLEND = 4, idx = Math.floor(tf / HOLD), within = tf - idx * HOLD;
       const A = this.shot(idx, Math.min(1, within / (HOLD - BLEND)), Math.min(within, HOLD - BLEND)), B = this.shot(idx + 1, 0, 0), b = smooth((within - (HOLD - BLEND)) / BLEND);
       let dth = B.th - A.th; dth = Math.atan2(Math.sin(dth), Math.cos(dth));
       const th = A.th + dth * b, y = lerp(A.y, B.y, b);
-      // (a crossfade between a view from above and one from below swings wide round the body)
-      const r = lerp(A.r, B.r, b) + Math.sin(Math.PI * b) * Math.min(3, Math.abs(A.y - B.y) * 0.35);
+      const r = lerp(A.r, B.r, b) + Math.sin(Math.PI * b) * Math.min(2.6, Math.abs(A.y - B.y) * 0.32);
       pos.set(Math.sin(th) * r, y, Math.cos(th) * r).add(F);
       look.set(0, lerp(A.ly, B.ly, b), 0).add(F);
       fov = lerp(A.f, B.f, b); roll = lerp(A.roll, B.roll, b);
@@ -1367,73 +1326,89 @@ export class DeepDive {
     fov -= (u.uBeat.value as number) * 0.25 * (t >= FALL1 ? 1 : 0.4);
     cam.fov += (fov - cam.fov) * kc; cam.updateProjectionMatrix();
 
-    // ---- the figure's light: a heart in the chest, light thrown on the hall
+    // Keep heart sprite ultra-subtle in walk/dive so sculpted crystal muscle anatomy & veins stay crisp!
     const mood = u.uMood.value as THREE.Color;
     if (this.heart && this.heartBone) {
-      this.heartBone.getWorldPosition(this.heart.position);
-      const pulse = 0.75 + 0.25 * Math.sin(T * 2.2) + (u.uBeat.value as number) * 0.5;
-      this.heart.scale.setScalar(0.5 + pulse * 0.25);
-      this.heart.material.color.copy(mood).multiplyScalar(1.6).addScalar(0.35).multiplyScalar(0.45 * pulse);
+      this.heart.visible = false;
     }
-    this.keyLight.color.copy(mood); this.keyLight.intensity = (90 + (u.uEnergy.value as number) * 120 + (u.uBeat.value as number) * 60) * (1 - smooth((t - EDGE1) / 6));
-    this.figLight.color.copy(mood); this.figLight.position.copy(fig.position).add(this._fv.set(0, figTilt > 1.5 ? -0.8 : 1.2, 0));
-    this.figLight.intensity = 26 + (u.uEnergy.value as number) * 40;
+    this.keyLight.color.copy(mood); this.keyLight.intensity = (62 + (u.uEnergy.value as number) * 58 + (u.uBeat.value as number) * 28) * (1 - smooth((t - EDGE1) / 6));
+    this.figLight.color.copy(mood); this.figLight.position.copy(fig.position).add(this._fv.set(0, figTilt > 1.5 ? -1.1 : 1.3, 0));
+    this.figLight.intensity = 22 + (u.uEnergy.value as number) * 26;
 
     // ---- dive environment
-    const diving = t > EDGE1 + 1;
-    // a slow, floating fall: the rings drift up past the diver rather than rush
-    const fallSpeed = diving ? 6.5 * smooth((t - EDGE1 - 1) / 6) + (u.uBass.value as number) * 4 : 0;
+    const diving = t > EDGE1 + 0.8;
+    // Graceful, slow-motion zero-gravity plunge (easy on the eyes, never dizzying!)
+    const fallSpeed = diving ? 2.0 * smooth((t - EDGE1 - 0.8) / 5.5) + (u.uBass.value as number) * 0.65 : 0;
     this.tunnelScroll += fallSpeed * dt;
     const camY = cam.position.y;
-    this.tunnelSegs.forEach((s, i) => {
-      s.visible = t > EDGE1 + 0.5;
-      const spacing = 6.5, L = this.tunnelSegs.length * spacing;
-      s.position.y = camY - 50 + ((i * spacing + this.tunnelScroll) % L);
-      s.rotation.y = T * 0.05 + i * 0.2;
-    });
-    if (this.abyss) this.abyss.visible = camY > -10;
-    if (this.mistMesh) this.mistMesh.visible = camY > -8;
-    // rain/dust: down through the hall; once falling, rushing up past the camera
-    const rainSpeed = t < EDGE1 ? 6 : -(fallSpeed * 0.8 + 3);
+    // Hide the upper walk hall, its cylindrical gallery wall, floor mist, light shaft & 70m portal shaft
+    // cleanly once diving so zooming all the way out NEVER reveals floating cylinders overhead!
+    const inDive = t > FALL1 - 0.5;
+    if (this.abyss) this.abyss.visible = t < EDGE1 + 2.8;
+    if (this.mistMesh) this.mistMesh.visible = !inDive && camY > -8;
+    this.chamber.visible = !inDive;
+    this.shaftVis.value = inDive ? 0 : 1;
+    if (this.floor) this.floor.visible = !inDive;
+    for (const o of this.portalParts) o.visible = !inDive;
+    // rain/dust: down through the hall; once falling, drifting slowly up past the diver
+    const rainSpeed = t < EDGE1 ? 3.8 : -(fallSpeed * 0.65 + 0.85);
     this.scroll += rainSpeed * dt;
     const ru = (this.rain.material as THREE.ShaderMaterial).uniforms;
     ru.uScroll.value = this.scroll; ru.uBase.value = Math.max(camY, 0) + (camY < 0 ? camY : 0) + 20 * (camY >= 0 ? 1 : 0);
-    // The fall's surroundings change: five worlds take turns (~70 s each, 10 s crossfades),
-    // the ribbed ring tunnel first; the hall's dressing fades as the camera goes under.
+
     const fallT = Math.max(0, t - FALL1);
-    // how deep: grows over the first four minutes of the fall (darker, the light above dwindling)
-    (u.uDeep.value as number) = smooth(fallT / 240);
-    // Nine worlds, ~60 s each: the ring tunnel always opens the fall, the rest come in an
-    // order shuffled afresh on every pass of the take, never the same one twice running.
-    const ERA = 60, EB = 14, ei = Math.floor(fallT / ERA), eb = smooth(((fallT % ERA) - (ERA - EB)) / EB);
+    (u.uDeep.value as number) = smooth(fallT / 90);
+    // Clean, profound abyssal descent (ZERO cluttered geometric props!):
+    //  0..10 s: Sleek Liquid-Chrome Cathedral Portal Tunnel (World 0)
+    // 10..34 s: Vast Distant Deep-Sea Aurora Curtains (World 7) — wide open center, deep silence!
+    // 34..62 s: Open Infinite Abyssal Nebula & Starlight (World 3) — pure meditative depth!
+    // Loops serenely between distant Aurora (7) & Deep Nebula (3) as the diver sinks ever deeper.
+    const INTRO_ERA = 10, INTRO_BL = 3.5, ABYSS_ERA = 26, ABYSS_BL = 6.0;
     const order = this.worldOrder(Math.floor(T / LOOP));
-    const ew = this._ew; ew.fill(0); ew[order[ei % order.length]] = 1 - eb; ew[order[(ei + 1) % order.length]] += eb;
-    if (!diving) { ew.fill(0); ew[0] = 1; }
-    // the ribbed rings open out and away when their world ends
-    this.tunnelSegs.forEach(sg => sg.scale.setScalar(1 + (1 - ew[0]) * 1.6));
-    this.tunnel.visible = ew[0] > 0.01;
-    this.worlds.update(T, camY, this.tunnelScroll, smooth((camY + 4) / 6), ew);
-    // the depths open round the camera once it is under the floor
+    const ew = this._ew; ew.fill(0);
+    if (!diving) {
+      ew[0] = 1;
+    } else if (fallT < INTRO_ERA) {
+      const b = smooth((fallT - (INTRO_ERA - INTRO_BL)) / INTRO_BL);
+      ew[order[0]] = 1 - b;
+      ew[order[1]] = b;
+    } else {
+      const postT = fallT - INTRO_ERA;
+      const abyssCycle = [7, 3]; // Aurora Veil <-> Open Deep Abyssal Nebula (pure atmosphere, zero clutter!)
+      const ei = Math.floor(postT / ABYSS_ERA);
+      const eb = smooth(((postT % ABYSS_ERA) - (ABYSS_ERA - ABYSS_BL)) / ABYSS_BL);
+      ew[abyssCycle[ei % abyssCycle.length]] = 1 - eb;
+      ew[abyssCycle[(ei + 1) % abyssCycle.length]] += eb;
+    }
+
+    const tunnelVis = diving ? ew[0] * smooth((t - (EDGE1 + 0.6)) / 2.2) : 0;
+    this.tunnelRig.update(T, camY, fig.position.y - 1.0, this.tunnelScroll, tunnelVis, fallSpeed);
+    this.tunnelRig.segments.forEach(sg => sg.scale.setScalar(1 + (1 - ew[0]) * 1.6));
+
+    // Delicate orbital ribbons fade out cleanly with the opening 10s cathedral tunnel so the deep abyss stays pure & minimal!
+    this.ribbons.visible = diving && tunnelVis > 0.02;
+    if (this.ribbons.visible) {
+      this.ribbons.position.set(fig.position.x, fig.position.y - 1.05, fig.position.z);
+      this.ribbons.rotation.y = T * 0.14;
+      this.ribbons.scale.setScalar(1 + (1 - tunnelVis) * 0.6);
+    }
+
+    // Only hide hall worlds once camera drops below floor; keep Worlds.hall off in walk (replaced by buildWalkCathedral!)
+    this.worlds.update(T, camY, this.tunnelScroll, 0, ew);
     this.sky.update(cam.position, 1 - smooth((camY + 3) / 5), fallSpeed, this.tunnelScroll);
     this.snow.update(cam.position, fallSpeed, 1 - smooth((camY + 2) / 4), dt);
     this.lightFall.update(cam.position, fallSpeed, 1 - smooth((camY + 2) / 4), dt);
-    // embers: drifting up off the shoulders as it walks, a comet's tail once it falls
-    this.embers.update(dt, this.emitters, diving ? 80 + (u.uEnergy.value as number) * 60 : walking || t < EDGE1 ? 28 : 0,
-      diving ? fallSpeed * 0.9 + 1.2 : 0.45, diving ? 0.9 : 0.25);
+    this.embers.update(dt, this.emitters, diving ? 60 + (u.uEnergy.value as number) * 40 : walking || t < EDGE1 ? 30 : 0,
+      diving ? fallSpeed * 0.75 + 0.55 : 0.35, diving ? 0.65 : 0.20);
 
     this.post(t, LOOP, dt, true);
   };
 
   private _order: { pass: number; list: number[] } = { pass: -1, list: [] };
-  /** The fall's worlds for this pass: 0 (the tunnel) first, then the others shuffled with a
-   *  seed per pass (so a pass keeps its order and each pass differs). */
+  /** Clean abyssal descent sequence: 0 (10s Chrome Cathedral Tunnel) -> 7 (Distant Aurora Veil) -> 3 (Deep Nebula). */
   private worldOrder(pass: number) {
     if (this._order.pass === pass) return this._order.list;
-    let seed = (Math.imul(pass + 1, 2654435761) + 12345) >>> 0;
-    const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
-    const rest = Array.from({ length: Worlds.COUNT - 1 }, (_, i) => i + 1);
-    for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-    this._order = { pass, list: [0, ...rest] };
+    this._order = { pass, list: [0, 7, 3] };
     return this._order.list;
   }
 
@@ -1476,8 +1451,18 @@ export class DeepDive {
     { const ph = T / 16, i = Math.floor(ph) % 4, b = smooth((ph % 1 - 0.7) / 0.3), w = this._w; w[0] = w[1] = w[2] = w[3] = 0; w[i] = 1 - b; w[(i + 1) % 4] += b; (u.uW.value as THREE.Vector4).set(w[0], w[1], w[2], w[3]); }
     // Enable floor footstep loop only while at least one step shock is still alive (skips 100% of rally & dive!)
     { const steps = u.uSteps.value as THREE.Vector4[]; let on = 0; for (let i = 0; i < 4; i++) { const age = T - steps[i].z; if (age >= 0 && age <= 2.2) { on = 1; break; } } u.uStepsOn.value = on; }
-    this.bloom.strength = 0.74 + (u.uBeat.value as number) * 0.2 + (u.uEnergy.value as number) * 0.22 + flare * 1.2;
-    this.renderer.toneMappingExposure = (0.88 + (u.uEnergy.value as number) * 0.08 + (u.uBeat.value as number) * 0.03) * (1 - 0.2 * (u.uDeep.value as number));
+    if (this.riseMode) {
+      this.bloom.threshold = 0.60;
+      this.bloom.radius = 0.62;
+      this.bloom.strength = 0.74 + (u.uBeat.value as number) * 0.2 + (u.uEnergy.value as number) * 0.22 + flare * 1.2;
+      this.renderer.toneMappingExposure = 0.88 + (u.uEnergy.value as number) * 0.08 + (u.uBeat.value as number) * 0.03;
+    } else {
+      // Eye-friendly velvety dark-sapphire/chrome bloom: zero glare in both walk cathedral & dive worlds!
+      this.bloom.threshold = 0.92;
+      this.bloom.radius = 0.34;
+      this.bloom.strength = 0.22 + (u.uBeat.value as number) * 0.07 + (u.uEnergy.value as number) * 0.07 + flare * 0.95;
+      this.renderer.toneMappingExposure = (0.75 + (u.uEnergy.value as number) * 0.04 + (u.uBeat.value as number) * 0.02) * (1 - 0.10 * (u.uDeep.value as number));
+    }
     (this.finish.uniforms as Record<string, { value: unknown }>).toneMappingExposure.value = this.renderer.toneMappingExposure;
     // The scene's matrices once a frame: the reflection and the frame itself (and the rally
     // take's shadow map, which has just refreshed them) would each walk the whole scene again.
@@ -1536,25 +1521,6 @@ export class DeepDive {
   // Lotus, sitting in the air over the portal: thighs out and forward, shins crossed in
   // front, hands resting on the thighs, the head a little bowed. (Solved for this rig's rest
   // directions; joint conventions in pose.ts.)
-  // Pure anatomical 58° wrist dorsiflexion (0° axial wrist twist, 0° ulnar/radial break — solved
-  // directly from energy_human.glb's orthogonal wrist hinge axis so the palm opens smoothly to the sky).
-  static PALM_UP: [number, number, number] = [-40, -26.3, -32.4];
-  static PALM_UP_L: [number, number, number] = [-40, 26.3, 32.4];
-  // Expressive sculpted fingers for the open-palm energy offering (soft organic cascade from index -> pinky + open thumb).
-  private static FINGERS_R: Pose = {
-    index_01_r: [2.9, -8.6, -4.4], index_02_r: [3.8, 4.8, 5.3], index_03_r: [2.9, 3.6, 3.9],
-    middle_01_r: [-0.6, -3.6, -2.6], middle_02_r: [4.7, 6.1, 6.7], middle_03_r: [3.8, 4.8, 5.3],
-    ring_01_r: [-1.8, 5.6, 2.4], ring_02_r: [7.2, 10, 10.9], ring_03_r: [5.6, 7.4, 8.1],
-    pinky_01_r: [-3.5, 13.3, 5.3], pinky_02_r: [8.6, 12.7, 13.8], pinky_03_r: [6.4, 8.7, 9.5],
-    thumb_01_r: [5, -14.7, -8.1], thumb_02_r: [1.4, -7.3, -4.2], thumb_03_r: [2, 2.4, 2.6],
-  };
-  private static FINGERS_L: Pose = {
-    index_01_l: [2.9, 8.6, 4.4], index_02_l: [3.8, -4.8, -5.3], index_03_l: [2.9, -3.6, -3.9],
-    middle_01_l: [-0.6, 3.6, 2.6], middle_02_l: [4.7, -6.1, -6.7], middle_03_l: [3.8, -4.8, -5.3],
-    ring_01_l: [-1.8, -5.6, -2.4], ring_02_l: [7.2, -10, -10.9], ring_03_l: [5.6, -7.4, -8.1],
-    pinky_01_l: [-3.5, -13.3, -5.3], pinky_02_l: [8.6, -12.7, -13.8], pinky_03_l: [6.4, -8.7, -9.5],
-    thumb_01_l: [5, 14.7, 8.1], thumb_02_l: [1.4, 7.3, 4.2], thumb_03_l: [2, -2.4, -2.6],
-  };
   private static LOTUS: Pose = {
     // full lotus: thighs out and forward along the floor, shins crossed in front, each foot
     // stretched along its shin onto the other thigh, sole to the sky (solved for this rig's
@@ -1774,6 +1740,7 @@ export class DeepDive {
     // ---- light
     const mood = u.uMood.value as THREE.Color;
     if (this.heart && this.heartBone) {
+      this.heart.visible = true;
       this.heartBone.getWorldPosition(this.heart.position);
       const pulse = 0.8 + 0.2 * Math.sin(T * 1.1) + (u.uBeat.value as number) * 0.15;
       this.heart.scale.setScalar(0.55 + pulse * 0.3);
@@ -1785,8 +1752,8 @@ export class DeepDive {
     this.figLight.intensity = 26 + (u.uEnergy.value as number) * 40 + beamVis * 60;
 
     // ---- the hall only: no tunnel, no depths
-    for (const s of this.tunnelSegs) s.visible = false;
-    this.tunnel.visible = false;
+    this.tunnelRig.update(T, cam.position.y, 0, 0, 0, 0);
+    this.ribbons.visible = false;
     // no pool: the floor is whole, the figure sits in the middle of it
     if (this.abyss) this.abyss.visible = false;
     if (this.mistMesh) this.mistMesh.visible = true;

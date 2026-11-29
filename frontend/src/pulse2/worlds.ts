@@ -391,11 +391,12 @@ export class Worlds {
             gl_FragColor = vec4(tint*k, 1.0); }`,
       });
       for (let i = 0; i < 6; i++) {
-        const R = 12 + i * 2.6, arc = 1.8 + Math.random() * 1.8, h = 34 + Math.random() * 20;
+        // Push aurora curtains wide to the outer abyss perimeter (R = 19..34m) so the center stays vast and serene!
+        const R = 19 + i * 3.0, arc = 1.6 + Math.random() * 1.6, h = 42 + Math.random() * 22;
         const g = new THREE.CylinderGeometry(R, R, h, 96, 1, true, Math.random() * Math.PI * 2, arc);
         g.setAttribute("aK", new THREE.Float32BufferAttribute(new Array(g.attributes.position.count).fill(Math.random()), 1));
         const m = new THREE.Mesh(g, auroraMat); m.frustumCulled = false;
-        m.userData = { base: Math.random() * 120, speed: 0.25 + Math.random() * 0.25, spin: (Math.random() - 0.5) * 0.03, h };
+        m.userData = { base: Math.random() * 120, speed: 0.18 + Math.random() * 0.18, spin: (Math.random() - 0.5) * 0.02, h };
         this.aurora.add(m);
       }
       this.aurora.userData = { mat: auroraMat };

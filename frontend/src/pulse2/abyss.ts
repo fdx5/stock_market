@@ -94,25 +94,14 @@ export class AbyssSky {
           float arms = pow(0.5 + 0.5 * spiral, 5.0) * exp(-th * mix(3.2, 2.0, deep)) * smoothstep(0.0, 0.06, th) * (0.6 + 0.4 * n2);
           col += mix(uMood, acc + vec3(0.05, 0.03, 0.0), 0.4) * arms * 0.16 * (0.45 + 0.55 * deep) * (0.8 + uBass * 0.6);
           col += (stars(d, 90.0, uScroll*0.05, 0.0) + stars(d, 46.0, uScroll*0.025, 17.0) * 0.8) * (uMood * 0.8 + vec3(0.35)) * mix(1.0, 0.65, deep);
-          // At the vanishing point a tilted accretion disc crosses a dark core.
-          // Its far half disappears behind the silhouette; the near lip catches the light.
-          if (down > 0.72) {
+          // Calm atmospheric sapphire vanishing core below (eye-friendly depth without blinding glare)
+          if (down > 0.65) {
             vec2 plane = d.xz / down;
-            vec2 axis = vec2(0.91, 0.4146);
-            vec2 p = vec2(dot(plane, axis), dot(plane, vec2(-axis.y, axis.x)));
-            p /= mix(0.10, 0.18, deep);
-            float radius = length(p);
-            float core = 1.0 - smoothstep(0.91, 1.0, radius);
-            float orbit = length(vec2(p.x, p.y * 3.2));
-            float disc = exp(-abs(orbit - 1.85) * 2.8);
-            float lanes = 0.65 + 0.35 * sin(orbit * 19.0 + n2 * 6.0 - uTime * 0.18);
-            float foreground = smoothstep(-0.06, 0.06, p.y);
-            vec3 ice = mix(uMood, vec3(0.56, 0.85, 1.0), 0.42);
-            col += ice * exp(-radius * 1.8) * 0.55;
-            col *= 1.0 - core * 0.95;
-            col += ice * disc * lanes * (1.0 - core * (1.0 - foreground)) * 0.7;
-            float crescent = exp(-abs(radius - 1.0) * 17.0) * (0.58 - 0.35 * p.y / max(radius, 0.001));
-            col += (ice + vec3(0.18)) * crescent;
+            float radius = length(plane) / 0.24;
+            float coreBloom = exp(-radius * radius * 3.8) * 0.72 + exp(-radius * 1.4) * 0.34;
+            float ringWave = exp(-abs(radius - 1.35) * 4.5) * 0.26;
+            vec3 ice = mix(uMood * 1.1, vec3(0.46, 0.78, 1.0), 0.42);
+            col += ice * (coreBloom + ringWave) * (0.75 + uEnergy * 0.3);
           }
           // the light from above, dwindling as the fall goes on: a wide pale glow that
           // shrinks to a point, the opening a fading ring
@@ -177,7 +166,7 @@ export class MarineSnow {
 
   /** `speed`: the fall's speed (m/s); `vis` 0..1. */
   update(cam: THREE.Vector3, speed: number, vis: number, dt: number) {
-    this.off.value += (0.35 + speed * 0.9) * dt; this.vis.value = vis; this.at.value.copy(cam);
+    this.off.value += (0.14 + speed * 0.42) * dt; this.vis.value = vis; this.at.value.copy(cam);
     this.points.visible = vis > 0.01;
   }
 }
@@ -291,12 +280,12 @@ export class LightFall {
           float core = exp(-x * x * 9.0), halo = exp(-x * x * 1.2) * 0.22;
           float tail = smoothstep(1.0, 0.0, y) * smoothstep(0.0, 0.03, y) * (0.25 + 0.75 * pow(1.0 - y, 3.0));
           float head = exp(-pow(y * 16.0, 2.0)) * exp(-x * x * 2.0) * 2.4;
-          // gold, silver or the market's own colour; the head white-hot
-          vec3 gold = vec3(1.0, 0.78, 0.42), silver = vec3(0.78, 0.86, 1.0);
-          vec3 tint = vS.y < 0.3 ? gold : vS.y < 0.5 ? silver : uMood * 1.25 + vec3(0.08);
+          // Cohesive electric ice-blue & crystalline silver streaks matching the sapphire dive cathedral
+          vec3 ice = vec3(0.52, 0.84, 1.0), silver = vec3(0.84, 0.94, 1.0);
+          vec3 tint = vS.y < 0.35 ? silver : vS.y < 0.68 ? ice : uMood * 1.35 + vec3(0.10);
           vec3 c = mix(tint, vec3(1.0, 0.97, 0.92), clamp(head * 0.4 + core * (1.0 - y) * 0.35, 0.0, 1.0));
-          float k = ((core + halo) * tail + head) * vA * uVisF * (0.55 + uHigh * 0.35 + uBeat * 0.2) * (0.88 + 0.12 * sin(uTime * (0.8 + vS.w * 1.2) + vS.x * 40.0));
-          gl_FragColor = vec4(c * k * 0.75, 1.0); }`,
+          float k = ((core + halo) * tail + head) * vA * uVisF * (0.34 + uHigh * 0.22 + uBeat * 0.12) * (0.88 + 0.12 * sin(uTime * (0.8 + vS.w * 1.2) + vS.x * 40.0));
+          gl_FragColor = vec4(c * k * 0.62, 1.0); }`,
     }));
     this.streaks.frustumCulled = false; this.streaks.visible = false;
     scene.add(this.streaks);
@@ -338,11 +327,12 @@ export class LightFall {
     scene.add(this.rings);
   }
 
-  /** `speed`: the fall's speed (m/s): the light falls faster still; `vis` 0..1. */
+  /** `speed`: the fall's speed (m/s): gentle drifting streaks ONLY (hide busy instrument-tick rings for pure deep abyss!). */
   update(cam: THREE.Vector3, speed: number, vis: number, dt: number) {
-    this.off.value += (9 + speed * 0.6) * dt;
-    this.ringOff.value += (4.5 + speed * 0.3) * dt;
+    this.off.value += (2.1 + speed * 0.38) * dt;
+    this.ringOff.value += (1.0 + speed * 0.20) * dt;
     this.vis.value = vis; this.at.value.copy(cam);
-    this.streaks.visible = this.rings.visible = vis > 0.01;
+    this.streaks.visible = vis > 0.01;
+    this.rings.visible = false;
   }
 }
