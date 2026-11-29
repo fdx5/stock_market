@@ -142,10 +142,12 @@
     "/today",
     "/type2",
     "/walk",
+    "/wave-zone",
+    "/wave-zone/",
     "/world-markets",
     "/yield-curve-lab"
   ],
-  "source_files": 1099,
+  "source_files": 1108,
   "workers": [
     "frontend/src/components/budgetForestWorker.ts",
     "frontend/src/components/coastGeometryWorker.ts",
@@ -515,6 +517,12 @@
       "hosts": [
         "chs2147.github.io",
         "voltaris-nyyo.onrender.com"
+      ]
+    },
+    {
+      "file": "frontend/src/neo/waveZone/WaveMusic.tsx",
+      "hosts": [
+        "www.youtube.com"
       ]
     },
     {

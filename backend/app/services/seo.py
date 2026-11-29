@@ -606,6 +606,7 @@ PAGES: dict[str, tuple[str, str]] = {
     "/kosdaq-orbit": ("코스닥 궤도 · 성장주 시가총액과 주가 등락 | KOSPIMAP", "코스닥 상장 종목의 시가총액과 최근 등락률을 3D 궤도에서 비교하세요."),
     "/pulse-board": ("증시 전광판 | 코스피·코스닥·나스닥100 상위 100종목 시세 | K-Stock Hub", "코스피·코스닥·나스닥100 시가총액 상위 100종목의 시세와 등락을 지수 흐름에 따라 색이 바뀌는 펄스 전광판으로 확인하세요."),
     "/pulse-board-ship": ("증시 전광판(구) | 바다와 배 펄스 전광판 | K-Stock Hub", "코스피·코스닥·나스닥100 시가총액 상위 100종목의 시세를 바다와 배 장면 위에 펼친 이전 증시 전광판입니다."),
+    "/wave-zone": ("Wave Zone · 밤바다 3D 라운지 | KOSPIMAP", "달빛 아래 파도를 감상하며 3D 라운지를 탐험하세요. 투명 LED 창에서 코스피·코스닥 각 200종목과 나스닥100 100종목의 등락을 확인할 수 있습니다."),
     "/exchange": ("증권 거래소 · 3D 트레이딩 플로어 | KOSPIMAP", "672평 원형 아트리움 3D 증권 거래소. 라이트 코어와 59종 실시간 전광판으로 코스피·코스닥·S&P 500, 시장 지도, 수급, 세계 증시를 보고, 4개 층 갤러리와 명화 31점도 감상하세요."),
     "/stocks": ("종목정보 | 코스피·코스닥·S&P500 종목 시세와 토론 | K-Stock Hub", "코스피·코스닥·S&P 500 종목을 시가총액순으로 보고, 종목별 시세와 차트, 종목토론과 최신 뉴스를 한 화면에서 확인하세요."),
     "/map": ("코스피맵 | 코스피 시가총액 맵과 주식 히트맵", "코스피 주요 종목의 시가총액 비중과 등락률을 업종별 주식 히트맵으로 비교하세요."),
@@ -648,7 +649,9 @@ def legacy_redirect(path: str, query: dict[str, str]) -> str | None:
     clean = path.rstrip("/") or "/"
     rest = dict(query)
     target = ""
-    if clean == "/news" and "code" in rest:
+    if clean == "/wave-zone" and path != clean:
+        target = clean
+    elif clean == "/news" and "code" in rest:
         code = re.sub(r"[^A-Za-z0-9.-]", "", rest.pop("code"))[:16].upper()
         target = "/news"
         if code:
