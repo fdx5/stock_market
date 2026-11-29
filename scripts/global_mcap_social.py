@@ -33,6 +33,7 @@ KST = ZoneInfo("Asia/Seoul")
 EDITION = "global_mcap"
 EDITIONS = {EDITION: "1700"}
 PAGE = "/global-top100"
+LANG_KEY = "site_lang"  # frontend/src/i18n/LanguageContext.tsx STORAGE_KEY
 BASE_TAGS = ("#글로벌시총", "#시가총액순위", "#해외주식", "#미국주식")
 WEEKDAYS = "월화수목금토일"
 
@@ -355,6 +356,9 @@ def screenshot():
             page = browser.new_page(viewport={"width": 1440, "height": 1400}, device_scale_factor=2,
                                     locale="ko-KR", timezone_id="Asia/Seoul", reduced_motion="reduce",
                                     color_scheme="dark")
+            # The site picks English for non-Korean IPs (GitHub runners are in the US) unless a
+            # language was chosen before; choose Korean the way the toggle would.
+            page.add_init_script(f"try {{ localStorage.setItem({json.dumps(LANG_KEY)}, 'ko') }} catch (e) {{}}")
             page.goto(f"{SITE}{PAGE}", wait_until="domcontentloaded", timeout=90000)
             panel = page.locator("section.gc-front")
             panel.locator(".gc-head").wait_for(timeout=90000)
