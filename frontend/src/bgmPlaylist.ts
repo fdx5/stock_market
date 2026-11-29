@@ -10,12 +10,8 @@ export interface BgmTrack {
   bright: number;
 }
 
-export const WAVE_ZONE_TRACK: BgmTrack = {
-  id: "TZgFg0Ok7W0", title: "Deep work music · Minimalist ambient beats",
-  channel: "Aurora Work", bpm: 72, energy: .45, bass: .50, bright: .48,
-};
-
 export const BGM_TRACKS: readonly BgmTrack[] = [
+  { id: "TZgFg0Ok7W0", title: "Deep work music · Minimalist ambient beats", channel: "Aurora Work", bpm: 72, energy: 0.45, bass: 0.5, bright: 0.48 },
   { id: "i4H4rSk30IE", title: "AFTER MIDNIGHT · Dark Electronic Music", channel: "SoundFlow Lab", bpm: 100, energy: 0.68, bass: 0.78, bright: 0.52 },
   { id: "uX6jCay0c6I", title: "CEO Mode · Deep Work Music", channel: "Deep Idle Room", bpm: 90, energy: 0.55, bass: 0.62, bright: 0.5 },
   { id: "2moWP_PSooE", title: "DARK CYBERPUNK · Atmospheric Electronic", channel: "Atmospheric Electronic", bpm: 100, energy: 0.66, bass: 0.78, bright: 0.5 },
@@ -35,6 +31,9 @@ export const BGM_TRACKS: readonly BgmTrack[] = [
   { id: "DHNZeIy4kjs", title: "Lost Within · A Himitsu", channel: "Audio Library", bpm: 100, energy: 0.7, bass: 0.78, bright: 0.6 },
   { id: "twTHMnVM9L4", title: "Inception · Angel Lover", channel: "Angel Lover", bpm: 90, energy: 0.6, bass: 0.62, bright: 0.55 },
 ];
+
+/** Wave Zone opens with the same lead track as every other page. */
+export const WAVE_ZONE_TRACK: BgmTrack = BGM_TRACKS[0];
 
 export const BGM_SESSION_KEY = "kospimap.bgm.session.v2";
 const CATALOGUE = BGM_TRACKS.map(track => track.id).join(",");
