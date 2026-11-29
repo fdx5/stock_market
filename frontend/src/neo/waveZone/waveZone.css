@@ -33,8 +33,21 @@
 html:has(.wz[data-expanded]) .ng-family-immersive .ng-content{position:fixed!important;inset:0!important;width:100%!important;height:100dvh!important;z-index:9999;background:#101720}
 html:has(.wz[data-expanded]) .ng-family-immersive .ng-workspace{position:static;transform:none}
 html:has(.wz[data-expanded]) :is(.ng-header,.ng-sidebar,.ng-mobile-nav,.ng-context){display:none!important}
-@media(max-width:899px){.wz-dock{bottom:68px}.wz-stick{left:14px;bottom:196px;width:68px;height:68px}.wz-stick i{top:18px;left:18px}.wz[data-expanded] .wz-dock{bottom:max(12px,env(safe-area-inset-bottom))}.wz[data-expanded] .wz-stick{bottom:140px}.wz-dock button{padding:0 10px}.wz-title svg{width:25px}.wz-head{padding:12px}.wz-guide{top:60px}}
-@media(max-height:500px){.wz-dock{bottom:8px}.wz-stick{bottom:12px}.wz-head{padding:8px}}
+@media(max-width:899px){.wz-dock{bottom:68px}.wz-stick{left:14px;bottom:196px;width:68px;height:68px}.wz-stick i{top:18px;left:18px}.wz[data-expanded] .wz-dock{bottom:max(12px,env(safe-area-inset-bottom))}.wz[data-expanded] .wz-stick{bottom:140px}.wz-dock button{padding:0 10px}.wz-title svg{width:25px}.wz-head{padding:12px}.wz-guide{top:96px}}
+@media(max-height:540px) and (orientation:landscape), (max-height:500px){
+  .wz-dock{bottom:max(8px,env(safe-area-inset-bottom))}
+  .wz-stick{bottom:max(12px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left));width:62px;height:62px}
+  .wz-stick i{top:15px;left:15px}
+  .wz[data-expanded] .wz-stick{bottom:max(12px,env(safe-area-inset-bottom))}
+  .wz-head{padding:8px max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left))}
+  .wz-title{gap:8px}
+  .wz-title svg{width:22px;height:22px}
+  .wz h1{font-size:17px}
+  .wz-options{gap:6px}
+  .wz-options button{width:34px;height:34px;min-height:34px}
+  .wz-options button svg{width:17px;height:17px}
+  .wz-guide{top:48px;right:max(10px,env(safe-area-inset-right))}
+}
 
 .wz .pbp{z-index:10002}
 .wz .pbp-close{min-height:28px;width:28px;height:28px;padding:0;border-radius:50%;background:#ffffff0d;border:1px solid #ffffff2a}
@@ -45,8 +58,35 @@ html:has(.wz[data-expanded]) :is(.ng-header,.ng-sidebar,.ng-mobile-nav,.ng-conte
 .wz-window-controls[hidden]{display:none}
 .wz-window-controls button{min-height:34px;padding:0 10px;border:0;border-radius:4px;color:#c5e3de;background:#152730d9;font-size:11px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .wz-window-controls button[aria-pressed=true]{color:#d9fff3;background:#286253d9;box-shadow:inset 0 -2px #86dfbc}
-html:has(.wz[data-expanded]) .ng-top-rail{display:flex;position:fixed;top:14px;right:max(16px,calc(50vw - 184px));width:min(368px,calc(100vw - 26px));height:auto;min-height:42px;z-index:10000;transform:none;opacity:1;pointer-events:auto;border:1px solid #ab9b8c6b;border-radius:9px;overflow:hidden}
+html:has(.wz[data-expanded]) .ng-top-rail{display:flex;position:fixed;top:14px;right:max(16px,calc(50vw - 184px));width:min(368px,calc(100vw - 26px));height:auto;min-height:42px;z-index:10000;transform:none;opacity:1;pointer-events:auto;border:1px solid #ab9b8c6b;border-radius:9px;overflow:hidden;background:#101720d8;backdrop-filter:blur(8px)}
 html:has(.wz[data-expanded]) .ng-top-rail>.ng-pulse{display:none}
-html:has(.wz[data-expanded]) .ng-audio-toolbar{width:100%;min-height:42px!important}
-@media(max-width:820px){html:has(.wz[data-expanded]) .ng-top-rail{top:66px;right:13px}}
+html:has(.wz[data-expanded]) .ng-audio-toolbar{width:100%;min-height:42px!important;background:transparent;container-type:normal!important}
+@media(max-width:820px){
+  html:has(.wz[data-expanded]) .ng-top-rail{top:58px;right:12px;left:auto;width:fit-content;max-width:min(272px,calc(100vw - 24px));min-height:34px;height:34px;border-radius:999px;border-color:#afbbc453;box-shadow:0 4px 14px #0006}
+  html:has(.wz[data-expanded]) .ng-audio-toolbar{width:auto;min-height:34px!important;height:34px;padding:0 6px 0 10px;border-left:0}
+  html:has(.wz[data-expanded]) .ng-audio-support{display:none!important}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar>.d2-bgm--header{flex:0 0 auto!important;width:auto!important;display:inline-flex!important;align-items:center;gap:6px;min-height:32px!important;height:32px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-eq,
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-sub{display:none!important}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-meta{flex:0 1 auto;max-width:104px;min-width:0;order:1}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-title{font-size:10.5px;line-height:1.2}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-transport{flex:0 0 auto;order:2;gap:1px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-transport>button{flex:0 0 auto;width:24px;height:26px;min-height:26px;border-radius:999px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-transport>.d2-bgm-play{flex:0 0 auto;width:26px;height:26px;min-height:26px;border-radius:999px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-power{flex:0 0 auto;order:3;width:26px;height:26px;min-height:26px;border-radius:999px!important}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-power span{display:none}
+}
+@media(max-height:540px) and (orientation:landscape), (max-height:500px){
+  html:has(.wz[data-expanded]) .ng-top-rail{top:8px;right:calc(max(10px,env(safe-area-inset-right)) + 82px);left:auto;bottom:auto;width:fit-content;max-width:144px;height:34px;min-height:34px;border-radius:999px;border:1px solid #afbbc453;background:#101720d9;backdrop-filter:blur(8px);box-shadow:0 2px 10px #0006}
+  html:has(.wz[data-expanded]) .ng-audio-toolbar{width:auto;min-height:32px!important;height:32px;padding:0 5px;border-left:0;background:transparent}
+  html:has(.wz[data-expanded]) .ng-audio-support{display:none!important}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar>.d2-bgm--header{flex:0 0 auto!important;width:auto!important;display:inline-flex!important;align-items:center;gap:2px;min-height:32px!important;height:32px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header :is(.d2-bgm-eq,.d2-bgm-meta,.d2-bgm-sub){display:none!important}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-transport{flex:0 0 auto;display:inline-flex;align-items:center;gap:1px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-transport>button{flex:0 0 auto;width:26px;height:26px;min-height:26px;border-radius:999px;padding:0}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-transport>.d2-bgm-play{flex:0 0 auto;width:26px;height:26px;min-height:26px;border-radius:999px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-power{flex:0 0 auto;width:26px;height:26px;min-height:26px;border-radius:999px!important;margin-left:2px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-power svg{width:13px;height:13px}
+  html[data-design="neo"]:has(.wz[data-expanded]) .ng-audio-toolbar .d2-bgm--header .d2-bgm-power span{display:none}
+}
 @media(pointer:coarse){.wz-window-controls button{min-height:42px}}

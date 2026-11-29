@@ -298,5 +298,13 @@
     "alt": "K Stock Hub 전세계 증시 — 14개 시장 국기와 대표 지수",
     "width": 1200,
     "height": 630
+  },
+  "/wave-zone": {
+    "title": "Wave Zone · 밤바다 3D 라운지 | KOSPIMAP",
+    "description": "달빛 아래 파도를 감상하며 3D 라운지를 탐험하세요. 투명 LED 창에서 코스피·코스닥 각 200종목과 나스닥100 100종목의 등락을 확인할 수 있습니다.",
+    "image": "/img/social/wave-zone-og-v1.png",
+    "alt": "달빛이 비치는 밤바다 파도와 투명 LED 시가총액 맵이 펼쳐진 KOSPIMAP Wave Zone 3D 라운지",
+    "width": 1200,
+    "height": 630
   }
 }
