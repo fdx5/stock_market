@@ -436,7 +436,7 @@ void main() {
   float warpA = phaseA + .46 * sin(phaseA);
   float baseA = .5 + .5 * cos(warpA);
   float bumpA = pow(baseA, 2.90);
-  float hA = surfEnvA * (1.24 + .32 * sin(p.x * .24 + .4)) * sectionA;
+  float hA = surfEnvA * (.86 + .22 * sin(p.x * .24 + .4)) * sectionA;
   float frontPitchA = smoothstep(-.15, .85, sin(warpA)) * smoothstep(.34, .98, baseA);
   float curlA = (smoothstep(.42, 1.0, baseA) * .50 + frontPitchA * .48) * hA;
   float boreStep = smoothstep(.08, .66, sin(phaseA - .55)) * smoothstep(-.75, 1.4, distance) * (1. - smoothstep(4.0, 9.2, distance)) * .19 * sectionA;
@@ -456,7 +456,7 @@ void main() {
   float warpB = phaseB + .40 * sin(phaseB);
   float baseB = .5 + .5 * cos(warpB);
   float bumpB = pow(baseB, 2.75);
-  float hB = surfEnvB * .86 * sectionB;
+  float hB = surfEnvB * .58 * sectionB;
   waves.y += hB * (bumpB - .15);
   waves.z += smoothstep(.44, 1.0, baseB) * hB * .50;
   float dBumpB = 2.75 * pow(baseB, 1.75) * .5 * sin(warpB) * (1. + .40 * cos(phaseB)) * hB;
@@ -485,19 +485,30 @@ void main() {
   float borePhase = phaseA - .42;
   float boreWave = pow(.5 + .5 * cos(borePhase + .48 * sin(borePhase)), 2.2);
   float borePush = smoothstep(-.18, .72, cos(borePhase - .35));
-  float shoreBoreH = impactBand * boreWave * (.36 + .22 * borePush) * (.55 + .45 * sectionA);
-  waves.y += surge + shoreBoreH - offshore * .03;
-  waves.z += shoreBoreH * .58;
-  // Steep bore face slope so moonlight & lounge light sculpt the tumbling water wall at the beach!
-  slope.y += impactBand * sin(borePhase) * boreWave * .85;
+  float shoreBoreH = impactBand * boreWave * (.22 + .14 * borePush) * (.55 + .45 * sectionA);
+
+  // Subtle natural coastal swell lift (keeps water surface calm & low-slung like the reference video!)
+  float leftZoneX = smoothstep(-16.5, -11.2, p.x) * (1. - smoothstep(-5.8, -.8, p.x));
+  float leftZoneZ = smoothstep(-17.0, -12.0, p.y) * (1. - smoothstep(-10.0, -8.2, p.y));
+  float leftWaveMask = leftZoneX * leftZoneZ;
+  float leftCrestPhase = phaseA - .18 + .44 * sin(phaseA - .18) + .26 * sin(p.x * .34 + .5);
+  float leftSurgeShape = pow(.5 + .5 * cos(leftCrestPhase), 2.35);
+  float leftSetEnv = .58 + .42 * sin(clock * .22 + .7);
+  float leftTowerH = leftWaveMask * leftSurgeShape * (.24 * leftSetEnv);
+
+  waves.y += surge * .72 + shoreBoreH + leftTowerH - offshore * .03;
+  waves.z += shoreBoreH * .48 + leftTowerH * .55;
+  // Gentle smooth wave slope
+  slope.y += impactBand * sin(borePhase) * boreWave * .62
+           + leftWaveMask * sin(leftCrestPhase) * leftSurgeShape * .38;
 
   // Keep wave surface tucked beneath the left forested headland & coastal walkway so water never spills onto the path
   float landBlock = westLandMask(p.x, p.y);
   waves *= (1. - landBlock);
   point = vec3(p.x, -.96 - landBlock * .65, p.y) + waves * farFalloff;
-  // Combine shoaling crest peak, Jacobian surface folding, AND active shore-break bore energy
+  // Combine shoaling crest peak, Jacobian surface folding, and active shore-break bore energy
   float jacobianFold = smoothstep(.22, .78, jComp * .95 + bumpA * .82 + bumpB * .62);
-  float shoreImpact = clamp(shoreBoreH * 2.4, 0., 1.);
+  float shoreImpact = clamp(shoreBoreH * 2.8 + leftTowerH * 1.4, 0., 1.);
   float combinedBump = clamp(max(max(bumpA * sectionA + bumpB * sectionB * .82, jacobianFold * .76), shoreImpact), 0., 1.);
   float combinedEnergy = clamp(max(max(surfEnvA * sectionA, surfEnvB * sectionB * .88), impactBand * (.55 + .45 * sectionA)), 0., 1.);
   float swashVel = clamp(.76 * cos(phaseA - .68) + .40 * cos(phaseB - .28), -1., 1.);
@@ -582,16 +593,21 @@ void main() {
   vec3 bedSand = texture2D(sandColor, refractUV).rgb * vec3(.032, .048, .072);
   bodyColor = mix(bodyColor, bedSand, exp(-depth * 5.8) * .72);
 
-  // Subtle realistic backlit moonlight translucency in the concave liquid face right under a folding lip
+  // Luminous bioluminescent electric-cyan subsurface glow inside moving nearshore swells & steep wave faces!
+  float bioBand = 1. - smoothstep(10., 28., shoreRange);
   vec3 scatterDir = normalize(-moon + N * .42);
-  float backLight = pow(clamp(dot(V, scatterDir), 0., 1.), 2.6);
-  float concaveFace = smoothstep(.06, .52, -slope.y) * smoothstep(.18, .85, crestDetail.y);
-  float crestGlow = smoothstep(.30, .95, crestDetail.x) * crestDetail.y;
-  float thinPeak = clamp((point.y + .90) * 1.25 + crestDetail.x * .55, 0., 1.) * smoothstep(.08, .48, length(slope));
-  vec3 sssColor = vec3(.010, .072, .096) * (crestGlow * (.46 + 1.05 * backLight) + concaveFace * .40 * (.38 + .85 * backLight) + thinPeak * .22 * (.3 + .7 * backLight));
+  float backLight = pow(clamp(dot(V, scatterDir), 0., 1.), 2.4);
+  float concaveFace = smoothstep(.04, .48, -slope.y) * smoothstep(.14, .82, crestDetail.y);
+  float crestGlow = smoothstep(.20, .92, crestDetail.x) * (.35 + .65 * crestDetail.y);
+  float thinPeak = clamp((point.y + .90) * 1.15 + crestDetail.x * .62, 0., 1.) * smoothstep(.05, .44, length(slope));
+  float swellTurbulence = smoothstep(.18, .85, currents.b * .55 + ripples.b * .45) * bioBand;
+  vec3 bioTeal = vec3(.003, .20, .38);
+  vec3 bioCyan = vec3(.012, .56, .92);
+  vec3 sssColor = bioTeal * (swellTurbulence * .60 + concaveFace * .68)
+                + bioCyan * (crestGlow * (.46 + .84 * backLight) + thinPeak * (.32 + .58 * backLight)) * (.35 + .65 * bioBand);
   bodyColor += sssColor;
 
-  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel * .94 + .032, 0., 1.));
+  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel * .88 + .028, 0., .92));
 
   // Dual-lobe GGX moonlight glitter + liquid-silver rim catch along the smooth curving wave shoulder!
   vec3 H = normalize(moon + V);
@@ -675,13 +691,13 @@ void main() {
                  * (1. - smoothstep(.94, 1., max(densityUV.x, densityUV.y)));
   float carried = texture2D(density, densityUV).r * inBounds;
 
-  // TIER 1: Submerged underwater aerated bubble plumes (translucent milky slate-teal beneath glossy water!)
+  // TIER 1: Luminous bioluminescent underwater cyan-turquoise plumes swirling beneath glossy swells!
   float submergedPlume = clamp(
-    (wake * .54 + smoothstep(.14, .74, carried) * .60 + breaking * .50) * (.32 + .68 * patchMask),
+    (wake * .66 + smoothstep(.10, .72, carried) * .72 + breaking * .62 + crestDetail.x * .34 * bioBand) * (.34 + .66 * patchMask),
     0., 1.
-  ) * nearDetail * (1. - smoothstep(14., 30., shoreRange));
-  vec3 plumeCol = vec3(.048, .118, .185) * (.75 + .45 * ndl) + vec3(.04, .025, .01) * warmSpill;
-  col = mix(col, mix(plumeCol, skyRefl, fresnel * .68), submergedPlume * .50);
+  ) * nearDetail * (1. - smoothstep(14., 32., shoreRange));
+  vec3 plumeCol = vec3(.012, .38, .62) * (.72 + .46 * ndl) + vec3(.02, .14, .22) * irregularMacro;
+  col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .72);
 
   // TIER 2 & DRAMATIC SHORE-IMPACT COLLISION BORE:
   // Natural lacy breaking bore slamming onto wet sand (keeps photographic frothy holes & dark water contrast!)
@@ -712,45 +728,56 @@ void main() {
     0., 1.
   ) * nearDetail * (1. - smoothstep(14., 30., shoreRange));
 
+  // Churning whitewater boil along the left & right breaking wave crests
+  float leftFoamZone = smoothstep(-13.4, -10.6, p.x) * (1. - smoothstep(-6.8, -4.0, p.x))
+                     * smoothstep(-15.0, -11.6, p.y) * (1. - smoothstep(-10.0, -8.4, p.y));
+  float rightFoamZone = smoothstep(4.2, 6.8, p.x) * (1. - smoothstep(10.2, 13.0, p.x))
+                      * smoothstep(-14.6, -11.4, p.y) * (1. - smoothstep(-10.0, -8.4, p.y));
+  float leftCrestBoil = (leftFoamZone + rightFoamZone * .62) * smoothstep(.28, .85, crestDetail.x)
+                      * smoothstep(.22, .78, denseFroth * .64 + fizzMicro * .42 + naturalBubbles * .34);
+
   // TIER 3: Crisp moonlit-white churning crash crests & roaring shore-impact collision bore (balanced luminance!)
   float crashCore = clamp(
     breaking * smoothstep(.26, .84, denseFroth * .70 + crestFilm * .50 + churnDetail.a * .32) * 1.05
     + swashEdge * (.98 + .26 * fizzMicro)
-    + backwashCollision * .86,
+    + backwashCollision * .86
+    + leftCrestBoil * .95,
     0., 1.
   ) * nearDetail * (1. - smoothstep(14., 30., shoreRange));
 
   float totalFoam = clamp(thinSurfaceFoam * .72 + crashCore, 0., 1.);
 
-  // Directional moonlit modeling across the bay + crisp sculptural bore-billow shadow on the beach
-  float bayLight = .68 + .32 * exp(-2.2 * abs(normalize(vec2(p.x, p.y - 4.)).x - moon.x));
-  float foamHeight = totalFoam * (.36 + .66 * denseFroth) + .26 * spiderWeb * thinSurfaceFoam + .44 * crashCore + .22 * fizzMicro * swashEdge;
+  // Luminous bioluminescent marbled foam veins (electric cyan -> bright icy white-cyan crests matching reference!)
+  float foamHeight = totalFoam * (.36 + .66 * denseFroth) + .28 * spiderWeb * thinSurfaceFoam + .48 * crashCore + .24 * fizzMicro * swashEdge;
   vec3 foamSlope = vec3(dFdx(foamHeight), dFdy(foamHeight), 0.);
-  vec3 foamN = normalize(N + vec3(-foamSlope.x * 32., 0., -foamSlope.y * 32.));
+  vec3 foamN = normalize(N + vec3(-foamSlope.x * 28., 0., -foamSlope.y * 28.));
   float foamMoon = max(dot(foamN, normalize(moon + vec3(0., .38, 0.))), 0.);
-  float foamRimLight = pow(max(0.0001, 1. - clamp(dot(foamN, V), 0., 1.)), 2.1) * .26;
+  float foamRimLight = pow(max(0.0001, 1. - clamp(dot(foamN, V), 0., 1.)), 2.0) * .32;
 
-  vec3 thinTone = mix(vec3(.08, .14, .22), vec3(.40, .50, .62), smoothstep(.10, .86, thinSurfaceFoam * .65 + foamMoon * .44));
-  vec3 coreShadow = vec3(.14, .22, .33);
-  vec3 coreBright = vec3(.86, .92, .98);
-  vec3 coreTone = mix(coreShadow, coreBright, smoothstep(.14, .90, crashCore * .68 + foamMoon * .46));
+  // Balanced bioluminescent cyan-blue veins with white toned down slightly from peak
+  vec3 thinTone = mix(vec3(.005, .20, .40), vec3(.025, .76, 1.16), smoothstep(.16, .85, thinSurfaceFoam * .64 + spiderWeb * .46));
+  // Active breaking crests glow electric cyan with crisp icy-white highlights at the brightest peaks
+  vec3 coreShadow = vec3(.015, .45, .78);
+  vec3 coreBright = vec3(.52, 1.32, 1.68);
+  vec3 coreTone = mix(coreShadow, coreBright, smoothstep(.22, .92, crashCore * .68 + denseFroth * .36));
 
-  float coreWeight = smoothstep(.14, .72, crashCore);
+  float coreWeight = smoothstep(.20, .78, crashCore);
   vec3 foamCol = mix(thinTone, coreTone, coreWeight);
-  foamCol *= (.64 + .46 * foamMoon + foamRimLight) * bayLight * (.84 + .28 * irregularFine);
-  // Warm glass-lounge architectural spill illuminates the roaring shore-impact bore & tumbling whitewater!
-  foamCol += vec3(.36, .23, .11) * warmSpill * (.44 + .56 * coreWeight);
-  foamCol = mix(foamCol, skyRefl * 1.10, (1. - coreWeight) * fresnel * .30);
-  foamCol += vec3(.62, .74, .92) * pow(max(0.0001, dot(foamN, H)), 58.) * (crashCore * .56 + swashRim * .42);
+  foamCol *= (.74 + .32 * foamMoon + foamRimLight * .50) * (.84 + .28 * irregularFine);
+  // Subtle warm glass-lounge architectural spill only very close to the glass
+  foamCol += vec3(.12, .08, .05) * warmSpill * (.30 + .40 * coreWeight);
+  foamCol = mix(foamCol, skyRefl * 1.02, (1. - coreWeight) * fresnel * .26);
+  foamCol += vec3(.24, .76, 1.12) * pow(max(0.0001, dot(foamN, H)), 58.) * (crashCore * .42 + swashRim * .38);
 
-  // Grounded contact shadow directly under the tumbling whitewater bore lip on wet sand
-  float swashShadow = smoothstep(.002, .034, depth) * (1. - smoothstep(.034, .125, depth)) * clamp(swashEdge, 0., 1.) * .54;
+  // Subtle dark depth contrast right beneath the leading swash lip on wet sand
+  float swashShadow = smoothstep(.002, .034, depth) * (1. - smoothstep(.034, .125, depth)) * clamp(swashEdge, 0., 1.) * .44;
   col *= (1. - swashShadow);
 
-  float foamBlend = clamp(thinSurfaceFoam * .48 + crashCore * (.64 + .28 * coreWeight), 0., .94);
+  float foamBlend = clamp(thinSurfaceFoam * .54 + crashCore * (.64 + .24 * coreWeight), 0., .94);
   col = mix(col, foamCol, foamBlend);
-  // Crisp wet liquid meniscus sparkle right on the rounded water-to-sand leading edge
-  col += (vec3(.82, .90, 1.02) + vec3(.48, .30, .14) * warmSpill) * meniscusSpec * .76;
+  // Electric cyan-blue bioluminescent edge sparkle right along the shoreline & curving bay
+  float distantShoreGlow = (1. - smoothstep(.02, .34, depth)) * smoothstep(.02, .22, rawDepth + .04) * smoothstep(14., 42., range) * (1. - smoothstep(65., 145., range));
+  col += vec3(.10, .86, 1.28) * (meniscusSpec * .58 + distantShoreGlow * .82);
 
   float fog = smoothstep(95., 310., range);
   col = mix(col, vec3(.020, .038, .070), fog * .82);
@@ -917,14 +944,16 @@ function coast(
         float rippleCatch = .65 + .55 * max(dot(N, normalize(vec3(0., .45, 1.))), 0.);
         col += vec3(.30, .18, .085) * warmSpill * (.18 + .58 * filmGloss * fresnel) * rippleCatch;
 
-        // Crisp high-frequency lacy micro-bubbles left behind right where swash just receded
-        // (uses sharp photographic shoreFoam + fineGrit lace — zero cloudy grey veil!)
+        // Bioluminescent electric-cyan surf bounce & glowing stranded micro-bubbles on mirror-wet sand
+        float bioSandBounce = (1. - smoothstep(-.2, 2.8, distanceToWater)) * filmGloss * (1. - landBlock);
+        col += vec3(.018, .28, .44) * bioSandBounce * (.35 + .65 * fresnel);
+
         vec2 sandFoam = texture2D(shoreFoam, point.xz * vec2(.42, .54) + grit.rg * .16).rg;
-        float laceFiligree = smoothstep(.50, .86, sandFoam.x * .56 + fineGrit.a * .46 + grit.a * .24);
-        float bubblePatch = smoothstep(.32, .80, washed) * smoothstep(.42, .78, macroSand * .62 + grit.b * .38);
-        float stranded = bubblePatch * laceFiligree * (1. - smoothstep(-.2, 1.55, distanceToWater)) * (1. - landBlock);
-        vec3 strandedCol = vec3(.52, .62, .74) + vec3(.24, .15, .07) * warmSpill;
-        col = mix(col, strandedCol, stranded * .48);
+        float laceFiligree = smoothstep(.46, .84, sandFoam.x * .56 + fineGrit.a * .46 + grit.a * .24);
+        float bubblePatch = smoothstep(.28, .78, washed) * smoothstep(.38, .76, macroSand * .62 + grit.b * .38);
+        float stranded = bubblePatch * laceFiligree * (1. - smoothstep(-.2, 1.85, distanceToWater)) * (1. - landBlock);
+        vec3 strandedCol = vec3(.14, .92, 1.24) + vec3(.12, .08, .04) * warmSpill;
+        col = mix(col, strandedCol, stranded * .62);
 
         gl_FragColor = vec4(col, 1.);
         ${finishColor}
@@ -980,7 +1009,7 @@ function rollingSurf(
                                                + .24 * sin(x * .32 + clock * .42));
         float envStart = mix(-.5, -1.35, shoreMode);
         float envPeak  = mix(1.45, .15, shoreMode);
-        float height = (1.10 + .28 * sin(x * .24 + phaseOffset)) * section * smoothstep(envStart, envPeak, distance) * zScale;
+        float height = (.78 + .20 * sin(x * .24 + phaseOffset)) * section * smoothstep(envStart, envPeak, distance) * zScale;
         float breakZone = shoreMode > .5
           ? (smoothstep(-1.15, -.15, distance) * (1. - smoothstep(1.15, 2.85, distance)))
           : (smoothstep(.35, 1.45, distance) * (1. - smoothstep(3.8, 7.6, distance)));
@@ -1068,17 +1097,17 @@ function rollingSurf(
         float topExposure = smoothstep(.14, .82, irregularBurst) * (1. - .46 * barrelCavity);
         float rimBacklight = pow(max(0.0001, 1. - abs(dot(foamN, V))), 2.1) * (.28 + .20 * (1. - stripe.y));
 
-        // Balanced nocturnal moonlit foam matching seaFragment (rich shadows + crisp whitewater highlights)
-        vec3 deepCavity = vec3(.028, .064, .118);
-        vec3 midFroth = vec3(.30, .41, .53);
-        vec3 brightCrest = vec3(.78, .86, .94);
+        // Balanced electric-cyan foam roller with crisp icy tips (white slightly toned down)
+        vec3 deepCavity = vec3(.008, .19, .35);
+        vec3 midFroth = vec3(.035, .76, 1.16);
+        vec3 brightCrest = vec3(.52, 1.34, 1.68);
 
-        vec3 color = mix(deepCavity, midFroth, smoothstep(.10, .56, threads * .70 + topExposure * .40));
-        color = mix(color, brightCrest, smoothstep(.42, .90, threads * .56 + ndl * .42 + topExposure * .36));
-        color *= (.66 + .44 * ndl) * (.86 + .24 * irregularBurst);
-        color += vec3(.56, .70, .86) * rimBacklight * (.36 + .64 * threads);
+        vec3 color = mix(deepCavity, midFroth, smoothstep(.10, .58, threads * .72 + topExposure * .38));
+        color = mix(color, brightCrest, smoothstep(.46, .92, threads * .58 + ndl * .36 + topExposure * .36));
+        color *= (.74 + .32 * ndl) * (.86 + .24 * irregularBurst);
+        color += vec3(.16, .76, 1.14) * rimBacklight * (.38 + .56 * threads);
 
-        gl_FragColor = vec4(color, opacity * .48);
+        gl_FragColor = vec4(color, opacity * .54);
         ${finishColor}
       }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
@@ -1169,21 +1198,21 @@ function coastalMist(random: () => number, clock: { value: number }, field: THRE
         float falloff = 1. - smoothstep(.0, .48, r);
         vec4 tex = texture2D(field, gl_PointCoord * .72 + vec2(seed, seed * 1.7));
         if (vKind < .45) {
-          // Soft organic crashing-wave spray billow (smooth feathered edges, never hard dots!)
+          // Soft nocturnal cyan-blue crashing-wave spray billow (reduced white clipping)
           float puff = falloff * falloff * falloff * (.28 + .72 * smoothstep(.24, .78, tex.b * .65 + tex.a * .55));
           float topLit = smoothstep(.75, .15, gl_PointCoord.y);
-          vec3 col = mix(vec3(.32, .44, .58), vec3(.88, .94, 1.00), topLit);
-          gl_FragColor = vec4(col, alpha * puff * .52 * mix(1.0, .32, particleAge));
+          vec3 col = mix(vec3(.02, .48, .84), vec3(.34, 1.12, 1.50), topLit);
+          gl_FragColor = vec4(col, alpha * puff * .50 * mix(1.0, .32, particleAge));
         } else if (vKind < .72) {
-          // Gossamer wind-sheared moonlit spindrift veil
-          float mistA = alpha * falloff * falloff * falloff * (.35 + .65 * tex.b) * .32 * mix(1.0, .35, particleAge);
-          gl_FragColor = vec4(.74, .85, .96, mistA);
+          // Gossamer nocturnal cyan-blue spindrift veil
+          float mistA = alpha * falloff * falloff * falloff * (.35 + .65 * tex.b) * .30 * mix(1.0, .35, particleAge);
+          gl_FragColor = vec4(.08, .72, 1.12, mistA);
         } else {
-          // Crisp sparkling ballistic spray droplet
+          // Crisp sparkling cyan-blue spray droplet
           float core = exp(-16. * r) * falloff;
           float glint = .48 * exp(-26. * length(gl_PointCoord - vec2(.34, .34))) * falloff;
-          float dropA = alpha * (core * .82 + glint) * mix(.92, .42, particleAge);
-          gl_FragColor = vec4(.86 + glint * .4, .93 + glint * .4, 1.02 + glint * .4, dropA);
+          float dropA = alpha * (core * .84 + glint) * mix(.92, .42, particleAge);
+          gl_FragColor = vec4(.24 + glint * .55, .98 + glint * .55, 1.38 + glint * .55, dropA);
         }
         ${finishColor}
       }`,
@@ -1243,7 +1272,18 @@ function stars(random: () => number) {
   return { points, clockUniform: material.uniforms.clock };
 }
 
-export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mobile: boolean): (timeSeconds: number) => void {
+export type OceanHandle = {
+  (timeSeconds: number): void;
+  resources: {
+    field: THREE.DataTexture;
+    shoreFoam: THREE.Texture;
+    whitewater: THREE.Texture;
+    panorama: THREE.Texture;
+    moonDirection: THREE.Vector3;
+  };
+};
+
+export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mobile: boolean): OceanHandle {
   const random = randomSequence();
   const field = oceanField(random);
   const loader = new THREE.TextureLoader();
@@ -1323,9 +1363,17 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
 
   scene.add(sea, beach, breakerShore, breakerNear, breakerMid, spray);
 
-  return seconds => {
+  const update = ((seconds: number) => {
     clock.value = seconds;
     starField.clockUniform.value = seconds;
     carried.tick(seconds);
+  }) as OceanHandle;
+  update.resources = {
+    field,
+    shoreFoam,
+    whitewater,
+    panorama,
+    moonDirection,
   };
+  return update;
 }

@@ -13,6 +13,7 @@ import { roomHalfDepth, roomHalfWidth } from "./roomDimensions";
 import { floorReflection } from "./floorReflection";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
+import { buildBreakwaterSplash } from "./breakwaterSplash";
 import { buildCoastalGarden } from "./coastalGarden";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
@@ -65,6 +66,7 @@ export function enterRoom(
   scene.add(moon);
 
   const ocean = buildOcean(scene, renderer, mobile);
+  const breakwater = buildBreakwaterSplash(scene, ocean.resources, mobile);
   const stopGarden = buildCoastalGarden(scene, markShadowDirty);
   const interior = buildInterior(scene, renderer, markShadowDirty);
   const disposeReflection = floorReflection(scene, renderer);
@@ -310,6 +312,7 @@ export function enterRoom(
     }
     ocean(elapsed);
     interior.update(elapsed);
+    breakwater.update(elapsed, dt);
 
     if (useComposer && composer) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -459,6 +462,7 @@ export function enterRoom(
       removeVisibilityListener();
       resize.disconnect();
       windows.dispose();
+      breakwater.dispose();
       disposeReflection();
       interior.dispose();
       stopGarden();
