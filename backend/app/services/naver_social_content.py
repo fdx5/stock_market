@@ -47,9 +47,9 @@ SITE = "https://kospimap.com"
 log = logging.getLogger(__name__)
 
 # Blog categories (blog.naver.com/kospi-predictor, under 게시판).
-CAT_HOT, CAT_MAPS, CAT_BRIEF, CAT_MOVERS, CAT_WORLD = 6, 7, 8, 9, 10
+CAT_HOT, CAT_MAPS, CAT_BRIEF, CAT_MOVERS, CAT_WORLD, CAT_GMCAP = 6, 7, 8, 9, 10, 11
 CATEGORY_NAMES = {CAT_HOT: "오늘의 핫이슈", CAT_MAPS: "코스피/코스닥/나스닥", CAT_BRIEF: "오늘의 브리핑",
-                  CAT_MOVERS: "급등/급락의 이유", CAT_WORLD: "글로벌 증시"}
+                  CAT_MOVERS: "급등/급락의 이유", CAT_WORLD: "글로벌 증시", CAT_GMCAP: "글로벌 시가총액"}
 
 # edition -> (KST post time, window hours, category, session rule, kind, label)
 # Post times are the SNS times in scripts/social_publish.py, so both go out together.
@@ -65,6 +65,7 @@ EDITIONS: dict[str, tuple[str, float, int, str, str, str]] = {
     "close": ("16:00", 6, CAT_MAPS, "kr", "heatmap", "코스피·코스닥 장마감 히트맵"),
     "movers_close": ("16:15", 6, CAT_MOVERS, "kr", "movers", "국내 장 마감 급등락 이유"),
     "world_evening": ("17:00", 4, CAT_WORLD, "daily", "world", "세계 증시 성적표 저녁"),
+    "global_mcap": ("17:00", 4, CAT_GMCAP, "daily", "global_mcap", "글로벌 시가총액 TOP100"),
     "weekly_market": ("18:00", 24, CAT_MAPS, "saturday", "weekly_market", "코스피·코스닥·나스닥 주간 시황"),
     "us_movers_pre": ("21:10", 3, CAT_MOVERS, "us-12h", "movers", "나스닥100 프리마켓 급등락 이유"),
     "evening": ("22:15", 3, CAT_HOT, "daily", "hot", "오늘의 핫이슈 밤판"),
@@ -689,8 +690,103 @@ def build_weekly(day: dt.date, edition: str, variant: str) -> Post:
     return Post(edition, day, titles[variant[0]], body, tags, images)
 
 
+# ------------------------------------------------------------------ global market cap
+
+def build_global_mcap(day: dt.date, edition: str, variant: str) -> Post:
+    _scripts_on_path()
+    import global_mcap_social as gm  # noqa: WPS433
+
+    try:
+        items, _ = gm.fetch()
+    except RuntimeError as exc:
+        raise NotReady(str(exc)) from None
+    a = gm.analyze(items, day)
+    images = [(f"{day}_gmcap_card.png", gm.render(day, a))]
+    try:
+        images.append((f"{day}_gmcap_page.png", gm.screenshot()))
+    except Exception:
+        log.warning("global market-cap page screenshot skipped", exc_info=True)
+    when, span = a["when"], a["span"]
+    best, worst = (a["gainers"] or [(None, 0)])[0], (a["losers"] or [(None, 0)])[0]
+    leader = a["leader"]
+    titles = {
+        "A": f"{kday(day)} 세계 시가총액 순위 TOP100 | {short(a['hook'], 36)}",
+        "B": f"{short(a['hook'], 36)}, 글로벌 시총 상승·하락 기업 ({day:%m/%d})",
+        "C": f"세계 시총 1위 {gm.ko_name(leader)} {gm.money(leader['market_cap_usd'])}, {when} 많이 오른 기업·내린 기업 ({kday(day)})",
+    }
+    if a["key"] == "d1":
+        basis = ("미국 기업은 전날 밤 뉴욕 정규장 종가, 한국·대만·중국 등 아시아 기업은 오늘 종가를 기준으로 했고 "
+                 "유럽 기업은 게시 시점의 장중 시세가 섞여 있습니다.")
+    else:
+        basis = f"주말에는 같은 하루 등락이 반복되지 않도록 최근 {span} 수익률로 순위를 매겼습니다."
+    opener = _pick([
+        f"{kday(day)} 오후 5시 기준으로 세계 시가총액 상위 100개 기업의 {when} 주가 움직임을 정리했습니다.",
+        f"세계에서 가장 큰 기업 100곳이 {when} 어떻게 움직였는지 시가총액 순위와 등락률로 살펴봤습니다. {kday(day)} 오후 5시 기준입니다.",
+    ], f"{day}{edition}")
+    body = [paras([opener, a["hook"] + ". " + " ".join(a["summary"]), basis], gap=True),
+            _image_slot("card")]
+
+    def block(title: str, rows: list, lead: str) -> None:
+        if not rows:
+            return
+        body.append(heading(title))
+        body.append(paras([lead]))
+        for item, move in rows:
+            facts = [f"세계 시총 {item['rank']}위", gm.ko_country(item), f"시가총액 {gm.money(item['market_cap_usd'])}"]
+            if item.get("sector"):
+                facts.append(gm.SECTOR_KO.get(item["sector"], item["sector"]))
+            rc = item.get("rank_change") or 0
+            if rc:
+                facts.append(f"순위 {'▲' if rc > 0 else '▼'}{abs(rc)}")
+            m1 = (item.get("returns") or {}).get("m1")
+            if m1 is not None and a["key"] != "m1":
+                facts.append(f"1개월 {pct(m1)}")
+            name = gm.ko_name(item)
+            head = f"{name}({item.get('symbol', '')}) {pct(move)}"
+            desc = " ".join(str(item.get("description_ko") or "").split())
+            body.append(_text_component([
+                _paragraph(""), _paragraph(head, bold=True),
+                _paragraph(" · ".join(f for f in facts if f), size="fs13"),
+                *([_paragraph(short(desc, 160))] if desc else []),
+            ]))
+
+    up_lead = (f"{when} 가장 많이 오른 기업은 {gm.ko_name(best[0])}({pct(best[1])})입니다. 상승 상위 5곳을 순서대로 적었습니다."
+               if best[0] else "")
+    down_lead = (f"{when} 가장 많이 내린 기업은 {gm.ko_name(worst[0])}({pct(worst[1])})입니다. 하락 상위 5곳입니다."
+                 if worst[0] else "")
+    block(f"{when} 많이 오른 글로벌 시총 기업", a["gainers"], up_lead)
+    block(f"{when} 많이 내린 글로벌 시총 기업", a["losers"], down_lead)
+
+    body.append(heading("세계 시총 1위와 전체 흐름"))
+    body.append(_image_slot("page"))
+    lines = [f"세계 시가총액 1위는 {gm.ko_name(leader)}({gm.money(leader['market_cap_usd'])})이고, "
+             f"2위 {gm.ko_name(a['second'])}({gm.money(a['second']['market_cap_usd'])})와의 차이는 "
+             f"{gm.money(leader['market_cap_usd'] - a['second']['market_cap_usd'])}입니다.",
+             f"100개 기업 중 {a['ups']}곳이 오르고 {a['downs']}곳이 내렸으며, 시가총액 가중 평균 등락률은 {pct(a['weighted'])}입니다."]
+    if a["climbers"]:
+        lines.append("순위가 오른 기업: " + ", ".join(f"{gm.ko_name(i)} {i['rank']}위(▲{i['rank_change']})" for i in a["climbers"]))
+    if a["fallers"]:
+        lines.append("순위가 내린 기업: " + ", ".join(f"{gm.ko_name(i)} {i['rank']}위(▼{-i['rank_change']})" for i in a["fallers"]))
+    body.append(paras(lines, gap=True))
+    body.append(heading("국가별·업종별로 보면"))
+    body.append(paras(
+        ["국가별 시총 비중: " + ", ".join(f"{g['name']} {g['share']:.0f}%({pct(g['move'])})" for g in a["countries"][:6]),
+         "업종별 시총 비중: " + ", ".join(f"{g['name']} {g['share']:.0f}%({pct(g['move'])})" for g in a["sectors"][:6]),
+         "괄호 안은 그 나라·업종에 속한 기업들의 시가총액 가중 등락률입니다."], gap=True))
+    body.append(_text_component([link_line("", "세계 시가총액 TOP100 실시간 순위 보기", link("/global-top100", day, edition))]))
+    body += hot_excerpt(day, edition)
+    body += closing(day, edition, [("세계 시가총액 TOP100", link("/global-top100", day, edition)),
+                                   ("세계 증시 성적표", link("/world-markets", day, edition)),
+                                   ("나스닥100 히트맵", link("/nasdaq100-map", day, edition))])
+    dyn = [gm.ko_name(i) for i, _ in (a["gainers"][:3] + a["losers"][:2])]
+    tags = clean_tags(["글로벌시총", "세계시가총액순위", "시가총액순위", "해외주식", "미국주식", "글로벌증시",
+                       f"{day.month}월{day.day}일해외주식", gm.ko_name(leader), *dyn],
+                      15 if variant.endswith("wide") else 10)
+    return Post(edition, day, titles[variant[0]], body, tags, images)
+
+
 BUILDERS = {"hot": build_hot, "heatmap": build_heatmap, "world": build_world, "movers": build_movers,
-            "weekly_market": build_weekly}
+            "weekly_market": build_weekly, "global_mcap": build_global_mcap}
 TITLE_ARMS = ("A", "B", "C")
 TAG_ARMS = ("tight", "wide")
 

@@ -43,6 +43,7 @@ SNS = [
     ("close", "16:00", "코스피·코스닥 장마감 히트맵", "kr"),
     ("movers_close", "16:15", "국내 장 마감 급등락", "kr"),
     ("world_evening", "17:00", "세계 증시 성적표 저녁", "daily"),
+    ("global_mcap", "17:00", "글로벌 시가총액 TOP100", "daily"),
     ("weekly_market", "18:00", "코스피·코스닥·나스닥 주간 시황", "saturday"),
     ("us_movers_pre", "21:10", "나스닥100 프리마켓 급등락", "us"),
     ("evening", "22:15", "오늘의 핫이슈 밤판", "daily"),
@@ -55,6 +56,7 @@ SINCE = {
     "sns:world_": dt.datetime(2026, 11, 25, 17, 0, tzinfo=KST),
     "sns:midday": dt.datetime(2026, 11, 26, 12, 0, tzinfo=KST), "sns:nasdaq_close": dt.datetime(2026, 11, 26, 7, 0, tzinfo=KST),
 }
+SINCE["sns:global_mcap"] = dt.datetime(2026, 11, 29, 17, 0, tzinfo=KST)
 SINCE["sns:movers_close"] = dt.datetime(2026, 11, 25, 16, 0, tzinfo=KST)
 
 

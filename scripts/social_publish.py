@@ -19,10 +19,12 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 try:
+    import global_mcap_social as gmcap
     import movers_social as movers
     import weekly_market_social as weekly
     import world_indices_social as world
 except ModuleNotFoundError:  # Imported as scripts.social_publish by the test suite.
+    from scripts import global_mcap_social as gmcap
     from scripts import movers_social as movers
     from scripts import weekly_market_social as weekly
     from scripts import world_indices_social as world
@@ -569,6 +571,8 @@ def deliver(day, edition, prepared=None, receipt=None):
         headline = weekly.headline(day)
     elif edition in world.EDITIONS:
         headline = world.headline(day, edition)
+    elif edition in gmcap.EDITIONS:
+        headline = gmcap.headline(day, edition)
     elif edition in movers.EDITIONS:
         headline = movers.headline(day, edition)
     elif edition in HEATMAP_EDITIONS:
@@ -757,6 +761,8 @@ def prepare(day, edition, *, preview):
         return weekly.make(day, caption_fits, read_json)
     if edition in world.EDITIONS:
         return world.make(day, edition, caption_fits)
+    if edition in gmcap.EDITIONS:
+        return gmcap.make(day, caption_fits)
     if edition in movers.EDITIONS:
         return movers.make(day, edition, caption_fits)
     if edition == "midday":
@@ -782,6 +788,11 @@ def due_editions(now):
         due.insert(0, (day, weekly.EDITION))
     # Global index scoreboards: 08:00 and 17:00 KST, every day, within 4 hours.
     for edition, slot in world.EDITIONS.items():
+        start = dt.datetime.combine(day, dt.time(int(slot[:2]), int(slot[2:])), KST)
+        if start <= now < start + dt.timedelta(hours=4):
+            due.append((day, edition))
+    # Global market-cap TOP 100: 17:00 KST every day, within 4 hours.
+    for edition, slot in gmcap.EDITIONS.items():
         start = dt.datetime.combine(day, dt.time(int(slot[:2]), int(slot[2:])), KST)
         if start <= now < start + dt.timedelta(hours=4):
             due.append((day, edition))
@@ -886,7 +897,7 @@ def main():
                 raise RuntimeError("The weekly edition can run after Saturday 08:00 KST.")
             deliver(now.date(), edition)
             return
-        early = now + dt.timedelta(hours=1) if edition in world.EDITIONS else now
+        early = now + dt.timedelta(hours=1) if edition in world.EDITIONS or edition in gmcap.EDITIONS else now
         if (now.date(), edition) not in due_editions(now) + due_editions(early):
             raise RuntimeError("This edition is outside its current KST publication window")
         deliver(now.date(), edition)
