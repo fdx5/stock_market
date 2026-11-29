@@ -20,13 +20,22 @@ const paths = {
 export function Icon({ name }: { name: keyof typeof paths }) {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
 }
+function isMobileOrTablet(): boolean {
+  if (typeof window === "undefined") return false;
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const narrow = window.innerWidth <= 1024;
+  const mobileUa = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+  const ipadDesktopUa = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+  return mobileUa || ipadDesktopUa || coarse || narrow;
+}
+
 export default function WaveZone() {
   const canvas = useRef<HTMLCanvasElement | null>(null), viewport = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof enterRoom>>();
   const [failure, fail] = useState(false), [version, retry] = useState(0);
   const [status, setStatus] = useState(""), [led, setLed] = useState(true), [seated, sit] = useState(false);
-  const [expanded, expand] = useState(false), [guide, showGuide] = useState(false);
+  const [expanded, expand] = useState(isMobileOrTablet), [guide, showGuide] = useState(false);
   const [stock, selectStock] = useState<MarketSelection | null>(null);
   const [market, setMarket] = useState<WaveMarket>("KOSPI");
   const [zoom, setZoom] = useState(1);
