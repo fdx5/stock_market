@@ -30,3 +30,13 @@ def test_world_markets_card_targets_search_terms():
     assert card["title"].startswith("세계 증시")
     assert "K Stock Hub" not in card["title"]
     assert "나스닥" in card["title"] and "세계 증시" in card["description"]
+
+
+def test_map_cards_target_heatmap_queries():
+    import json
+
+    cards = json.loads((Path(__file__).resolve().parents[1] / "app" / "data" / "social_cards.json").read_text(encoding="utf-8"))
+    for path in ("/kosdaq-map", "/sp500-map", "/nasdaq100-map"):
+        assert "히트맵" in cards[path]["title"]
+        assert "K Stock Hub" not in cards[path]["title"]
+    assert "코스닥" in cards["/kosdaq-map"]["description"] and "히트맵" in cards["/kosdaq-map"]["description"]

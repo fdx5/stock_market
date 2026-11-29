@@ -36,19 +36,19 @@
     "alt": "K Stock Hub 코스피 맵 — KOSPI map"
   },
   "/kosdaq-map": {
-    "title": "코스닥 맵 | K Stock Hub",
-    "description": "코스닥 기업의 규모와 가격 변화를 업종별 면적과 색으로 살펴보세요.",
+    "title": "코스닥 히트맵 | 코스닥 시가총액 맵과 업종별 등락 | 코스피맵",
+    "description": "코스닥 히트맵 — 에코프로·알테오젠 등 코스닥 종목의 시가총액을 면적, 오늘 등락을 색으로 업종별로 한눈에 보는 시장 지도입니다.",
     "image": "/img/social/kosdaq-map-711d6df948.png",
     "alt": "K Stock Hub 코스닥 맵 — KOSDAQ map"
   },
   "/sp500-map": {
-    "title": "S&P 500 맵 | K Stock Hub",
+    "title": "S&P 500 히트맵 | 미국 증시 섹터별 등락 지도 | 코스피맵",
     "description": "S&P 500 주요 기업의 구성과 등락을 섹터별 히트맵에서 확인하세요.",
     "image": "/img/social/sp500-map-2bb0882db7.png",
     "alt": "K Stock Hub S&P 500 맵 — S&P 500 map"
   },
   "/nasdaq100-map": {
-    "title": "나스닥 100 맵 | K Stock Hub",
+    "title": "나스닥 100 히트맵 | 엔비디아·애플 등 나스닥100 등락 지도 | 코스피맵",
     "description": "나스닥 100 기업의 비중과 가격 움직임을 한 장의 시장 지도에서 비교하세요.",
     "image": "/img/social/nasdaq100-map-b729457ca6.png",
     "alt": "K Stock Hub 나스닥 100 맵 — NASDAQ 100 map"
