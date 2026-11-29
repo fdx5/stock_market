@@ -520,6 +520,13 @@
       ]
     },
     {
+      "file": "frontend/src/neo/waveZone/WaveZone.tsx",
+      "hosts": [
+        "commons.wikimedia.org",
+        "creativecommons.org"
+      ]
+    },
+    {
       "file": "frontend/src/neo/WorldMarketsPage.tsx",
       "hosts": [
         "finance.yahoo.com"

@@ -4,15 +4,26 @@ import { api, type MarketMapItem, type MarketMapResponse } from "../../api/clien
 import { startVisibilityAwareInterval } from "../../pollVisibility";
 import { squarify } from "../../treemap";
 import { hasReturn, quotePct } from "../marketQuote";
+import type { BoardMarket } from "../pulseBoardData";
 
-const WIDTH = 1600;
-const HEIGHT = 680;
+const WIDTH = 2048;
+const HEIGHT = 1080;
 const FONT = '"Malgun Gothic", "Noto Sans KR", sans-serif';
 const clock = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
 });
 
-export type MarketSelection = { market: string; code: string; name: string; change: string };
+export type MarketSelection = {
+  market: BoardMarket;
+  item: MarketMapItem;
+  stocks: MarketMapItem[];
+};
+
+const BOARD_MARKET: Record<WaveMarket, BoardMarket> = {
+  KOSPI: "kospi",
+  KOSDAQ: "kosdaq",
+  "NASDAQ 100": "nasdaq100",
+};
 
 type PanelSpec = {
   name: WaveMarket;
@@ -22,8 +33,8 @@ type PanelSpec = {
 export const marketNames = ["KOSPI", "KOSDAQ", "NASDAQ 100"] as const;
 export type WaveMarket = typeof marketNames[number];
 const markets: PanelSpec[] = [
-  { name: "KOSPI", limit: 200, fetch: signal => api.marketMap(200, false, signal) },
-  { name: "KOSDAQ", limit: 200, fetch: signal => api.kosdaqMap(200, false, signal) },
+  { name: "KOSPI", limit: 100, fetch: signal => api.marketMap(100, false, signal) },
+  { name: "KOSDAQ", limit: 100, fetch: signal => api.kosdaqMap(100, false, signal) },
   {
     name: "NASDAQ 100", limit: 100,
     fetch: async signal => {
@@ -40,7 +51,7 @@ function constituents(spec: PanelSpec, data: MarketMapResponse) {
   const unique = new Map<string, MarketMapItem>();
   for (const item of data.items) {
     if (!item.code || !Number.isFinite(item.marcap) || item.marcap <= 0) continue;
-    if (spec.limit === 100 && (item.code === "SKHY" || "listed_on" in item)) continue;
+    if (spec.name === "NASDAQ 100" && (item.code === "SKHY" || "listed_on" in item)) continue;
     unique.set(item.code, item);
   }
   return Array.from(unique.values()).sort((a, b) => b.marcap - a.marcap).slice(0, spec.limit);
@@ -48,41 +59,100 @@ function constituents(spec: PanelSpec, data: MarketMapResponse) {
 
 function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string) {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+  // Subtle architectural micro-LED dot-matrix perimeter fading softly into clear panoramic glass
+  for (let row = 0; row < 3; row++) {
+    const a = 0.22 - row * 0.065;
+    ctx.fillStyle = `rgba(186,232,255,${a.toFixed(3)})`;
+    const yTop = 6 + row * 8;
+    const yBot = HEIGHT - 8 - row * 8;
+    for (let x = 18; x < WIDTH - 18; x += 14) {
+      ctx.fillRect(x, yTop, 2, 2);
+      ctx.fillRect(x, yBot, 2, 2);
+    }
+  }
+
+  // Ultra-subtle ambient glass backing veil only behind header & map so whitewater never muddies text
+  const frameGrad = ctx.createLinearGradient(0, 24, 0, HEIGHT - 20);
+  frameGrad.addColorStop(0, "rgba(6,16,30,0.16)");
+  frameGrad.addColorStop(0.5, "rgba(6,16,30,0.06)");
+  frameGrad.addColorStop(1, "rgba(6,16,30,0.14)");
+  ctx.fillStyle = frameGrad;
+  ctx.fillRect(14, 24, WIDTH - 28, HEIGHT - 48);
+
   const ink = (text: string, x: number, y: number, px: number, color: string, weight = 500) => {
     ctx.font = `${weight} ${px}px ${FONT}`;
+    ctx.shadowColor = "rgba(3,10,22,0.78)";
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 1;
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
   };
+
   ctx.textAlign = "left";
-  ink(spec.name, 12, 64, 60, "#e2fff8", 650);
-  const basis = spec.limit === 100 ? "지수 비중" : "시가총액";
+  ink(`${spec.name} MAP`, 22, 68, 52, "rgba(236,251,255,0.94)", 600);
+  ctx.textAlign = "center";
+  ink("WAVE ZONE", WIDTH / 2, 64, 30, "rgba(210,240,252,0.74)", 500);
+  const basis = spec.name === "NASDAQ 100" ? "지수 비중" : "시가총액";
   ctx.textAlign = "right";
-  ink(`${basis} 상위  ·  ${rows.length} / ${spec.limit} 종목`, WIDTH - 12, 58, 24, "#c6f3eb");
-  ctx.fillStyle = "rgba(157,246,223,0.69)";
-  ctx.fillRect(11, 83, WIDTH - 22, 2);
+  ink(`${basis} 상위  ·  ${rows.length} / ${spec.limit} 종목`, WIDTH - 22, 60, 22, "rgba(202,236,246,0.86)", 500);
+
+  // Luminous hairline glass divider
+  const lineGrad = ctx.createLinearGradient(18, 0, WIDTH - 18, 0);
+  lineGrad.addColorStop(0, "rgba(170,235,250,0.18)");
+  lineGrad.addColorStop(0.15, "rgba(186,244,255,0.62)");
+  lineGrad.addColorStop(0.85, "rgba(186,244,255,0.62)");
+  lineGrad.addColorStop(1, "rgba(170,235,250,0.18)");
+  ctx.fillStyle = lineGrad;
+  ctx.fillRect(18, 86, WIDTH - 36, 1.5);
 
   const byCode = new Map(rows.map(item => [item.code, item]));
-  const rects = squarify(rows.map(item => ({ id: item.code, value: item.marcap })), 11, 99, WIDTH - 22, HEIGHT - 166);
+  const rects = squarify(rows.map(item => ({ id: item.code, value: item.marcap })), 18, 102, WIDTH - 36, HEIGHT - 172);
   for (const rect of rects) {
     const item = byCode.get(rect.id)!;
     const known = hasReturn(item);
     const pct = item.change_pct;
-    const strength = Math.min(1, Math.sqrt(Math.abs(pct) / 4));
-    // Red is up and blue is down, following the parent market maps.
-    const tone = !known || pct === 0 ? "110,141,153" : pct > 0 ? "249,99,113" : "62,163,244";
-    const alpha = known ? 0.16 + 0.33 * strength : 0.19;
-    const x = Math.round(rect.x) + 1, y = Math.round(rect.y) + 1;
-    const w = Math.max(0, Math.round(rect.x + rect.w) - x - 1), h = Math.max(0, Math.round(rect.y + rect.h) - y - 1);
-    ctx.fillStyle = `rgba(${tone},${alpha})`;
+    const strength = Math.min(1, Math.sqrt(Math.abs(pct) / 4.2));
+    // Harmonized architectural nocturnal glass-LED palette (refined rose-crimson up, oceanic sapphire down)
+    const tone = !known || pct === 0
+      ? "104,142,162"
+      : pct > 0
+        ? "236,84,104"
+        : "52,154,238";
+    const borderTone = !known || pct === 0
+      ? "154,196,216"
+      : pct > 0
+        ? "255,134,150"
+        : "106,196,255";
+    const topAlpha = known ? .11 + .23 * strength : .10;
+    const botAlpha = known ? .05 + .13 * strength : .05;
+
+    const x = Math.round(rect.x) + 2, y = Math.round(rect.y) + 2;
+    const w = Math.max(0, Math.round(rect.x + rect.w) - x - 2), h = Math.max(0, Math.round(rect.y + rect.h) - y - 2);
+    if (w < 2 || h < 2) continue;
+
+    // Airy vertical glass-LED gradient: softly luminous at top edge, crystal-clear toward bottom so waves shine through
+    const tileGrad = ctx.createLinearGradient(x, y, x, y + h);
+    tileGrad.addColorStop(0, `rgba(${tone},${topAlpha.toFixed(3)})`);
+    tileGrad.addColorStop(1, `rgba(${tone},${botAlpha.toFixed(3)})`);
+    ctx.fillStyle = tileGrad;
     ctx.fillRect(x, y, w, h);
-    ctx.fillStyle = `rgba(${tone},0.82)`;
-    ctx.fillRect(x, y, w, 1);
-    if (w < 25 || h < 15) continue;
+
+    // Subtle micro-LED inner glass rim + delicate top specular edge
+    ctx.strokeStyle = `rgba(${borderTone},${(known ? .34 + .36 * strength : .26).toFixed(3)})`;
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(x + .5, y + .5, Math.max(0, w - 1), Math.max(0, h - 1));
+    ctx.fillStyle = `rgba(235,250,255,${(known ? .16 + .20 * strength : .12).toFixed(3)})`;
+    ctx.fillRect(x + 1, y, Math.max(0, w - 2), 1.5);
+
+    if (w < 26 || h < 16) continue;
     ctx.textAlign = "center";
-    let label = spec.limit === 100 ? item.code : item.name || item.code;
-    const font = Math.min(36, Math.max(10, Math.floor(Math.min(h * 0.29, w * 0.22))));
+    let label = spec.name === "NASDAQ 100" ? item.code : item.name || item.code;
+    const font = Math.min(34, Math.max(10, Math.floor(Math.min(h * 0.28, w * 0.21))));
     ctx.font = `600 ${font}px ${FONT}`;
-    const available = w - 5;
+    const available = w - 8;
     if (ctx.measureText(label).width > available) {
       let end = label.length - 1;
       while (end > 1 && ctx.measureText(label.slice(0, end) + "…").width > available) end--;
@@ -90,33 +160,51 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     }
     const center = x + w / 2;
     const twoLines = h > 2.55 * font;
-    const baseline = y + h / 2 + (twoLines ? -0.08 : 0.35) * font;
-    if (ctx.measureText(label).width <= available) ink(label, center, baseline, font, "#f2fcff", 600);
+    const baseline = y + h / 2 + (twoLines ? -0.10 : 0.34) * font;
+    if (ctx.measureText(label).width <= available) ink(label, center, baseline, font, "rgba(246,253,255,0.95)", 600);
     if (twoLines) {
       const change = known ? quotePct(pct) : "—";
-      const size = Math.max(10, Math.floor(font * 0.76));
+      const size = Math.max(10, Math.floor(font * 0.74));
       ctx.font = `500 ${size}px ${FONT}`;
-      if (ctx.measureText(change).width <= available) ink(change, center, baseline + font, size, "#ebf9ff");
+      const pctColor = !known || pct === 0
+        ? "rgba(216,236,244,0.82)"
+        : pct > 0
+          ? "rgba(255,198,206,0.94)"
+          : "rgba(182,226,255,0.94)";
+      if (ctx.measureText(change).width <= available) ink(change, center, baseline + font * 0.96, size, pctColor, 500);
     }
+  }
+
+  // Subtle horizontal transparent-OLED micro-mesh scanline pass across the map region
+  ctx.fillStyle = "rgba(180,232,255,0.032)";
+  for (let sy = 104; sy < HEIGHT - 70; sy += 6) {
+    ctx.fillRect(18, sy, WIDTH - 36, 1);
   }
 
   if (!rows.length) {
     ctx.textAlign = "center";
-    ink(status, WIDTH / 2, HEIGHT / 2, 30, "#c6f3eb");
+    ink(status, WIDTH / 2, HEIGHT / 2, 28, "rgba(206,242,246,0.84)");
   }
+
   ctx.textAlign = "left";
-  ink("상승", 15, HEIGHT - 20, 21, "#ff9baf");
-  ink("하락", 85, HEIGHT - 20, 21, "#8dcaff");
-  ink("보합·미확인", 155, HEIGHT - 20, 21, "#bacecf");
+  ctx.fillStyle = "rgba(245,104,122,0.82)"; ctx.fillRect(22, HEIGHT - 39, 10, 10);
+  ink("상승", 38, HEIGHT - 27, 20, "rgba(255,184,196,0.90)");
+  ctx.fillStyle = "rgba(72,172,250,0.82)"; ctx.fillRect(94, HEIGHT - 39, 10, 10);
+  ink("하락", 110, HEIGHT - 27, 20, "rgba(168,218,255,0.90)");
+  ctx.fillStyle = "rgba(128,162,180,0.72)"; ctx.fillRect(166, HEIGHT - 39, 10, 10);
+  ink("보합·미확인", 182, HEIGHT - 27, 20, "rgba(198,220,228,0.82)");
   ctx.textAlign = "right";
-  ink([stamp, rows.length ? status : ""].filter(Boolean).join("   ·   "), WIDTH - 12, HEIGHT - 20, 20, "#cee9e6");
+  ink([stamp, rows.length ? status : ""].filter(Boolean).join("   ·   "), WIDTH - 22, HEIGHT - 27, 19, "rgba(202,232,236,0.82)");
   return rects;
 }
 
-const glassZ = windowFace;
-const panelY = 3.75;
-const panelWidth = 12.0;
-export const windowControlsAnchor = new THREE.Vector3(0, 1.01, glassZ);
+export const panelZ = windowFace + .115;
+// Wide panoramic LED glass spanning across mullions (+33% wider than 12.2m for crisp TOP 100 readability!)
+export const panelWidth = 16.2;
+export const panelHeight = panelWidth * HEIGHT / WIDTH;
+const panelBottom = 1.52;
+export const panelCenter = (scale: number) => panelBottom + panelHeight * scale * .5;
+export const windowControlsAnchor = new THREE.Vector3(0, 1.04, panelZ);
 
 type MarketSnapshot = {
   rows: MarketMapItem[];
@@ -134,10 +222,10 @@ export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => 
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
-  const geometry = new THREE.PlaneGeometry(panelWidth, panelWidth * HEIGHT / WIDTH);
+  const geometry = new THREE.PlaneGeometry(panelWidth, panelHeight);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "Wave Zone panoramic LED";
-  mesh.position.set(0, panelY, glassZ);
+  mesh.position.set(0, panelCenter(1), panelZ);
   mesh.renderOrder = 4;
   scene.add(mesh);
 
@@ -191,13 +279,14 @@ export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => 
   return {
     pick(camera: THREE.Camera, x: number, y: number): MarketSelection | null {
       if (!mesh.visible) return null;
-      ray.setFromCamera(pointer.set(x,y), camera);
+      ray.setFromCamera(pointer.set(x, y), camera);
       const uv = ray.intersectObject(mesh, false)[0]?.uv;
       if (!uv) return null;
       const px = uv.x * WIDTH, py = (1 - uv.y) * HEIGHT;
       const cell = layout.find(r => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
-      const stock = cell && cache.get(market)?.rows.find(row => row.code === cell.id);
-      return stock ? { market, code: stock.code, name: stock.name, change: hasReturn(stock) ? quotePct(stock.change_pct) : "—" } : null;
+      const rows = cache.get(market)?.rows;
+      const stock = cell && rows?.find(row => row.code === cell.id);
+      return stock && rows ? { market: BOARD_MARKET[market], item: stock, stocks: rows } : null;
     },
     setMarket(next: WaveMarket) {
       if (next === market) return;
@@ -210,6 +299,10 @@ export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => 
       mesh.visible = enabled;
       if (enabled) void refresh();
       else cancel();
+    },
+    setDisplayScale(scale: number) {
+      mesh.scale.set(scale,scale,1);
+      mesh.position.y = panelCenter(scale);
     },
     dispose() {
       disposed = true;
