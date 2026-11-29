@@ -45,6 +45,9 @@ EDITOR = f"{BLOG}/manage/newpost/?type=post&returnURL=ENTRY"
 PROFILE_DIR = BACKEND / "app" / "data" / "store" / "tistory_profile"
 STATE = BACKEND / "app" / "data" / "store" / "tistory_publisher_state.json"
 LOG = BACKEND / "logs" / "tistory_publisher.log"
+# Tistory's TSSESSION is a browser-session cookie: Chromium drops it when the profile
+# closes, so the login never survived to the next run. Keep an encrypted copy instead.
+COOKIES = BACKEND / "app" / "data" / "store" / "tistory_cookies.enc"
 DAILY_LIMIT = 15
 # A publish whose result is unknown is never retried automatically: RSS lists only the
 # latest 10 posts, so it cannot prove the post is missing. Hold it for a human.
@@ -57,12 +60,12 @@ log = logging.getLogger("tistory_publisher")
 FILL_JS = r"""
 async ({title, html, category, images}) => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  for (let t = 0; t < 80 && !(window.tinymce && tinymce.activeEditor && document.querySelector('#post-title-inp')); t++) await sleep(250);
+  for (let t = 0; t < 120 && !(window.tinymce && tinymce.activeEditor && tinymce.activeEditor.initialized && tinymce.activeEditor.getBody() && document.querySelector('#post-title-inp')); t++) await sleep(250);
   const ta = document.querySelector('#post-title-inp');
   if (!ta) throw new Error('editor did not load');
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, title);
   ta.dispatchEvent(new Event('input', {bubbles: true}));
-  const ed = tinymce.activeEditor; ed.setContent(html); const b = ed.getBody();
+  const ed = tinymce.activeEditor; if (!ed || !ed.getBody()) throw new Error('editor did not load'); ed.setContent(html); const b = ed.getBody();
   for (const img of [...b.querySelectorAll('img')]) {
     const data = images[img.getAttribute('src')];
     if (!data) throw new Error('image not downloaded');
@@ -141,7 +144,38 @@ def _launch(p, headless: bool):
         user_data_dir=str(PROFILE_DIR), headless=headless, viewport={"width": 1280, "height": 900},
         locale="ko-KR", timezone_id="Asia/Seoul", args=["--disable-blink-features=AutomationControlled"])
     context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
+    _restore_cookies(context)
     return context
+
+
+def _cipher():
+    from app.services import naver_session_store
+
+    return naver_session_store._fernet()
+
+
+def _save_cookies(context) -> None:
+    f = _cipher()
+    if not f:
+        print("[!] 암호화 키가 없어 로그인 쿠키를 저장하지 못했습니다.")
+        return
+    jar = [c for c in context.cookies() if "tistory" in c["domain"] or "kakao" in c["domain"]]
+    COOKIES.parent.mkdir(parents=True, exist_ok=True)
+    COOKIES.write_bytes(f.encrypt(json.dumps(jar).encode("utf-8")))
+
+
+def _restore_cookies(context) -> None:
+    if not COOKIES.exists():
+        return
+    try:
+        f = _cipher()
+        jar = json.loads(f.decrypt(COOKIES.read_bytes())) if f else []
+        have = {(c["name"], c["domain"]) for c in context.cookies()}
+        missing = [c for c in jar if (c["name"], c["domain"]) not in have]
+        if missing:
+            context.add_cookies(missing)
+    except Exception as exc:
+        logging.getLogger("tistory_publisher").warning("cookie restore failed: %s", type(exc).__name__)
 
 
 def _logged_in(page) -> bool:
@@ -173,6 +207,7 @@ def login(timeout_s: int = 600) -> int:
                 ok = _logged_in(probe)
                 probe.close()
                 if ok:
+                    _save_cookies(context)
                     print("[OK] 로그인 확인. 이제 창을 닫으셔도 됩니다.")
                     context.close()
                     return 0
