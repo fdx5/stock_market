@@ -28,7 +28,8 @@ import { showNightQuote, showNasdaqFutures, showOpenNasdaqFutures } from "./nigh
 import { useBroadsheetFonts } from "../desk2/fonts";
 import { reportExchange, reportHotIssue } from "../useActivityTracking";
 import DeskBgm from "../desk2/DeskBgm";
-import { attachDeskBgm, useDeskBgm } from "../desk2/deskBgmStore";
+import { WAVE_ZONE_TRACK } from "../bgmPlaylist";
+import { attachDeskBgm, attachWorkspacePlaylist, useDeskBgm } from "../desk2/deskBgmStore";
 import BookmarkButton from "../components/BookmarkButton";
 import { MARKET_ASSETS, marketAssetPath } from "../marketAssets";
 import "../desk2/desk2.css";
@@ -152,6 +153,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   useEffect(() => solar ? attachDeskBgm() : undefined, [solar]);
   const family = neoRouteFamily(path);
   const waveZone = path === "/wave-zone" || path === "/wave-zone/";
+  useLayoutEffect(() => waveZone ? attachWorkspacePlaylist(WAVE_ZONE_TRACK) : undefined, [waveZone]);
   const exchange = path === "/exchange" || path === "/exchange/";
   const shellRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -225,7 +227,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
       <NeoHeaderClocks />
       {showCurrent && <NeoHeaderCurrent tone={currentTone} />}
     </header>
-    <div className="ng-top-rail"><NeoPulse /><div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link>{!waveZone && <DeskBgm variant="header" />}</div>{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>
+    <div className="ng-top-rail"><NeoPulse /><div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link><DeskBgm variant="header" /></div>{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>
     <aside className="ng-sidebar" aria-label={L("워크스페이스 탐색", "Workspace navigation")}>
       <div className="ng-sidebar-cap"><span>WORKSPACE</span><b>01 / KOSPIMAP</b></div>
       {NEO_GROUPS.map(group => {

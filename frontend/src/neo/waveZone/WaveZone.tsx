@@ -3,8 +3,7 @@ import type { PointerEvent } from "react";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { enterRoom } from "./scene";
 import { Link } from "../../router";
-import type { MarketSelection } from "./marketWindows";
-import WaveMusic from "./WaveMusic";
+import { marketNames, type MarketSelection, type WaveMarket } from "./marketWindows";
 import "./waveZone.css";
 
 const paths = {
@@ -19,11 +18,13 @@ export function Icon({name}:{name:keyof typeof paths}) {
 }
 export default function WaveZone() {
   const canvas = useRef<HTMLCanvasElement | null>(null), viewport = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof enterRoom>>();
   const [failure, fail] = useState(false), [version, retry] = useState(0);
   const [status, setStatus] = useState(""), [led, setLed] = useState(true), [seated, sit] = useState(false);
   const [expanded, expand] = useState(false), [guide, showGuide] = useState(false);
   const [stock, selectStock] = useState<MarketSelection | null>(null);
+  const [market, setMarket] = useState<WaveMarket>("KOSPI");
   const { lang } = useLanguage();
   const L = (ko:string,en:string) => lang === "ko" ? ko : en;
   useEffect(() => {
@@ -34,12 +35,13 @@ export default function WaveZone() {
     viewport.current!.appendChild(el);
     canvas.current = el;
     try {
-      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock);
+      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!);
       el.focus({preventScroll:true});
     } catch (error) { console.error("Wave Zone", error); fail(true); }
     return () => { scene.current?.dispose(); scene.current = undefined; canvas.current = null; el.remove(); };
   }, [version]);
   useEffect(() => { scene.current?.setLed(led); }, [led, version]);
+  useEffect(() => { scene.current?.setMarket(market); }, [market, version]);
   useEffect(() => { scene.current?.setSeated(seated); }, [seated, version]);
   useEffect(() => {
     const escape = (e:KeyboardEvent) => { if (e.key === "Escape") { expand(false); showGuide(false); selectStock(null); } };
@@ -57,6 +59,9 @@ export default function WaveZone() {
   };
   return <section className="wz" data-expanded={expanded || undefined} aria-label="Wave Zone">
     <div ref={viewport} className="wz-viewport" aria-label={L("파도 라운지 3D 탐험. WASD 이동, 드래그로 둘러보기","Wave lounge. WASD to walk, drag to look.")}/>
+    <div className="wz-window-controls" ref={controls} hidden={!led || failure} role="group" aria-label={L("중앙창 시장 선택", "Select a market on the center window")}>
+      {marketNames.map(name => <button type="button" key={name} aria-pressed={market === name} onClick={() => {setMarket(name);selectStock(null);}}>{name}</button>)}
+    </div>
     <header className="wz-head"><div className="wz-title"><Icon name="wave"/><h1>Wave Zone</h1></div>
       <div className="wz-options"><button aria-label={L("탐험 도움말","Controls")} aria-expanded={guide} onClick={()=>showGuide(!guide)}><Icon name="info"/></button><button aria-label={expanded?L("기본 화면","Exit immersive view"):L("몰입 화면","Immersive view")} aria-pressed={expanded} onClick={()=>expand(!expanded)}><Icon name="expand"/></button></div>
     </header>
@@ -72,7 +77,6 @@ export default function WaveZone() {
     <div className="wz-dock">
       <button disabled={failure} aria-pressed={led} onClick={()=>{setLed(!led);selectStock(null);canvas.current?.focus();}}><Icon name="screen"/><span>LED</span><b className="wz-switch"/></button>
       <button disabled={failure} aria-pressed={seated} onClick={()=>{sit(!seated);canvas.current?.focus();}}><Icon name="seat"/><span>{seated?L("일어서기","Stand up"):L("소파에 앉기","Take a seat")}</span></button>
-      <WaveMusic lang={lang}/>
     </div>
   </section>;
 }

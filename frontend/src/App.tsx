@@ -592,7 +592,7 @@ export default function App() {
   // Keep the floating recent-stocks rail on browsing/ranking workspaces only.
   // A stock detail page records the visit for use elsewhere, but must not render
   // the desk's rail itself (regardless of viewport size or navigation history).
-  const keepBgm = !["/", "/hub", "/type2", "/drive", "/walk", "/exchange", "/exchange/", "/wave-zone", "/wave-zone/"].includes(path) && !path.startsWith("/admin");
+  const keepBgm = !["/", "/hub", "/type2", "/drive", "/walk", "/exchange", "/exchange/"].includes(path) && !path.startsWith("/admin");
   useEffect(() => keepBgm ? attachDeskBgm() : undefined, [keepBgm]);
   const showRecentDock = RECENT_DOCK_PATHS.has(path);
   // The desk's music carries on into these full-screen pages (see DeskBgmFloat).

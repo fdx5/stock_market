@@ -1,11 +1,12 @@
 ﻿import * as THREE from "three";
+import { windowFace } from "./roomDimensions";
 import { api, type MarketMapItem, type MarketMapResponse } from "../../api/client";
 import { startVisibilityAwareInterval } from "../../pollVisibility";
 import { squarify } from "../../treemap";
 import { hasReturn, quotePct } from "../marketQuote";
 
-const WIDTH = 1280;
-const HEIGHT = 688;
+const WIDTH = 1600;
+const HEIGHT = 680;
 const FONT = '"Malgun Gothic", "Noto Sans KR", sans-serif';
 const clock = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
@@ -14,16 +15,17 @@ const clock = new Intl.DateTimeFormat("ko-KR", {
 export type MarketSelection = { market: string; code: string; name: string; change: string };
 
 type PanelSpec = {
-  name: string;
-  x: number;
+  name: WaveMarket;
   limit: number;
   fetch: (signal: AbortSignal) => Promise<MarketMapResponse>;
 };
+export const marketNames = ["KOSPI", "KOSDAQ", "NASDAQ 100"] as const;
+export type WaveMarket = typeof marketNames[number];
 const markets: PanelSpec[] = [
-  { name: "KOSPI", x: -6.6, limit: 200, fetch: signal => api.marketMap(200, false, signal) },
-  { name: "KOSDAQ", x: 0, limit: 200, fetch: signal => api.kosdaqMap(200, false, signal) },
+  { name: "KOSPI", limit: 200, fetch: signal => api.marketMap(200, false, signal) },
+  { name: "KOSDAQ", limit: 200, fetch: signal => api.kosdaqMap(200, false, signal) },
   {
-    name: "NASDAQ 100", x: 6.6, limit: 100,
+    name: "NASDAQ 100", limit: 100,
     fetch: async signal => {
       // Ask for the complete roster. The public map appends comparison tiles
       // after the constituents, even when a constituent limit is specified.
@@ -68,7 +70,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     const strength = Math.min(1, Math.sqrt(Math.abs(pct) / 4));
     // Red is up and blue is down, following the parent market maps.
     const tone = !known || pct === 0 ? "110,141,153" : pct > 0 ? "249,99,113" : "62,163,244";
-    const alpha = known ? 0.22 + 0.31 * strength : 0.24;
+    const alpha = known ? 0.16 + 0.33 * strength : 0.19;
     const x = Math.round(rect.x) + 1, y = Math.round(rect.y) + 1;
     const w = Math.max(0, Math.round(rect.x + rect.w) - x - 1), h = Math.max(0, Math.round(rect.y + rect.h) - y - 1);
     ctx.fillStyle = `rgba(${tone},${alpha})`;
@@ -111,101 +113,111 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   return rects;
 }
 
-export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => void) {
-  const group = new THREE.Group();
-  group.name = "Wave Zone market glass";
-  scene.add(group);
-  const geometry = new THREE.PlaneGeometry(5.85, 5.85 * HEIGHT / WIDTH);
-  const summaries = markets.map(() => "연결 중");
-  let disposed = false;
-  const panels = markets.map((spec, index) => {
-    const canvas = document.createElement("canvas");
-    canvas.width = WIDTH;
-    canvas.height = HEIGHT;
-    const ctx = canvas.getContext("2d")!;
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = 4;
-    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(spec.x, 3.12, -5.94);
-    mesh.renderOrder = 4;
-    group.add(mesh);
+const glassZ = windowFace;
+const panelY = 3.75;
+const panelWidth = 12.0;
+export const windowControlsAnchor = new THREE.Vector3(0, 1.01, glassZ);
 
-    let busy: AbortController | undefined;
-    let rows: MarketMapItem[] = [];
-    let stamp = "";
-    let layout: ReturnType<typeof drawPanel> = [];
-    const paint = (status: string) => {
-      layout = drawPanel(ctx, spec, rows, stamp, status);
-      texture.needsUpdate = true;
-    };
-    paint("시세 연결 중");
-    const refresh = async () => {
-      if (disposed || busy || !group.visible || document.hidden) return;
-      const controller = new AbortController();
-      busy = controller;
-      const timeout = window.setTimeout(() => controller.abort(), 18_000);
-      try {
-        const data = await spec.fetch(controller.signal);
-        if (disposed) return;
-        const next = constituents(spec, data);
-        if (!next.length) throw new Error("Empty map");
-        rows = next;
-        const time = Date.parse(data.generated_at);
-        stamp = Number.isFinite(time) ? "맵 생성 " + clock.format(time) + " KST" : "";
-        const missing = rows.length < spec.limit;
-        summaries[index] = rows.length + "/" + spec.limit;
-        paint(missing ? "일부 종목 미수신" : "");
-      } catch {
-        if (disposed) return;
-        summaries[index] = rows.length ? `${rows.length} · 갱신 지연` : "수신 대기";
-        paint(rows.length ? "갱신 지연" : "시세 수신 대기");
-      } finally {
-        clearTimeout(timeout);
-        busy = undefined;
-        if (!disposed) onStatus(markets.map((m, i) => m.name + " " + summaries[i]).join("  ·  "));
-      }
-    };
-    void refresh();
-    const stop = startVisibilityAwareInterval(() => { void refresh(); }, 60_000);
-    return {
-      mesh,
-      refresh,
-      stockAt(uv: THREE.Vector2): MarketSelection | null {
-        const x = uv.x * WIDTH, y = (1 - uv.y) * HEIGHT;
-        const cell = layout.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
-        const stock = cell && rows.find(row => row.code === cell.id);
-        if (!stock) return null;
-        return { market: spec.name, code: stock.code, name: stock.name, change: hasReturn(stock) ? quotePct(stock.change_pct) : "—" };
-      },
-      dispose() {
-        stop();
-        busy?.abort();
-        material.dispose();
-        texture.dispose();
-      },
-    };
-  });
+type MarketSnapshot = {
+  rows: MarketMapItem[];
+  stamp: string;
+  status: string;
+  updatedAt: number;
+};
+
+export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => void, initial: WaveMarket) {
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext("2d")!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
+  const geometry = new THREE.PlaneGeometry(panelWidth, panelWidth * HEIGHT / WIDTH);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "Wave Zone panoramic LED";
+  mesh.position.set(0, panelY, glassZ);
+  mesh.renderOrder = 4;
+  scene.add(mesh);
+
+  const cache = new Map<WaveMarket, MarketSnapshot>();
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
-  const panes = panels.map(p => p.mesh);
+  let market = initial, request: AbortController | undefined, disposed = false;
+  let layout: ReturnType<typeof drawPanel> = [];
+  const spec = () => markets.find(m => m.name === market)!;
+  const paint = () => {
+    const data = cache.get(market);
+    layout = drawPanel(ctx, spec(), data?.rows ?? [], data?.stamp ?? "", data?.status || (data?.rows.length ? "" : "시세 연결 중"));
+    texture.needsUpdate = true;
+    onStatus(market + " " + (data?.rows.length ?? 0) + "/" + spec().limit + (data?.status ? "  " + data.status : ""));
+  };
+  const refresh = async () => {
+    if (disposed || request || !mesh.visible || document.hidden) return;
+    const selected = spec();
+    if (Date.now() - (cache.get(selected.name)?.updatedAt ?? 0) < 45_000) return;
+    const controller = new AbortController();
+    request = controller;
+    const timeout = window.setTimeout(() => controller.abort("timeout"), 18_000);
+    try {
+      const data = await selected.fetch(controller.signal);
+      if (disposed || controller.signal.aborted) return;
+      const next = constituents(selected, data);
+      if (!next.length) throw new Error("Empty map");
+      const time = Date.parse(data.generated_at);
+      cache.set(selected.name, {
+        rows: next,
+        stamp: Number.isFinite(time) ? clock.format(time) + " KST" : "",
+        status: next.length < selected.limit ? "일부 종목 미수신" : "",
+        updatedAt: Date.now(),
+      });
+    } catch {
+      if (disposed || (controller.signal.aborted && controller.signal.reason !== "timeout")) return;
+      const previous = cache.get(selected.name);
+      cache.set(selected.name, {
+        rows: previous?.rows ?? [], stamp: previous?.stamp ?? "", updatedAt: 0,
+        status: previous?.rows.length ? "갱신 지연" : "시세 수신 대기",
+      });
+    } finally {
+      clearTimeout(timeout);
+      if (request === controller) request = undefined;
+      if (!disposed && market === selected.name && mesh.visible) paint();
+    }
+  };
+  const cancel = () => { request?.abort(); request = undefined; };
+  paint();
+  void refresh();
+  const stop = startVisibilityAwareInterval(() => { void refresh(); }, 60_000);
   return {
-    pick(camera: THREE.Camera, x: number, y: number) {
-      if (disposed || !group.visible) return null;
+    pick(camera: THREE.Camera, x: number, y: number): MarketSelection | null {
+      if (!mesh.visible) return null;
       ray.setFromCamera(pointer.set(x,y), camera);
-      const hit = ray.intersectObjects(panes, false)[0];
-      if (!hit?.uv) return null;
-      return panels[panels.findIndex(panel => panel.mesh === hit.object)].stockAt(hit.uv);
+      const uv = ray.intersectObject(mesh, false)[0]?.uv;
+      if (!uv) return null;
+      const px = uv.x * WIDTH, py = (1 - uv.y) * HEIGHT;
+      const cell = layout.find(r => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
+      const stock = cell && cache.get(market)?.rows.find(row => row.code === cell.id);
+      return stock ? { market, code: stock.code, name: stock.name, change: hasReturn(stock) ? quotePct(stock.change_pct) : "—" } : null;
+    },
+    setMarket(next: WaveMarket) {
+      if (next === market) return;
+      cancel();
+      market = next;
+      paint();
+      void refresh();
     },
     setEnabled(enabled: boolean) {
-      if (group.visible === enabled || disposed) return;
-      group.visible = enabled;
-      if (enabled) for (const p of panels) void p.refresh();
+      mesh.visible = enabled;
+      if (enabled) void refresh();
+      else cancel();
     },
     dispose() {
       disposed = true;
-      scene.remove(group);
-      for (const p of panels) p.dispose();
+      stop();
+      cancel();
+      scene.remove(mesh);
+      material.dispose();
+      texture.dispose();
       geometry.dispose();
     },
   };

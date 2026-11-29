@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { onPageSeenChange, pageUnseen } from "../../pageCovered";
+import { roomHalfDepth, roomHalfWidth } from "./roomDimensions";
 import { floorReflection } from "./floorReflection";
-import { buildInterior, furnitureBounds } from "./interior";
+import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
-import { buildMarketWindows, type MarketSelection } from "./marketWindows";
+import { buildCoastalGarden } from "./coastalGarden";
+import { buildMarketWindows, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
-export function enterRoom(canvas: HTMLCanvasElement, status: (s: string) => void, lost: () => void, select: (stock: MarketSelection | null) => void) {
+export function enterRoom(canvas: HTMLCanvasElement, status: (s: string) => void, lost: () => void, select: (stock: MarketSelection | null) => void, controls: HTMLDivElement) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
   renderer.setPixelRatio(window.devicePixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -14,22 +16,29 @@ export function enterRoom(canvas: HTMLCanvasElement, status: (s: string) => void
   scene.background = new THREE.Color(0x0d2036);
   const camera = new THREE.PerspectiveCamera(72, 1, 0.04, 900);
   camera.rotation.order = "YXZ";
-  camera.position.set(-6.1, 1.68, 4.92);
-  camera.lookAt(-.9, 1.84, -3.85);
+  camera.position.set(-7.84, 1.76, 2.85);
+  camera.lookAt(0, 1.92, -4.7);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
-  scene.add(new THREE.HemisphereLight(0xacc8eb, 0x715143, 0.75));
-  const moon = new THREE.DirectionalLight(0xc4dbff, 1.3);
+  scene.add(new THREE.HemisphereLight(0xacc8eb, 0x715143, 0.48));
+  const moon = new THREE.DirectionalLight(0xcddbff, .76);
   moon.position.set(-7, 8, -12);
   scene.add(moon);
   const ocean = buildOcean(scene, matchMedia("(pointer:coarse)").matches);
-  buildInterior(scene);
+  const stopGarden = buildCoastalGarden(scene);
+  const stopInteriorLoading = buildInterior(scene);
   const disposeReflection = floorReflection(scene, renderer);
-  const windows = buildMarketWindows(scene, status);
+  const windows = buildMarketWindows(scene, status, "KOSPI");
+  const projectedControls = new THREE.Vector3(), cameraSpace = new THREE.Vector3();
+  let cssWidth = 0, cssHeight = 0, lastAnchor = "";
   const events = new AbortController();
   const { signal } = events;
   const pressed = new Set<string>();
   let seated = false, stickX = 0, stickY = 0;
+  const setFov = () => {
+    camera.fov = THREE.MathUtils.clamp(2 * Math.atan(.52 / camera.aspect) * 180 / Math.PI, seated ? 78 : 72, 94);
+    camera.updateProjectionMatrix();
+  };
   const movement = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   const clear = () => { pressed.clear(); stickX = stickY = 0; };
   canvas.addEventListener("keydown", e => {
@@ -70,15 +79,16 @@ export function enterRoom(canvas: HTMLCanvasElement, status: (s: string) => void
   const resize = new ResizeObserver(() => {
     const { width, height } = canvas.getBoundingClientRect();
     if (!height || !width) return;
+    cssWidth = width;
+    cssHeight = height;
     if (renderer.getPixelRatio() !== window.devicePixelRatio) renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    camera.fov = THREE.MathUtils.clamp(2 * Math.atan(.52 / camera.aspect) * 180 / Math.PI, 72, 94);
-    camera.updateProjectionMatrix();
+    setFov();
   });
   resize.observe(canvas);
   const canStand = (x: number, z: number) =>
-    Math.abs(x) < 9.7 && Math.abs(z) < 5.7 && !furnitureBounds.some(([left,right,front,back]) =>
+    Math.abs(x) < roomHalfWidth - .3 && Math.abs(z) < roomHalfDepth - .3 && !furnitureBounds.some(([left,right,front,back]) =>
       x > left - .2 && x < right + .2 && z > front - .2 && z < back + .2);
   let elapsed = 0, previous = 0;
   function render(now: number) {
@@ -99,6 +109,18 @@ export function enterRoom(canvas: HTMLCanvasElement, status: (s: string) => void
     camera.rotation.y += (+pressed.has("KeyQ") - +pressed.has("KeyE")) * dt * 1.65;
     ocean(elapsed);
     renderer.render(scene, camera);
+    cameraSpace.copy(windowControlsAnchor).applyMatrix4(camera.matrixWorldInverse);
+    projectedControls.copy(windowControlsAnchor).project(camera);
+    const visible = cameraSpace.z < 0 && Math.abs(projectedControls.x) < .99 && Math.abs(projectedControls.y) < .93;
+    const inset = Math.min(137, cssWidth / 2);
+    const x = THREE.MathUtils.clamp((.5 + projectedControls.x * .5) * cssWidth, inset, cssWidth - inset);
+    const y = (.5 - projectedControls.y * .5) * cssHeight;
+    const transform = visible ? `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)` : "";
+    if (transform !== lastAnchor) {
+      lastAnchor = transform;
+      controls.style.visibility = visible ? "visible" : "hidden";
+      controls.style.transform = transform;
+    }
   }
   const visibility = () => {
     clear(); previous = 0;
@@ -115,21 +137,23 @@ export function enterRoom(canvas: HTMLCanvasElement, status: (s: string) => void
   visibility();
   return {
     setLed: windows.setEnabled,
+    setMarket: windows.setMarket,
     setStick(x: number, y: number) { stickX = x; stickY = y; },
     setSeated(value: boolean) {
       if (seated === value) return;
       seated = value;
+      setFov();
       clear();
       if (seated) {
         returnPoint.copy(camera.position); returnRotation.copy(camera.rotation);
-        camera.position.set(4.82, 1.28, .58);
-        camera.lookAt(3.75, 2.45, -9.2);
+        camera.position.copy(seatedEye);
+        camera.lookAt(0, .88, -10.2);
       } else {
         camera.position.copy(returnPoint); camera.rotation.copy(returnRotation);
       }
     },
     dispose() {
-      renderer.setAnimationLoop(null); events.abort(); removeVisibilityListener(); resize.disconnect(); windows.dispose(); disposeReflection();
+      renderer.setAnimationLoop(null); events.abort(); removeVisibilityListener(); resize.disconnect(); windows.dispose(); disposeReflection(); stopInteriorLoading(); stopGarden();
       const materials = new Set<THREE.Material>(), textures = new Set<THREE.Texture>(), geometries = new Set<THREE.BufferGeometry>();
       scene.traverse(object => {
         const mesh = object as THREE.Mesh;
@@ -142,7 +166,11 @@ export function enterRoom(canvas: HTMLCanvasElement, status: (s: string) => void
         m.dispose();
       }
       if (scene.environment) textures.add(scene.environment);
-      textures.forEach(t => t.dispose()); geometries.forEach(g => g.dispose());
+      textures.forEach(t => {
+        t.dispose();
+        if (typeof ImageBitmap !== "undefined" && t.image instanceof ImageBitmap) t.image.close();
+      });
+      geometries.forEach(g => g.dispose());
       renderer.dispose(); renderer.forceContextLoss();
     }
   };

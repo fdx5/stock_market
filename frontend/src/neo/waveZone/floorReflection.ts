@@ -1,12 +1,13 @@
 import * as THREE from "three";
+import { roomHalfDepth, roomHalfWidth } from "./roomDimensions";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
 // Polished stone reflects the window mullions, LED colours and furniture.
 // The room's main view stays at the display's native pixel ratio.
 export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   if (!renderer.extensions.has("EXT_color_buffer_float")) return () => {};
-  const floor = new Reflector(new THREE.PlaneGeometry(20,12), {
-    textureWidth: 384, textureHeight: 256, multisample: 0, clipBias: .002,
+  const floor = new Reflector(new THREE.PlaneGeometry(2 * roomHalfWidth, 2 * roomHalfDepth), {
+    textureWidth: 608, textureHeight: 384, multisample: 0, clipBias: .002,
     shader: {
       name: "Honed stone reflection",
       uniforms: {color:{value:new THREE.Color()}, tDiffuse:{value:null}, textureMatrix:{value:new THREE.Matrix4()}},
@@ -25,13 +26,13 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
         varying vec3 world;
         void main(){
           vec2 uv = reflection.xy / reflection.w;
-          vec2 blur = vec2(.0035,.0075);
+          vec2 blur = vec2(.0023,.0036);
           vec3 light = texture2D(tDiffuse, uv).rgb * .36;
           light += (texture2D(tDiffuse, uv + blur).rgb + texture2D(tDiffuse, uv - blur).rgb
                    + texture2D(tDiffuse, uv + vec2(blur.x,-blur.y)).rgb
                    + texture2D(tDiffuse, uv + vec2(-blur.x,blur.y)).rgb) * .16;
           float grazing = 1. - clamp(normalize(cameraPosition-world).y,0.,1.);
-          gl_FragColor = vec4(light,.08+.26*pow(grazing,2.));
+          gl_FragColor = vec4(light,.06+.33*pow(grazing,2.));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`

@@ -78,6 +78,8 @@ let watchdog: number | undefined;
 // a watchdog timeout, while a deliberate pause/off must never restart music.
 let wantsPlayback = preferredOn;
 let monitor: number | undefined;
+let workspaceTracks: readonly DeskTrack[] | undefined;
+let workspacePosition = 0;
 
 function playerState(): number | null {
   try { return player?.getPlayerState?.() ?? null; } catch { return null; }
@@ -122,6 +124,12 @@ function hostEl(): HTMLDivElement {
 }
 
 function select(step: number) {
+  if (workspaceTracks) {
+    const count = workspaceTracks.length;
+    workspacePosition = (workspacePosition + step + count) % count;
+    set({ track: workspaceTracks[workspacePosition], position: workspacePosition + 1 });
+    return;
+  }
   bgmSession.advance(step);
   set({ track: bgmSession.track, position: bgmSession.position });
 }
@@ -202,7 +210,7 @@ function build() {
           // sit on a silent track — but not round the list forever.
           onError: () => {
             refusals += 1;
-            if (refusals >= DESK_TRACKS.length) {
+            if (refusals >= state.total) {
               wantsPlayback = false;
               window.clearTimeout(watchdog);
               set({ on: false, playing: false, loading: false, failed: true });
@@ -222,6 +230,24 @@ function build() {
 /** Fetches the API ahead of the first press. Safe to call as often as you like. */
 export function warmDeskBgm() {
   build();
+}
+
+/** Let a workspace start with its own track using the existing player/controls. */
+export function attachWorkspacePlaylist(first: DeskTrack): () => void {
+  const tracks = [first, ...DESK_TRACKS.filter(track => track.id !== first.id)];
+  workspaceTracks = tracks;
+  workspacePosition = 0;
+  const switchTrack = (track: DeskTrack, position: number, total: number) => {
+    refusals = 0;
+    set({ track, position, total, failed: false });
+    if (state.on && wantsPlayback && loadedId !== track.id) load();
+  };
+  switchTrack(first, 1, tracks.length);
+  return () => {
+    if (workspaceTracks !== tracks) return;
+    workspaceTracks = undefined;
+    switchTrack(bgmSession.track, bgmSession.position, DESK_TRACKS.length);
+  };
 }
 
 export function setDeskBgmOn(on: boolean, remember = true) {
@@ -257,7 +283,8 @@ export function toggleDeskBgmPlay() {
   if (!ready) return;
   if (playing) {
     armWatchdog();
-    player?.playVideo();
+    if (loadedId !== state.track.id) load();
+    else player?.playVideo();
     reconcilePlayback();
   } else {
     window.clearTimeout(watchdog);

@@ -1,19 +1,33 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { floorScale, heightScale } from './roomDimensions';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 type Bounds = [number, number, number, number];
 
-// A quarter-turn around (4, .8) on the lounge floor.
+// Keep the seating at furniture scale inside the wider architectural shell.
+const seatingAngle = .57;
+const seating = new THREE.Matrix4().makeTranslation(2.02,0,-.96)
+  .multiply(new THREE.Matrix4().makeRotationY(seatingAngle))
+  .multiply(new THREE.Matrix4().makeTranslation(-4,0,-2.14));
+const seatPoint = (x:number,y:number,z:number) => new THREE.Vector3(x,y,z).applyMatrix4(seating);
+export const seatedEye = seatPoint(3.66,1.51,1.51);
 const seatBounds: Bounds[] = [
   [1.38, 6.62, 1.25, 2.96], [5.49, 6.62, -.18, 1.25],
-  [2.15, 4.76, -.82, .27], [-.98, .32, -.50, .89],
+  [2.15, 4.76, -.82, .27], [-1.38, .02, -.38, 1.11],
   [6.95, 7.81, 1.02, 1.88],
 ];
 export const furnitureBounds: Bounds[] = [
-  ...seatBounds.map(([x0,x1,z0,z1]): Bounds => [3.2+z0,3.2+z1,4.8-x1,4.8-x0]),
-  [8.84, 9.91, -.18, 4.6],
-  [-7.95, -3.35, 5.26, 5.99],
+  ...seatBounds.map(([x0,x1,z0,z1]): Bounds => {
+    const corners = [seatPoint(x0,0,z0),seatPoint(x0,0,z1),seatPoint(x1,0,z0),seatPoint(x1,0,z1)];
+    const x = corners.map(p => p.x), z = corners.map(p => p.z);
+    return [Math.min(...x),Math.max(...x),Math.min(...z),Math.max(...z)];
+  }),
+  [8.84, 9.91, -.18, 4.6].map(v => v * floorScale) as Bounds,
+  [-7.95, -3.35, 5.26, 5.99].map(v => v * floorScale) as Bounds,
+  [8.97, 9.77, -4.6, -2.0].map(v => v * floorScale) as Bounds,
+  [8.57, 9.55, -5.61, -4.83].map(v => v * floorScale) as Bounds,
 ];
 
 type Vec = [number, number, number];
@@ -57,7 +71,7 @@ function lightProbe() {
   return texture;
 }
 
-export function buildInterior(scene: THREE.Scene): void {
+export function buildInterior(scene: THREE.Scene) {
   if (!scene.environment) scene.environment = lightProbe();
   const batches = new Map<Material, THREE.BufferGeometry[]>();
   const textureLoader = new THREE.TextureLoader();
@@ -73,22 +87,34 @@ export function buildInterior(scene: THREE.Scene): void {
   const veneer = mat('#98785f', .43);
   veneer.map = texture('walnut_veneer_diff', true);
   const leather = new THREE.MeshPhysicalMaterial({
-    color: '#ccbfbd', map: texture('brown_leather_diff', true), normalMap: texture('brown_leather_nor', false),
-    normalScale: new THREE.Vector2(.49, .49), roughness: .51, clearcoat: .24, clearcoatRoughness: .48,
+    color: '#a8988a', map: texture('brown_leather_diff', true), normalMap: texture('brown_leather_nor', false),
+    roughnessMap: texture('brown_leather_arm', false),
+    normalScale: new THREE.Vector2(.32, .32), roughness: .69, clearcoat: .14, clearcoatRoughness: .48,
   });
   const seam = mat('#715042', .62);
-  const thread = mat('#b1987f', .75);
+  const thread = mat('#716358', .79);
   const cloth = mat('#9b8b79', .9);
   cloth.map = texture('rough_linen_diff', true);
-  const rug = mat('#c9b5a4', .96);
+  const rug = mat('#8a8784', .96);
   rug.map = texture('poly_wool_herringbone_diff', true);
   rug.normalMap = texture('poly_wool_herringbone_nor', false);
   rug.normalScale.set(.5,.5);
   rug.envMapIntensity = .34;
-  const terrazzo = mat('#ababac', .88, .025);
-  terrazzo.roughnessMap = texture('granite_tile_arm', false);
-  terrazzo.envMapIntensity = .32;
-  terrazzo.map = texture('granite_tile_diff', true);
+  // ambientCG Marble 016 (CC0): https://ambientcg.com/view?id=Marble016
+  const stoneAsset = (name: string, srgb = false) => {
+    const map = textureLoader.load('/3d/wave-zone/' + name + '.webp');
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.anisotropy = 8;
+    if (srgb) map.colorSpace = THREE.SRGBColorSpace;
+    return map;
+  };
+  const stoneColor = stoneAsset('marble-color', true);
+  const stoneRoughness = stoneAsset('marble-roughness');
+  const floor = new THREE.MeshPhysicalMaterial({
+    map: stoneColor, roughnessMap: stoneRoughness, normalMap: stoneAsset('marble-normal'),
+    color: '#9e9490', normalScale: new THREE.Vector2(.3,.3), roughness: .91,
+    clearcoat: .075, clearcoatRoughness: .31, envMapIntensity: .22,
+  });
   const concrete = mat('#87827e', .79);
   const concreteMap = canvasTexture(384, 384, ctx => {
     const pixels = ctx.createImageData(384, 384);
@@ -114,39 +140,18 @@ export function buildInterior(scene: THREE.Scene): void {
   const black = mat('#242325', .48);
   const amber = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.37, .69) });
   const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.2, 2.7, 1.55) });
-  const stoneTexture = canvasTexture(512, 512, ctx => {
-    ctx.fillStyle = '#302e30'; ctx.fillRect(0, 0, 512, 512);
-    let seed = 71;
-    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-    for (let i = 0; i < 5500; i++) {
-      ctx.fillStyle = random() > .5 ? 'rgba(210,197,184,.035)' : 'rgba(0,0,0,.055)';
-      ctx.fillRect(random() * 512, random() * 512, random() * 5 + 1, 1);
-    }
-    for (let i = 0; i < 26; i++) {
-      let x = random() * 800 - 230, y = random() * 700 - 160;
-      const length = 10 + random() * 42, phase = random() * 6;
-      ctx.beginPath(); ctx.moveTo(x, y);
-      for (let step = 0; step < length; step++) {
-        x += 3 + random() * 7;
-        y += -3.8 + Math.sin(step * .37 + phase) * 4 + (random() - .5) * 5;
-        ctx.lineTo(x, y);
-      }
-      ctx.lineWidth = .35 + random() * 1.2; ctx.strokeStyle = 'rgba(218,202,174,' + (.09 + random() * .39) + ')';
-      ctx.stroke();
-    }
-  });
-  stoneTexture.wrapS = stoneTexture.wrapT = THREE.RepeatWrapping;
-  const marble = mat('#e1d7c8', .24, .04);
-  marble.map = stoneTexture;
+  const marble = mat('#978b7f', .38, .024);
+  marble.map = stoneColor;
+  marble.roughnessMap = stoneRoughness;
   const obj = new THREE.Object3D();
-  const seatingRotation = new THREE.Matrix4().makeRotationY(Math.PI / 2).setPosition(3.2,0,4.8);
+  const shellScale = new THREE.Matrix4().makeScale(floorScale,heightScale,floorScale);
   let buildingSeating = false;
   function add(material: Material, g: THREE.BufferGeometry, pos: Vec, rotation: Vec = [0, 0, 0], uv: [number, number] = [1, 1]) {
     obj.position.set(...pos);
     obj.rotation.set(...rotation);
     obj.updateMatrix();
     g.applyMatrix4(obj.matrix);
-    if (buildingSeating) g.applyMatrix4(seatingRotation);
+    g.applyMatrix4(buildingSeating ? seating : shellScale);
     const result = g.index ? g.toNonIndexed() : g;
     const attr = result.getAttribute('uv');
     if (uv[0] !== 1 || uv[1] !== 1) for (let i = 0; i < attr.count; i++) attr.setXY(i, attr.getX(i) * uv[0], attr.getY(i) * uv[1]);
@@ -156,7 +161,7 @@ export function buildInterior(scene: THREE.Scene): void {
     if (result !== g) g.dispose();
   }
   function box(m: Material, p: Vec, size: Vec, radius = 0, rot: Vec = [0, 0, 0], uv: [number, number] = [1, 1]) {
-    const geo = radius ? new RoundedBoxGeometry(...size, 2, radius) : new THREE.BoxGeometry(...size);
+    const geo = radius ? new RoundedBoxGeometry(...size, 3, radius) : new THREE.BoxGeometry(...size);
     add(m, geo, p, rot, uv);
   }
   function cylinder(m: Material, p: Vec, top: number, base: number, h: number, sides = 32) {
@@ -181,23 +186,31 @@ export function buildInterior(scene: THREE.Scene): void {
   box(black, [0,-.11,0], [20.3,.20,12.3]);
   // A narrow recessed grout joint preserves the outline of each stone slab
   // even when the moon reflection traverses the floor at a grazing angle.
-  for (let row = 0; row < 8; row++) for (let col = 0; col < 10; col++) {
-    const x = -9.135 + col * 2.03, z = -5.38125 + row * 1.5375;
+  for (let row = 0; row < 6; row++) for (let col = 0; col < 8; col++) {
+    const x = -8.88125 + col * 2.5375, z = -5.125 + row * 2.05;
     const offset = ((row * 11 + col * 7) % 13) / 24;
-    const slab = new THREE.BoxGeometry(2.014,.016,1.522);
+    const slab = new THREE.BoxGeometry(2.531,.016,2.044);
     const uv = slab.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i,.12 + (uv.getX(i) * .18 + offset),.12 + (uv.getY(i) * .13 + offset * .4));
+      const u = uv.getX(i), v = uv.getY(i);
+      uv.setXY(i, offset + ((row + col) % 2 ? 1 - u : u) * .55, .31 + v * .46 + offset * .53);
     }
-    add(terrazzo,slab,[x,-.008,z]);
+    add(floor,slab,[x,-.008,z]);
   }
   box(concrete, [0, 6.53, 0], [20.35, .26, 12.25], 0, [0, 0, 0], [4, 2]);
-  for (const x of [-10, -10 / 3, 10 / 3, 10]) box(dark, [x, 3.2, -6.04], [.065, 6.4, .135]);
+  for (const x of [-10, -5.45, 5.45, 10]) box(dark, [x, 3.2, -6.04], [.065, 6.4, .135]);
   for (const z of [-2, 2, 6]) box(dark, [-10.03, 3.2, z], [.135, 6.4, .06]);
-  for (const y of [.047, 4.84, 6.34]) {
-    box(dark, [0, y, -6.04], [20.12, .07, .12]);
+  for (const y of [.033, 5.49, 6.34]) {
+    box(dark, [0, y, -6.04], [20.12, .055, .12]);
     box(dark, [-10.03, y, 0], [.12, .07, 12.12]);
   }
+  // Low-iron glazing catches a grazing reflection while leaving the ocean in view.
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0x7392aa, envMapIntensity: .23, metalness: .72, roughness: .11,
+    opacity: .095, transparent: true, depthWrite: false, side: THREE.FrontSide,
+  });
+  add(glass,new THREE.PlaneGeometry(19.94,6.24),[0,3.2,-6.009]);
+  add(glass,new THREE.PlaneGeometry(12,6.24),[-10,3.2,0],[0,Math.PI/2,0]);
   // Shadow gaps between the individually veneered doors break up the long wall.
   box(black, [10.09, 3.2, 0], [.18, 6.44, 12.18]);
   box(black, [0, 3.2, 6.09], [20.18, 6.44, .18]);
@@ -233,7 +246,7 @@ export function buildInterior(scene: THREE.Scene): void {
   groundShadow(4, 2.05, 6.15, 2.3, rugY);
   groundShadow(6.05, .7, 1.74, 2.52, rugY);
   groundShadow(3.43, -.29, 3.35, 1.63, rugY);
-  groundShadow(-.28, .18, 1.93, 2.04, rugY);
+  groundShadow(-.67, .38, 1.84, 1.84);
   // The cushion crown swells from a rounded perimeter. Edge compression leaves
   // small folds in the highlight, while piped seams follow the inflated corners.
   function cushion(m: Material, p: Vec, size: Vec, tilt = 0, yaw = 0, piping = false) {
@@ -247,20 +260,20 @@ export function buildInterior(scene: THREE.Scene): void {
       const nx = flat(sx,.26), ny = flat(sy,.34), nz = flat(sz,.30);
       // Localized tuck marks continue diagonally in from the corner seam.
       const axis = isBack ? ny : nz;
-      const corner = Math.abs(nx) ** 3 * Math.abs(axis) ** 2;
-      const folds = corner * (.012 * Math.sin(nx * 57 - axis * 23) + .006 * Math.sin(nx * 69 + axis * 31));
+      const corner = Math.abs(nx) ** 4 * Math.abs(axis) ** 4;
+      const folds = corner * (.005 * Math.sin(nx * 25 - axis * 8) + .002 * Math.sin(nx * 48 + axis * 17));
       const center = (1 - nx*nx) * (1 - axis*axis);
       const crown = .031 * center + folds;
       positions.setXYZ(i, nx*w/2, ny*(h/2 + (isBack ? 0 : crown)), nz*(d/2 + (isBack ? crown : 0)));
     }
     g.computeVertexNormals();
-    add(m, g, p, [tilt, yaw, 0], [2.6, 1.5]);
+    add(m, g, p, [tilt, yaw, 0], [3.3, 2.6]);
     // Dashed saddle stitches run at the front edge of each back cushion.
     if (isBack && m === leather) {
       const rot = new THREE.Euler(tilt,yaw,0);
       const origin = new THREE.Vector3(...p);
       const vertices: number[] = [], normals: number[] = [], uvs: number[] = [];
-      const n = 144;
+      const n = 276;
       const point = (step: number, inset: number) => {
         const a = step / n * Math.PI * 2, u = flat(Math.cos(a), .4), v = flat(Math.sin(a), .4);
         const px = .90 * u, py = .89 * v;
@@ -270,7 +283,7 @@ export function buildInterior(scene: THREE.Scene): void {
           .applyEuler(rot).add(origin);
       };
       for (let k = 0; k < n; k++) {
-        const a=point(k,0), b=point(k+.64,0), c=point(k,.0045), e=point(k+.64,.0045);
+        const a=point(k,0), b=point(k+.54,0), c=point(k,.0045), e=point(k+.54,.0045);
         for (const v of [a,c,b,b,c,e]) {
           vertices.push(v.x,v.y,v.z); normals.push(0,0,-1); uvs.push(0,0);
         }
@@ -322,41 +335,6 @@ export function buildInterior(scene: THREE.Scene): void {
   }
   pillow([1.99, .92, 2.27], .72, -.2, -.23);
   pillow([6.02, .91, 2.24], .76, .24, .18);
-  // Carved swivel chair on a trumpet pedestal, angled toward the water.
-  cylinder(dark, [-.32, .092, .17], .34, .43, .10);
-  cylinder(bronze, [-.32, .258, .17], .14, .065, .29);
-  cushion(leather, [-.32, .53, .17], [1.05, .27, 1.06], -.03, -.38, true);
-  // Continuous moulded shell with a low opening at the front and a tall back.
-  const shellPositions: number[] = [], shellUVs: number[] = [], shellIndices: number[] = [];
-  const arcSteps = 44, tubeSteps = 16;
-  for (let i = 0; i <= arcSteps; i++) {
-    const fraction = i / arcSteps;
-    const a = (fraction - .5) * Math.PI * 1.29;
-    const crown = Math.cos((fraction - .5) * Math.PI) ** .9;
-    const height = .35 + .53 * crown, width = .105 + .03 * crown;
-    for (let j = 0; j <= tubeSteps; j++) {
-      const b = Math.PI * 2 * j / tubeSteps;
-      const signed = (v: number, power: number) => Math.sign(v) * Math.abs(v) ** power;
-      const y = .65 + crown * .25 + signed(Math.sin(b), .68) * height / 2;
-      const radius = .48 + signed(Math.cos(b), .65) * width + (y - .6) * .14;
-      shellPositions.push(Math.sin(a) * radius, y, Math.cos(a) * radius * 1.14);
-      shellUVs.push(fraction * 3, j / tubeSteps);
-      if (i < arcSteps && j < tubeSteps) {
-        const k = i * (tubeSteps + 1) + j;
-        shellIndices.push(k,k+tubeSteps+1,k+1,k+1,k+tubeSteps+1,k+tubeSteps+2);
-      }
-    }
-  }
-  for (let j = 1; j < tubeSteps - 1; j++) {
-    shellIndices.push(0,j+1,j);
-    const k = arcSteps * (tubeSteps+1);
-    shellIndices.push(k,k+j,k+j+1);
-  }
-  const shell = new THREE.BufferGeometry();
-  shell.setAttribute('position',new THREE.Float32BufferAttribute(shellPositions,3));
-  shell.setAttribute('uv',new THREE.Float32BufferAttribute(shellUVs,2));
-  shell.setIndex(shellIndices); shell.computeVertexNormals();
-  add(leather,shell,[-.32,0,.17],[0,-.38,0]);
   // Overlapping stone and bronze tables, a ceramic bowl and linen-bound books.
   box(black, [3.43, .24, -.28], [1.75, .39, .68], .025);
   box(bronze, [3.43, .435, -.28], [2.52, .026, 1.04], .012);
@@ -364,6 +342,13 @@ export function buildInterior(scene: THREE.Scene): void {
   for (let j = 0; j < 2; j++) {
     box(j ? cloth : black, [2.83, .578 + j * .06, -.26], [.57, .052, .365], .009, [0, -.12 + j * .17, 0]);
   }
+  const stemGlass = new THREE.MeshPhysicalMaterial({
+    color: '#b4ccd3', roughness: .12, metalness: .3, transparent: true, opacity: .30, depthWrite: false,
+  });
+  const tumbler = [[.057,0],[.059,.003],[.066,.102],[.067,.106],[.063,.108],[.062,.103],[.054,.01],[.001,.01]];
+  add(stemGlass,new THREE.LatheGeometry(tumbler.map(([r,y])=>new THREE.Vector2(r,y)),32),[4.36,.554,-.48]);
+  const drink = mat('#813a17', .25, .10);
+  cylinder(drink,[4.36,.577,-.48],.057,.055,.035,32);
   const bowl = new THREE.LatheGeometry([[.02,0],[.11,.008],[.16,.027],[.23,.11],[.224,.115],[.153,.045],[.08,.021],[.02,.018]].map(([r,y])=>new THREE.Vector2(r,y)),40);
   add(bronze, bowl, [3.98,.553,-.3]);
   // Fluted bronze side table and mushroom reading lamp with a luminous underside.
@@ -395,6 +380,30 @@ export function buildInterior(scene: THREE.Scene): void {
     const center = 2.08 + envelope * (.20 * Math.sin(10 * t) + .13 * Math.sin(17 * t));
     box(bronze, [9.87,center, -.1 + 4.65 * t], [.065,height,.022]);
   }
+  // Brass-lit framed works on the walnut walls, using the exchange gallery masters.
+  function framedArt(file: string, x: number, y: number, z: number, w: number, h: number, side: boolean) {
+    const matboard = mat('#53422f',.66);
+    const art = new THREE.MeshStandardMaterial({roughness:.81,envMapIntensity:.23,emissive:0xffffff,emissiveIntensity:.15});
+    art.map = textureLoader.load('/3d/exchange-floor/art/' + file + '-1k.webp');
+    art.map.colorSpace = THREE.SRGBColorSpace;
+    art.map.anisotropy = 8;
+    art.emissiveMap = art.map;
+    const rot:Vec=[0,side ? -Math.PI/2 : Math.PI,0];
+    box(bronze,[x,y,z],[w+.16,h+.16,.064],.014,rot);
+    box(matboard,[x-(side?.045:0),y,z-(side?0:.045)],[w+.065,h+.065,.03],.006,rot);
+    add(art,new THREE.PlaneGeometry(w,h),[x-(side?.065:0),y,z-(side?0:.065)],rot);
+    box(amber,[x-(side?.17:0),y+h*.5+.16,z-(side?0:.17)],[w*.61,.011,.038],.004,rot);
+    add(wash,new THREE.PlaneGeometry(w+.15,h+.48),[x-(side?.068:0),y,z-(side?0:.068)],rot);
+  }
+  framedArt('starry-night',9.907,2.16,-3.28,2.3,1.82,true);
+  framedArt('water-lilies',3.22,1.93,5.898,2.8,1.43,false);
+  // Brass legs and a deep upholstered seat beneath the side gallery.
+  box(veneer,[9.34,.45,-3.32],[.78,.16,2.48],.039);
+  box(cloth,[9.34,.59,-3.32],[.74,.19,2.45],.084);
+  for (const dz of [-1.08,1.08]) box(bronze,[9.34,.232,-3.32+dz],[.55,.44,.075],.024);
+  box(black,[9.06,.44,-5.22],[.91,.88,.72],.033);
+  box(marble,[9.06,.89,-5.22],[.94,.065,.76],.014);
+  groundShadow(9.06,-5.22,1.45,1.14);
   // Long recessed book console along the rear wall.
   box(black, [-5.65,.42,5.63], [4.6,.71,.68], .025);
   box(marble, [-5.65,.81,5.62], [4.65,.09,.75], .026);
@@ -435,7 +444,8 @@ export function buildInterior(scene: THREE.Scene): void {
   box(amber,[8.31,5.875,.15],[.016,.012,9.62]);
   for (let i = 0; i < 5; i++) cylinder(glow,[9.0,5.857,-3.8+i*1.9],.043,.043,.014);
   // Warm local illumination complements the moon key supplied by the world.
-  for (const [x, y, z, intensity] of [[4.3, 2.4, -2.3, 51], [-5.8, 3.1, 4.5, 42]]) {
+  const readingLamp = seatPoint(7.38,1.62,1.45);
+  for (const [x, y, z, intensity] of [[readingLamp.x, readingLamp.y, readingLamp.z, 22], [-5.8, 3.1, 4.5, 30], [9.3, 3.25, -2.7, 46]]) {
     const light = new THREE.PointLight(0xffc28b, intensity, 14, 2);
     light.position.set(x, y, z); scene.add(light);
   }
@@ -445,6 +455,45 @@ export function buildInterior(scene: THREE.Scene): void {
     parts.forEach(g => g.dispose());
     const mesh = new THREE.Mesh(combined, material);
     mesh.name = 'Wave Zone interior';
+    if (material === glass) mesh.renderOrder = 3;
     scene.add(mesh);
   }
+  const controller = new AbortController();
+  const gltf = new GLTFLoader();
+  function prop(file: string, place: (object: THREE.Group) => void) {
+    void fetch('/3d/wave-zone/' + file + '.glb', {signal: controller.signal})
+    .then(r => {
+      if (!r.ok) throw new Error(file + ' unavailable');
+      return r.arrayBuffer();
+    })
+    .then(data => gltf.parseAsync(data,''))
+    .then(({scene: object}) => {
+      if (controller.signal.aborted) {
+        object.traverse(object => {
+          if (!(object instanceof THREE.Mesh)) return;
+          object.geometry.dispose();
+          for (const material of ([] as THREE.Material[]).concat(object.material)) {
+            for (const item of Object.values(material)) if (item instanceof THREE.Texture) item.dispose();
+            material.dispose();
+          }
+        });
+        return;
+      }
+      place(object);
+      scene.add(object);
+    }).catch(error => { if (!controller.signal.aborted) console.warn('Wave Zone asset', error); });
+  }
+  // Poly Haven CC0 models. Keep original curved surfaces and scanned material maps.
+  prop('lounge-chair', chair => {
+    chair.position.copy(seatPoint(-.68,0,.35));
+    chair.rotation.y = 2.73 + seatingAngle;
+  });
+  prop('bronze-whale', whale => {
+    const bounds=new THREE.Box3().setFromObject(whale);
+    const center=bounds.getCenter(new THREE.Vector3());
+    const scale=1.05 / bounds.getSize(new THREE.Vector3()).length();
+    whale.scale.setScalar(scale);
+    whale.position.set(9.06*floorScale-center.x*scale,.925*heightScale-bounds.min.y*scale,-5.22*floorScale-center.z*scale);
+  });
+  return () => controller.abort();
 }
