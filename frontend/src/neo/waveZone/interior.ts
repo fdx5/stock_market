@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { floorScale, heightScale } from './roomDimensions';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildLuxuryLoungeSuite } from './luxurySuite';
 
 type Bounds = [number, number, number, number];
 
@@ -977,340 +978,44 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   for (const z of [-1.62, 3.12]) box(boundEdge, [3.51, .034, z], [7.84, .018, .056], .006, [0, 0, 0], [7.5, 1]);
 
   const rugY = .045;
-  groundShadow(4, 2.08, 5.6, 1.95, rugY);
-  groundShadow(6.05, .62, 1.52, 2.38, rugY);
-  groundShadow(3.43, -.28, 2.85, 1.35, rugY);
   groundShadow(-.68, .35, 1.18, 1.18, .006); // tighter, subtle chair contact shadow
 
-  /**
-   * Sculpted relaxed-luxury leather cushion with organic gravity sit-sag,
-   * asymmetric corner leather creases, subtle blind-tuft dimple, recessed welt piping,
-   * and double-needle saddle stitching.
-   */
-  function cushion(
-    m: Material,
-    p: Vec,
-    size: Vec,
-    tilt = 0,
-    yaw = 0,
-    piping = false,
-    seed = 0,
-  ) {
-    const [w, h, d] = size;
-    const g = new THREE.SphereGeometry(1, 64, 32);
-    const positions = g.getAttribute('position');
-    const flat = (n: number, exponent: number) => Math.sign(n) * Math.pow(Math.abs(n), exponent);
-    const isBack = d < h;
-    for (let i = 0; i < positions.count; i++) {
-      const sx = positions.getX(i), sy = positions.getY(i), sz = positions.getZ(i);
-      const nx = flat(sx, .24), ny = flat(sy, .33), nz = flat(sz, .28);
-      const axis = isBack ? ny : nz;
-      const corner = Math.abs(nx) ** 4 * Math.abs(axis) ** 4;
-
-      // Multi-frequency organic corner gathers & leather tension wrinkles
-      const wrinkle = corner * (
-        .0065 * Math.sin(nx * 23 - axis * 9 + seed * 1.7)
-        + .0032 * Math.sin(nx * 47 + axis * 19 + seed * 3.1)
-        + .0020 * Math.cos(nx * 14 + axis * 27)
-      );
-      const center = (1 - nx * nx) * (1 - axis * axis);
-
-      // Subtle natural seat-center sit-sag & back-cushion blind-tuft pull dimple
-      const r2 = nx * nx * 2.1 + axis * axis * 2.4;
-      const tuftDimple = isBack
-        ? -.013 * Math.exp(-r2 * 4.8) * (sz < 0 ? 1 : 0.25)
-        : -.009 * Math.exp(-r2 * 1.6) * (sy > 0 ? 1 : 0.0);
-
-      // Gentle gravity belly swell near lower face of back cushions
-      const gravitySlouch = isBack ? .012 * Math.max(0, -ny) * (1 - nx * nx) : 0;
-      const crown = .034 * center + wrinkle + tuftDimple + gravitySlouch;
-
-      // Natural slight inward pinch right at the piping seam edge
-      const seamPinch = 1. - .014 * Math.exp(-Math.pow((isBack ? Math.abs(nz) : Math.abs(ny)) - .84, 2) * 45.);
-      positions.setXYZ(
-        i,
-        nx * (w / 2) * seamPinch,
-        ny * (h / 2 + (isBack ? 0 : crown)),
-        nz * (d / 2 + (isBack ? crown : 0)),
-      );
-    }
-    g.computeVertexNormals();
-    add(m, g, p, [tilt, yaw, 0], [3.6, 2.8]);
-
-    // Saddle topstitching along the front face perimeter of leather back cushions
-    if (isBack && m === leather) {
-      const rot = new THREE.Euler(tilt, yaw, 0);
-      const origin = new THREE.Vector3(...p);
-      const vertices: number[] = [], normals: number[] = [], uvs: number[] = [];
-      const n = 264;
-      const point = (step: number, inset: number) => {
-        const a = (step / n) * Math.PI * 2, u = flat(Math.cos(a), .38), v = flat(Math.sin(a), .38);
-        const px = .905 * u, py = .895 * v;
-        const z = (Math.max(0, 1 - Math.abs(px) ** (2 / .24) - Math.abs(py) ** (2 / .33))) ** (.28 / 2);
-        return new THREE.Vector3(px * (w / 2 - inset), py * (h / 2 - inset), -z * (d / 2 + .033 * (1 - px * px) * (1 - py * py)) - .0045)
-          .applyEuler(rot).add(origin);
-      };
-      for (let k = 0; k < n; k++) {
-        const a = point(k, 0), b = point(k + .52, 0), c = point(k, .0042), e = point(k + .52, .0042);
-        for (const v of [a, c, b, b, c, e]) {
-          vertices.push(v.x, v.y, v.z); normals.push(0, 0, -1); uvs.push(0, 0);
-        }
-      }
-      const stitches = new THREE.BufferGeometry();
-      stitches.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-      stitches.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-      stitches.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-      add(thread, stitches, [0, 0, 0]);
-    }
-
-    if (!piping) return;
-    const euler = new THREE.Euler(tilt, yaw, 0);
-    const center = new THREE.Vector3(...p);
-    // Double perimeter welt piping (both upper and lower bullnose edges of seat cushions)
-    for (const yMul of [.23, -.21]) {
-      const points: THREE.Vector3[] = [];
-      for (let i = 0; i < 56; i++) {
-        const a = (i / 56) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-        points.push(new THREE.Vector3(
-          Math.sign(c) * Math.pow(Math.abs(c), .20) * (w / 2 - .010),
-          yMul * h,
-          Math.sign(s) * Math.pow(Math.abs(s), .20) * (d / 2 - .010),
-        ).applyEuler(euler).add(center));
-      }
-      path(seam, points, .0065, true, 7);
-    }
-  }
-
-  // Architectural walnut & dark-bronze raised sofa plinth with tapered knife legs + recessed toe-kick warm LED!
-  box(veneer, [4, .195, 2.14], [5.10, .062, 1.54], .014, [0, 0, 0], [3.8, 1]);
-  box(darkBronze, [4, .155, 2.14], [4.94, .030, 1.38], .008);
-  box(amber, [4, .142, 1.46], [4.76, .009, .014]);
-  add(wash, new THREE.PlaneGeometry(4.95, .62), [4, rugY + .004, 1.18], [-Math.PI / 2, 0, Math.PI]);
-  for (const lx of [1.66, 3.22, 4.78, 6.34]) {
-    for (const lz of [1.54, 2.74]) {
-      cylinder(darkBronze, [lx, .085, lz], .024, .015, .13, 14);
-    }
-  }
-  box(leather, [4, .322, 2.14], [5.16, .245, 1.59], .075, [0, 0, 0], [4.2, 1.5]);
-  box(leather, [4, .705, 2.79], [5.06, .84, .31], .105, [.07, 0, 0], [4.0, 2.0]);
-
-  // Sculpted bolstered armrests
-  for (const [idx, x] of [[0, 1.56], [1, 6.44]] as const) {
-    cushion(leather, [x, .655, 2.09], [.35, .64, 1.67], 0, 0, false, idx + 1);
-  }
-  for (let i = 0; i < 4; i++) {
-    const x = 2.27 + i * 1.15;
-    cushion(leather, [x, .520, 1.995], [1.132, .222, 1.18], .018, 0, true, i * 1.9);
-    cushion(leather, [x, .942, 2.55], [1.125, .754, .295], .18, 0, false, i * 2.3 + 5);
-  }
-
-  // Chaise section with raised walnut & bronze architectural leg frame
-  box(veneer, [6.01, .195, .08], [1.22, .062, 2.58], .014, [0, 0, 0], [1, 2.2]);
-  box(darkBronze, [6.01, .155, .08], [1.12, .030, 2.46], .008);
-  for (const lx of [5.52, 6.50]) {
-    for (const lz of [-1.06, 1.16]) {
-      cylinder(darkBronze, [lx, .085, lz], .024, .015, .13, 14);
-    }
-  }
-  box(leather, [6.01, .314, .07], [1.27, .242, 2.64], .078, [0, 0, 0], [1.6, 3.0]);
-  for (const [idx, z] of [[0, -.565], [1, .732]] as const) {
-    cushion(leather, [6.00, .526, z], [1.22, .232, 1.286], .017, 0, true, idx * 3.1 + 11);
-    cushion(leather, [6.61, .930, z], [1.265, .726, .272], .14, -Math.PI / 2, false, idx * 2.7 + 15);
-  }
-  box(leather, [6.643, .692, .07], [.294, .835, 2.63], .102, [0, .025, -.067], [1.2, 2.4]);
-
-  // Casually draped cashmere/linen throw blanket cleanly clearing the chaise cushion crown!
-  {
-    const segU = 44, segV = 40;
-    const clothGeo = new THREE.BufferGeometry();
-    const verts: number[] = [], uvs: number[] = [], indices: number[] = [];
-    for (let iv = 0; iv <= segV; iv++) {
-      const v = iv / segV; // 0 = across top of chaise, 1 = cascading down front edge
-      for (let iu = 0; iu <= segU; iu++) {
-        const u = iu / segU;
-        const wSpan = 0.84 + 0.05 * Math.sin(v * Math.PI);
-        const xLocal = (u - 0.5) * wSpan;
-        // Match cushion lateral crown arch across xLocal so the fabric hugs cleanly above the leather
-        const nxNorm = Math.min(1, Math.abs(xLocal) / 0.58);
-        const crownFollow = 0.022 * (1 - nxNorm * nxNorm);
-        let y: number, z: number;
-        if (v < 0.54) {
-          const t = v / 0.54;
-          z = -0.30 - t * 0.90;
-          // Sit cleanly above the cushion crown (~0.678 max) and gently slope toward the front bullnose
-          y = 0.678 + crownFollow + 0.014 * Math.sin(t * Math.PI) - 0.018 * Math.pow(t, 3.2);
-        } else {
-          const t = (v - 0.54) / 0.46;
-          const arc = Math.min(1, t * 2.1);
-          const drop = Math.max(0, t - 0.24) / 0.76;
-          z = -1.20 - 0.095 * Math.sin(arc * Math.PI * 0.5) - 0.012 * Math.sin(u * 13 + t * 3.5);
-          y = 0.660 + crownFollow * (1 - arc * .7) - 0.072 * (1 - Math.cos(arc * Math.PI * 0.5)) - drop * 0.37;
-        }
-        const drapeFold = (0.011 * Math.sin(u * 17 + v * 4.0) + 0.006 * Math.cos(u * 29 - v * 6.5)) * (0.3 + 0.7 * v);
-        const x = 5.98 + xLocal + 0.03 * Math.sin(v * 2.8) + drapeFold * 0.45;
-        verts.push(x, y + Math.abs(drapeFold) * (v < 0.54 ? 0.65 : 0.2), z + drapeFold * (v >= 0.54 ? 0.9 : 0.25));
-        uvs.push(u * 2.8, v * 3.8);
-      }
-    }
-    for (let iv = 0; iv < segV; iv++) {
-      for (let iu = 0; iu < segU; iu++) {
-        const a = iv * (segU + 1) + iu, b = a + 1, c = a + segU + 1, d = c + 1;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-    clothGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    clothGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    clothGeo.setIndex(indices);
-    clothGeo.computeVertexNormals();
-    add(throwFabric, clothGeo, [0, 0, 0]);
-  }
-
-  // 4 layered luxury throw pillows (plump gravity-slouched corners + diagonal creases + stitched welting)
-  function pillow(m: Material, trimMat: Material, p: Vec, scale: number, roll: number, yaw: number, tilt = .26, seed = 0) {
-    const g = new THREE.SphereGeometry(1, 48, 30);
-    const v = g.getAttribute('position');
-    const power = (a: number, n: number) => Math.sign(a) * Math.abs(a) ** n;
-    for (let i = 0; i < v.count; i++) {
-      const u = power(v.getX(i), .44), y = power(v.getY(i), .44), d = v.getZ(i);
-      const pinch = Math.abs(u * y);
-      const slouch = Math.max(0, -y) * .045 * (1 - u * u);
-      const fold = (Math.sin((u - y) * 26 + seed) * .028 + Math.cos((u + y) * 18 - seed) * .014) * pinch * pinch;
-      const px = u * scale * (.48 + .09 * y * y);
-      const py = y * scale * (.47 + .09 * u * u) - slouch * scale * .35;
-      const pz = power(d, .74) * (.21 - .12 * pinch + fold + slouch) * scale;
-      v.setXYZ(i, px, py, pz);
-    }
-    g.computeVertexNormals();
-    add(m, g, p, [tilt, yaw, roll], [2.2, 1.8]);
-
-    // Contrast perimeter piped welt around each throw pillow
-    const euler = new THREE.Euler(tilt, yaw, roll);
-    const origin = new THREE.Vector3(...p);
-    const rimPts: THREE.Vector3[] = [];
-    for (let i = 0; i < 44; i++) {
-      const a = (i / 44) * Math.PI * 2;
-      const u = power(Math.cos(a), .44), y = power(Math.sin(a), .44);
-      rimPts.push(new THREE.Vector3(
-        u * scale * (.48 + .09 * y * y),
-        y * scale * (.47 + .09 * u * u),
-        0,
-      ).applyEuler(euler).add(origin));
-    }
-    path(trimMat, rimPts, .0065, true, 6);
-  }
-  pillow(velvetSlate, seam, [1.96, .89, 2.30], .64, -.16, -.28, .28, 0.5);
-  pillow(throwFabric, cloth, [2.36, .84, 2.18], .52, .12, .22, .32, 2.1);
-  pillow(velvetEspresso, seam, [6.04, .89, 2.26], .66, .18, .24, .26, 4.2);
-  pillow(cloth, velvetEspresso, [6.29, .84, .82], .56, -.10, -Math.PI / 2 + .18, .44, 6.4);
-
-  // ================= ARCHITECTURAL COFFEE TABLE & TABLETOP PROPS =================
-  // Twin fluted smoked-walnut sculptural pedestals + dark-bronze shadow reveal + chamfered marble top
-  for (const tx of [2.78, 4.08]) {
-    cylinder(veneer, [tx, .215, -.28], .27, .29, .36, 36);
-    cylinder(darkBronze, [tx, .042, -.28], .30, .305, .024, 36);
-    for (let f = 0; f < 24; f++) {
-      const a = (f / 24) * Math.PI * 2;
-      cylinder(veneer, [tx + Math.cos(a) * .282, .215, -.28 + Math.sin(a) * .282], .014, .015, .34, 8);
-    }
-  }
-  box(darkBronze, [3.43, .412, -.28], [2.44, .036, .98], .012);
-  box(bronze, [3.43, .438, -.28], [2.52, .016, 1.03], .006);
-  box(marble, [3.43, .498, -.28], [2.62, .106, 1.10], .024, [0, 0, 0], [1.45, .85]);
-
-  // Stacked architectural art books with custom CanvasTexture covers & striated paper page blocks
-  const bookSpecs = [
-    { cover: bookCoverA, y: .552, angle: -.11, w: .56, h: .048, d: .38, x: 2.76, z: -.24 },
-    { cover: bookCoverB, y: .606, angle: .14, w: .48, h: .040, d: .33, x: 2.80, z: -.26 },
-  ];
-  for (const b of bookSpecs) {
-    box(paperPages, [b.x, b.y + b.h * .5 + .005, b.z], [b.w - .022, b.h, b.d - .022], .003, [0, b.angle, 0], [1, 1.2]);
-    // Front & back covers + spine
-    box(b.cover, [b.x, b.y + .005, b.z], [b.w, .009, b.d], .004, [0, b.angle, 0]);
-    box(b.cover, [b.x, b.y + b.h + .009, b.z], [b.w, .009, b.d], .004, [0, b.angle, 0]);
-    const cosA = Math.cos(b.angle), sinA = Math.sin(b.angle);
-    box(b.cover, [b.x - (b.w * .5 - .005) * cosA, b.y + b.h * .5 + .007, b.z + (b.w * .5 - .005) * sinA], [.012, b.h + .016, b.d], .004, [0, b.angle, 0]);
-  }
-
-  // Sculptural solid-bottomed satin brushed-bronze centerpiece bowl (fixed r=0 solid bottom!)
-  const bowlProfile = [
-    [0.0, 0.0], [0.105, 0.0], [0.125, 0.010], [0.178, 0.036], [0.228, 0.095],
-    [0.236, 0.118], [0.228, 0.123], [0.216, 0.114], [0.168, 0.052], [0.102, 0.024], [0.0, 0.020],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  add(bronze, new THREE.LatheGeometry(bowlProfile, 56), [3.95, .551, -.31]);
-
-  // Heavy-base crystal rocks glass with translucent amber whisky & sparkling ice cube
-  const crystalGlass = new THREE.MeshPhysicalMaterial({
-    color: '#dcecf5',
-    roughness: .04,
-    metalness: .08,
-    clearcoat: 1.0,
-    clearcoatRoughness: .02,
-    opacity: .26,
-    transparent: true,
-    depthWrite: false,
-    envMapIntensity: 2.2,
-    side: THREE.DoubleSide,
+  const luxurySuite = buildLuxuryLoungeSuite({
+    scene,
+    seatPoint,
+    add,
+    box,
+    cylinder,
+    path,
+    groundShadow,
+    registerShadow: (m, cast, receive) => {
+      if (cast) shadowCasters.add(m);
+      if (receive) shadowReceivers.add(m);
+    },
+    rugY,
+    materials: {
+      veneer,
+      darkBronze,
+      bronze,
+      amber,
+      wash,
+      velvetSlate,
+      velvetEspresso,
+      cloth,
+      throwFabric,
+      stoneware,
+      darkCeramic,
+      paperPages,
+      bookCoverA,
+      bookCoverB,
+      brushedRough,
+      leatherNor: leather.normalMap!,
+      leatherArm,
+      velvetNor: velvetPileNor,
+      velvetArm,
+    },
   });
-  const whiskyMat = new THREE.MeshPhysicalMaterial({
-    color: '#b84b10',
-    emissive: new THREE.Color('#3b1502'),
-    emissiveIntensity: .65,
-    roughness: .06,
-    metalness: .02,
-    clearcoat: 1.0,
-    clearcoatRoughness: .04,
-    opacity: .86,
-    transparent: true,
-    envMapIntensity: 1.4,
-  });
-  const iceMat = new THREE.MeshPhysicalMaterial({
-    color: '#eef8ff',
-    roughness: .10,
-    metalness: .05,
-    clearcoat: 1.0,
-    clearcoatRoughness: .06,
-    opacity: .62,
-    transparent: true,
-    envMapIntensity: 1.8,
-  });
-  const tumblerProfile = [
-    [0.0, 0.0], [0.052, 0.0], [0.056, 0.004], [0.064, 0.102], [0.064, 0.107],
-    [0.059, 0.108], [0.058, 0.101], [0.050, 0.024], [0.0, 0.022],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  const glassMesh = new THREE.Mesh(new THREE.LatheGeometry(tumblerProfile, 40), crystalGlass);
-  glassMesh.position.copy(seatPoint(4.38, .552, -.46));
-  glassMesh.renderOrder = 2;
-  scene.add(glassMesh);
-
-  const drinkMesh = new THREE.Mesh(new THREE.CylinderGeometry(.054, .049, .036, 36), whiskyMat);
-  drinkMesh.position.copy(seatPoint(4.38, .592, -.46));
-  drinkMesh.renderOrder = 1;
-  scene.add(drinkMesh);
-
-  const iceMesh = new THREE.Mesh(new RoundedBoxGeometry(.032, .028, .032, 3, .005), iceMat);
-  iceMesh.position.copy(seatPoint(4.375, .600, -.462));
-  iceMesh.rotation.set(.24, .58, -.19);
-  iceMesh.renderOrder = 1;
-  scene.add(iceMesh);
-
-  // Hand-thrown stoneware scented candle with warm glowing flickering flame on coffee table
-  const candleBase = [
-    [0.0, 0.0], [0.058, 0.0], [0.064, 0.015], [0.066, 0.088], [0.062, 0.092],
-    [0.054, 0.092], [0.052, 0.072], [0.0, 0.072],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  add(darkCeramic, new THREE.LatheGeometry(candleBase, 32), [3.54, .551, -.14]);
-  cylinder(stoneware, [3.54, .622, -.14], .051, .051, .008, 24); // warm wax pool
-  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.2, 2.15, 0.65) });
-  const flameGeo = new THREE.SphereGeometry(.008, 14, 12);
-  flameGeo.scale(.72, 2.15, .72);
-  const candleFlame = new THREE.Mesh(flameGeo, flameMat);
-  const candleWorld = seatPoint(3.54, .646, -.14);
-  candleFlame.position.copy(candleWorld);
-  scene.add(candleFlame);
-
-  const candleLight = new THREE.PointLight(0xffa452, 2.4, 3.5, 2);
-  candleLight.position.set(candleWorld.x, candleWorld.y + .06, candleWorld.z);
-  scene.add(candleLight);
+  const { candleFlame, candleLight } = luxurySuite;
 
   // Fluted bronze & marble side table with iconic glowing frosted-glass orb lamp (concept art signature!)
   const orbGlass = new THREE.MeshPhysicalMaterial({
@@ -1453,7 +1158,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   // Gallery bench beneath Starry Night
   box(veneer, [9.34, .44, -3.32], [.78, .14, 2.48], .032, [0, 0, 0], [1, 2.2]);
-  cushion(cloth, [9.34, .585, -3.32], [.74, .185, 2.44], 0, 0, false, 21);
+  luxurySuite.cushion(cloth, [9.34, .585, -3.32], [.74, .185, 2.44], 0, 0, { piping: false, seed: 21 });
   for (const dz of [-1.06, 1.06]) box(bronze, [9.34, .22, -3.32 + dz], [.54, .43, .062], .018);
 
   // Bronze whale sculptural pedestal
@@ -1645,6 +1350,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       plushRugMaps.rough.dispose();
       pageTex.dispose();
       beamMat.dispose();
+      luxurySuite.dispose();
     },
   };
 }
