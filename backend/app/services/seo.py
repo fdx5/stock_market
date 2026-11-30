@@ -1111,8 +1111,8 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
     links = [
         ("/movers", "오늘 급등주·급락주 이유"), ("/world-markets", "전세계 증시"), ("/hot-issues", "오늘의 핫이슈"), ("/kospi", "코스피 지수"), ("/kosdaq", "코스닥 지수"), ("/nasdaq", "나스닥 지수"),
         ("/stocks", "국내외 종목 검색"), ("/desk", "국내 주식 시세"), ("/map", "코스피맵 · 코스피 시가총액 맵"),
-        ("/kosdaq-map", "코스닥 시가총액 맵"), ("/etf/kr", "국내 ETF"), ("/etf/us", "해외 ETF"),
-        ("/sp500-map", "S&P 500 맵"), ("/nasdaq100-map", "나스닥 100 맵"),
+        ("/kosdaq-map", "코스닥 히트맵 · 코스닥 시가총액 맵"), ("/etf/kr", "국내 ETF"), ("/etf/us", "해외 ETF"),
+        ("/sp500-map", "S&P 500 히트맵"), ("/nasdaq100-map", "나스닥 100 히트맵"),
         ("/realestate-map", "부동산 맵"),
         ("/news", "증시 뉴스"), ("/market-brief", "오늘 브리핑"),
         ("/pulse-board", "증시 전광판"), ("/exchange", "3D 증권 거래소"),
