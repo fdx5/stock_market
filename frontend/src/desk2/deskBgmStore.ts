@@ -26,6 +26,24 @@ export const BGM_ENABLED_KEY = "kospimap.bgm.enabled.v1";
 let preferredOn = true;
 try { preferredOn = window.localStorage.getItem(BGM_ENABLED_KEY) !== "off"; } catch { /* In-memory default when storage is unavailable. */ }
 
+/* Some moves start a fresh document (the ad-free 증시 전광판 is entered and left by
+   a full load). The player cannot survive that, so the song and its position are
+   written to this tab's sessionStorage as the page goes, and the next page picks
+   the same song up where it was instead of starting over. */
+const RESUME_KEY = "kospimap.bgm.resume.v1";
+const RESUME_WINDOW_MS = 30000;
+let resume: { id: string; t: number; at: number } | null = null;
+try {
+  const saved = JSON.parse(window.sessionStorage.getItem(RESUME_KEY) ?? "null");
+  window.sessionStorage.removeItem(RESUME_KEY);
+  const age = saved && typeof saved.at === "number" ? Date.now() - saved.at : -1;
+  if (age >= 0 && age < RESUME_WINDOW_MS && typeof saved.id === "string" && typeof saved.t === "number"
+      && saved.t >= 0 && BGM_TRACKS.some(track => track.id === saved.id)) {
+    resume = { id: saved.id, t: saved.t, at: saved.at };
+    bgmSession.seek(saved.id);
+  }
+} catch { /* No storage: the song starts from the top, as before. */ }
+
 export interface DeskBgmState {
   /** The reader's saved power switch. A first visit starts enabled. */
   on: boolean;
@@ -134,12 +152,28 @@ function select(step: number) {
   set({ track: bgmSession.track, position: bgmSession.position });
 }
 
+/** Start the current track, from the saved position if this page is resuming it. */
+function startTrack(target: YtPlayer) {
+  const id = state.track.id;
+  loadedId = id;
+  if (resume && resume.id === id) {
+    // Count the gap only while it is short (the reload itself); after a long wait
+    // (a phone waiting for its first tap) carry on from where it was heard.
+    const gap = (Date.now() - resume.at) / 1000;
+    const startSeconds = resume.t + (gap < RESUME_WINDOW_MS / 1000 ? gap : 0);
+    resume = null;
+    target.loadVideoById({ videoId: id, startSeconds });
+    return;
+  }
+  resume = null;
+  target.loadVideoById(id);
+}
+
 function load() {
   if (!player || !ready) return;
   set({ loading: true, blocked: false });
   armWatchdog();
-  loadedId = state.track.id;
-  player.loadVideoById(state.track.id);
+  startTrack(player);
 }
 
 function build() {
@@ -156,6 +190,7 @@ function build() {
         rel: "0",
         origin: window.location.origin,
       });
+      if (resume && resume.id === state.track.id) params.set("start", String(Math.floor(resume.t)));
       const frame = document.createElement("iframe");
       loadedId = state.track.id;
       frame.src = `https://www.youtube.com/embed/${state.track.id}?${params.toString()}`;
@@ -176,8 +211,7 @@ function build() {
             // loaded in between), so iOS may refuse this; the watchdog notices.
             if (state.on && wantsPlayback) {
               armWatchdog();
-              loadedId = state.track.id;
-              event.target.loadVideoById(state.track.id);
+              startTrack(event.target);
             } else set({ loading: false });
           },
           onStateChange: (event) => {
@@ -234,19 +268,30 @@ export function warmDeskBgm() {
 
 /** Let a workspace start with its own track using the existing player/controls. */
 export function attachWorkspacePlaylist(first: DeskTrack): () => void {
-  const tracks = [first, ...DESK_TRACKS.filter(track => track.id !== first.id)];
+  // A song already under way carries on: the workspace's own track only opens
+  // the music when nothing is playing yet. Cutting the song off at the door and
+  // starting another (or the same one from the top) was the bug.
+  const carrying = () => state.on && wantsPlayback && loadedId !== null && loadedId === state.track.id;
+  const lead = carrying() ? state.track : first;
+  const tracks = [lead, ...(lead.id === first.id ? [] : [first]),
+    ...DESK_TRACKS.filter(track => track.id !== first.id && track.id !== lead.id)];
   workspaceTracks = tracks;
   workspacePosition = 0;
-  const switchTrack = (track: DeskTrack, position: number, total: number) => {
-    refusals = 0;
-    set({ track, position, total, failed: false });
-    if (state.on && wantsPlayback && loadedId !== track.id) load();
-  };
-  switchTrack(first, 1, tracks.length);
+  refusals = 0;
+  set({ track: lead, position: 1, total: tracks.length, failed: false });
+  if (state.on && wantsPlayback && loadedId !== lead.id && (player || building)) load();
   return () => {
     if (workspaceTracks !== tracks) return;
     workspaceTracks = undefined;
-    switchTrack(bgmSession.track, bgmSession.position, DESK_TRACKS.length);
+    refusals = 0;
+    if (carrying()) {
+      // Keep the song; the session order continues from it.
+      bgmSession.seek(state.track.id);
+      set({ position: bgmSession.position, total: DESK_TRACKS.length, failed: false });
+      return;
+    }
+    set({ track: bgmSession.track, position: bgmSession.position, total: DESK_TRACKS.length, failed: false });
+    if (state.on && wantsPlayback && loadedId !== bgmSession.track.id) load();
   };
 }
 
@@ -349,6 +394,15 @@ let leaveTimer: number | undefined;
    asked to play again the moment the page is visible. iOS may still want a tap
    for that (it is not inside one), in which case the watchdog turns the ear to
    "▶ 탭하여 재생" and one tap carries on from where it stopped. */
+window.addEventListener("pagehide", () => {
+  if (!ready || !player || !state.on || !wantsPlayback || !loadedId) return;
+  if (playerState() !== YT_PLAYING) return;
+  const t = getDeskBgmTime();
+  if (t === null) return;
+  try { window.sessionStorage.setItem(RESUME_KEY, JSON.stringify({ id: loadedId, t, at: Date.now() })); }
+  catch { /* Storage unavailable: the next page starts the song over. */ }
+});
+
 let resumeOnReturn = false;
 let visibilityListening = false;
 function onVisibility() {
@@ -397,7 +451,10 @@ export function attachDeskBgm(): () => void {
      requests) must not compete with the first paint, nor spend a phone's data
      before the reader does anything. A touch screen builds it on the first
      touch below; a desktop builds it once the page has gone idle. */
-  if (state.on && wantsPlayback && !player && !window.matchMedia("(hover: none)").matches) {
+  if (state.on && wantsPlayback && !player && resume && !window.matchMedia("(hover: none)").matches) {
+    // Resuming a song from the previous page: no idle wait, the gap would be heard.
+    build();
+  } else if (state.on && wantsPlayback && !player && !window.matchMedia("(hover: none)").matches) {
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
     const later = () => idle ? idle(() => build(), { timeout: 6000 }) : window.setTimeout(build, 2500);
     if (document.readyState === "complete") later(); else window.addEventListener("load", later, { once: true });
@@ -435,3 +492,7 @@ export function useDeskBgm(): DeskBgmState {
 
 /** Read current state from event handlers without stale React closures. */
 export function getDeskBgmState(): DeskBgmState { return state; }
+
+if (import.meta.env.DEV) {
+  (window as unknown as { __deskBgm?: unknown }).__deskBgm = { state: () => state, time: getDeskBgmTime };
+}

@@ -5,7 +5,7 @@ export interface YtPlayer {
   pauseVideo(): void;
   /** Swaps the track and starts it. Used for every play after the first —
    * building a second player to change songs would mean a second iframe. */
-  loadVideoById(videoId: string): void;
+  loadVideoById(video: string | { videoId: string; startSeconds?: number }): void;
   /** Where in the track it is, in seconds. The equaliser's whole clock. */
   getCurrentTime?: () => number;
   getPlayerState?: () => number;

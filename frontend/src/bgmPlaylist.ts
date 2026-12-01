@@ -78,6 +78,13 @@ export function createBgmSession(storage?: StorageAccess, random: () => number =
     get track(): BgmTrack { return BGM_TRACKS.find(track => track.id === order[cursor])!; },
     get position() { return cursor + 1; },
     get total() { return order.length; },
+    /** Jump the cursor to a track (resuming a song across a full page load). */
+    seek(id: string) {
+      const index = order.indexOf(id);
+      if (index < 0) return;
+      cursor = index;
+      persist();
+    },
     advance(step: number) {
       cursor = ((cursor + step) % order.length + order.length) % order.length;
       persist();
