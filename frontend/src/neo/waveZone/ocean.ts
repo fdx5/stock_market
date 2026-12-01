@@ -603,11 +603,17 @@ void main() {
   float swellTurbulence = smoothstep(.18, .85, currents.b * .55 + ripples.b * .45) * bioBand;
   // Plankton light comes in drifting patches that flare and fade, never one even tint.
   float bloom = texture2D(field, p * vec2(.038, .052) + vec2(clock * .009, -clock * .006)).b;
-  float flare = .10 + .90 * smoothstep(.40, .82, bloom * .70 + currents.b * .30);
-  vec3 bioTeal = vec3(.002, .060, .130);
-  vec3 bioCyan = vec3(.010, .50, .90);
-  vec3 sssColor = bioTeal * (swellTurbulence * .45 + concaveFace * .40)
-                + bioCyan * (crestGlow * (.22 + .55 * backLight) + thinPeak * (.04 + .10 * backLight)) * (.35 + .65 * bioBand) * flare * flare;
+  float flare = smoothstep(.30, .82, bloom * .70 + currents.b * .30);
+  float pulse = .78 + .40 * flare;
+  vec3 bioTeal = vec3(.003, .20, .38);
+  vec3 bioCyan = vec3(.012, .56, .92);
+  // Troughs stay deep; light gathers where the swell thins toward its crest.
+  float glowDepth = .45 + .55 * smoothstep(.0, .65, thinPeak + crestGlow * .5);
+  vec3 sssColor = bioTeal * (swellTurbulence * .60 + concaveFace * .68) * (.70 + .40 * flare) * glowDepth
+                + bioCyan * (crestGlow * (.46 + .84 * backLight) + thinPeak * (.32 + .58 * backLight)) * (.35 + .65 * bioBand) * pulse;
+  // Light passes through the thin upper swell: deep teal at the base, luminous near the crest.
+  float heightGlow = .30 + .70 * smoothstep(-.88, -.20, point.y);
+  sssColor *= heightGlow;
   bodyColor += sssColor;
 
   vec3 col = mix(bodyColor, skyRefl, clamp(fresnel * .88 + .028, 0., .92));
@@ -700,9 +706,8 @@ void main() {
     0., 1.
   ) * nearDetail * (1. - smoothstep(14., 32., shoreRange));
   // Under-surface glow: dark water with drifting lit clouds where the plankton bloom is dense.
-  float plumeLit = smoothstep(.35, .85, flare * .75 + irregularMacro * .35);
-  vec3 plumeCol = mix(vec3(.004, .030, .065), vec3(.006, .19, .38) * (.55 + .45 * ndl), plumeLit);
-  col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .62);
+  vec3 plumeCol = (vec3(.012, .38, .62) * (.72 + .46 * ndl) + vec3(.02, .14, .22) * irregularMacro) * pulse * heightGlow;
+  col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .72);
 
   // TIER 2 & DRAMATIC SHORE-IMPACT COLLISION BORE:
   // Natural lacy breaking bore slamming onto wet sand (keeps photographic frothy holes & dark water contrast!)
@@ -762,17 +767,17 @@ void main() {
   // Balanced bioluminescent cyan-blue veins with white toned down slightly from peak
   // Lace foam is moonlit silver; only its agitated threads light up, in patches.
   float laceAgitation = smoothstep(.30, .88, spiderWeb * .60 + fizzMicro * .40 + trailFilm * .20);
-  vec3 thinTone = mix(vec3(.060, .085, .115), vec3(.15, .19, .24), smoothstep(.16, .85, thinSurfaceFoam * .64 + spiderWeb * .46))
-                + vec3(.015, .52, .92) * laceAgitation * laceAgitation * flare;
+  vec3 thinTone = mix(vec3(.005, .20, .40), vec3(.025, .76, 1.16), smoothstep(.16, .85, thinSurfaceFoam * .64 + spiderWeb * .46)) * pulse
+                + vec3(.02, .30, .45) * laceAgitation * flare;
   // Crashing crests: grey-silver froth body, glowing where it churns hardest, white-hot sparks on top.
   // Glow follows the churn's own texture (threads and fizz), not the whole foam sheet.
   float churnThreads = smoothstep(.46, .90, denseFroth * .45 + fizzMicro * .40 + naturalBubbles * .30 + (irregularFine - .5) * .40);
   float churnGlow = churnThreads * smoothstep(.25, .80, crashCore);
   float sparks = smoothstep(.80, .97, fizzMicro * .55 + naturalBubbles * .45) * churnGlow;
-  vec3 coreShadow = vec3(.07, .12, .19);
-  vec3 coreBright = vec3(.30, .38, .48);
-  vec3 coreTone = mix(coreShadow, coreBright, smoothstep(.22, .92, crashCore * .68 + denseFroth * .36))
-                + (vec3(.02, .62, 1.05) * churnGlow + vec3(.60, 1.20, 1.50) * sparks) * (.15 + 1.05 * flare);
+  vec3 coreShadow = vec3(.015, .45, .78);
+  vec3 coreBright = vec3(.36, 1.02, 1.32);
+  vec3 coreTone = mix(coreShadow, coreBright, smoothstep(.22, .92, crashCore * .68 + denseFroth * .36)) * pulse
+                + (vec3(.02, .40, .70) * churnGlow + vec3(.55, 1.05, 1.30) * sparks) * flare;
 
   float coreWeight = smoothstep(.20, .78, crashCore);
   vec3 foamCol = mix(thinTone, coreTone, coreWeight);
@@ -780,7 +785,7 @@ void main() {
   // Subtle warm glass-lounge architectural spill only very close to the glass
   foamCol += vec3(.12, .08, .05) * warmSpill * (.30 + .40 * coreWeight);
   foamCol = mix(foamCol, skyRefl * 1.02, (1. - coreWeight) * fresnel * .26);
-  foamCol += vec3(.55, .70, .85) * pow(max(0.0001, dot(foamN, H)), 58.) * (crashCore * .42 + swashRim * .38);
+  foamCol += vec3(.24, .76, 1.12) * pow(max(0.0001, dot(foamN, H)), 58.) * (crashCore * .42 + swashRim * .38);
 
   // Subtle dark depth contrast right beneath the leading swash lip on wet sand
   float swashShadow = smoothstep(.002, .034, depth) * (1. - smoothstep(.034, .125, depth)) * clamp(swashEdge, 0., 1.) * .44;
@@ -790,7 +795,7 @@ void main() {
   col = mix(col, foamCol, foamBlend);
   // Electric cyan-blue bioluminescent edge sparkle right along the shoreline & curving bay
   float distantShoreGlow = (1. - smoothstep(.02, .34, depth)) * smoothstep(.02, .22, rawDepth + .04) * smoothstep(14., 42., range) * (1. - smoothstep(65., 145., range));
-  col += vec3(.50, .70, .90) * meniscusSpec * .50 + vec3(.04, .62, 1.10) * distantShoreGlow * .70 * flare;
+  col += vec3(.10, .86, 1.28) * (meniscusSpec * .58 + distantShoreGlow * .82 * pulse);
 
   float fog = smoothstep(95., 310., range);
   col = mix(col, vec3(.020, .038, .070), fog * .82);
@@ -1113,20 +1118,19 @@ function rollingSurf(
 
         // Night-glow roller: dark translucent water and moonlit froth; plankton light only where it churns.
         // Patches along the crest flare and fade over a few seconds, so no two breakers glow alike.
-        float flare = .15 + .85 * smoothstep(.30, .78, fastFbm(field, vec2(stripe.x * .085 - clock * .045, clock * .060 + phaseSeed)));
-        vec3 deepCavity = vec3(.004, .030, .070);
-        vec3 moonFroth = vec3(.17, .22, .29);
-        vec3 brightCrest = vec3(.40, .47, .56);
+        float flare = smoothstep(.30, .78, fastFbm(field, vec2(stripe.x * .085 - clock * .045, clock * .060 + phaseSeed)));
+        vec3 deepCavity = vec3(.008, .19, .35);
+        vec3 moonFroth = vec3(.035, .76, 1.16);
+        vec3 brightCrest = vec3(.36, 1.02, 1.32);
 
         vec3 color = mix(deepCavity, moonFroth, smoothstep(.10, .58, threads * .72 + topExposure * .38));
         color = mix(color, brightCrest, smoothstep(.52, .95, threads * .58 + ndl * .36 + topExposure * .36));
-        color *= (.62 + .48 * ndl) * (.86 + .24 * irregularBurst);
+        color *= (.74 + .32 * ndl) * (.86 + .24 * irregularBurst) * (.78 + .40 * flare);
 
         float agitation = smoothstep(.42, .90, threads * .55 + irregularBurst * .40 + fineLace.a * .25) * (1. - .55 * barrelCavity);
         float sparks = smoothstep(.80, .97, fineLace.a * .55 + breakup.b * .45 + film * .20) * agitation;
-        color += (vec3(.02, .60, 1.05) * agitation * 1.15 + vec3(.60, 1.15, 1.45) * sparks) * flare;
-        // Thin lip seen against the moon: a faint translucent teal, brighter when the patch is lit
-        color += vec3(.03, .22, .34) * rimBacklight * (.30 + .50 * threads) * (.45 + .55 * flare);
+        color += (vec3(.02, .30, .55) * agitation + vec3(.55, 1.05, 1.30) * sparks) * flare;
+        color += vec3(.16, .76, 1.14) * rimBacklight * (.38 + .56 * threads);
 
         gl_FragColor = vec4(color, opacity * .54);
         ${finishColor}
