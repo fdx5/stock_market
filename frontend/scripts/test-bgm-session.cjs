@@ -3,7 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const path=require('node:path');
 const ts=require('typescript');
 const frontendRoot=path.resolve(__dirname,'..');
-const leadId='TZgFg0Ok7W0';
+const leadId='syGyHZYsob0';
 const compile=path=>ts.transpileModule(fs.readFileSync(require('node:path').join(frontendRoot,path),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const playlistCode=compile('src/bgmPlaylist.ts'),storeCode=compile('src/desk2/deskBgmStore.ts');
 function createStore(saved=new Map(),allow=true,sessionSeed=[]){
