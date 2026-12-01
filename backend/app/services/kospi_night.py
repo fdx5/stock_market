@@ -10,7 +10,11 @@ from app.services import trading_calendar as calendar
 
 SOURCE_URL = "https://kospi.donkiugi.com/"
 FEED_URL = "https://kospi.donkiugi.com/api/quotes.php?action=dashboard"
+BACKUP_SOURCE_URL = "https://stockhub.kr/markets"
+BACKUP_FEED_URL = "https://stockhub.kr/api/markets/tomorrow-preview"
 REFRESH_SECONDS = 10
+BACKUP_REFRESH_SECONDS = 60
+LIVE_MAX_AGE = 180
 # The crawl's prevClose is the KOSPI200 *spot* close, not the futures day-session
 # close, so its change is off by the spot-futures basis (~0.3%) all night. Brokers
 # quote the night session against the day futures close, so take that from Naver.
@@ -25,6 +29,8 @@ _lock = threading.Lock()
 _attempted: float | None = None
 _latest: dict | None = None
 _failed = False
+_backup_attempted: float | None = None
+_backup: dict | None = None
 _bases: dict[str, float] = {}
 _base_attempted: dict[str, float] = {}
 
@@ -91,8 +97,21 @@ def _parse(body: dict, base: float | None = None) -> dict:
             "points": points}
 
 
-def _reference_window(quote: dict, now: dt.datetime) -> dict[str, int] | None:
-    """Keep the last print from this night session through the next regular close."""
+def _night_bounds(start_day: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    return (dt.datetime.combine(start_day, NIGHT_START, KST),
+            dt.datetime.combine(start_day + dt.timedelta(days=1), NIGHT_END, KST))
+
+
+def _expected_session(now: dt.datetime) -> dt.date:
+    start_day = now.date()
+    if now.time() < NIGHT_START:
+        start_day -= dt.timedelta(days=1)
+    while not calendar.is_trading_day(start_day, "KR"):
+        start_day -= dt.timedelta(days=1)
+    return start_day
+
+
+def _quote_session(quote: dict, now: dt.datetime) -> dt.date | None:
     session_date = quote.get("session_date")
     stamp = quote.get("quote_time")
     if not isinstance(session_date, str) or stamp is None:
@@ -104,14 +123,57 @@ def _reference_window(quote: dict, now: dt.datetime) -> dict[str, int] | None:
     if not calendar.is_trading_day(start_day, "KR"):
         return None
 
-    start = dt.datetime.combine(start_day, NIGHT_START, KST)
-    end = dt.datetime.combine(start_day + dt.timedelta(days=1), NIGHT_END, KST)
-    if not start.timestamp() <= stamp <= min(end.timestamp(), now.timestamp()):
+    start, end = _night_bounds(start_day)
+    return start_day if start.timestamp() <= stamp <= min(end.timestamp(), now.timestamp()) else None
+
+
+def _reference_window(session: dt.date | None, now: dt.datetime) -> dict[str, int] | None:
+    """Keep the last print from this night session through the next regular close."""
+    if session is None:
         return None
 
-    next_day = calendar.next_trading_day(start_day, "KR")
+    _, end = _night_bounds(session)
+    next_day = calendar.next_trading_day(session, "KR")
     regular_close = dt.datetime.combine(next_day, REGULAR_CLOSE, KST)
     return {"from": int(end.timestamp()), "until": int(regular_close.timestamp())} if now < regular_close else None
+
+
+def _read_feed(url: str) -> dict:
+    response = requests.get(url, headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache"}, timeout=(3, 5))
+    response.raise_for_status()
+    return response.json()
+
+
+def _backup_quote(now: dt.datetime, session: dt.date, night_open: bool) -> dict | None:
+    global _backup_attempted, _backup
+    clock = time.monotonic()
+    if _backup_attempted is None or clock - _backup_attempted >= BACKUP_REFRESH_SECONDS:
+        _backup_attempted = clock
+        try:
+            row = next(row for row in _read_feed(BACKUP_FEED_URL)["koreaSignals"]
+                       if row.get("symbol") == "KS200" and row.get("session") == "night")
+            price = _number(row["price"])
+            start, end = _night_bounds(session)
+            points = [point for point in row["sparkPoints"]
+                      if start.timestamp() * 1000 <= _number(point["t"]) <= min(end, now).timestamp() * 1000]
+            points.sort(key=lambda point: _number(point["t"]))
+            if not points or abs(_number(points[-1]["v"]) - price) > 0.005:
+                raise ValueError("Backup price has no matching timestamp in the expected session")
+            stamp = dt.datetime.fromtimestamp(_number(points[-1]["t"]) / 1000, KST)
+            # The backup publishes chart samples and a change against its own baseline.
+            # Keep that provenance so the forecasting job can require a primary close.
+            quote = _parse({"night": {
+                "price": price, "prevClose": price - _number(row["change"]),
+                "updated": stamp.isoformat(), "sessionDate": session.isoformat(),
+                "points": points,
+            }})
+            if _backup is None or quote["quote_time"] >= _backup["quote_time"]:
+                _backup = {**quote, "source_url": BACKUP_SOURCE_URL}
+        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, StopIteration, OverflowError, OSError):
+            pass
+    if _backup and _quote_session(_backup, now) == session:
+        return {**_backup, "source_live": night_open, "source_stale": night_open}
+    return None
 
 
 def get_quote() -> dict:
@@ -120,28 +182,49 @@ def get_quote() -> dict:
     # join the same request; a hung source has a bounded timeout and no retry storm.
     with _lock:
         now = time.monotonic()
+        now_kst = calendar.now_kst()
+        expected = _expected_session(now_kst)
+        start, end = _night_bounds(expected)
+        night_open = start <= now_kst < end
         if _attempted is None or now - _attempted >= REFRESH_SECONDS:
             _attempted = now
+            primary = None
             try:
-                response = requests.get(FEED_URL, headers={"User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache"}, timeout=(3, 5))
-                response.raise_for_status()
-                payload = response.json()
+                payload = _read_feed(FEED_URL)
                 quote = _parse(payload, _day_futures_close(payload["night"].get("sessionDate")))
-                if _latest is None or quote["quote_time"] >= _latest["quote_time"]:
-                    _latest = quote
-                    _failed = False
+                now_kst = calendar.now_kst()
+                if _quote_session(quote, now_kst) is not None:
+                    primary = {**quote, "source_url": SOURCE_URL}
+            except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                pass
+
+            expected = _expected_session(now_kst)
+            start, end = _night_bounds(expected)
+            night_open = start <= now_kst < end
+            primary_current = (primary is not None and primary["session_date"] == expected.isoformat()
+                               and not primary["source_stale"])
+            if primary_current and night_open:
+                primary_current = primary["source_live"] and now_kst.timestamp() - primary["quote_time"] <= LIVE_MAX_AGE
+            elif primary_current:
+                primary_current = (not primary["source_live"]
+                                   and primary["quote_time"] >= (end - dt.timedelta(hours=1)).timestamp())
+            backup = None if primary_current else _backup_quote(now_kst, expected, night_open)
+            candidate = primary
+            if backup and (primary is None or backup["quote_time"] > primary["quote_time"]):
+                candidate = backup
+            _failed = not primary_current and backup is None
+            if candidate is not None:
+                if _latest is None or candidate["quote_time"] >= _latest["quote_time"]:
+                    _latest = candidate
                 else:
                     _failed = True
-            except (requests.RequestException, ValueError, TypeError, KeyError, OverflowError):
-                _failed = True
         quote = dict(_latest) if _latest else {"close": None, "change": None, "change_pct": None, "quote_time": None, "points": []}
-        now_kst = calendar.now_kst()
-        market_time = now_kst.time()
-        night_window = (now_kst.weekday() < 5 and market_time >= NIGHT_START) or (1 <= now_kst.weekday() <= 5 and market_time < NIGHT_END)
+        session = _quote_session(quote, now_kst)
         age = now_kst.timestamp() - quote["quote_time"] if quote["quote_time"] else None
-        stale = _failed or bool(quote.get("source_stale")) or bool(night_window and (age is None or age > 180))
+        stale = (_failed or session != expected or bool(quote.get("source_stale"))
+                 or (night_open and (age is None or age > LIVE_MAX_AGE or not quote.get("source_live"))))
         return {**quote, "stale": stale, "fetch_failed": _failed,
-                "session_state": "open" if night_window and quote.get("source_live") else "closed",
-                "reference_window": _reference_window(quote, now_kst),
-                "source": "코스피 야간선물", "source_url": SOURCE_URL,
+                "session_state": "open" if night_open and session == expected else "closed",
+                "reference_window": _reference_window(session, now_kst),
+                "source": "코스피 야간선물", "source_url": quote.get("source_url", SOURCE_URL),
                 "refresh_seconds": REFRESH_SECONDS, "checked_at": now_kst.isoformat()}

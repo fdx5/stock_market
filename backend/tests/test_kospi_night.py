@@ -12,15 +12,18 @@ def isolated(monkeypatch):
     monkeypatch.setattr(night, "_latest", None)
     monkeypatch.setattr(night, "_attempted", None)
     monkeypatch.setattr(night, "_failed", False)
+    monkeypatch.setattr(night, "_backup_attempted", None)
+    monkeypatch.setattr(night, "_backup", None)
     monkeypatch.setattr(night, "_bases", {})
     monkeypatch.setattr(night, "_base_attempted", {})
+    monkeypatch.setattr(night.calendar, "now_kst", lambda: dt.datetime(2026, 11, 6, 21, 48, tzinfo=night.KST))
 
 def body(price=803.45, stamp="2026-11-06 21:47:18"):
     return {"stale": False, "night": {"price": price, "prevClose": 783.25,
         "updated": stamp, "live": True, "sessionDate": "2026-11-06",
         "points": [{"t": 1793969238000, "v": price}]}}
 
-def mock_get(monkeypatch, payload, calls, day_rows=()):
+def mock_get(monkeypatch, payload, calls, day_rows=(), backup_rows=(), backup_calls=None):
     class Response:
         def __init__(self, data): self.data = data
         def raise_for_status(self): pass
@@ -29,6 +32,10 @@ def mock_get(monkeypatch, payload, calls, day_rows=()):
         assert kwargs["timeout"] == (3, 5)
         if url == night.BASE_URL:
             return Response(list(day_rows))
+        if url == night.BACKUP_FEED_URL:
+            if backup_calls is not None:
+                backup_calls.append(url)
+            return Response({"koreaSignals": list(backup_rows)})
         assert url == night.FEED_URL
         calls.append(url)
         time.sleep(.005)
@@ -106,6 +113,60 @@ def test_quote_from_outside_its_night_session_has_no_reference_window(monkeypatc
     now = dt.datetime(2026, 11, 9, 9, tzinfo=night.KST)
     monkeypatch.setattr(night.calendar, "now_kst", lambda: now)
     assert night.get_quote()["reference_window"] is None
+
+def backup_row(stamp, point_price=840.05):
+    return {"symbol": "KS200", "session": "night", "price": "840.05", "change": "+19.55",
+            "sparkPoints": [{"t": int(stamp.timestamp() * 1000), "v": point_price}]}
+
+
+def test_successful_primary_http_response_with_old_session_uses_backup_at_dawn(monkeypatch):
+    close = dt.datetime(2026, 12, 2, 6, tzinfo=night.KST)
+    monkeypatch.setattr(night.calendar, "now_kst", lambda: close + dt.timedelta(minutes=45))
+    primary = body(813.9, "2026-12-01 06:00:00")
+    primary["night"].update(sessionDate="2026-11-30", live=False)
+    mock_get(monkeypatch, primary, [], backup_rows=[backup_row(close)])
+
+    quote = night.get_quote()
+
+    assert quote["close"] == 840.05 and quote["change_pct"] == 2.38
+    assert quote["session_date"] == "2026-12-01" and quote["quote_time"] == int(close.timestamp())
+    assert quote["session_state"] == "closed" and not quote["stale"]
+    assert quote["source_url"] == night.BACKUP_SOURCE_URL and quote["base_source"] == "source_prev_close"
+    assert quote["reference_window"] == {"from": int(close.timestamp()),
+                                        "until": int(close.replace(hour=15, minute=45).timestamp())}
+
+
+def test_frozen_primary_uses_delayed_backup_during_night_and_throttles_requests(monkeypatch):
+    now = dt.datetime(2026, 11, 6, 22, tzinfo=night.KST)
+    clock, backup_calls = [100.0], []
+    mock_get(monkeypatch, body(), [], backup_rows=[backup_row(now - dt.timedelta(minutes=2))], backup_calls=backup_calls)
+    monkeypatch.setattr(night.calendar, "now_kst", lambda: now)
+    monkeypatch.setattr(night.time, "monotonic", lambda: clock[0])
+
+    quote = night.get_quote()
+    assert quote["close"] == 840.05 and quote["session_state"] == "open" and quote["stale"]
+    clock[0] += night.REFRESH_SECONDS
+    assert night.get_quote()["close"] == 840.05 and len(backup_calls) == 1
+
+    mock_get(monkeypatch, body(841.1, "2026-11-06 21:59:00"), [], backup_calls=backup_calls)
+    clock[0] += night.BACKUP_REFRESH_SECONDS
+    recovered = night.get_quote()
+    assert recovered["close"] == 841.1 and recovered["source_url"] == night.SOURCE_URL
+    assert not recovered["stale"] and len(backup_calls) == 1
+
+
+@pytest.mark.parametrize(("day_offset", "point_price"), [(1, 840.05), (-1, 840.05), (0, 839.75)])
+def test_backup_requires_price_confirmation_inside_the_expected_session(monkeypatch, day_offset, point_price):
+    close = dt.datetime(2026, 12, 2, 6, tzinfo=night.KST)
+    monkeypatch.setattr(night.calendar, "now_kst", lambda: close + dt.timedelta(minutes=45))
+    primary = body(813.9, "2026-12-01 06:00:00")
+    primary["night"].update(sessionDate="2026-11-30", live=False)
+    mock_get(monkeypatch, primary, [], backup_rows=[backup_row(close + dt.timedelta(days=day_offset), point_price)])
+
+    quote = night.get_quote()
+
+    assert quote["close"] == 813.9 and quote["reference_window"] is None and quote["stale"]
+
 
 @pytest.mark.parametrize("price", [None, 0, -1, float("nan"), float("inf"), True])
 def test_invalid_quotes_are_not_published(monkeypatch, price):
