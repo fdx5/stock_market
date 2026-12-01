@@ -38,7 +38,7 @@ export default function WaveZone() {
   const newsOverlay = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof enterRoom>>();
   const [failure, fail] = useState(false), [version, retry] = useState(0);
-  const [status, setStatus] = useState(""), [led, setLed] = useState(true), [seated, sit] = useState(false);
+  const [status, setStatus] = useState(""), [led, setLed] = useState(false), [seated, sit] = useState(false);
   const [expanded, expand] = useState(isMobileOrTablet), [guide, showGuide] = useState(false);
   const [stock, selectStock] = useState<MarketSelection | null>(null);
   const [mode, setMode] = useState<WavePanelMode>("KOSPI");

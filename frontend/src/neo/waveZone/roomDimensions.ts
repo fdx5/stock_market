@@ -8,4 +8,4 @@ export const windowFace = -roomHalfDepth + .08;
 // the middle of the room.
 export const seaScale = 3;
 export const seaDrop = 12;
-export const seaPush = 1;
+export const seaPush = -21;

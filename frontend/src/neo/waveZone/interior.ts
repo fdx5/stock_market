@@ -10,7 +10,7 @@ type Bounds = [number, number, number, number];
 // Position the seating ensemble deep enough in the lounge (~8.8m from the front glass)
 // so a seated viewer takes in the entire LED market map, ocean horizon, and upper window
 // all the way to the coffered ceiling in one unobstructed panoramic vista.
-const seating = new THREE.Matrix4().makeTranslation(-4, 0, -0.35);
+const seating = new THREE.Matrix4().makeTranslation(-4, 0, -4.4);
 const seatPoint = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyMatrix4(seating);
 export const seatedEye = seatPoint(4, 1.62, 1.68);
 

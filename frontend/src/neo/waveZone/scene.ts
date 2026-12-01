@@ -15,6 +15,7 @@ import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
 import { buildBreakwaterSplash } from "./breakwaterSplash";
 import { buildCoastalGarden } from "./coastalGarden";
+import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
 export function enterRoom(
@@ -45,8 +46,10 @@ export function enterRoom(
   const camera = new THREE.PerspectiveCamera(78, 1, 0.04, 4000);
   camera.rotation.order = "YXZ";
   // Open by the glass, looking down over the surf the way the lounge is meant to be seen.
-  camera.position.set(-1.6, 1.9, windowFace + 3.2);
-  camera.lookAt(-0.6, -9.5, windowFace - 62);
+  // The lounge is meant to be seen from the room: stand behind the sofa, the surf breaking
+  // along the foot of the glass, the calm bay and the headland beyond.
+  camera.position.set(5.6, 1.82, 0.4);
+  camera.lookAt(-40, -9, -60);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
@@ -82,6 +85,8 @@ export function enterRoom(
   gardenGround.scale.setScalar(seaScale);
   scene.add(gardenGround);
   const stopGarden = buildCoastalGarden(gardenGround as unknown as THREE.Scene, markShadowDirty);
+  const headlandClock = { value: 0 };
+  const stopHeadland = buildHeadland(scene, -0.96 * seaScale - seaDrop, headlandClock);
   const interior = buildInterior(scene, renderer, markShadowDirty);
   const disposeReflection = floorReflection(scene, renderer);
   const windows = buildMarketWindows(scene, status, "KOSPI");
@@ -98,10 +103,10 @@ export function enterRoom(
       comp.addPass(new RenderPass(scene, camera));
       const bloom = new BloomEffect({
         mipmapBlur: true,
-        luminanceThreshold: 1.08,
-        luminanceSmoothing: 0.34,
-        intensity: 0.40,
-        radius: 0.60,
+        luminanceThreshold: 0.96,
+        luminanceSmoothing: 0.36,
+        intensity: 0.72,
+        radius: 0.74,
       });
       const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
       const vignette = new VignetteEffect({ offset: 0.36, darkness: 0.28 });
@@ -325,6 +330,7 @@ export function enterRoom(
       setFov();
     }
     ocean(elapsed);
+    headlandClock.value = elapsed;
     interior.update(elapsed);
     breakwater.update(elapsed, dt);
 
@@ -458,7 +464,8 @@ export function enterRoom(
         returnPoint.copy(camera.position); returnRotation.copy(camera.rotation);
         camera.position.copy(seatedEye);
         // Frame coffee table, ocean waves, entire wide LED map, soaring 14m ceiling beams & cove in one grand vista!
-        camera.lookAt(0, 5.55, panelZ);
+        // Seated: look out over the glass and down onto the breaking surf and the bay.
+        camera.lookAt(-14, -9, windowFace - 80);
         seatedCenterRot.copy(camera.rotation);
       } else {
         camera.position.copy(returnPoint); camera.rotation.copy(returnRotation);

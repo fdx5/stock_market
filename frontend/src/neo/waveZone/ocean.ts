@@ -419,7 +419,7 @@ void main() {
 
   // 6-component energetic directional ocean swell & chop with Jacobian crest compression
   // The open sea lies almost flat; swell gathers height only as it nears the shore.
-  float nearShoreV = 1. - smoothstep(6., 40., distance);
+  float nearShoreV = 1. - smoothstep(20., 46., distance);
   float swellAmp = (.10 + .62 * nearShoreV) * setEnergy;
   gerstner(p, normalize(vec2(.22,  .97)), .34, .245 * swellAmp, .96, .48, .55 * sin(.09 * p.x), waves, slope, jComp);
   gerstner(p, normalize(vec2(-.38, .92)), .52, .155 * swellAmp, 1.18, .44, 1.8, waves, slope, jComp);
@@ -523,6 +523,8 @@ uniform sampler2D field;
 uniform sampler2D waterNormal;
 uniform sampler2D shoreFoam;
 uniform sampler2D density;
+uniform sampler2D foamLoop;
+uniform float foamReady;
 uniform sampler2D panorama;
 uniform sampler2D sandColor;
 uniform float clock;
@@ -535,6 +537,7 @@ ${nightPhoto}
 ${whitewaterAtlas}
 ${foamCoordinates}
 
+float gaussianLess(float v) { return clamp(v * 1.6, 0., 1.); }
 float ggxD(float ndh, float alpha) {
   float a2 = alpha * alpha;
   float denom = ndh * ndh * (a2 - 1.) + 1.;
@@ -564,7 +567,7 @@ void main() {
   vec4 capillary = texture2D(field, (rot2 * p) * vec2(1.15, 1.48) + ripples.rg * .30 - clock * vec2(.016, .058));
 
   // Far water: broad undulations calm down so it reads as a crisp, finely rippled sheet, not a wobble.
-  float farCalm = smoothstep(28., 110., range);
+  float farCalm = smoothstep(22., 80., range);
   vec2 fineSlope = (
       (currents.rg - .5) * .22 * (1. - .80 * farCalm)
     + nA * .34 * (1. - .55 * farCalm)
@@ -600,7 +603,7 @@ void main() {
   // Luminous bioluminescent electric-cyan subsurface glow inside moving nearshore swells & steep wave faces!
   float bioBand = 1. - smoothstep(30., 48., shoreRange);
   // Everything wild — glow, lace, crash — builds as the water comes in to the beach.
-  float nearShore = pow(1. - smoothstep(2., 40., shoreRange), 1.4);
+  float nearShore = pow(1. - smoothstep(26., 54., shoreRange), 1.1);
   vec3 scatterDir = normalize(-moon + N * .42);
   float backLight = pow(clamp(dot(V, scatterDir), 0., 1.), 2.4);
   float concaveFace = smoothstep(.04, .48, -slope.y) * smoothstep(.14, .82, crestDetail.y);
@@ -633,9 +636,9 @@ void main() {
   float broadPath = pow(max(dot(normalize(vec2(refl.x, refl.z)), normalize(vec2(moon.x, moon.z))), 0.), 20.);
   // Curved liquid wave shoulder catches crisp grazing moonlight right before the fold breaks
   float liquidShoulder = smoothstep(.26, .76, crestDetail.x) * (1. - smoothstep(.78, .98, crestDetail.x)) * fresnel * (.45 + .55 * ndl);
-  col += vec3(.88, .95, 1.10) * (sparkle + sheenLobe) * (0.28 + 0.72 * fresnel) * (0.45 + 0.55 * ndl);
+  col += vec3(.88, .95, 1.10) * (sparkle + sheenLobe * (1. - .65 * farCalm)) * (0.28 + 0.72 * fresnel) * (0.45 + 0.55 * ndl);
   col += vec3(.60, .75, .98) * liquidShoulder * .32;
-  col += vec3(.40, .55, .78) * broadPath * fresnel * (.052 + .044 * currents.b) * smoothstep(.0, .18, ndv);
+  col += vec3(.40, .55, .78) * broadPath * fresnel * (.052 + .044 * currents.b) * smoothstep(.0, .18, ndv) * (1. - .6 * farCalm);
 
   // Subtle warm architectural spill light from our panoramic glass lounge onto the nearest wet swash!
   float loungeDist = max(0., -p.y - 7.5);
@@ -805,7 +808,28 @@ void main() {
   col *= (1. - swashShadow);
 
   float foamBlend = clamp(thinSurfaceFoam * .54 + crashCore * (.64 + .24 * coreWeight), 0., .94);
-  col = mix(col, foamCol, foamBlend);
+  // Baked lace foam (offline FFT ocean, see H:/ai_work/wave-bake/fft_bake.py): a seamless
+  // 12 s loop sampled twice, crossed, so its 64 m tile never shows. It replaces most of the
+  // procedural speckle once the video is playing.
+  float laceFar = 1. - smoothstep(55., 150., range);
+  float lA = texture2D(foamLoop, p / 21.3).r;
+  float lB = texture2D(foamLoop, mat2(.80, -.60, .60, .80) * p / 31.7 + vec2(.37, .11)).r;
+  float bakedLace = max(lA, lB * .88);
+  // Foam follows the wave train: dense on the breaking line, a lace tail fading behind it,
+  // and only scattered threads in between, so the surf reads as rows of breakers.
+  float crestRow = smoothstep(.40, .90, crestDetail.x) * smoothstep(.15, .55, crestDetail.y);
+  float tailRow = smoothstep(.0, .55, cycle) * (1. - smoothstep(.9, 2.6, cycle)) * crestDetail.y;
+  float rowMask = clamp(crestRow * 1.25 + tailRow * .85 + .16, 0., 1.);
+  float laceZone = clamp(nearShore * rowMask + crashCore * 1.10 + breaking * .70, 0., 1.)
+                 * smoothstep(-.6, 1.2, shoreRange) * laceFar * foamReady;
+  float laceAmt = bakedLace * laceZone;
+  vec3 laceCol = mix(vec3(.02, .52, .92), vec3(.62, 1.18, 1.42), smoothstep(.40, .95, bakedLace * (.55 + .45 * nearShore) + crestRow * .35))
+               * (.95 + .45 * flare) * (.75 + .30 * foamMoon);
+  col = mix(col, foamCol, foamBlend * (1. - .60 * foamReady * laceFar));
+  col = mix(col, laceCol, clamp(laceAmt * 1.20, 0., 1.));
+  // Plankton glow: the lace lights the water around it and feeds the bloom pass
+  col += vec3(.01, .36, .66) * laceAmt * (.35 + .65 * laceAmt) * 1.05;
+  col += vec3(.005, .10, .19) * nearShore * smoothstep(.05, .5, gaussianLess(bakedLace)) * foamReady * laceFar;
   // Electric cyan-blue bioluminescent edge sparkle right along the shoreline & curving bay
   float distantShoreGlow = (1. - smoothstep(.02, .34, depth)) * smoothstep(.02, .22, rawDepth + .04) * smoothstep(14., 42., range) * (1. - smoothstep(65., 145., range));
   col += vec3(.10, .86, 1.28) * (meniscusSpec * .58 + distantShoreGlow * .82 * pulse);
@@ -942,7 +966,9 @@ function coast(
 
         float ndl = max(dot(N, moon), 0.);
         float ao = mix(.72, 1.0, sArm.r) * (1. - .22 * pebbles);
-        vec3 dryAlbedo = sColor * vec3(.34, .32, .32);
+        // Dark grey-blue coastal sand and gravel, never ochre: keep the grain, drop the hue.
+        float sandLum = dot(sColor, vec3(.30, .55, .15));
+        vec3 dryAlbedo = vec3(sandLum) * vec3(.105, .118, .135);
         vec3 wetAlbedo = sColor * vec3(.026, .040, .062);
         vec3 baseSand = mix(dryAlbedo, wetAlbedo, wet);
         baseSand = mix(baseSand, baseSand * vec3(.36, .40, .46), pebbles * .72);
@@ -1350,6 +1376,25 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
     map.anisotropy = 8;
   }
 
+  // Baked looping lace foam. Muted inline video so mobile browsers autoplay it; until it
+  // actually plays the sea keeps its procedural foam (foamReady = 0).
+  const foamVideo = document.createElement('video');
+  foamVideo.src = '/3d/wave-zone/wave-foam.mp4';
+  foamVideo.muted = true;
+  foamVideo.loop = true;
+  foamVideo.playsInline = true;
+  foamVideo.autoplay = true;
+  foamVideo.preload = 'auto';
+  foamVideo.setAttribute('playsinline', '');
+  const foamReady = { value: 0 };
+  foamVideo.addEventListener('playing', () => { foamReady.value = 1; });
+  foamVideo.play().catch(() => { /* stays procedural */ });
+  const foamLoop = new THREE.VideoTexture(foamVideo);
+  foamLoop.wrapS = foamLoop.wrapT = THREE.RepeatWrapping;
+  foamLoop.colorSpace = THREE.NoColorSpace;
+  foamLoop.minFilter = THREE.LinearFilter;
+  foamLoop.generateMipmaps = false;
+
   const clock = { value: 0 };
   const carried = foamTransport(renderer, field, clock);
   const shared = { clock, field: { value: field }, moon: { value: moonDirection }, panorama: { value: panorama } };
@@ -1366,6 +1411,10 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
       map.dispose();
     }
     carried.dispose();
+    foamLoop.dispose();
+    foamVideo.pause();
+    foamVideo.removeAttribute('src');
+    foamVideo.load();
   });
 
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 18), skyMaterial);
@@ -1384,6 +1433,8 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
         whitewater: { value: whitewater },
         sandColor: { value: sandColor },
         density: carried.density,
+        foamLoop: { value: foamLoop },
+        foamReady,
       },
       vertexShader: waveVertex,
       fragmentShader: seaFragment,
