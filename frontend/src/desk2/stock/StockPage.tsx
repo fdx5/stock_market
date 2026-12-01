@@ -63,7 +63,7 @@ function resolveInitialTab(us: boolean, isEtf: boolean): StockTabId {
   if (raw === "technicals" || raw === "tech" || raw === "daily" || raw === "sk-tech" || raw === "sk-daily" || raw === "sk-market") return "technicals";
   if (!us && (raw === "flows" || raw === "flow" || raw === "depth" || raw === "sk-flow" || raw === "sk-depth")) return "flows";
   if (!isEtf && (raw === "company" || raw === "peers" || raw === "sk-company" || raw === "sk-peers")) return "company";
-  return "overview";
+  return raw ? "overview" : "discussion";
 }
 
 function useBubbleMarket(code: string, us: boolean): string | null {

@@ -105,6 +105,12 @@ export default function StockDiscussionRoom({
     [code, kind, market],
   );
 
+  const selectFirstPost = useCallback((items: DiscussionPost[]) => {
+    const first = items[0];
+    setSelectedId(first?.id ?? null);
+    setExpandedIds(new Set(first ? [first.id] : []));
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
@@ -131,7 +137,7 @@ export default function StockDiscussionRoom({
         setNextOffset(res.nextOffset);
         setSourceLabel(res.sourceLabel);
         setSourceUrl(res.sourceUrl);
-        if (!requested) setSelectedId(res.items[0]?.id ?? null);
+        if (!requested) selectFirstPost(res.items);
       })
       .catch((err: Error) => {
         if (!cancelled && !requested && err.name !== "AbortError") {
@@ -146,7 +152,7 @@ export default function StockDiscussionRoom({
       cancelled = true;
       controller.abort();
     };
-  }, [fetchBatch, initialPost, market, usSource]);
+  }, [fetchBatch, initialPost, market, selectFirstPost, usSource]);
 
   useEffect(() => {
     if (!sheetOpen) return;
@@ -158,11 +164,12 @@ export default function StockDiscussionRoom({
   }, [sheetOpen]);
 
   const ensureDetail = useCallback(
-    (post: DiscussionPost) => {
+    (post: DiscussionPost, retry = false) => {
       if (market !== "KR") return;
       const cacheKey = `${code}:${post.id}`;
       if (inFlightRef.current.has(cacheKey)) return;
-      if (detailMap[cacheKey]?.status === "ready") return;
+      const status = detailMap[cacheKey]?.status;
+      if (status === "ready" || (status === "error" && !retry)) return;
 
       inFlightRef.current.add(cacheKey);
       setDetailMap((prev) => ({ ...prev, [cacheKey]: { status: "loading" } }));
@@ -191,6 +198,8 @@ export default function StockDiscussionRoom({
     setRefreshing(true);
     try {
       const res = await fetchBatch(null, true, usSource);
+      setError("");
+      if (!posts.length) selectFirstPost(res.items);
       setPosts((current) => {
         const seen = new Set(current.map((p) => p.id));
         const arrivals = res.items.filter((p) => !seen.has(p.id));
@@ -270,10 +279,11 @@ export default function StockDiscussionRoom({
 
   useEffect(() => {
     if (!selectedPost) return;
-    if (effectiveView === "split" || sheetOpen) {
+    if (effectiveView === "split" || sheetOpen ||
+        (effectiveView === "stream" && expandedIds.has(selectedPost.id))) {
       ensureDetail(selectedPost);
     }
-  }, [effectiveView, ensureDetail, selectedPost, sheetOpen]);
+  }, [effectiveView, ensureDetail, expandedIds, selectedPost, sheetOpen]);
 
   const activeIndex = selectedPost ? visiblePosts.findIndex((p) => p.id === selectedPost.id) : -1;
 
@@ -286,7 +296,7 @@ export default function StockDiscussionRoom({
         next.add(post.id);
         return next;
       });
-      ensureDetail(post);
+      ensureDetail(post, true);
       if (openSheet) setSheetOpen(true);
       reportDiscussionPostClick({
         code: asset.code,
@@ -308,7 +318,7 @@ export default function StockDiscussionRoom({
           next.delete(post.id);
         } else {
           next.add(post.id);
-          ensureDetail(post);
+          ensureDetail(post, true);
           setReadIds((r) => {
             if (r.has(post.id)) return r;
             const nr = new Set(r);
@@ -550,7 +560,7 @@ export default function StockDiscussionRoom({
                   </header>
 
                   <h3 className="dr-stream-title">
-                    <button type="button" onClick={() => (market === "KR" ? toggleInlineExpand(post) : openPost(post, !isDesktop))}>
+                    <button type="button" onClick={() => (market === "KR" || isExpanded ? toggleInlineExpand(post) : openPost(post, !isDesktop))}>
                       {highlightText(post.title, activeSearchTerm)}
                     </button>
                   </h3>
@@ -597,7 +607,7 @@ export default function StockDiscussionRoom({
                       {post.dislikes > 0 && <span className="is-dislike">비공감 {post.dislikes}</span>}
                     </div>
                     <div className="dr-stream-actions">
-                      {market === "KR" ? (
+                      {market === "KR" || isExpanded ? (
                         <button
                           type="button"
                           className="dr-expand-btn"
