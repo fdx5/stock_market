@@ -137,7 +137,7 @@ function buildBioluminescentPlume(
         float rot = aMeta.y;
         float aspect = aRoleAge.z;
 
-        vec3 toCam = normalize(cameraPosition - center);
+        vec3 toCam = normalize(((cameraPosition + vec3(0., SEA_DROP, SEA_PUSH)) / SEA_SCALE) - center);
         vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
         vec3 up = cross(toCam, right);
 
@@ -154,7 +154,7 @@ function buildBioluminescentPlume(
         vAgeNorm = aRoleAge.y;
         // Soft seamless blend right into the ocean surface (y = -1.05 .. -0.55) so there is zero hard bottom seam!
         vWaterFade = smoothstep(-1.12, -0.42, wp.y);
-        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), 1.0);
       }
     `,
     fragmentShader: `
@@ -496,7 +496,7 @@ function buildRadialSpray(
         vec3 vel = aVelAlpha.xyz;
         float speed = length(vel);
 
-        vec3 toCam = normalize(cameraPosition - center);
+        vec3 toCam = normalize(((cameraPosition + vec3(0., SEA_DROP, SEA_PUSH)) / SEA_SCALE) - center);
         vec3 velDir = speed > 0.25 ? (vel / speed) : vec3(0.0, 1.0, 0.0);
         vec3 axisY = velDir - toCam * dot(velDir, toCam);
         float projLen = length(axisY);
@@ -514,7 +514,7 @@ function buildRadialSpray(
         vAlpha = alpha;
         vSeed = aMeta.x;
         vGlow = aMeta.y;
-        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), 1.0);
       }
     `,
     fragmentShader: `

@@ -316,7 +316,7 @@ function foamTransport(renderer: THREE.WebGLRenderer, field: THREE.Texture, cloc
         float phaseA = distance * .60 + xWarpA + clock * .96 + .20 * sin(clock * .38);
         float phaseB = distance * .88 - p.x * .19 + .54 * sin(p.x * .30 - clock * .16) + clock * 1.26 + 2.1;
 
-        float surfZone = smoothstep(-1.1, 1.35, distance) * (1. - smoothstep(12.5, 23.0, distance));
+        float surfZone = smoothstep(-1.1, 1.35, distance) * (1. - smoothstep(30.0, 46.0, distance));
         float packetA = .62 + .30 * sin(clock * .35 - p.x * .155) + .24 * sin(p.x * .39 + clock * .45);
         float packetB = .58 + .32 * cos(clock * .30 + p.x * .185) + .22 * sin(p.x * .51 - clock * .40);
 
@@ -418,16 +418,18 @@ void main() {
   float farFalloff = 1. - smoothstep(48., 250., length(p));
 
   // 6-component energetic directional ocean swell & chop with Jacobian crest compression
-  float swellAmp = (.46 + .68 * offshore) * setEnergy;
+  // The open sea lies almost flat; swell gathers height only as it nears the shore.
+  float nearShoreV = 1. - smoothstep(6., 40., distance);
+  float swellAmp = (.10 + .62 * nearShoreV) * setEnergy;
   gerstner(p, normalize(vec2(.22,  .97)), .34, .245 * swellAmp, .96, .48, .55 * sin(.09 * p.x), waves, slope, jComp);
   gerstner(p, normalize(vec2(-.38, .92)), .52, .155 * swellAmp, 1.18, .44, 1.8, waves, slope, jComp);
   gerstner(p, normalize(vec2(.52,  .85)), .88, .088 * shallowDamp, 1.66, .38, .36 * sin(p.y * .22), waves, slope, jComp);
-  gerstner(p, normalize(vec2(-.70, .71)), 1.52, .050 * shallowDamp, 2.20, .34, 3.9, waves, slope, jComp);
-  gerstner(p, normalize(vec2(.66,  .75)), 2.45, .030 * shallowDamp, 2.98, .28, .65 * sin(p.x * .35 + p.y * .39), waves, slope, jComp);
-  gerstner(p, normalize(vec2(-.30, .95)), 3.85, .016 * shallowDamp, 4.05, .24, 1.2, waves, slope, jComp);
+  gerstner(p, normalize(vec2(-.70, .71)), 1.52, .030 * shallowDamp, 2.20, .34, 3.9, waves, slope, jComp);
+  gerstner(p, normalize(vec2(.66,  .75)), 2.45, .014 * shallowDamp, 2.98, .28, .65 * sin(p.x * .35 + p.y * .39), waves, slope, jComp);
+  gerstner(p, normalize(vec2(-.30, .95)), 3.85, .007 * shallowDamp, 4.05, .24, 1.2, waves, slope, jComp);
 
   // MULTI-ROW PASSIONATE ASYMMETRIC FOLDING SURF (powerful surging swell, dramatic concave pitching front!)
-  float surfEnvA = smoothstep(-.95, 1.45, distance) * (1. - smoothstep(11.5, 24.0, distance));
+  float surfEnvA = smoothstep(-.95, 1.45, distance) * (1. - smoothstep(30.0, 46.0, distance));
   float xWarpA = .76 * sin(p.x * .16) + .38 * sin(p.x * .36 + clock * .14);
   float phaseA = distance * .60 + xWarpA + clock * .96 + .20 * sin(clock * .38);
   float sectionA = smoothstep(.12, .88, .58 + .32 * sin(clock * .34 - p.x * .14) + .26 * sin(p.x * .32 + clock * .42));
@@ -436,7 +438,7 @@ void main() {
   float warpA = phaseA + .46 * sin(phaseA);
   float baseA = .5 + .5 * cos(warpA);
   float bumpA = pow(baseA, 2.90);
-  float hA = surfEnvA * (.86 + .22 * sin(p.x * .24 + .4)) * sectionA;
+  float hA = surfEnvA * (.86 + .22 * sin(p.x * .24 + .4)) * sectionA * (.22 + .78 * pow(nearShoreV, .8));
   float frontPitchA = smoothstep(-.15, .85, sin(warpA)) * smoothstep(.34, .98, baseA);
   float curlA = (smoothstep(.42, 1.0, baseA) * .50 + frontPitchA * .48) * hA;
   float boreStep = smoothstep(.08, .66, sin(phaseA - .55)) * smoothstep(-.75, 1.4, distance) * (1. - smoothstep(4.0, 9.2, distance)) * .19 * sectionA;
@@ -450,13 +452,13 @@ void main() {
   slope.x -= dBumpA * (.13 * cos(p.x * .16) + .13 * cos(p.x * .36 + clock * .14));
 
   // Secondary staggered energetic surf train
-  float surfEnvB = smoothstep(.4, 3.2, distance) * (1. - smoothstep(14.5, 26.5, distance));
+  float surfEnvB = smoothstep(.4, 3.2, distance) * (1. - smoothstep(34.0, 50.0, distance));
   float phaseB = distance * .88 - p.x * .19 + .54 * sin(p.x * .30 - clock * .16) + clock * 1.26 + 2.1;
   float sectionB = smoothstep(.14, .88, .58 + .32 * cos(clock * .29 + p.x * .16) + .22 * sin(p.x * .40 - clock * .36));
   float warpB = phaseB + .40 * sin(phaseB);
   float baseB = .5 + .5 * cos(warpB);
   float bumpB = pow(baseB, 2.75);
-  float hB = surfEnvB * .58 * sectionB;
+  float hB = surfEnvB * .58 * sectionB * (.18 + .82 * nearShoreV);
   waves.y += hB * (bumpB - .15);
   waves.z += smoothstep(.44, 1.0, baseB) * hB * .50;
   float dBumpB = 2.75 * pow(baseB, 1.75) * .5 * sin(warpB) * (1. + .40 * cos(phaseB)) * hB;
@@ -467,7 +469,7 @@ void main() {
   float crossPhase = distance * .78 + p.x * .34 + clock * .80 + .58 * sin(p.x * .27 - clock * .20) + 1.4;
   float crossCrest = .5 + .5 * cos(crossPhase);
   float crossCurl = crossCrest * crossCrest * crossCrest;
-  float crossE = surfEnvA * (.22 + .30 * cos(p.x * .29 + clock * .22) * cos(p.x * .29 + clock * .22));
+  float crossE = surfEnvA * (.08 + .12 * cos(p.x * .29 + clock * .22) * cos(p.x * .29 + clock * .22));
   waves.y += (crossCurl - .15) * crossE;
   waves.z += crossCurl * crossE * .48;
   float dCross = 1.5 * sin(crossPhase) * crossCrest * crossCrest * crossE;
@@ -513,7 +515,7 @@ void main() {
   float combinedEnergy = clamp(max(max(surfEnvA * sectionA, surfEnvB * sectionB * .88), impactBand * (.55 + .45 * sectionA)), 0., 1.);
   float swashVel = clamp(.76 * cos(phaseA - .68) + .40 * cos(phaseB - .28), -1., 1.);
   crestDetail = vec4(combinedBump, combinedEnergy, phaseA, swashVel);
-  gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.);
+  gl_Position = projectionMatrix * viewMatrix * vec4(point * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), 1.);
 }`;
 
 const seaFragment = `
@@ -541,8 +543,8 @@ float ggxD(float ndh, float alpha) {
 
 void main() {
   vec2 p = point.xz;
-  vec3 V = normalize(cameraPosition - point);
-  float range = distance(cameraPosition, point);
+  vec3 V = normalize(((cameraPosition + vec3(0., SEA_DROP, SEA_PUSH)) / SEA_SCALE) - point);
+  float range = distance(((cameraPosition + vec3(0., SEA_DROP, SEA_PUSH)) / SEA_SCALE), point);
   float landBlock = westLandMask(p.x, p.y);
   float rawDepth = point.y - (bed(p.x, p.y) + landBlock * 2.2);
   float depth = max(0., rawDepth);
@@ -561,11 +563,13 @@ void main() {
   vec4 ripples = texture2D(field, (rot1 * p) * vec2(.34, .27) + clock * vec2(-.024, .017) + eddy * .7);
   vec4 capillary = texture2D(field, (rot2 * p) * vec2(1.15, 1.48) + ripples.rg * .30 - clock * vec2(.016, .058));
 
+  // Far water: broad undulations calm down so it reads as a crisp, finely rippled sheet, not a wobble.
+  float farCalm = smoothstep(28., 110., range);
   vec2 fineSlope = (
-      (currents.rg - .5) * .22
-    + nA * .34
-    + nB * .25
-    + (ripples.rg - .5) * .22
+      (currents.rg - .5) * .22 * (1. - .80 * farCalm)
+    + nA * .34 * (1. - .55 * farCalm)
+    + nB * .25 * (1. - .55 * farCalm)
+    + (ripples.rg - .5) * .22 * (1. - .45 * farCalm)
     + (capillary.rg - .5) * .19 * nearDetail
   ) * antiAlias;
 
@@ -594,7 +598,9 @@ void main() {
   bodyColor = mix(bodyColor, bedSand, exp(-depth * 5.8) * .72);
 
   // Luminous bioluminescent electric-cyan subsurface glow inside moving nearshore swells & steep wave faces!
-  float bioBand = 1. - smoothstep(10., 28., shoreRange);
+  float bioBand = 1. - smoothstep(30., 48., shoreRange);
+  // Everything wild — glow, lace, crash — builds as the water comes in to the beach.
+  float nearShore = pow(1. - smoothstep(2., 40., shoreRange), 1.4);
   vec3 scatterDir = normalize(-moon + N * .42);
   float backLight = pow(clamp(dot(V, scatterDir), 0., 1.), 2.4);
   float concaveFace = smoothstep(.04, .48, -slope.y) * smoothstep(.14, .82, crestDetail.y);
@@ -609,11 +615,11 @@ void main() {
   vec3 bioCyan = vec3(.012, .56, .92);
   // Troughs stay deep; light gathers where the swell thins toward its crest.
   float glowDepth = .45 + .55 * smoothstep(.0, .65, thinPeak + crestGlow * .5);
-  vec3 sssColor = bioTeal * (swellTurbulence * .60 + concaveFace * .68) * (.70 + .40 * flare) * glowDepth
-                + bioCyan * (crestGlow * (.46 + .84 * backLight) + thinPeak * (.32 + .58 * backLight)) * (.35 + .65 * bioBand) * pulse;
+  vec3 sssColor = bioTeal * (swellTurbulence * .30 + concaveFace * .45) * (.70 + .40 * flare) * glowDepth
+                + bioCyan * (crestGlow * (.30 + .60 * backLight) + thinPeak * (.06 + .18 * backLight)) * (.35 + .65 * bioBand) * pulse;
   // Light passes through the thin upper swell: deep teal at the base, luminous near the crest.
   float heightGlow = .30 + .70 * smoothstep(-.88, -.20, point.y);
-  sssColor *= heightGlow;
+  sssColor *= heightGlow * (.15 + .85 * nearShore);
   bodyColor += sssColor;
 
   vec3 col = mix(bodyColor, skyRefl, clamp(fresnel * .88 + .028, 0., .92));
@@ -704,10 +710,10 @@ void main() {
   float submergedPlume = clamp(
     (wake * .66 + smoothstep(.10, .72, carried) * .72 + breaking * .62 + crestDetail.x * .34 * bioBand) * (.34 + .66 * patchMask),
     0., 1.
-  ) * nearDetail * (1. - smoothstep(14., 32., shoreRange));
+  ) * nearDetail * (1. - smoothstep(34., 50., shoreRange));
   // Under-surface glow: dark water with drifting lit clouds where the plankton bloom is dense.
   vec3 plumeCol = (vec3(.012, .38, .62) * (.72 + .46 * ndl) + vec3(.02, .14, .22) * irregularMacro) * pulse * heightGlow;
-  col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .72);
+  col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .55 * (.20 + .80 * nearShore));
 
   // TIER 2 & DRAMATIC SHORE-IMPACT COLLISION BORE:
   // Natural lacy breaking bore slamming onto wet sand (keeps photographic frothy holes & dark water contrast!)
@@ -731,12 +737,17 @@ void main() {
   float retreatWeb = (1. - smoothstep(2.0, 9.6, shoreRange)) * smoothstep(.28, .80, carried * .60 + trailFilm * .36) * (.16 + .84 * spiderWeb) * (.42 + .58 * irregularMacro);
   float backwashCollision = (backwashState * smoothstep(.38, .86, crestDetail.x) + shoreBoilBand * backwashState * .68) * (.44 + .56 * denseFroth);
 
+  float surfField = smoothstep(-.5, 2.5, shoreRange) * (1. - smoothstep(30., 46., shoreRange));
+  float laceAge = smoothstep(.10, .70, cycle) * (1. - smoothstep(1.6, 3.0, cycle));
+  float laceNet = smoothstep(.40, .78, spiderWeb * .70 + naturalBubbles * .40 + laceB.a * .22) * (.35 + .65 * smoothstep(.25, .75, patchMask + irregularMacro * .4));
+  float driftLace = surfField * laceNet * (.30 + .70 * laceAge) * (.55 + .45 * crestDetail.y) * (.10 + .90 * nearShore);
   float thinSurfaceFoam = clamp(
+    driftLace * .85 +
     wake * patchMask * (.44 * spiderWeb + .18 * trailFilm)
     + backwashStreams * .74 + lacySwash * .60 + retreatWeb * .52
     + smoothstep(.26, .84, carried) * (.38 * spiderWeb + .18 * trailFilm) * patchMask,
     0., 1.
-  ) * nearDetail * (1. - smoothstep(14., 30., shoreRange));
+  ) * nearDetail * (1. - smoothstep(32., 48., shoreRange));
 
   // Churning whitewater boil along the left & right breaking wave crests
   float leftFoamZone = smoothstep(-13.4, -10.6, p.x) * (1. - smoothstep(-6.8, -4.0, p.x))
@@ -753,8 +764,10 @@ void main() {
     + backwashCollision * .86
     + leftCrestBoil * .95,
     0., 1.
-  ) * nearDetail * (1. - smoothstep(14., 30., shoreRange));
+  ) * nearDetail * (1. - smoothstep(32., 48., shoreRange));
 
+  // Break the crash foam into clumps and threads so it never lies on the crest as a flat sheet.
+  crashCore *= (.25 + .75 * nearShore) * (.30 + .70 * smoothstep(.30, .78, denseFroth * .55 + naturalBubbles * .45 + (irregularMacro - .5) * .50));
   float totalFoam = clamp(thinSurfaceFoam * .72 + crashCore, 0., 1.);
 
   // Luminous bioluminescent marbled foam veins (electric cyan -> bright icy white-cyan crests matching reference!)
@@ -814,8 +827,8 @@ function waterGrid(segments: number) {
   geometry.rotateX(-Math.PI / 2);
   const points = geometry.attributes.position;
   // Smooth high-density vertex allocation across the entire surf zone for fluid curved wave lines
-  const remapX = (v: number) => Math.sign(v) * (20 * Math.abs(v) + 320 * Math.pow(Math.abs(v), 5.6));
-  const remapZ = (v: number) => Math.sign(v) * (15 * Math.abs(v) + 335 * Math.pow(Math.abs(v), 5.9));
+  const remapX = (v: number) => Math.sign(v) * (20 * Math.abs(v) + 1100 * Math.pow(Math.abs(v), 5.6));
+  const remapZ = (v: number) => Math.sign(v) * (15 * Math.abs(v) + 1100 * Math.pow(Math.abs(v), 5.9));
   for (let i = 0; i < points.count; i++) {
     points.setXYZ(i, remapX(points.getX(i)), -1.45, remapZ(points.getZ(i)) - 12.6);
   }
@@ -832,7 +845,8 @@ function coast(
   panorama: THREE.Texture,
   density: { value: THREE.Texture },
 ) {
-  const geometry = new THREE.PlaneGeometry(132, 46, 128, 64);
+  // Deep enough inland to carry the beach all the way back under the raised lounge.
+  const geometry = new THREE.PlaneGeometry(160, 72, 144, 96);
   geometry.rotateX(-Math.PI / 2);
   const sand = new THREE.ShaderMaterial({
     uniforms: {
@@ -851,14 +865,14 @@ function coast(
       ${coastProfile}
       void main(){
         float x = position.x;
-        float z = position.z - 3.0;
+        float z = position.z + 10.0;
         float y = bed(x, z);
         float eps = .14;
         float dx = (bed(x + eps, z) - bed(x - eps, z)) / (2. * eps);
         float dz = (bed(x, z + eps) - bed(x, z - eps)) / (2. * eps);
         surfNormal = normalize(vec3(-dx, 1., -dz));
         point = vec3(x, y, z);
-        gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.);
+        gl_Position = projectionMatrix * viewMatrix * vec4(point * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), 1.);
       }`,
     fragmentShader: `
       uniform sampler2D field;
@@ -875,7 +889,7 @@ function coast(
       ${nightPhoto}
       ${foamCoordinates}
       void main() {
-        vec3 V = normalize(cameraPosition - point);
+        vec3 V = normalize(((cameraPosition + vec3(0., SEA_DROP, SEA_PUSH)) / SEA_SCALE) - point);
         float distanceToWater = point.z - shore(point.x);
 
         // Multi-scale tactile coastal sand (GPU-cached fastFbm cuts ALU by ~65% while sharpening detail!)
@@ -1059,7 +1073,7 @@ function rollingSurf(
         point = vec3(x, baseElev + archY, shore(x) - distance + archZ);
         activeWave *= (1. - smoothstep(.05, .45, westLandMask(point.x, point.z)));
         stripe = vec2(x, t);
-        gl_Position = projectionMatrix * viewMatrix * vec4(point, 1.);
+        gl_Position = projectionMatrix * viewMatrix * vec4(point * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), 1.);
       }`,
     fragmentShader: `
       uniform float clock, phaseOffset;
@@ -1110,7 +1124,7 @@ function rollingSurf(
         float relief = threads * .62 + fineLace.a * .38;
         vec3 rGrad = vec3(dFdx(relief), dFdy(relief), 0.);
         vec3 foamN = normalize(surfNormal + vec3((fineLace.r - .5) * .60 - rGrad.x * 6.8, (breakup.g - .5) * .40, (fineLace.g - .5) * .60 - rGrad.y * 6.8));
-        vec3 V = normalize(cameraPosition - point);
+        vec3 V = normalize(((cameraPosition + vec3(0., SEA_DROP, SEA_PUSH)) / SEA_SCALE) - point);
         vec3 L = normalize(moon + vec3(0., .48, 0.));
         float ndl = max(dot(foamN, L), 0.);
         float topExposure = smoothstep(.14, .82, irregularBurst) * (1. - .46 * barrelCavity);
@@ -1195,7 +1209,7 @@ function coastalMist(random: () => number, clock: { value: number }, field: THRE
           : (isSpindrift ? (-t * (.68 + position.z * 1.15)) : (t * (.98 + position.z * 2.2)));
 
         vec3 p = vec3(x + driftX, baseY + t * upVel - gravity * t * t, shore(x) - initial + .34 + driftZ);
-        vec4 v = viewMatrix * vec4(p, 1.);
+        vec4 v = viewMatrix * vec4(p * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), 1.);
         gl_Position = projectionMatrix * v;
 
         particleAge = clamp(t / life, 0., 1.);

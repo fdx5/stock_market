@@ -9,7 +9,7 @@ import {
   VignetteEffect,
 } from "postprocessing";
 import { onPageSeenChange, pageUnseen } from "../../pageCovered";
-import { roomHalfDepth, roomHalfWidth } from "./roomDimensions";
+import { roomHalfDepth, roomHalfWidth, seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
 import { floorReflection } from "./floorReflection";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
@@ -42,10 +42,11 @@ export function enterRoom(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0b1c30);
 
-  const camera = new THREE.PerspectiveCamera(78, 1, 0.04, 900);
+  const camera = new THREE.PerspectiveCamera(78, 1, 0.04, 4000);
   camera.rotation.order = "YXZ";
-  camera.position.set(-9.15, 1.82, 4.78);
-  camera.lookAt(0.4, 4.95, -5.2);
+  // Open by the glass, looking down over the surf the way the lounge is meant to be seen.
+  camera.position.set(-1.6, 1.9, windowFace + 3.2);
+  camera.lookAt(-0.6, -9.5, windowFace - 62);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
@@ -67,7 +68,20 @@ export function enterRoom(
 
   const ocean = buildOcean(scene, renderer, mobile);
   const breakwater = buildBreakwaterSplash(scene, ocean.resources, mobile);
-  const stopGarden = buildCoastalGarden(scene, markShadowDirty);
+  // Ocean-side shaders place vertices in world space themselves; they read the drop as a define.
+  scene.traverse((object) => {
+    const material = (object as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+    if (material && (material as THREE.ShaderMaterial).isShaderMaterial
+        && (material.vertexShader.includes("SEA_DROP") || material.fragmentShader.includes("SEA_DROP"))) {
+      material.defines = { ...material.defines, SEA_DROP: seaDrop.toFixed(2), SEA_PUSH: seaPush.toFixed(2), SEA_SCALE: seaScale.toFixed(3) };
+      material.needsUpdate = true;
+    }
+  });
+  const gardenGround = new THREE.Group();
+  gardenGround.position.set(0, -seaDrop, -seaPush);
+  gardenGround.scale.setScalar(seaScale);
+  scene.add(gardenGround);
+  const stopGarden = buildCoastalGarden(gardenGround as unknown as THREE.Scene, markShadowDirty);
   const interior = buildInterior(scene, renderer, markShadowDirty);
   const disposeReflection = floorReflection(scene, renderer);
   const windows = buildMarketWindows(scene, status, "KOSPI");
