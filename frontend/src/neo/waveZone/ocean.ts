@@ -521,7 +521,6 @@ void main() {
 const seaFragment = `
 uniform sampler2D field;
 uniform sampler2D waterNormal;
-uniform sampler2D shoreFoam;
 uniform sampler2D density;
 uniform sampler2D foamLoop;
 uniform float foamReady;
@@ -534,10 +533,8 @@ varying vec2 slope;
 varying vec4 crestDetail;
 ${coastProfile}
 ${nightPhoto}
-${whitewaterAtlas}
 ${foamCoordinates}
 
-float gaussianLess(float v) { return clamp(v * 1.6, 0., 1.); }
 float ggxD(float ndh, float alpha) {
   float a2 = alpha * alpha;
   float denom = ndh * ndh * (a2 - 1.) + 1.;
@@ -646,190 +643,99 @@ void main() {
   float warmSpill = exp(-loungeDist * .36) * loungeX * (1. - smoothstep(.0, 1.4, depth));
   col += vec3(.24, .14, .068) * warmSpill * (.18 + .58 * fresnel);
 
-  // ================= 3-TIER NATURAL FOAM DISTRIBUTION (submerged plume -> thin lace -> crisp crash peaks!) =================
+  // ================= FOAM: live wave state decides HOW MUCH, the baked flow field decides WHAT IT LOOKS LIKE =================
   float cycle = atan(sin(crestDetail.z), cos(crestDetail.z));
   float swashVel = crestDetail.w;
   float runupState = smoothstep(-.15, .65, swashVel);
   float backwashState = smoothstep(-.10, .75, -swashVel) * (1. - smoothstep(1.2, 7.5, shoreRange));
 
-  // GPU-fast non-harmonic domain warp (6-octave detail via filtered field texture — zero tiling, ~2x faster than fbm3!)
-  vec2 warpQ = vec2(
-    fastFbm(field, p * vec2(.42, .56) + vec2(clock * .11, -clock * .16)),
-    fastFbm(field, p * vec2(.50, .38) + vec2(-clock * .09, clock * .13) + vec2(5.2, 1.3))
-  );
-  float irregularMacro = fastFbm(field, p * vec2(.62, .78) + (warpQ - .5) * 4.2 + vec2(0., -clock * .18));
-  float irregularFine  = fastFbm(field, (rot1 * p) * vec2(1.85, 2.25) + (warpQ - .5) * 3.1 - vec2(clock * .14, clock * .24));
+  // Foam rides the broken wave: since the crest passed (cycle > 0) the bore has pushed it
+  // shoreward, fast at first then slowing; near the end of the cycle it is drawn back seaward
+  // (backwash), and the shift returns to zero before the next crest, so it never jumps.
+  float age = max(cycle, 0.) / .96;
+  float carry = 1.75 * (1. - exp(-age / 1.05)) * (1. - smoothstep(2.25, 3.10, cycle));
+  vec2 flowP = p - vec2(.10 * sin(p.y * .21), carry) + eddy * 3.0;
+  vec2 flowB = mat2(.80, -.60, .60, .80) * (p - vec2(0., carry * .8)) + eddy.yx * 2.4;
 
-  // Dramatic breaking breakup concentrated along active pitching crests (preserves dark glossy obsidian troughs!)
-  float steepWater = smoothstep(.24, .68, length(slope)) * smoothstep(.18, .54, crestDetail.y);
-  float crestBreakup = smoothstep(.28, .84, irregularMacro * .72 + irregularFine * .44 + currents.b * .24);
-  float foldLine = smoothstep(.56, .94, crestDetail.x) * smoothstep(.18, .60, crestDetail.y);
-  float breaking = clamp(
-    foldLine * (.22 + 1.08 * crestBreakup)
-    + steepWater * smoothstep(.38, .82, irregularMacro * .65 + currents.b * .45) * .38,
-    0., 1.
-  );
+  // Foam structure: two scales of the baked field (or the procedural lace until it plays).
+  float hA = texture2D(foamLoop, flowP / 15.7).r;
+  float hB = texture2D(foamLoop, flowB / 26.3 + vec2(.37, .11)).r;
+  float bakedH = hA * .68 + hB * .32;
+  float procH = texture2D(field, flowP * .31).a * .62 + texture2D(field, flowB * .83).a * .38;
+  float foamH = mix(procH, bakedH, foamReady);
+  // Broad patches of thicker and thinner foam; the last term cuts each breaker into sections.
+  float macro = currents.b * .40 + bloom * .30 + texture2D(field, p * vec2(.085, .05) + vec2(clock * .004, 0.)).b * .30;
 
-  // Deep velvety midnight trough shadow tucked beneath the curling front lip
-  float troughShade = smoothstep(-.92, -.18, cycle) * (1. - smoothstep(-.06, .28, cycle)) * crestDetail.y * (.55 + .45 * crestBreakup);
-  col *= (1. - .52 * troughShade);
-
+  // How much foam each place should carry right now.
+  float crestRow = smoothstep(.40, .90, crestDetail.x) * smoothstep(.15, .55, crestDetail.y);
+  float tailRow = smoothstep(.0, .45, cycle) * (1. - smoothstep(1.3, 3.05, cycle)) * crestDetail.y;
   float wake = smoothstep(.06, .50, cycle) * (1. - smoothstep(1.05, 2.45, cycle)) * crestDetail.y;
-  float wall = clamp(abs(slope.y) * 1.15, 0., .75);
-  vec2 backwashScale = vec2(1.0 + .62 * backwashState, 1.0 - .46 * backwashState);
-  vec2 flow = (vec2(p.x, p.y + point.y * wall * 1.55) + (warpQ - .5) * 1.75 + vec2(.65 * currents.g, .95 * currents.r + sin(crestDetail.z) * .32)) * backwashScale;
-
-  vec4 laceA = texture2D(field, flow * vec2(.23, .39) - vec2(0., clock * .058));
-  vec4 laceB = texture2D(field, (rot1 * flow) * vec2(.59, .86) + laceA.rg * .42 + vec2(clock * .048, -.034 * clock));
-  vec4 churnDetail = texture2D(field, (rot2 * flow) * vec2(1.37, 1.79) - laceB.rg * .44 - vec2(0., clock * .11));
-  vec2 photoFoamA = texture2D(shoreFoam, (rot1 * flow) * vec2(.19, .31) + laceB.rg * .22 + vec2(clock * .011, -clock * .052)).rg;
-  vec2 photoFoamB = texture2D(shoreFoam, (rot2 * flow) * vec2(.33, .27) - laceA.rg * .24 + vec2(-clock * .026, clock * .038)).rg;
-
-  float along1 = fract(flow.x * .051 + warpQ.x * .62);
-  float along2 = fract(flow.x * .083 - warpQ.y * .58 + .37);
-  float swashV = clamp(.52 + shoreRange * .060 + (warpQ.y - .5) * .26 + sin(crestDetail.z) * .05, .02, .98);
-  float trailFilm = mix(
-    filmedFoam(vec2(along1, swashV), clock * .82 + warpQ.x * 3.1),
-    filmedFoam(vec2(along2, clamp(swashV + .14 * (warpQ.x - .5), .02, .98)), clock * .97 + 17.4),
-    smoothstep(.25, .75, irregularMacro)
-  );
-  float crestFilm = mix(
-    filmedFoam(vec2(along1, clamp(.32 + crestDetail.x * .36 + .14 * laceA.g, 0., 1.)), clock * 1.18 + 1.2),
-    filmedFoam(vec2(along2, clamp(.38 + crestDetail.x * .32 - .12 * laceB.g, 0., 1.)), clock * 1.37 + 23.7),
-    smoothstep(.22, .78, irregularFine)
-  );
-
-  float naturalBubbles = smoothstep(.28, .82, photoFoamA.x * .44 + photoFoamB.y * .32 + laceA.a * .34 + (irregularFine - .42) * .42);
-  float spiderWeb = smoothstep(.36, .84, naturalBubbles * .68 + laceB.a * .36 + trailFilm * .28);
-  float patchMask = smoothstep(.30, .80, irregularMacro * .66 + currents.b * .34 + laceA.b * .30);
-  float denseFroth = smoothstep(.24, .78, photoFoamA.x * .42 + photoFoamB.y * .28 + crestFilm * .38 + churnDetail.b * .30 + (irregularFine - .42) * .30);
-
+  float foldLine = smoothstep(.56, .94, crestDetail.x) * smoothstep(.18, .60, crestDetail.y);
   vec2 densityUV = foamCoord(p);
   float inBounds = smoothstep(0., .04, densityUV.x) * smoothstep(0., .05, densityUV.y)
                  * (1. - smoothstep(.94, 1., max(densityUV.x, densityUV.y)));
   float carried = texture2D(density, densityUV).r * inBounds;
+  float swashBand = (1. - smoothstep(.02, .50, depth)) * (1. - smoothstep(1.5, 6.0, shoreRange));
+  float surfEnvelope = smoothstep(-.6, 1.2, shoreRange) * (1. - smoothstep(32., 48., shoreRange));
+  // Residual: between breakers the surf zone keeps a torn lace of old foam.
+  float residual = .50 * (1. - smoothstep(16., 42., shoreRange));
+  float amount = crestRow * .80 + foldLine * .30 + tailRow * .78 + smoothstep(.08, .85, carried) * .55
+               + residual + swashBand * (.45 + .35 * runupState) + backwashState * .30;
+  amount *= smoothstep(.12, .62, macro) * 1.25 * (.35 + .65 * nearShore) * surfEnvelope;
+  // Even the thickest breaker keeps open holes: foam never lies as a flat sheet.
+  amount = .56 * (1. - exp(-2.2 * max(amount, 0.)));  // 12-02: 30% less foam on the water
 
-  // TIER 1: Luminous bioluminescent underwater cyan-turquoise plumes swirling beneath glossy swells!
-  float submergedPlume = clamp(
-    (wake * .66 + smoothstep(.10, .72, carried) * .72 + breaking * .62 + crestDetail.x * .34 * bioBand) * (.34 + .66 * patchMask),
-    0., 1.
-  ) * nearDetail * (1. - smoothstep(34., 50., shoreRange));
-  // Under-surface glow: dark water with drifting lit clouds where the plankton bloom is dense.
-  vec3 plumeCol = (vec3(.012, .38, .62) * (.72 + .46 * ndl) + vec3(.02, .14, .22) * irregularMacro) * pulse * heightGlow;
-  col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .55 * (.20 + .80 * nearShore));
+  // Threshold the structure: lots of foam -> a sheet with holes; little -> torn threads and specks.
+  float edgeSoft = .03 + .08 * (1. - antiAlias) + .05 * (1. - nearDetail);
+  // Threshold at the structure's quantile so 'amount' is the share of surface covered
+  // (the baked field has median ~.31; 95th percentile ~.75).
+  float level = .78 * pow(1. - amount, 1.3);
+  float cover = smoothstep(level - edgeSoft, level + edgeSoft, foamH) * smoothstep(.02, .12, amount);
+  float thick = clamp((foamH - level) * 3.0, 0., 1.) * cover;
+  // Wet halo: water just outside the foam is darkened (bubbles under the surface, soaked film).
+  float halo = smoothstep(level - edgeSoft * 3.5, level - edgeSoft, foamH) * (1. - cover) * smoothstep(.05, .3, amount);
 
-  // TIER 2 & DRAMATIC SHORE-IMPACT COLLISION BORE:
-  // Natural lacy breaking bore slamming onto wet sand (keeps photographic frothy holes & dark water contrast!)
+  // Under-surface glow: plankton light in the turbulent water beneath breaking foam.
+  float submergedPlume = clamp(wake * .60 + smoothstep(.10, .72, carried) * .62 + foldLine * .50 + crestDetail.x * .30 * bioBand, 0., 1.)
+                       * (.40 + .60 * macro) * nearDetail * (1. - smoothstep(34., 50., shoreRange));
+  vec3 plumeCol = (vec3(.012, .38, .62) * (.72 + .46 * ndl) + vec3(.02, .14, .22) * macro) * pulse * heightGlow;
+  col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .50 * (.20 + .80 * nearShore));
+
+  // Deep trough shadow under the curling lip.
+  float troughShade = smoothstep(-.92, -.18, cycle) * (1. - smoothstep(-.06, .28, cycle)) * crestDetail.y * (.55 + .45 * macro);
+  col *= (1. - .50 * troughShade);
+  col *= 1. - .34 * halo;
+
+  // Swash: the thin leading sheet on the sand, its lip, and the contact meniscus.
+  float fizzMicro = capillary.b;
   float rimThickness = mix(.14, .34, runupState);
   float swashRim = smoothstep(.002, .022, depth) * (1. - smoothstep(.055, rimThickness, depth));
-  // Churning shore-break turbulent boil right behind the leading impact rim (0.04..0.52m depth)
-  float shoreBoilBand = smoothstep(.018, .085, depth) * (1. - smoothstep(.18, .54, depth)) * (1. - smoothstep(1.0, 3.8, shoreRange));
-  // High-frequency crisp bubble fizz from GPU texture (zero procedural loop overhead!)
-  float fizzMicro = churnDetail.a * .58 + capillary.b * .42;
-  float scallopedRim = swashRim * (.40 + .60 * smoothstep(.22, .72, naturalBubbles * .44 + trailFilm * .40 + photoFoamA.x * .36 + fizzMicro * .42));
-  float shoreImpactBoil = shoreBoilBand * (.30 + .70 * runupState) * smoothstep(.30, .82, denseFroth * .54 + crestFilm * .40 + naturalBubbles * .34);
-  float swashEdge = clamp(scallopedRim * (.64 + .56 * runupState) + shoreImpactBoil * .68, 0., 1.15);
-
-  // Crisp rounded liquid meniscus bead at the 0..6cm contact lip catching bright moonlight + warm lounge glint!
+  float swashEdge = swashRim * (.45 + .55 * smoothstep(.25, .75, foamH)) * (.64 + .56 * runupState);
   float meniscus = smoothstep(.002, .016, depth) * (1. - smoothstep(.020, .056, depth));
   vec3 meniscusN = normalize(N + vec3(0., .28, .75 * meniscus));
   float meniscusSpec = pow(max(0.0001, dot(meniscusN, H)), 96.) * meniscus * (.52 + .48 * runupState);
-
-  float backwashStreams = backwashState * (1. - smoothstep(.02, .56, depth)) * smoothstep(.32, .80, spiderWeb * .68 + carried * .48 + fizzMicro * .24) * (.42 + .58 * irregularMacro);
-  float lacySwash = (1. - smoothstep(.02, .48, depth)) * spiderWeb * (.34 + .50 * trailFilm) * (.28 + .72 * patchMask);
-  float retreatWeb = (1. - smoothstep(2.0, 9.6, shoreRange)) * smoothstep(.28, .80, carried * .60 + trailFilm * .36) * (.16 + .84 * spiderWeb) * (.42 + .58 * irregularMacro);
-  float backwashCollision = (backwashState * smoothstep(.38, .86, crestDetail.x) + shoreBoilBand * backwashState * .68) * (.44 + .56 * denseFroth);
-
-  float surfField = smoothstep(-.5, 2.5, shoreRange) * (1. - smoothstep(30., 46., shoreRange));
-  float laceAge = smoothstep(.10, .70, cycle) * (1. - smoothstep(1.6, 3.0, cycle));
-  float laceNet = smoothstep(.40, .78, spiderWeb * .70 + naturalBubbles * .40 + laceB.a * .22) * (.35 + .65 * smoothstep(.25, .75, patchMask + irregularMacro * .4));
-  float driftLace = surfField * laceNet * (.30 + .70 * laceAge) * (.55 + .45 * crestDetail.y) * (.10 + .90 * nearShore);
-  float thinSurfaceFoam = clamp(
-    driftLace * .85 +
-    wake * patchMask * (.44 * spiderWeb + .18 * trailFilm)
-    + backwashStreams * .74 + lacySwash * .60 + retreatWeb * .52
-    + smoothstep(.26, .84, carried) * (.38 * spiderWeb + .18 * trailFilm) * patchMask,
-    0., 1.
-  ) * nearDetail * (1. - smoothstep(32., 48., shoreRange));
-
-  // Churning whitewater boil along the left & right breaking wave crests
-  float leftFoamZone = smoothstep(-13.4, -10.6, p.x) * (1. - smoothstep(-6.8, -4.0, p.x))
-                     * smoothstep(-15.0, -11.6, p.y) * (1. - smoothstep(-10.0, -8.4, p.y));
-  float rightFoamZone = smoothstep(4.2, 6.8, p.x) * (1. - smoothstep(10.2, 13.0, p.x))
-                      * smoothstep(-14.6, -11.4, p.y) * (1. - smoothstep(-10.0, -8.4, p.y));
-  float leftCrestBoil = (leftFoamZone + rightFoamZone * .62) * smoothstep(.28, .85, crestDetail.x)
-                      * smoothstep(.22, .78, denseFroth * .64 + fizzMicro * .42 + naturalBubbles * .34);
-
-  // TIER 3: Crisp moonlit-white churning crash crests & roaring shore-impact collision bore (balanced luminance!)
-  float crashCore = clamp(
-    breaking * smoothstep(.26, .84, denseFroth * .70 + crestFilm * .50 + churnDetail.a * .32) * 1.05
-    + swashEdge * (.98 + .26 * fizzMicro)
-    + backwashCollision * .86
-    + leftCrestBoil * .95,
-    0., 1.
-  ) * nearDetail * (1. - smoothstep(32., 48., shoreRange));
-
-  // Break the crash foam into clumps and threads so it never lies on the crest as a flat sheet.
-  crashCore *= (.25 + .75 * nearShore) * (.30 + .70 * smoothstep(.30, .78, denseFroth * .55 + naturalBubbles * .45 + (irregularMacro - .5) * .50));
-  float totalFoam = clamp(thinSurfaceFoam * .72 + crashCore, 0., 1.);
-
-  // Luminous bioluminescent marbled foam veins (electric cyan -> bright icy white-cyan crests matching reference!)
-  float foamHeight = totalFoam * (.36 + .66 * denseFroth) + .28 * spiderWeb * thinSurfaceFoam + .48 * crashCore + .24 * fizzMicro * swashEdge;
-  vec3 foamSlope = vec3(dFdx(foamHeight), dFdy(foamHeight), 0.);
-  vec3 foamN = normalize(N + vec3(-foamSlope.x * 28., 0., -foamSlope.y * 28.));
-  float foamMoon = max(dot(foamN, normalize(moon + vec3(0., .38, 0.))), 0.);
-  float foamRimLight = pow(max(0.0001, 1. - clamp(dot(foamN, V), 0., 1.)), 2.0) * .32;
-
-  // Balanced bioluminescent cyan-blue veins with white toned down slightly from peak
-  // Lace foam is moonlit silver; only its agitated threads light up, in patches.
-  float laceAgitation = smoothstep(.30, .88, spiderWeb * .60 + fizzMicro * .40 + trailFilm * .20);
-  vec3 thinTone = mix(vec3(.005, .20, .40), vec3(.025, .76, 1.16), smoothstep(.16, .85, thinSurfaceFoam * .64 + spiderWeb * .46)) * pulse
-                + vec3(.02, .30, .45) * laceAgitation * flare;
-  // Crashing crests: grey-silver froth body, glowing where it churns hardest, white-hot sparks on top.
-  // Glow follows the churn's own texture (threads and fizz), not the whole foam sheet.
-  float churnThreads = smoothstep(.46, .90, denseFroth * .45 + fizzMicro * .40 + naturalBubbles * .30 + (irregularFine - .5) * .40);
-  float churnGlow = churnThreads * smoothstep(.25, .80, crashCore);
-  float sparks = smoothstep(.80, .97, fizzMicro * .55 + naturalBubbles * .45) * churnGlow;
-  vec3 coreShadow = vec3(.015, .45, .78);
-  vec3 coreBright = vec3(.36, 1.02, 1.32);
-  vec3 coreTone = mix(coreShadow, coreBright, smoothstep(.22, .92, crashCore * .68 + denseFroth * .36)) * pulse
-                + (vec3(.02, .40, .70) * churnGlow + vec3(.55, 1.05, 1.30) * sparks) * flare;
-
-  float coreWeight = smoothstep(.20, .78, crashCore);
-  vec3 foamCol = mix(thinTone, coreTone, coreWeight);
-  foamCol *= (.74 + .32 * foamMoon + foamRimLight * .50) * (.84 + .28 * irregularFine);
-  // Subtle warm glass-lounge architectural spill only very close to the glass
-  foamCol += vec3(.12, .08, .05) * warmSpill * (.30 + .40 * coreWeight);
-  foamCol = mix(foamCol, skyRefl * 1.02, (1. - coreWeight) * fresnel * .26);
-  foamCol += vec3(.24, .76, 1.12) * pow(max(0.0001, dot(foamN, H)), 58.) * (crashCore * .42 + swashRim * .38);
-
-  // Subtle dark depth contrast right beneath the leading swash lip on wet sand
   float swashShadow = smoothstep(.002, .034, depth) * (1. - smoothstep(.034, .125, depth)) * clamp(swashEdge, 0., 1.) * .44;
   col *= (1. - swashShadow);
 
-  float foamBlend = clamp(thinSurfaceFoam * .54 + crashCore * (.64 + .24 * coreWeight), 0., .94);
-  // Baked lace foam (offline FFT ocean, see H:/ai_work/wave-bake/fft_bake.py): a seamless
-  // 12 s loop sampled twice, crossed, so its 64 m tile never shows. It replaces most of the
-  // procedural speckle once the video is playing.
-  float laceFar = 1. - smoothstep(55., 150., range);
-  float lA = texture2D(foamLoop, p / 21.3).r;
-  float lB = texture2D(foamLoop, mat2(.80, -.60, .60, .80) * p / 31.7 + vec2(.37, .11)).r;
-  float bakedLace = max(lA, lB * .88);
-  // Foam follows the wave train: dense on the breaking line, a lace tail fading behind it,
-  // and only scattered threads in between, so the surf reads as rows of breakers.
-  float crestRow = smoothstep(.40, .90, crestDetail.x) * smoothstep(.15, .55, crestDetail.y);
-  float tailRow = smoothstep(.0, .55, cycle) * (1. - smoothstep(.9, 2.6, cycle)) * crestDetail.y;
-  float rowMask = clamp(crestRow * 1.25 + tailRow * .85 + .16, 0., 1.);
-  float laceZone = clamp(nearShore * rowMask + crashCore * 1.10 + breaking * .70, 0., 1.)
-                 * smoothstep(-.6, 1.2, shoreRange) * laceFar * foamReady;
-  float laceAmt = bakedLace * laceZone;
-  vec3 laceCol = mix(vec3(.02, .52, .92), vec3(.62, 1.18, 1.42), smoothstep(.40, .95, bakedLace * (.55 + .45 * nearShore) + crestRow * .35))
-               * (.95 + .45 * flare) * (.75 + .30 * foamMoon);
-  col = mix(col, foamCol, foamBlend * (1. - .60 * foamReady * laceFar));
-  col = mix(col, laceCol, clamp(laceAmt * 1.20, 0., 1.));
-  // Plankton glow: the lace lights the water around it and feeds the bloom pass
-  col += vec3(.01, .36, .66) * laceAmt * (.35 + .65 * laceAmt) * 1.05;
-  col += vec3(.005, .10, .19) * nearShore * smoothstep(.05, .5, gaussianLess(bakedLace)) * foamReady * laceFar;
+  // Foam surface: a raised, matte, bubbly layer. Its relief comes from the structure itself.
+  float relief = foamH * (.5 + .5 * thick);
+  vec2 rGrad = vec2(dFdx(relief), dFdy(relief));
+  vec3 foamN = normalize(N + vec3(-rGrad.x * 22., 0., -rGrad.y * 22.));
+  float foamMoon = max(dot(foamN, normalize(moon + vec3(0., .38, 0.))), 0.);
+  float foamRim = pow(max(0.0001, 1. - clamp(dot(foamN, V), 0., 1.)), 2.0);
+  // Thin foam is translucent and glows cyan; thick foam is bright icy white-cyan on top.
+  vec3 thinTone = mix(vec3(.005, .20, .40), vec3(.025, .76, 1.16), smoothstep(.10, .70, thick + .25 * amount)) * pulse;
+  vec3 thickTone = mix(vec3(.10, .78, 1.15), vec3(.42, 1.05, 1.32), smoothstep(.35, .95, thick)) * (.90 + .30 * flare);
+  vec3 foamCol = mix(thinTone, thickTone, smoothstep(.25, .80, thick));
+  foamCol *= (.70 + .34 * foamMoon + .22 * foamRim) * (.86 + .26 * foamH);
+  foamCol += vec3(.12, .08, .05) * warmSpill * (.30 + .40 * thick);
+  foamCol += vec3(.24, .76, 1.12) * pow(max(0.0001, dot(foamN, H)), 58.) * (thick * .38 + swashRim * .35);
+  float foamAlpha = clamp(cover * (.35 + .65 * thick) + swashEdge * .85, 0., .96);
+  col = mix(col, foamCol, foamAlpha * nearDetail);
+  // Plankton light spilling from the foam into the water around it (feeds the bloom pass).
+  col += vec3(.01, .36, .66) * cover * (.25 + .55 * thick) * .80 * nearDetail;
+  col += vec3(.005, .10, .19) * nearShore * smoothstep(.15, .6, amount) * nearDetail;
+  float irregularFine = foamH;
   // Electric cyan-blue bioluminescent edge sparkle right along the shoreline & curving bay
   float distantShoreGlow = (1. - smoothstep(.02, .34, depth)) * smoothstep(.02, .22, rawDepth + .04) * smoothstep(14., 42., range) * (1. - smoothstep(65., 145., range));
   col += vec3(.10, .86, 1.28) * (meniscusSpec * .58 + distantShoreGlow * .82 * pulse);
@@ -1376,7 +1282,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
     map.anisotropy = 8;
   }
 
-  // Baked looping lace foam. Muted inline video so mobile browsers autoplay it; until it
+  // Baked looping foam structure (scripts/wave-zone/fft_bake.py). Muted inline video so mobile browsers autoplay it; until it
   // actually plays the sea keeps its procedural foam (foamReady = 0).
   const foamVideo = document.createElement('video');
   foamVideo.src = '/3d/wave-zone/wave-foam.mp4';
@@ -1429,8 +1335,6 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
       uniforms: {
         ...shared,
         waterNormal: { value: waterNormal },
-        shoreFoam: { value: shoreFoam },
-        whitewater: { value: whitewater },
         sandColor: { value: sandColor },
         density: carried.density,
         foamLoop: { value: foamLoop },

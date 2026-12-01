@@ -13,7 +13,7 @@ import { roomHalfDepth, roomHalfWidth, seaDrop, seaPush, seaScale, windowFace } 
 import { floorReflection } from "./floorReflection";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
-import { buildBreakwaterSplash } from "./breakwaterSplash";
+import { buildRockSurge } from "./rockSurge";
 import { buildCoastalGarden } from "./coastalGarden";
 import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
@@ -70,7 +70,8 @@ export function enterRoom(
   scene.add(moon);
 
   const ocean = buildOcean(scene, renderer, mobile);
-  const breakwater = buildBreakwaterSplash(scene, ocean.resources, mobile);
+  const surge = buildRockSurge(scene, ocean.resources, mobile);
+  (window as unknown as { __waveZoneSurge?: typeof surge }).__waveZoneSurge = surge;
   // Ocean-side shaders place vertices in world space themselves; they read the drop as a define.
   scene.traverse((object) => {
     const material = (object as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
@@ -332,7 +333,7 @@ export function enterRoom(
     ocean(elapsed);
     headlandClock.value = elapsed;
     interior.update(elapsed);
-    breakwater.update(elapsed, dt);
+    surge.update(elapsed, dt);
 
     if (useComposer && composer) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -483,7 +484,8 @@ export function enterRoom(
       removeVisibilityListener();
       resize.disconnect();
       windows.dispose();
-      breakwater.dispose();
+      surge.dispose();
+      delete (window as unknown as { __waveZoneSurge?: typeof surge }).__waveZoneSurge;
       disposeReflection();
       interior.dispose();
       stopGarden();
