@@ -3,6 +3,8 @@
     cd backend
     python scripts/naver_blog_worker.py                 # one tick: due SNS twins, briefs, daily perf
     python scripts/naver_blog_worker.py --status        # today's ledger
+    python scripts/naver_blog_worker.py --pause         # stop outgoing publication on this PC
+    python scripts/naver_blog_worker.py --resume        # only after verifying account access in Naver
     python scripts/naver_blog_worker.py --test morning --date 2026-11-26 [--dry-run]
     python scripts/naver_blog_worker.py --test all --date 2026-11-26 --dry-run
     python scripts/naver_blog_worker.py --perf          # measure now
@@ -33,7 +35,9 @@ os.chdir(BACKEND)
 
 KST = ZoneInfo("Asia/Seoul")
 STATE = BACKEND / "app" / "data" / "store" / "naver_worker_state.json"
+PUBLISH_CONTROL = STATE.with_name("naver_publish_control.jsonl")
 LOG = BACKEND / "logs" / "naver_blog_worker.log"
+SESSION_REFUSALS = {"session_refused", "session_expired"}
 
 
 def _setup_logging(verbose: bool) -> None:
@@ -54,6 +58,40 @@ def _state() -> dict:
 def _save_state(state: dict) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _publication_pause() -> str | None:
+    try:
+        entries = PUBLISH_CONTROL.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError):
+        return "control_unreadable"
+    try:
+        latest = json.loads(entries[-1])
+        if latest["paused"] is True and latest["reason"] in SESSION_REFUSALS | {"operator"}:
+            return latest["reason"]
+        if latest["paused"] is False and latest["reason"] == "operator":
+            return None
+    except (IndexError, TypeError, KeyError, ValueError):
+        pass
+    return "control_unreadable"
+
+
+def _set_publication_pause(paused: bool, reason: str) -> None:
+    event = {"at": dt.datetime.now(KST).isoformat(timespec="seconds"), "paused": paused, "reason": reason}
+    PUBLISH_CONTROL.parent.mkdir(parents=True, exist_ok=True)
+    with PUBLISH_CONTROL.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(event) + "\n")
+
+
+def _pause_after_refusal(result: dict) -> bool:
+    reason = result.get("status")
+    if reason not in SESSION_REFUSALS:
+        return False
+    _set_publication_pause(True, reason)
+    logging.getLogger("naver_blog_worker").warning("Publishing paused after Naver refusal (%s)", reason)
+    return True
 
 
 def _version() -> str:
@@ -102,9 +140,11 @@ def tick(verbose: bool = False) -> int:
         done = set(state.get("done", []))
         if any(f"{d}:{e}" not in done for d, e in due):
             result = naver_social_publisher.run_due(now)
-            log.info("social: %s", json.dumps({k: v for k, v in result.items() if v}, ensure_ascii=False, default=str)[:1500])
-            if verbose:
-                print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+            paused = _pause_after_refusal(result)
+            if not paused:
+                log.info("social: %s", json.dumps({k: v for k, v in result.items() if v}, ensure_ascii=False, default=str)[:1500])
+                if verbose:
+                    print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
             if result["status"] in ("all_done",):
                 # "all_done" only means nothing was open for *this* worker — a row can be
                 # claimed by another worker that then fails (11-26 12:00: the server held
@@ -119,6 +159,9 @@ def tick(verbose: bool = False) -> int:
             for item in result.get("published", []):
                 done.add(item["key"])
             state["done"] = sorted(set(state.get("done", [])) | done)[-60:]
+            if paused:
+                _save_state(state)
+                return 1
 
     # Closing briefs (7 posts): KRX days 16:20–23:00, every 10 minutes until all are out.
     from app.services import trading_calendar
@@ -129,6 +172,8 @@ def tick(verbose: bool = False) -> int:
         _save_state(state)
         try:
             result = naver_publisher.run(now.date().isoformat(), triggered_by="local")
+            if _pause_after_refusal(result):
+                return 1
             log.info("briefs: %s", json.dumps({k: v for k, v in result.items() if v}, ensure_ascii=False, default=str)[:1500])
             if result["status"] == "nothing_to_do":
                 rows = [r for r in naver_publish_store.recent(10) if r["report_date"] == now.date().isoformat()]
@@ -158,6 +203,7 @@ def tick(verbose: bool = False) -> int:
 def status() -> int:
     from app.services import naver_social_content, naver_social_publisher, naver_social_store
 
+    print("발행:", _publication_pause() or "활성")
     now = dt.datetime.now(KST)
     days = [(now.date() - dt.timedelta(days=1)).isoformat(), now.date().isoformat()]
     rows = {r["post_key"]: r for r in naver_social_store.for_days(days)}
@@ -180,6 +226,8 @@ def test(editions: list[str], day: dt.date, dry_run: bool) -> int:
     names = list(naver_social_content.EDITIONS) if editions == ["all"] else editions
     result = naver_social_publisher.run_due(dry_run=dry_run, only=names, force_day=day,
                                            weekly_profile=names == ["weekly_market"])
+    if _pause_after_refusal(result):
+        return 1
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
     return 0 if result["status"] in ("ok", "all_done") else 1
 
@@ -192,14 +240,25 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--perf", action="store_true")
     parser.add_argument("--weekly", action="store_true", help="현재 발행 창의 주간 시황만 처리")
+    control = parser.add_mutually_exclusive_group()
+    control.add_argument("--pause", action="store_true", help="이 PC의 네이버 발행 중지")
+    control.add_argument("--resume", action="store_true", help="네이버 계정과 글쓰기 권한 확인 후 발행 재개")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+    if args.pause or args.resume:
+        _set_publication_pause(args.pause, "operator")
+        print("네이버 발행 중지" if args.pause else "네이버 발행 재개")
+        return 0
     _setup_logging(args.verbose or bool(args.test) or args.perf)
     if args.status:
         return status()
     if args.perf:
         from app.services import naver_social_perf
         print(naver_social_perf.collect())
+        return 0
+    if reason := _publication_pause():
+        if args.verbose or args.test:
+            print(f"네이버 발행 중지 상태 ({reason})")
         return 0
     if args.test:
         day = dt.date.fromisoformat(args.date) if args.date else dt.datetime.now(KST).date()
@@ -208,6 +267,8 @@ def main() -> int:
         from app.services import naver_social_publisher
 
         result = naver_social_publisher.run_due(only=["weekly_market"], dry_run=args.dry_run, weekly_profile=True)
+        if _pause_after_refusal(result):
+            return 1
         logging.getLogger(__name__).info("Weekly blog delivery: %s", json.dumps(result, ensure_ascii=False))
         if result["status"] in ("all_done", "nothing_due") or result["published"] or result["verified"]:
             return 0

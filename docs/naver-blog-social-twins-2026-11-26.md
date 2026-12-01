@@ -50,9 +50,17 @@ SNS(Buffer → X·Threads·Bluesky)로 나가는 모든 자동 판마다, 같은
 API: `/api/admin/naver-blog/social?days=7`, `/api/admin/ops/timeline`.
 
 ## 수동 실행
+
+로그인 또는 글쓰기 권한이 거부되면 일반·주간 발행기가 이 PC에서 발행을 중지한다.
+Render의 기본 모드는 일정 기록이다. 발행 대기 건과 마감된 건은 원장에서 확인할 수 있다.
+네이버의 본인확인 절차를 마치고 기존 브라우저의 블로그 편집기에서 글쓰기 권한을 확인한 뒤
+`--resume`으로 발행기를 재개한다. 작업 스케줄러를 별도로 중지했다면 작업도 다시 사용으로 바꿔야 한다.
+
 ```
 cd H:\ai_work\naver-worker\backend
 python scripts/naver_blog_worker.py --status
+python scripts/naver_blog_worker.py --pause
+python scripts/naver_blog_worker.py --resume
 python scripts/naver_blog_worker.py --test morning --date 2026-11-26 --dry-run   # 편집기 주입까지만
 python scripts/naver_blog_worker.py --test close movers_close                    # 오늘 날짜로 즉시 게시(원장이 중복 방지)
 python scripts/naver_blog_worker.py --perf
