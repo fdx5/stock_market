@@ -27,7 +27,7 @@ const BASE_NEO_GROUPS = [
   ] },
  ] as const;
 /** Menu destinations we want people to visit most: rendered in glowing gold. */
-export const NEO_FEATURED = new Set(["/", "/themes", "/map", "/kosdaq-map", "/sp500-map", "/nasdaq100-map", "/ai-prediction"]);
+export const NEO_FEATURED = new Set(["/", "/themes", "/hot-issues", "/map", "/kosdaq-map", "/sp500-map", "/nasdaq100-map", "/ai-prediction"]);
 /** Menu labels that carry the rainbow-star emblem. */
 export const NEO_EMBLEM = new Set(["/", "/themes", "/map", "/nasdaq100-map", "/ai-prediction"]);
 const RESEARCH_SECTION: Record<string,string> = {
