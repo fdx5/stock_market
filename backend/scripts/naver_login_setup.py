@@ -109,7 +109,6 @@ def login(blog_id: str, timeout_s: int = 420) -> int:
             args=["--mute-audio"],
         )
         page = context.pages[0] if context.pages else context.new_page()
-        page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
         page.goto(f"https://nid.naver.com/nidlogin.login?url=https%3A%2F%2Fblog.naver.com%2F{blog_id}")
 
         deadline = time.time() + timeout_s
@@ -203,10 +202,7 @@ def harvest(blog_id: str = BLOG_ID_DEFAULT) -> int:
         )
         try:
             page = context.pages[0] if context.pages else context.new_page()
-            page.add_init_script(
-                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
-            )
-            # Load the blog so Naver refreshes the session before it is snapshotted, and
+                # Load the blog so Naver refreshes the session before it is snapshotted, and
             # so a dead session shows up here rather than at publish time.
             page.goto(f"https://blog.naver.com/{blog_id}", wait_until="domcontentloaded", timeout=30000)
             landed = page.url or ""
