@@ -6,6 +6,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildLuxuryLoungeSuite } from './luxurySuite';
 
+import { buildDiningRoom, diningBounds } from './diningRoom';
+
 type Bounds = [number, number, number, number];
 
 // Position the seating ensemble deep enough in the lounge (~8.8m from the front glass)
@@ -21,6 +23,7 @@ const seatBounds: Bounds[] = [
   [6.95, 7.81, 1.02, 1.88],
 ];
 export const furnitureBounds: Bounds[] = [
+  ...diningBounds,
   ...seatBounds.map(([x0, x1, z0, z1]): Bounds => {
     const corners = [seatPoint(x0, 0, z0), seatPoint(x0, 0, z1), seatPoint(x1, 0, z0), seatPoint(x1, 0, z1)];
     const x = corners.map(p => p.x), z = corners.map(p => p.z);
@@ -1099,6 +1102,22 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   buildingSeating = false;
 
+  const saltStone = stoneware.clone();
+  saltStone.color.set('#eddfc7');
+  const seaVelvet = velvetSlate.clone();
+  seaVelvet.color.set('#367c77');
+  const silk = frostedDiffuser.clone();
+  silk.emissive.set('#ffb872');
+  silk.emissiveIntensity = .49;
+  for (const finish of [saltStone, seaVelvet]) {
+    shadowCasters.add(finish);
+    shadowReceivers.add(finish);
+  }
+  buildDiningRoom({ add, box, cylinder, groundShadow }, {
+    walnut: veneer, bronze: darkBronze, stone: saltStone, upholstery: seaVelvet,
+    opal: silk, ceramic: stoneware, foliage: seaVelvet, rug, binding: boundEdge, amber,
+  });
+
   // ================= CREDENZA, WALL RELIEF & GALLERY ART =================
   box(veneer, [9.43, .49, 2.2], [.89, .76, 4.72], .024, [0, 0, 0], [1.4, 3.6]);
   box(darkBronze, [9.41, .07, 2.2], [.82, .12, 4.58], .01);
@@ -1263,8 +1282,8 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   scene.add(upperConcreteWash);
 
   // 5. Rear Console, Bookshelf Alcove & Water Lilies Gallery Fill
-  const rearGalleryLight = new THREE.PointLight(0xffc082, 34, 17, 1.9);
-  rearGalleryLight.position.set(-2.4 * floorScale, 3.2 * heightScale, 4.6 * floorScale);
+  const rearGalleryLight = new THREE.PointLight(0xffd3a0, 21, 18, 1.9);
+  rearGalleryLight.position.set(-4.1 * floorScale, 2.04 * heightScale, 2.05 * floorScale);
   scene.add(rearGalleryLight);
 
   // Merge static batches cleanly and enable shadow casting/receiving

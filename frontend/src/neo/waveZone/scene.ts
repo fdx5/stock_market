@@ -47,12 +47,9 @@ export function enterRoom(
 
   const camera = new THREE.PerspectiveCamera(78, 1, 0.04, 4000);
   camera.rotation.order = "YXZ";
-  // Open by the glass, looking down over the surf the way the lounge is meant to be seen.
-  // The lounge is meant to be seen from the room: stand behind the sofa, the surf breaking
-  // along the foot of the glass, the calm bay and the headland beyond.
-  // Standing eye lowered another 30% (3.18 m -> 2.22 m) for a natural, immersive lounge-level panoramic vista.
-  camera.position.set(5.6, STAND_EYE, 0.4);
-  camera.lookAt(-30, -10.2, -52);
+  // Enter from the rear gallery with the dining lanterns and coast in the same sightline.
+  camera.position.set(3.8, STAND_EYE, 6.35);
+  camera.lookAt(-3.1, 1.53, -.40);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
