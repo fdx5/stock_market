@@ -46,3 +46,12 @@ def test_structured_data_matches_visible_faq():
 def test_unknown_path_renders_nothing():
     assert index_landing.render_content("/nope") == ""
     assert index_landing.structured_data("/nope", "https://kospimap.com") is None
+
+
+def test_zero_live_change_falls_back_to_daily_history(monkeypatch):
+    rows = [{"date": "2026-12-01", "open": None, "high": None, "low": None, "close": 5284.0},
+            {"date": "2026-12-02", "open": None, "high": None, "low": None, "close": 5348.86}]
+    monkeypatch.setattr(index_landing, "_live", lambda spec: {"close": 5348.86, "change": 0.0, "change_pct": 0.0, "status": "CLOSE", "as_of": "2026-12-02T16:00:00+09:00"})
+    monkeypatch.setattr(index_landing, "_history", lambda spec: [dict(r) for r in rows])
+    data = index_landing._build("nasdaq")
+    assert data["live"]["change_pct"] > 1.0

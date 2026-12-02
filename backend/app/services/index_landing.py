@@ -152,6 +152,12 @@ def _build(key: str) -> dict:
         prev = rows[-2]["close"] if len(rows) > 1 else None
         live = {"close": rows[-1]["close"], "change": rows[-1]["close"] - prev if prev else None,
                 "change_pct": (rows[-1]["close"] / prev - 1) * 100 if prev else None, "status": None, "as_of": rows[-1]["date"]}
+    # A live layer that reports 0 change after the close would print "+0.00%" in the
+    # meta description although the day moved; fall back to the daily history.
+    if live and len(rows) > 1 and rows[-2]["close"] and (live.get("change_pct") in (None, 0, 0.0)):
+        prev = rows[-2]["close"]
+        if rows[-1]["close"] != prev:
+            live = {**live, "change": rows[-1]["close"] - prev, "change_pct": (rows[-1]["close"] / prev - 1) * 100}
     year = rows[-250:]
     ytd_base = next((row["close"] for row in reversed(rows) if row["date"] < f"{dt.date.today().year}-01-01"), None)
     stats = {
