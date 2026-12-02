@@ -28,8 +28,7 @@ import { showNightQuote, showNasdaqFutures, showOpenNasdaqFutures } from "./nigh
 import { useBroadsheetFonts } from "../desk2/fonts";
 import { reportExchange, reportHotIssue } from "../useActivityTracking";
 import DeskBgm from "../desk2/DeskBgm";
-import { WAVE_ZONE_TRACK } from "../bgmPlaylist";
-import { attachDeskBgm, attachWorkspacePlaylist, useDeskBgm } from "../desk2/deskBgmStore";
+import { attachDeskBgm, useDeskBgm } from "../desk2/deskBgmStore";
 import BookmarkButton from "../components/BookmarkButton";
 import { MARKET_ASSETS, marketAssetPath } from "../marketAssets";
 import "../desk2/desk2.css";
@@ -153,7 +152,6 @@ export default function NeoShell({ path, children }: { path: string; children: R
   useEffect(() => solar ? attachDeskBgm() : undefined, [solar]);
   const family = neoRouteFamily(path);
   const waveZone = path === "/wave-zone" || path === "/wave-zone/";
-  useLayoutEffect(() => waveZone ? attachWorkspacePlaylist(WAVE_ZONE_TRACK) : undefined, [waveZone]);
   const exchange = path === "/exchange" || path === "/exchange/";
   const shellRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);

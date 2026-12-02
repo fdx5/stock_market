@@ -4,11 +4,10 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const leadId = 'TZgFg0Ok7W0';
-const ids = [leadId,'i4H4rSk30IE','uX6jCay0c6I','2moWP_PSooE','bcmTHIqefMk','zXGb3k-A1Vo','-lbbHQbZNKg','pF2tXC1pXNo','DUWRbl3eVi0','6WQjgHuUDWU','vP4jqXzphvc','uYjUI_zeeJk','TrNDRrDXQdo','8PqN8kexaT0','TMXlHacZSh0','7dn32JVyB6s','DzYp5uqixz0','DHNZeIy4kjs','twTHMnVM9L4'];
+const ids = ['syGyHZYsob0','TZgFg0Ok7W0','i4H4rSk30IE','uX6jCay0c6I','2moWP_PSooE','bcmTHIqefMk','zXGb3k-A1Vo','-lbbHQbZNKg','pF2tXC1pXNo','DUWRbl3eVi0','6WQjgHuUDWU','vP4jqXzphvc','uYjUI_zeeJk','TrNDRrDXQdo','8PqN8kexaT0','TMXlHacZSh0','7dn32JVyB6s','DzYp5uqixz0','DHNZeIy4kjs','twTHMnVM9L4'];
 const source = name => ts.transpileModule(readFileSync(new URL(`../src/${name}.ts`, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText;
+}).outputText.replaceAll('import.meta.env.DEV', 'false');
 function memoryStorage() {
   const data = new Map();
   return { data, getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
@@ -28,52 +27,48 @@ function lap(session) {
 test('catalogue contains exactly the supplied uploads, including both Lost Within URLs', () => {
   assert.deepEqual(Array.from(playlist.BGM_TRACKS, track => track.id), ids);
 });
-test('shuffle is made once per tab session; full laps, previous and reload retain order and cursor', () => {
-  const storage = memoryStorage();
-  const session = playlist.createBgmSession(storage, () => 0.25);
-  const order = lap(session);
-  assert.equal(new Set(order).size, ids.length);
-  assert.deepEqual(lap(session), order);
-  session.advance(4);
-  // A reload keeps the saved order and starts again at track 1.
-  const restored = playlist.createBgmSession(storage, () => { throw new Error('must not reshuffle'); });
-  assert.equal(restored.position, 1);
-  assert.equal(restored.track.id, order[0]);
-  restored.advance(4); assert.equal(restored.track.id, order[4]);
-  restored.advance(-5); assert.equal(restored.track.id, order[ids.length - 1]);
+test('every lap plays each song once, and the next lap is shuffled without repeating the last song first', () => {
+  let n = 0;
+  const session = playlist.createBgmSession(memoryStorage(), () => (n = (n + .37) % 1));
+  let previous = lap(session);
+  for (let i = 0; i < 5; i++) {
+    const next = lap(session);
+    assert.deepEqual([...next].sort(), [...ids].sort());
+    assert.notDeepEqual(next, previous);
+    assert.notEqual(next[0], previous.at(-1));
+    previous = next;
+  }
 });
-test('independent sessions can have different orders and malformed/old state cannot restore retired music', () => {
-  assert.notDeepEqual(lap(playlist.createBgmSession(undefined, () => 0)), lap(playlist.createBgmSession(undefined, () => 0.99)));
-  for (const corrupt of ['broken', '{"order":["retired-video"]}', JSON.stringify({ catalogue: ids.join(','), order: ids.map(() => ids[0]), cursor: 0 })]) {
+test('any song can open, and a fresh page never opens with the one last heard', () => {
+  const openers = new Set();
+  for (let i = 0; i < 2000; i++) openers.add(playlist.createBgmSession().track.id);
+  assert.equal(openers.size, ids.length);
+  const storage = memoryStorage();
+  let last = null;
+  for (let i = 0; i < 300; i++) {
+    const session = playlist.createBgmSession(storage);
+    assert.notEqual(session.track.id, last);
+    session.advance(i % 7);
+    last = session.track.id;
+  }
+});
+test('previous goes back to the song heard before; resuming a song drops no other from the lap', () => {
+  const session = playlist.createBgmSession(memoryStorage());
+  const first = session.track.id; session.advance(1); session.advance(-1);
+  assert.equal(session.track.id, first);
+  const other = ids.find(id => id !== first);
+  session.seek(other);
+  assert.equal(session.track.id, other);
+  assert.deepEqual(lap(session).sort(), [...ids].sort());
+});
+test('malformed or old storage cannot restore retired music', () => {
+  for (const corrupt of ['broken', '{"order":["retired-video"]}', 'retired-video']) {
     const storage = memoryStorage(); storage.setItem(playlist.BGM_SESSION_KEY, corrupt);
     assert.deepEqual(lap(playlist.createBgmSession(storage)).sort(), [...ids].sort());
   }
 });
-test('unavailable browser storage preserves an in-memory fixed order', () => {
+test('unavailable browser storage still plays every song in memory', () => {
   const session = playlist.createBgmSession({getItem() { throw new Error('blocked'); }, setItem() { throw new Error('quota'); }});
-  assert.deepEqual(lap(session), lap(session));
-});
-
-test('the lead track is always first; every other track is shuffled after it', () => {
-  const seconds = new Set();
-  for (const r of [0, 0.25, 0.49, 0.5, 0.75, 0.99]) {
-    const order = lap(playlist.createBgmSession(undefined, () => r));
-    assert.equal(order[0], leadId);
-    assert.deepEqual([...order].sort(), [...ids].sort());
-    seconds.add(order[1]);
-  }
-  assert.ok(seconds.size > 1, 'the track after the lead must vary between sessions');
-  const storage = memoryStorage();
-  const first = lap(playlist.createBgmSession(storage, () => 0.1));
-  assert.deepEqual(lap(playlist.createBgmSession(storage, () => { throw new Error('must not reshuffle'); })), first);
-});
-test('a saved session from before the new lead starts with the new lead', () => {
-  const storage = memoryStorage();
-  const prior = ids.slice(1);
-  storage.setItem(playlist.BGM_SESSION_KEY, JSON.stringify({ catalogue: prior.join(','), order: prior, cursor: 4 }));
-  const session = playlist.createBgmSession(storage, () => 0.25);
-  assert.equal(session.position, 1);
-  assert.equal(session.track.id, leadId);
   assert.deepEqual(lap(session).sort(), [...ids].sort());
 });
 
@@ -130,10 +125,10 @@ test('music credits list every approved source with intact Korean text', () => {
   for(const id of ids) assert.ok(page.includes(`watch?v=${id}`),id);
 });
 
-async function playerRuntime(storage = memoryStorage(), enabled = true) {
+async function playerRuntime(storage = memoryStorage(), enabled = true, random = () => .35) {
   const timers = new Map(), events = new Map(), frames = [], calls = [];
   let nextTimer = 0, options, player, actual = -1;
-  const session = playlist.createBgmSession(storage, () => .35);
+  const session = playlist.createBgmSession(storage, random);
   const element = () => ({ style: {}, setAttribute() {}, appendChild(child) { if (child.src) frames.push(child); } });
   class Player {
     constructor(_frame, opts) { options = opts; player = this; }
@@ -180,26 +175,23 @@ test('entrance and desk use one iframe; warm-up is silent and pause/off never re
   assert.equal(r.store.getDeskBgmState().track.id, initial);
   assert.equal(r.calls.filter(([name])=>name==='load').length, 0);
 });
-test('natural endings follow the saved order across laps and a reload starts at the lead', async () => {
+test('natural endings follow the session order through the lap', async () => {
   const r = await playerRuntime();
-  const order = lap(playlist.createBgmSession(r.storage));
+  const order = lap(playlist.createBgmSession(memoryStorage(), () => .35));
   r.store.warmDeskBgm(); await r.flush(); r.ready(); r.emit(1);
-  for (let i=1;i<=ids.length*2;i++) {
+  for (let i=1;i<ids.length;i++) {
     r.emit(0);
-    assert.equal(r.store.getDeskBgmState().track.id, order[i % ids.length]);
+    assert.equal(r.store.getDeskBgmState().track.id, order[i]);
     r.emit(1);
   }
-  r.store.next(); r.store.prev(); assert.equal(r.store.getDeskBgmState().track.id, order[0]);
-  r.store.next();
-  const reloaded = await playerRuntime(r.storage);
-  reloaded.store.warmDeskBgm(); await reloaded.flush();
-  assert.equal(reloaded.store.getDeskBgmState().track.id, leadId);
-  assert.ok(reloaded.frames[0].src.includes(leadId));
+  r.emit(0);
+  assert.notEqual(r.store.getDeskBgmState().track.id, order.at(-1));
+  assert.equal(r.store.getDeskBgmState().position, 1);
   assert.equal(r.frames.length, 1);
 });
 test('unavailable tracks are skipped in order; a full lap of failures stops without looping forever', async () => {
   const r = await playerRuntime();
-  const order = lap(playlist.createBgmSession(r.storage));
+  const order = lap(playlist.createBgmSession(memoryStorage(), () => .35));
   r.store.warmDeskBgm(); await r.flush(); r.ready();
   for(let i=0;i<ids.length;i++) {
     assert.equal(r.store.getDeskBgmState().track.id, order[i]); r.error();
@@ -227,11 +219,11 @@ test('background return resumes the same track; a deliberate pause remains pause
   assert.equal(r.calls.length,count);
 });
 
-test('drone playback uses the same lead and advances into the session shuffle', async () => {
+test('drone playback uses the session shuffle', async () => {
   const r = await playerRuntime();
-  const order = lap(playlist.createBgmSession(r.storage));
+  const order = lap(playlist.createBgmSession(memoryStorage(), () => .35));
   r.store.warmDeskBgm(); r.store.startDroneBgm(); await r.flush(); r.ready(); r.emit(1);
-  assert.equal(r.store.getDeskBgmState().track.id, leadId);
+  assert.equal(r.store.getDeskBgmState().track.id, order[0]);
   r.emit(0);
   assert.equal(r.store.getDeskBgmState().track.id, order[1]);
   assert.deepEqual(r.calls.at(-1), ['load', order[1]]);
@@ -241,7 +233,7 @@ test('drone playback uses the same lead and advances into the session shuffle', 
 });
 test('skipping the opening from the drone advances to the shuffled second track', async () => {
   const r = await playerRuntime();
-  const order = lap(playlist.createBgmSession(r.storage));
+  const order = lap(playlist.createBgmSession(memoryStorage(), () => .35));
   r.store.warmDeskBgm(); r.store.startDroneBgm(); await r.flush(); r.ready(); r.emit(1);
   r.store.next();
   assert.equal(r.store.getDeskBgmState().track.id, order[1]);

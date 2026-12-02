@@ -13,8 +13,8 @@ import { BGM_TRACKS, BgmTrack, bgmSession } from "../bgmPlaylist";
 
    First visits attempt autoplay; the reader's saved ON/OFF choice controls
    subsequent visits. Browser-blocked playback retries on a trusted gesture.
-   The selected opening song leads a session order shared with the entrance,
-   including reloads and repeat laps.
+   Every song is drawn at random, the first one included, in one order shared
+   with the entrance; each lap is shuffled again.
 
    The player is YouTube's own IFrame player, off-screen, as on the entrance
    page. Both controls drive this single iframe.
@@ -96,8 +96,6 @@ let watchdog: number | undefined;
 // a watchdog timeout, while a deliberate pause/off must never restart music.
 let wantsPlayback = preferredOn;
 let monitor: number | undefined;
-let workspaceTracks: readonly DeskTrack[] | undefined;
-let workspacePosition = 0;
 
 function playerState(): number | null {
   try { return player?.getPlayerState?.() ?? null; } catch { return null; }
@@ -142,12 +140,6 @@ function hostEl(): HTMLDivElement {
 }
 
 function select(step: number) {
-  if (workspaceTracks) {
-    const count = workspaceTracks.length;
-    workspacePosition = (workspacePosition + step + count) % count;
-    set({ track: workspaceTracks[workspacePosition], position: workspacePosition + 1 });
-    return;
-  }
   bgmSession.advance(step);
   set({ track: bgmSession.track, position: bgmSession.position });
 }
@@ -266,35 +258,6 @@ export function warmDeskBgm() {
   build();
 }
 
-/** Let a workspace start with its own track using the existing player/controls. */
-export function attachWorkspacePlaylist(first: DeskTrack): () => void {
-  // A song already under way carries on: the workspace's own track only opens
-  // the music when nothing is playing yet. Cutting the song off at the door and
-  // starting another (or the same one from the top) was the bug.
-  const carrying = () => state.on && wantsPlayback && loadedId !== null && loadedId === state.track.id;
-  const lead = carrying() ? state.track : first;
-  const tracks = [lead, ...(lead.id === first.id ? [] : [first]),
-    ...DESK_TRACKS.filter(track => track.id !== first.id && track.id !== lead.id)];
-  workspaceTracks = tracks;
-  workspacePosition = 0;
-  refusals = 0;
-  set({ track: lead, position: 1, total: tracks.length, failed: false });
-  if (state.on && wantsPlayback && loadedId !== lead.id && (player || building)) load();
-  return () => {
-    if (workspaceTracks !== tracks) return;
-    workspaceTracks = undefined;
-    refusals = 0;
-    if (carrying()) {
-      // Keep the song; the session order continues from it.
-      bgmSession.seek(state.track.id);
-      set({ position: bgmSession.position, total: DESK_TRACKS.length, failed: false });
-      return;
-    }
-    set({ track: bgmSession.track, position: bgmSession.position, total: DESK_TRACKS.length, failed: false });
-    if (state.on && wantsPlayback && loadedId !== bgmSession.track.id) load();
-  };
-}
-
 export function setDeskBgmOn(on: boolean, remember = true) {
   if (remember) {
     preferredOn = on;
@@ -337,7 +300,7 @@ export function toggleDeskBgmPlay() {
   }
 }
 
-/** Drone and normal controls share the opening song and session playlist. */
+/** Drone and normal controls share the random session playlist. */
 export function startDroneBgm() {
   if (!preferredOn) return;
   if (state.on && state.playing) return;
@@ -351,7 +314,7 @@ export function startDroneBgm() {
   reconcilePlayback();
 }
 
-/** Advance in the session's fixed order, wrapping without reshuffling. */
+/** Advance in the session order; a finished lap is shuffled again. */
 export function next() {
   select(1);
   if (state.on) {

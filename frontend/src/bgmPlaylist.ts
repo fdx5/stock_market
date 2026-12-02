@@ -33,60 +33,52 @@ export const BGM_TRACKS: readonly BgmTrack[] = [
   { id: "twTHMnVM9L4", title: "Inception · Angel Lover", channel: "Angel Lover", bpm: 90, energy: 0.6, bass: 0.62, bright: 0.55 },
 ];
 
-/** Wave Zone opens with the same lead track as every other page. */
-export const WAVE_ZONE_TRACK: BgmTrack = BGM_TRACKS[0];
-
-export const BGM_SESSION_KEY = "kospimap.bgm.session.v2";
-const CATALOGUE = BGM_TRACKS.map(track => track.id).join(",");
-/** The owner's lead track: every session plays it first. */
-export const BGM_LEAD_ID = BGM_TRACKS[0].id;
-const OPENING = 1;
+export const BGM_SESSION_KEY = "kospimap.bgm.session.v3";
 type StorageAccess = Pick<Storage, "getItem" | "setItem">;
 
-/** The lead track plays first; every other track follows in an order
- * shuffled once per tab session. Route changes and repeat laps share the current
- * position. A fresh page load starts again at track 1, while reusing the saved order.
- * Storage contains only public video IDs and a cursor, with no account information. */
+/** Every song is drawn at random, the first one included: a page load shuffles the whole
+ * catalogue, and each finished lap is shuffled again. Route changes keep the current song.
+ * Storage holds only the public ID of the song last heard in this tab, so that a new
+ * shuffle never opens by repeating it. */
 export function createBgmSession(storage?: StorageAccess, random: () => number = Math.random) {
-  let order = BGM_TRACKS.map(track => track.id);
+  const order = BGM_TRACKS.map(track => track.id);
   let cursor = 0;
-  let restored = false;
-  try {
-    const saved = JSON.parse(storage?.getItem(BGM_SESSION_KEY) ?? "null");
-    if (saved?.catalogue === CATALOGUE && Array.isArray(saved.order) &&
-        saved.order[0] === BGM_LEAD_ID &&
-        saved.order.length === order.length && new Set(saved.order).size === order.length &&
-        saved.order.every((id: unknown) => typeof id === "string" && order.includes(id)) &&
-        Number.isInteger(saved.cursor) && saved.cursor >= 0 && saved.cursor < order.length) {
-      order = saved.order;
-      cursor = 0;
-      restored = true;
-    }
-  } catch { /* Blocked storage or malformed state: keep an in-memory session. */ }
-  if (!restored) {
-    for (let i = order.length - 1; i > OPENING; i--) {
-      const j = OPENING + Math.floor(random() * (i - OPENING + 1));
+  const shuffle = (last: string | null) => {
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
       [order[i], order[j]] = [order[j], order[i]];
     }
-  }
+    if (order[0] === last) {
+      const j = 1 + Math.floor(random() * (order.length - 1));
+      [order[0], order[j]] = [order[j], order[0]];
+    }
+  };
   const persist = () => {
-    try { storage?.setItem(BGM_SESSION_KEY, JSON.stringify({ catalogue: CATALOGUE, order, cursor })); }
+    try { storage?.setItem(BGM_SESSION_KEY, order[cursor]); }
     catch { /* Private mode/quota: navigation still shares this module's session. */ }
   };
+  let last: string | null = null;
+  try { last = storage?.getItem(BGM_SESSION_KEY) ?? null; } catch { /* Blocked storage. */ }
+  shuffle(last);
   persist();
   return {
     get track(): BgmTrack { return BGM_TRACKS.find(track => track.id === order[cursor])!; },
     get position() { return cursor + 1; },
     get total() { return order.length; },
-    /** Jump the cursor to a track (resuming a song across a full page load). */
+    /** Make a track the current one without dropping any other from this lap
+     * (resuming a song across a full page load). */
     seek(id: string) {
       const index = order.indexOf(id);
       if (index < 0) return;
-      cursor = index;
+      [order[cursor], order[index]] = [order[index], order[cursor]];
       persist();
     },
     advance(step: number) {
-      cursor = ((cursor + step) % order.length + order.length) % order.length;
+      const target = cursor + step;
+      if (step > 0 && target >= order.length) {
+        shuffle(order[cursor]);
+        cursor = 0;
+      } else cursor = (target % order.length + order.length) % order.length;
       persist();
     },
   };
