@@ -67,7 +67,9 @@ CHARTS_ENABLED = os.environ.get("NAVER_PUBLISH_CHARTS", "1") != "0"
 # Blog category "오늘의 브리핑" (under 게시판). Earlier posts stay where they are.
 
 # Render queues briefs by default. A publishing worker can consume the same ledger.
-DEFER_TO_LOCAL = bool(os.environ.get("RENDER")) and os.environ.get("NAVER_PUBLISH_ON_SERVER", "0") != "1"
+# Never from Render, whatever the settings: it is overseas, so using the account's session there
+# is an overseas access to the owner's account. The PC (Korean address) is the only publisher.
+DEFER_TO_LOCAL = bool(os.environ.get("RENDER"))
 
 # One run at a time in this process, mirroring market_brief._lock. The store's claim()
 # is the real cross-process guard; this just avoids two threads spinning up two

@@ -327,7 +327,7 @@ _server = {"paused_until": 0.0, "briefs_at": 0.0, "briefs_done": "", "last": Non
 
 
 def _delivery_mode() -> str:
-    if os.environ.get("NAVER_PUBLISH_ON_SERVER") != "1":
+    if os.environ.get("RENDER") or os.environ.get("NAVER_PUBLISH_ON_SERVER") != "1":  # Render is overseas: never
         return "disabled"
     if not browser_guard.allowed():
         return "browser_blocked"
