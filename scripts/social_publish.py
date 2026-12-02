@@ -535,12 +535,15 @@ def connected_profiles():
     return profiles
 
 
-def post_status(channel, headline):
+def post_status(channel, headline, marker=None):
+    """The post already carrying this headline, or this edition's campaign tag (a movers post's
+    first line names that day's stock, so it can differ between two tries of one edition)."""
     posts = buffer(f'''{{ posts(first: 30, input: {{organizationId: "{ORG}",
         filter: {{channelIds: [ {json.dumps(channel)} ], status: [scheduled, sending, sent, error]}}
     }}) {{ edges {{ node {{ id text status externalLink }} }} }} }}''')
     matching = [edge["node"] for edge in posts["posts"]["edges"]
-                if (edge["node"]["text"] or "").splitlines()[:1] == [headline]]
+                if (edge["node"]["text"] or "").splitlines()[:1] == [headline]
+                or (marker and re.search(re.escape(marker) + r"(?!\d)", edge["node"]["text"] or ""))]
     return next((post for post in matching if post["status"] == "sent"), None) or next(iter(matching), None)
 
 
@@ -580,7 +583,8 @@ def deliver(day, edition, prepared=None, receipt=None):
     else:
         slot = SLOTS[edition]
         headline = f"{day:%m/%d} 오늘의 핫이슈 | {slot[:2]}:{slot[2:]}판"
-    existing = {service: post_status(channel, headline) for service, channel in profiles.items()}
+    marker = f"utm_campaign={edition}-{day:%Y%m%d}" if edition in movers.EDITIONS else None
+    existing = {service: post_status(channel, headline, marker) for service, channel in profiles.items()}
     pending = {service: channel for service, channel in profiles.items() if not existing[service]}
     if pending:
         text, media = prepared if prepared is not None else prepare(day, edition, preview=False)
@@ -588,7 +592,7 @@ def deliver(day, edition, prepared=None, receipt=None):
                   for name, png, alt, url in media]
         for service, channel in pending.items():
             try:
-                if not post_status(channel, headline):
+                if not post_status(channel, headline, marker):
                     if isinstance(text, dict):  # Per-network captions already carry their links.
                         caption = text[service]
                         if not caption_fits(service, caption):
@@ -610,13 +614,13 @@ def deliver(day, edition, prepared=None, receipt=None):
         time.sleep(12)
     incomplete = []
     for service in PROFILES:
-        post = post_status(profiles[service], headline) if service in profiles else None
+        post = post_status(profiles[service], headline, marker) if service in profiles else None
         # Publishing can continue asynchronously after Buffer accepts the request.
         for _ in range(5):
             if not post or post["status"] != "sending":
                 break
             time.sleep(6)
-            post = post_status(profiles[service], headline)
+            post = post_status(profiles[service], headline, marker)
         if post and post["status"] == "sent":
             print(f"{service}: published {post.get('externalLink') or post['id']}")
         else:
@@ -641,6 +645,7 @@ def deliver(day, edition, prepared=None, receipt=None):
 #   campaign: drone_godeok              # [a-z0-9_]
 #   networks: threads, x, bluesky       # optional; a network the text does not fit is skipped
 #   images: social/promo/img/godeok.png # optional, PNG, comma separated
+#   video: https://host/clip.mp4        # optional, one public https .mp4 (no redirect); instead of images
 #   threads_topic: Investing            # optional; "none" keeps the text's own first hashtag
 #   ---
 #   고덕동 주변을 실시간 3D로 ... kospimap.com/drone-explore
@@ -668,7 +673,12 @@ def read_promo(path):
     networks = [n.strip().lower().replace("x", "twitter") if n.strip().lower() == "x" else n.strip().lower()
                 for n in meta.get("networks", "threads, twitter, bluesky").split(",") if n.strip()]
     images = [Path(__file__).resolve().parents[1] / s.strip() for s in meta.get("images", "").split(",") if s.strip()]
-    return {"slug": path.stem, "at": at, "campaign": campaign, "text": text, "networks": networks,
+    video = meta.get("video", "").strip()
+    if video and not re.fullmatch(r"https://[^\s?#]+\.mp4", video):
+        raise ValueError(f"{path.name}: video must be an https .mp4 URL")
+    if video and images:
+        raise ValueError(f"{path.name}: use either images or video")
+    return {"slug": path.stem, "video": video, "at": at, "campaign": campaign, "text": text, "networks": networks,
             "images": images, "threads_topic": meta.get("threads_topic", THREADS_TOPIC)}
 
 
@@ -711,6 +721,8 @@ def deliver_promo(promo):
     for image in promo["images"]:
         png = image.read_bytes()
         assets.append({"image": {"url": upload_map(day, image.name, png), "metadata": {"altText": headline[:120]}}})
+    if promo["video"]:
+        assets = [{"video": {"url": promo["video"]}}]
     posted = 0
     for service, channel in profiles.items():
         caption = promo_caption(promo, service)

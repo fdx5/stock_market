@@ -101,56 +101,81 @@ def _tag(value):
     return f"#{word}" if 2 <= len(word) <= 20 and any(c.isalpha() for c in word) else ""
 
 
+def stock_link(service, day, edition, stock):
+    """The lead stock's own page (it carries the reason and every past move); the list when it has none."""
+    if not re.fullmatch(r"\d{6}" if market(edition) == "kr" else r"[A-Z][A-Z.]{0,9}", stock["code"]):
+        return link(service, day, edition)
+    return link(service, day, edition).replace(f"{base(edition)}/{day}/{EDITIONS[edition]}", f"/stock/{stock['code'].replace('.', '-')}")
+
+
+NO_NEWS = re.compile(r"뉴스 없이|공시 없이|확인되지 않|직접 관련이 없|설명하는 공시")
+NUMBERS = re.compile(r"거래대금|시가총액|거래일 수익률|ret_20d|확인이? ?(?:할 )?필요|유의해야|주의해야|확인해야")
+
+
+def cause(stock):
+    """The sentences that say why: neither what the company does, nor figures, nor warnings."""
+    parts = [p.strip() for p in re.split(r"(?<=다\.)\s+", " ".join(str(stock.get("reason") or "").split())) if p.strip()]
+    if parts and not re.search(r"상승|하락|올랐|내렸|급등|급락|강세|약세|상한가|하한가", parts[0]):
+        parts = parts[1:]
+    # "이날 5.67% 상승했다." alone only repeats the first line.
+    return [p for p in parts if not NUMBERS.search(p) and not re.fullmatch(r"(?:이날|오늘)?\s*[-+]?[\d.]+% ?\S+다\.", p)]
+
+
+def lead_stock(stocks):
+    """The most-traded of the day's biggest moves that has a stated reason."""
+    ups = [s for s in stocks if s["direction"] == "up"]
+    downs = [s for s in stocks if s["direction"] == "down"]
+    led = downs if downs and (not ups or abs(downs[0]["change_pct"]) > abs(ups[0]["change_pct"])) else ups
+    pool = [s for s in led[:6] if cause(s) and not NO_NEWS.search(str(s.get("reason")))] \
+        or [s for s in stocks if cause(s) and not NO_NEWS.search(str(s.get("reason")))] or led or stocks
+    return max(pool, key=lambda s: s.get("turnover_100m") or 0)
+
+
 def captions(day, edition, data, fits):
-    first = headline(day, edition)
+    """One stock and why it moved, then the other names; the link opens that stock's page."""
+    lead = lead_stock(data["stocks"])
+    up = lead["direction"] == "up"
+    first = f"{lead['name']} {_pct(lead['change_pct'])}, 왜 {'올랐나' if up else '내렸나'}"
+    why = cause(lead) or [" ".join(str(data.get("social_hook") or data["headline"]).split())]
+    others = [s for s in data["stocks"] if s["code"] != lead["code"]]
+    others = sorted((s for s in others if s["direction"] == lead["direction"]), key=lambda s: -abs(s["change_pct"]))[:4] \
+        + sorted((s for s in others if s["direction"] != lead["direction"]), key=lambda s: -abs(s["change_pct"]))[:2]
     BASE_TAGS = BASE_TAGS_BY[market(edition)]
-    hook = " ".join(str(data.get("social_hook") or data["headline"]).split())
-    ups = [s for s in data["stocks"] if s["direction"] == "up"]
-    downs = [s for s in data["stocks"] if s["direction"] == "down"]
     dynamic = []
-    for value in [*(data.get("hashtags") or []), *(t["name"] for t in data.get("themes") or []), *(s["name"] for s in ups[:2])]:
+    for value in [lead["name"], lead.get("theme"), *(data.get("hashtags") or []), *(t["name"] for t in data.get("themes") or [])]:
         tag = _tag(value)
         if tag and tag not in dynamic and tag not in BASE_TAGS:
             dynamic.append(tag)
+    stamp = f"{day:%m/%d} {'나스닥100 ' if market(edition) == 'us' else ''}{NAMES[edition]}"
+
+    def names(count):
+        return " · ".join(f"{s['name']} {_pct(s['change_pct'])}" for s in others[:count])
+
+    def text(service, body, count, n_tags):
+        rest = f"\n\n{stamp} 함께 움직인 종목\n{names(count)}" if count and others else ""
+        call = "차트와 이유 더 보기" if service != "bluesky" else "이유 더 보기"
+        return (f"{first}\n{body}{rest}\n\n{call} {stock_link(service, day, edition, lead)}\n"
+                + " ".join([*BASE_TAGS[:3 if service == 'threads' else 1], *dynamic[:n_tags]]))
+
     out = {}
-
-    # Names people recognise draw the click: lead with the most-traded of the top gainers.
-    # On a day led by the fallers, the lines follow the story.
-    lead = downs if downs and (not ups or abs(downs[0]["change_pct"]) > ups[0]["change_pct"]) else ups
-    known = sorted(lead[:6], key=lambda s: -s.get("turnover_100m", 0))
-
-    def short(s):
-        return f"{s['name']} {_pct(s['change_pct'])}"
-
-    for n_tags in (3, 2, 1):
-        tags = " ".join([*BASE_TAGS[:2], *dynamic[:n_tags]])
-        for count in (3, 2, 1):
-            text = f"{first}\n{hook}\n{' · '.join(short(s) for s in known[:count])}\n종목별 이유 {link('twitter', day, edition)}\n{tags}"
-            if fits("twitter", text):
-                out["twitter"] = text
+    for service, plans in {
+        "threads": ((3, 6, 3), (2, 6, 3), (2, 4, 3), (2, 2, 2), (1, 4, 3), (1, 2, 2), (1, 0, 2)),
+        "bluesky": ((2, 2, 2), (2, 0, 2), (1, 2, 2), (1, 0, 2), (1, 0, 1)),
+        "twitter": ((1, 2, 2), (1, 0, 2), (1, 0, 1)),
+    }.items():
+        for n_body, count, n_tags in plans:
+            made = text(service, " ".join(why[:n_body]), count, n_tags)
+            if fits(service, made):
+                out[service] = made
                 break
-        if "twitter" in out:
-            break
-
-    def row(s):
-        return f"{'▲' if s['direction'] == 'up' else '▼'} {s['name']} {_pct(s['change_pct'])}" + (f" ({s['theme']})" if s.get("theme") else "")
-
-    tags_all = " ".join([*BASE_TAGS, *dynamic[:3]])
-    dek = " ".join(str(data.get("dek") or "").split())
-    for body, n_up, n_down in ((dek, 5, 3), (dek, 4, 2), ("", 5, 3), ("", 3, 2)):
-        lists = "\n".join(map(row, ups[:n_up])) + ("\n\n" + "\n".join(map(row, downs[:n_down])) if downs and n_down else "")
-        text = (f"{first}\n{hook}\n\n" + (f"{body}\n\n" if body else "") + f"{lists}\n\n"
-                f"종목별 이유와 차트 {link('threads', day, edition)}\n{tags_all}")
-        if fits("threads", text):
-            out["threads"] = text
-            break
-
-    for count, n_tags in ((3, 3), (2, 2), (1, 1)):
-        tags = " ".join([*BASE_TAGS[:2], *dynamic[:n_tags]])
-        text = f"{first}\n{hook}\n{' · '.join(short(s) for s in known[:count])}\n{link('bluesky', day, edition)}\n{tags}"
-        if fits("bluesky", text):
-            out["bluesky"] = text
-            break
+        else:  # A single long sentence: cut it at a word.
+            words = why[0].split(" ")
+            while len(words) > 4:
+                words.pop()
+                made = text(service, " ".join(words) + "…", 0, 1)
+                if fits(service, made):
+                    out[service] = made
+                    break
     missing = {"twitter", "threads", "bluesky"} - out.keys()
     if missing:
         raise RuntimeError("Movers captions do not fit: " + ", ".join(sorted(missing)))

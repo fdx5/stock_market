@@ -33,3 +33,14 @@ def test_promo_file_is_read_and_due_in_its_window(tmp_path, monkeypatch):
     assert sp.due_promos(at + dt.timedelta(hours=7)) == []
     promo["threads_topic"] = "Investing"
     assert sp.promo_caption(promo, "threads").count("#Investing") == 1
+
+
+def test_promo_video_is_one_direct_mp4(tmp_path):
+    import pytest
+    head = "---\npublish_at: 2026-12-03 19:00\ncampaign: drone_x\n"
+    good = tmp_path / "a.md"
+    good.write_text(head + "video: https://assets.example.com/a.mp4\n---\n글", encoding="utf-8")
+    assert sp.read_promo(good)["video"] == "https://assets.example.com/a.mp4"
+    good.write_text(head + "video: http://assets.example.com/a.mp4\n---\n글", encoding="utf-8")
+    with pytest.raises(ValueError):
+        sp.read_promo(good)
