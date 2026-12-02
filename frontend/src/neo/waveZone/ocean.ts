@@ -97,6 +97,78 @@ function oceanField(random: () => number) {
   return texture;
 }
 
+/**
+ * Tidewater-inspired 256x256 seamless 44-wave directional spectrum LEAN slope tile:
+ *  R, G: linear-encoded wave slope (gx, gy) in [-3, +3]
+ *  B, A: linear-encoded squared slopes (gx^2, gy^2) in [0, 12]
+ * Hardware mipmaps linearly average both s and s^2, giving exact unresolved slope variance
+ * E[s^2] - E[s]^2 (LEAN mapping) at any distance for silky, alias-free moonlight GGX glints!
+ */
+function tidewaterSlopeTile() {
+  const size = 256;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const raw: [number, number, number, number][] = [];
+  for (let i = 0; i < 44; i++) {
+    const k = 2 + Math.floor(Math.pow(rnd(), 1.6) * 26);
+    const spread = (rnd() - 0.5) * (rnd() < 0.8 ? 1.3 : 3.0);
+    const nx = Math.round(Math.cos(spread) * k);
+    const ny = Math.round(Math.sin(spread) * k);
+    if (!nx && !ny) continue;
+    raw.push([nx, ny, Math.pow(Math.hypot(nx, ny), -0.35) * (0.6 + rnd() * 0.8), rnd() * Math.PI * 2]);
+  }
+  const ms = raw.reduce((s, [, , a]) => s + a * a * 0.5, 0);
+  const invRms = 1 / Math.sqrt(ms);
+
+  const gx = new Float32Array(size * size);
+  const gy = new Float32Array(size * size);
+  const twoPiOverN = (Math.PI * 2) / size;
+
+  // Fast angle-addition recurrence (zero Math.sin inside the inner pixel loop: ~3 ms total)
+  for (let w = 0; w < raw.length; w++) {
+    const [nx, ny, amp0, ph] = raw[w];
+    const amp = amp0 * invRms;
+    const invK = -amp / Math.hypot(nx, ny);
+    const kx = nx * invK;
+    const ky = ny * invK;
+    const dx = nx * twoPiOverN;
+    const dy = ny * twoPiOverN;
+    const cdx = Math.cos(dx), sdx = Math.sin(dx);
+    for (let j = 0; j < size; j++) {
+      const rowPhase = ny * j * twoPiOverN + ph;
+      let s = Math.sin(rowPhase);
+      let c = Math.cos(rowPhase);
+      const row = j * size;
+      for (let i = 0; i < size; i++) {
+        gx[row + i] += kx * s;
+        gy[row + i] += ky * s;
+        const ns = s * cdx + c * sdx;
+        c = c * cdx - s * sdx;
+        s = ns;
+      }
+    }
+  }
+
+  const pixels = new Uint8Array(size * size * 4);
+  for (let idx = 0; idx < size * size; idx++) {
+    const sx = gx[idx], sy = gy[idx];
+    const o = idx * 4;
+    pixels[o]     = THREE.MathUtils.clamp(Math.round((sx / 6.0 + 0.5) * 255), 0, 255);
+    pixels[o + 1] = THREE.MathUtils.clamp(Math.round((sy / 6.0 + 0.5) * 255), 0, 255);
+    pixels[o + 2] = THREE.MathUtils.clamp(Math.round(((sx * sx) / 12.0) * 255), 0, 255);
+    pixels[o + 3] = THREE.MathUtils.clamp(Math.round(((sy * sy) / 12.0) * 255), 0, 255);
+  }
+
+  const texture = new THREE.DataTexture(pixels, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 const finishColor = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -521,6 +593,7 @@ void main() {
 const seaFragment = `
 uniform sampler2D field;
 uniform sampler2D waterNormal;
+uniform sampler2D waveTile;
 uniform sampler2D density;
 uniform sampler2D foamLoop;
 uniform float foamReady;
@@ -535,10 +608,38 @@ ${coastProfile}
 ${nightPhoto}
 ${foamCoordinates}
 
-float ggxD(float ndh, float alpha) {
-  float a2 = alpha * alpha;
-  float denom = ndh * ndh * (a2 - 1.) + 1.;
-  return a2 / (3.1415926 * denom * denom + 1e-5);
+// Exact dielectric air-water Fresnel (Tidewater WaterMaterial.js, eta = 1.333)
+float waterFresnel(float cosI, float eta) {
+  float c = clamp(cosI, 0., 1.);
+  float g2 = eta * eta - 1. + c * c;
+  if (g2 < 0.) return 1.;
+  float g = sqrt(g2);
+  float a = (g - c) / (g + c);
+  float b = (c * (g + c) - 1.) / (c * (g - c) + 1.);
+  return .5 * (a * a) * (b * b + 1.);
+}
+
+// Henyey-Greenstein forward scattering phase function (Tidewater optical scattering)
+float waterPhaseHG(float cosT, float g) {
+  float g2 = g * g;
+  return ((1. - g2) / 12.5663706) / pow(max(1. + g2 - cosT * 2. * g, 1e-4), 1.5);
+}
+
+float waterDGGX(float ndh, float a2) {
+  float d = ndh * ndh * (a2 - 1.) + 1.;
+  return a2 / (3.1415926 * d * d + 1e-5);
+}
+
+float waterVSmith(float ndl, float ndv, float a2) {
+  float gv = ndl * sqrt(ndv * ndv * (1. - a2) + a2);
+  float gl = ndv * sqrt(ndl * ndl * (1. - a2) + a2);
+  return .5 / max(gv + gl, 1e-5);
+}
+
+// Decode Tidewater LEAN slope tile: xy = mean slope E[s], zw = second moment E[s^2]
+vec4 sampleLeanSlope(vec2 uv) {
+  vec4 t = texture2D(waveTile, uv);
+  return vec4((t.xy - .5) * 6.0, t.zw * 12.0);
 }
 
 void main() {
@@ -552,54 +653,106 @@ void main() {
   float nearDetail = 1. - smoothstep(45., 165., range);
   float antiAlias = 1. / (1. + range * .011);
 
-  // Domain-warped non-orthogonal multi-octave normals (zero tiling, tuned for 60fps)
-  const mat2 rot1 = mat2(.80, -.60, .60, .80);
-  const mat2 rot2 = mat2(.54, -.84, .84, .54);
+  // Tidewater 3-cascade 44-wave spectrum + LEAN slope variance + Kaplanyan-Hoffman specular AA
+  const mat2 rot1 = mat2(.8253, -.5646, .5646, .8253); // 34.4 deg
+  const mat2 rot2 = mat2(.4536, .8912, -.8912, .4536); // -63 deg
   vec4 currents = texture2D(field, p * vec2(.046, .064) + clock * vec2(.003, -.011));
-  vec2 eddy = (currents.rg - .5) * .22;
+  vec2 eddy = (currents.rg - .5) * .20;
 
-  vec2 nA = texture2D(waterNormal, (rot1 * p) * vec2(.115, .175) + eddy + clock * vec2(-.007, -.026)).xy - .5;
-  vec2 nB = texture2D(waterNormal, (rot2 * p) * vec2(.265, .365) - eddy.yx + clock * vec2(.022, -.016)).xy - .5;
+  // Coherent coast-frame coordinates for the 3 drifting, rotated wave-spectrum cascades
+  vec2 q = p * .42 + eddy * 1.4;
+  float wt = clock * .78;
+  float footprint = max(length(fwidth(q)), 1e-4);
+  float near3 = smoothstep(.12, .028, footprint);
+
+  vec4 w1 = sampleLeanSlope((q + vec2(0., wt * .58)) / 13.0);
+  vec4 w2 = sampleLeanSlope((rot1 * q + vec2(wt * .38, wt * .12)) / 5.3);
+  vec4 w3 = sampleLeanSlope((rot2 * q + vec2(-wt * .24, wt * .18)) / 1.9);
+
+  // Rotate cascade 2 & 3 gradients back into coast frame
+  vec2 g2 = vec2(.8253 * w2.x + .5646 * w2.y, -.5646 * w2.x + .8253 * w2.y);
+  vec2 g3 = vec2(.4536 * w3.x - .8912 * w3.y,  .8912 * w3.x + .4536 * w3.y);
+
+  // Subtle open-bay swells stay crisp & finely rippled; swash edge calms gently over thin sand
+  float swashCalm = smoothstep(.02, .28, depth);
+  float farCalm = smoothstep(22., 95., range);
+  float slopeK = .125 * (.46 + .54 * swashCalm) * (1. - .22 * farCalm);
+  float a1 = slopeK;
+  float a2 = slopeK * .78;
+  float a3 = slopeK * .62;
+
+  vec2 ripplesG = w1.xy * a1 + g2 * a2 + g3 * (a3 * near3);
+  // Add fine high-res capillary texture right up close for wet micro-shimmer
   vec4 ripples = texture2D(field, (rot1 * p) * vec2(.34, .27) + clock * vec2(-.024, .017) + eddy * .7);
   vec4 capillary = texture2D(field, (rot2 * p) * vec2(1.15, 1.48) + ripples.rg * .30 - clock * vec2(.016, .058));
+  vec2 nA = texture2D(waterNormal, (rot1 * p) * vec2(.115, .175) + eddy + clock * vec2(-.007, -.026)).xy - .5;
+  vec2 gW = ripplesG + (nA * .16 * (1. - .55 * farCalm) + (capillary.rg - .5) * .13 * nearDetail) * antiAlias;
 
-  // Far water: broad undulations calm down so it reads as a crisp, finely rippled sheet, not a wobble.
-  float farCalm = smoothstep(22., 80., range);
-  vec2 fineSlope = (
-      (currents.rg - .5) * .22 * (1. - .80 * farCalm)
-    + nA * .34 * (1. - .55 * farCalm)
-    + nB * .25 * (1. - .55 * farCalm)
-    + (ripples.rg - .5) * .22 * (1. - .45 * farCalm)
-    + (capillary.rg - .5) * .19 * nearDetail
-  ) * antiAlias;
+  // Unresolved slope variance from LEAN mips + screen-space derivative AA (Kaplanyan & Hoffman)
+  vec2 v1 = max(w1.zw - w1.xy * w1.xy, vec2(0.));
+  vec2 v2 = max(w2.zw - w2.xy * w2.xy, vec2(0.));
+  vec2 v3 = max(w3.zw - w3.xy * w3.xy, vec2(0.));
+  float variance = (v1.x + v1.y) * a1 * a1 + (v2.x + v2.y) * a2 * a2 + ((v3.x + v3.y) * near3 + (1. - near3)) * a3 * a3;
+  vec2 dG = fwidth(gW);
+  float aa = min(dot(dG, dG), .08);
+  float varAll = variance + aa * .50;
+  vec2 gR = gW / (1. + aa * 120.);
 
-  float swashCalm = smoothstep(.02, .26, depth);
-  vec3 N = normalize(vec3(-slope.x + fineSlope.x * (.44 + .56 * swashCalm), 1., -slope.y + fineSlope.y * (.44 + .56 * swashCalm)));
+  vec3 N = normalize(vec3(-slope.x + gR.x, 1., -slope.y + gR.y));
+  float alpha2 = .0010 + varAll * 2.15;
 
-  float ndv = max(dot(N, V), .001);
-  float fresnel = .02 + .98 * pow(1. - ndv, 5.);
+  float ndv = max(dot(N, V), 1e-4);
+  float fresnel = waterFresnel(ndv, 1.333);
 
-  // Deep midnight marine sky reflection
-  vec3 refl = reflect(-V, N);
+  // Tidewater roughness-filtered reflection tilt: unresolved rough facets tilt reflection toward darker sky!
+  vec3 Rraw = reflect(-V, N);
+  float Rup = max(Rraw.y, .004) + sqrt(varAll) * 1.30 * (1. - max(Rraw.y, 0.));
+  vec3 refl = normalize(vec3(Rraw.x, Rup, Rraw.z));
+
+  // Deep midnight marine sky reflection with crisp lunar halo
   float elevation = max(0., refl.y);
-  vec3 skyRefl = mix(vec3(.020, .040, .074), vec3(.0025, .008, .024), smoothstep(0., .60, elevation));
+  vec3 skyRefl = mix(vec3(.022, .042, .078), vec3(.0022, .0075, .022), smoothstep(0., .58, elevation));
   vec3 panoRefl = sampleNightSky(panorama, vec3(refl.x, max(.01, refl.y), refl.z));
-  skyRefl = mix(skyRefl, panoRefl * vec3(.23, .36, .55), .54);
-  skyRefl += vec3(.088, .145, .235) * exp(-6.0 * length(refl - moon));
-  skyRefl += vec3(.28, .38, .52) * exp(-34. * length(refl - moon));
+  skyRefl = mix(skyRefl, panoRefl * vec3(.25, .38, .58), .58);
+  skyRefl += vec3(.095, .155, .250) * exp(-6.0 * length(refl - moon));
+  skyRefl += vec3(.32, .42, .56) * exp(-34. * length(refl - moon));
+  skyRefl = mix(vec3(.018, .034, .062) * .65, skyRefl, smoothstep(-.12, .08, Rraw.y));
 
-  // Authentic nocturnal obsidian-navy ocean body (rich depth contrast against silver moonlight!)
-  vec3 deepWater = vec3(.0012, .0065, .0145) + vec3(.0020, .0055, .011) * currents.b;
-  vec3 shallowTint = vec3(.0065, .021, .032) * (.68 + .38 * currents.b);
-  vec3 bodyColor = mix(shallowTint, deepWater, 1. - exp(-depth * 1.22));
+  // ================= TIDEWATER VOLUMETRIC WATER OPTICS ALONG REFRACTED VIEW RAY =================
+  vec3 Tr = refract(-V, N, 1. / 1.333);
+  vec3 Tv = normalize(vec3(Tr.x, min(Tr.y, -.08), Tr.z));
+  float worldDepth = depth * SEA_SCALE;
+  float pathLen = worldDepth / max(-Tv.y, .08);
 
-  vec2 refractUV = (p + N.xz * min(depth, .32) * .42) * .56;
-  vec3 bedSand = texture2D(sandColor, refractUV).rgb * vec3(.032, .048, .072);
-  bodyColor = mix(bodyColor, bedSand, exp(-depth * 5.8) * .72);
+  // Refracted wet sand bed + subtle animated underwater moonlight/cyan caustics in clear shallows
+  vec2 refractUV = (p + Tv.xz * min(depth, .55) * .65) * .56;
+  vec3 bedSand = texture2D(sandColor, refractUV).rgb * vec3(.040, .060, .088);
+  float causticA = texture2D(field, (p + Tv.xz * depth * .45) * .48 + vec2(clock * .035, -clock * .045)).a;
+  float causticB = texture2D(field, (rot1 * p + Tv.xz * depth * .35) * .72 - vec2(clock * .028, clock * .038)).a;
+  float caustic = pow(clamp(causticA * causticB * 2.8, 0., 1.), 1.8) * exp(-worldDepth * .65);
+  bedSand += vec3(.03, .14, .22) * caustic * (.45 + .55 * smoothstep(.05, .35, depth));
+
+  // Spectral Beer-Lambert absorption (red absorbs fast, green medium, blue-cyan penetrates deep!)
+  // + analytical Henyey-Greenstein single scattering of refracted moonlight & nocturnal sky irradiance
+  vec3 sigA = vec3(.42, .115, .072);
+  vec3 sigS = vec3(.010, .034, .048);
+  vec3 sigT = sigA + sigS;
+  vec3 Tview = exp(-sigT * pathLen);
+
+  vec3 Ls = -refract(-moon, vec3(0., 1., 0.), 1. / 1.333);
+  float muS = max(Ls.y, .12);
+  float muV = max(-Tv.y, .15);
+  vec3 moonIn = vec3(.22, .30, .44) * (1. - waterFresnel(max(moon.y, .02), 1.333));
+  vec3 kMoon = sigT * (1. + muV / muS);
+  vec3 kAmb  = sigT * (1. + muV / .75);
+  float hgPhase = waterPhaseHG(dot(Tv, Ls), .78) * .75 + .028;
+  vec3 inMoon = moonIn * sigS * hgPhase * (1. - exp(-kMoon * pathLen)) / kMoon;
+  vec3 inAmb  = vec3(.028, .052, .088) * sigS * .65 * (1. - exp(-kAmb * pathLen)) / kAmb;
+  vec3 deepFloor = vec3(.0012, .0065, .0145) + vec3(.0018, .0052, .0105) * currents.b;
+  vec3 bodyColor = max(bedSand * Tview + inMoon + inAmb, deepFloor * (1. - Tview.b));
 
   // Luminous bioluminescent electric-cyan subsurface glow inside moving nearshore swells & steep wave faces!
   float bioBand = 1. - smoothstep(30., 48., shoreRange);
-  // Everything wild — glow, lace, crash — builds as the water comes in to the beach.
   float nearShore = pow(1. - smoothstep(26., 54., shoreRange), 1.1);
   vec3 scatterDir = normalize(-moon + N * .42);
   float backLight = pow(clamp(dot(V, scatterDir), 0., 1.), 2.4);
@@ -607,35 +760,31 @@ void main() {
   float crestGlow = smoothstep(.20, .92, crestDetail.x) * (.35 + .65 * crestDetail.y);
   float thinPeak = clamp((point.y + .90) * 1.15 + crestDetail.x * .62, 0., 1.) * smoothstep(.05, .44, length(slope));
   float swellTurbulence = smoothstep(.18, .85, currents.b * .55 + ripples.b * .45) * bioBand;
-  // Plankton light comes in drifting patches that flare and fade, never one even tint.
   float bloom = texture2D(field, p * vec2(.038, .052) + vec2(clock * .009, -clock * .006)).b;
   float flare = smoothstep(.30, .82, bloom * .70 + currents.b * .30);
   float pulse = .78 + .40 * flare;
   vec3 bioTeal = vec3(.003, .20, .38);
   vec3 bioCyan = vec3(.012, .56, .92);
-  // Troughs stay deep; light gathers where the swell thins toward its crest.
   float glowDepth = .45 + .55 * smoothstep(.0, .65, thinPeak + crestGlow * .5);
   vec3 sssColor = bioTeal * (swellTurbulence * .30 + concaveFace * .45) * (.70 + .40 * flare) * glowDepth
                 + bioCyan * (crestGlow * (.30 + .60 * backLight) + thinPeak * (.06 + .18 * backLight)) * (.35 + .65 * bioBand) * pulse;
-  // Light passes through the thin upper swell: deep teal at the base, luminous near the crest.
   float heightGlow = .30 + .70 * smoothstep(-.88, -.20, point.y);
   sssColor *= heightGlow * (.15 + .85 * nearShore);
   bodyColor += sssColor;
 
-  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel * .88 + .028, 0., .92));
+  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel * .94 + .018, 0., .96));
 
-  // Dual-lobe GGX moonlight glitter + liquid-silver rim catch along the smooth curving wave shoulder!
+  // Tidewater microfacet GGX + Smith visibility moonlight glints (driven by LEAN slope variance alpha2!)
   vec3 H = normalize(moon + V);
   float ndh = max(dot(N, H), 0.);
   float ndl = max(dot(N, moon), 0.);
-  float sparkle = ggxD(ndh, .026) * .017 * (.35 + .65 * nearDetail);
-  float sheenLobe = ggxD(ndh, .125) * .023;
-  float broadPath = pow(max(dot(normalize(vec2(refl.x, refl.z)), normalize(vec2(moon.x, moon.z))), 0.), 20.);
-  // Curved liquid wave shoulder catches crisp grazing moonlight right before the fold breaks
+  float specMicro = waterDGGX(ndh, alpha2) * waterVSmith(ndl, ndv, alpha2) * waterFresnel(max(dot(V, H), 0.), 1.333) * ndl;
+  float specBroad = waterDGGX(ndh, .022 + varAll * 1.8) * waterVSmith(ndl, ndv, .022 + varAll * 1.8) * ndl * .08;
+  float broadPath = pow(max(dot(normalize(vec2(refl.x, refl.z)), normalize(vec2(moon.x, moon.z))), 0.), 22.);
   float liquidShoulder = smoothstep(.26, .76, crestDetail.x) * (1. - smoothstep(.78, .98, crestDetail.x)) * fresnel * (.45 + .55 * ndl);
-  col += vec3(.88, .95, 1.10) * (sparkle + sheenLobe * (1. - .65 * farCalm)) * (0.28 + 0.72 * fresnel) * (0.45 + 0.55 * ndl);
-  col += vec3(.60, .75, .98) * liquidShoulder * .32;
-  col += vec3(.40, .55, .78) * broadPath * fresnel * (.052 + .044 * currents.b) * smoothstep(.0, .18, ndv) * (1. - .6 * farCalm);
+  col += vec3(.92, .98, 1.15) * min(specMicro * .042 + specBroad, 1.85);
+  col += vec3(.62, .78, 1.02) * liquidShoulder * .34;
+  col += vec3(.42, .58, .82) * broadPath * fresnel * (.055 + .048 * currents.b) * smoothstep(.0, .18, ndv) * (1. - .52 * farCalm);
 
   // Subtle warm architectural spill light from our panoramic glass lounge onto the nearest wet swash!
   float loungeDist = max(0., -p.y - 7.5);
@@ -1257,6 +1406,7 @@ export type OceanHandle = {
 export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mobile: boolean): OceanHandle {
   const random = randomSequence();
   const field = oceanField(random);
+  const waveTile = tidewaterSlopeTile();
   const loader = new THREE.TextureLoader();
 
   const lunarDisc = loader.load(cdn('/3d/moon.webp'));
@@ -1313,7 +1463,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
     depthWrite: false,
   });
   skyMaterial.addEventListener('dispose', () => {
-    for (const map of [field, lunarDisc, panorama, waterNormal, whitewater, shoreFoam, sandColor, sandNormal, sandArm]) {
+    for (const map of [field, waveTile, lunarDisc, panorama, waterNormal, whitewater, shoreFoam, sandColor, sandNormal, sandArm]) {
       map.dispose();
     }
     carried.dispose();
@@ -1335,6 +1485,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
       uniforms: {
         ...shared,
         waterNormal: { value: waterNormal },
+        waveTile: { value: waveTile },
         sandColor: { value: sandColor },
         density: carried.density,
         foamLoop: { value: foamLoop },

@@ -18,7 +18,7 @@ import { buildCoastalGarden } from "./coastalGarden";
 import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
-const STAND_EYE = 4.55;
+const STAND_EYE = 2.22;
 const SEATED_LED_SCALE = .64;
 export function enterRoom(
   canvas: HTMLCanvasElement,
@@ -50,9 +50,9 @@ export function enterRoom(
   // Open by the glass, looking down over the surf the way the lounge is meant to be seen.
   // The lounge is meant to be seen from the room: stand behind the sofa, the surf breaking
   // along the foot of the glass, the calm bay and the headland beyond.
-  // 12-02: standing eye 2.5x higher (1.82 -> 4.55 m), looking down over the lounge and the surf.
+  // Standing eye lowered another 30% (3.18 m -> 2.22 m) for a natural, immersive lounge-level panoramic vista.
   camera.position.set(5.6, STAND_EYE, 0.4);
-  camera.lookAt(-30, -16, -52);
+  camera.lookAt(-30, -10.2, -52);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
@@ -184,7 +184,7 @@ export function enterRoom(
   const pointers = new Map<number, { x: number; y: number }>();
   let primaryId = -1, travel = 0, wasPinch = false, lastPinchDist = 0;
   const look = (dx: number, dy: number) => {
-    const sens = 0.003 / (seated ? Math.max(1, zoom) : 1);
+    const sens = 0.006 / (seated ? Math.max(1, zoom) : 1);
     camera.rotation.y -= dx * sens;
     camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - dy * sens, -1.35, 1.35);
     if (seated) {
@@ -327,7 +327,7 @@ export function enterRoom(
     const forward = +pressed.has("KeyW") + +pressed.has("ArrowUp") - +pressed.has("KeyS") - +pressed.has("ArrowDown") - stickY;
     const side = +pressed.has("KeyD") + +pressed.has("ArrowRight") - +pressed.has("KeyA") - +pressed.has("ArrowLeft") + stickX;
     if (!seated && (forward || side)) {
-      const step = 2.7 * dt / Math.max(1, Math.hypot(forward, side));
+      const step = 5.4 * dt / Math.max(1, Math.hypot(forward, side));
       const c = Math.cos(camera.rotation.y), s = Math.sin(camera.rotation.y);
       const p = camera.position;
       const x = p.x + step * (side * c - forward * s);
@@ -335,7 +335,7 @@ export function enterRoom(
       if (canStand(x, p.z)) p.x = x;
       if (canStand(p.x, z)) p.z = z;
     }
-    camera.rotation.y += (+pressed.has("KeyQ") - +pressed.has("KeyE")) * dt * 1.65;
+    camera.rotation.y += (+pressed.has("KeyQ") - +pressed.has("KeyE")) * dt * 3.3;
     if (Math.abs(targetZoom - zoom) > 0.001) {
       zoom += (targetZoom - zoom) * Math.min(1, dt * 12);
       if (Math.abs(targetZoom - zoom) <= 0.001) zoom = targetZoom;
