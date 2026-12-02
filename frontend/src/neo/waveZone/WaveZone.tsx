@@ -72,6 +72,7 @@ export default function WaveZone() {
     return () => { scene.current?.dispose(); scene.current = undefined; canvas.current = null; el.remove(); };
   }, [version]);
   useEffect(() => { scene.current?.setLed(led && mode !== "HOT_NEWS"); }, [led, mode, version]);
+  useEffect(() => { scene.current?.setLedFrame(led && !failure); }, [led, failure, version]);
   useEffect(() => { if (mode !== "HOT_NEWS") scene.current?.setMarket(mode); }, [mode, version]);
   useEffect(() => { scene.current?.setSeated(seated); if (!seated) setZoom(1); }, [seated, version]);
   useEffect(() => {

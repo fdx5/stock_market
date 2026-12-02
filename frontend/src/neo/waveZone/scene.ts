@@ -18,6 +18,8 @@ import { buildCoastalGarden } from "./coastalGarden";
 import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
+const STAND_EYE = 4.55;
+const SEATED_LED_SCALE = .64;
 export function enterRoom(
   canvas: HTMLCanvasElement,
   status: (s: string) => void,
@@ -48,8 +50,9 @@ export function enterRoom(
   // Open by the glass, looking down over the surf the way the lounge is meant to be seen.
   // The lounge is meant to be seen from the room: stand behind the sofa, the surf breaking
   // along the foot of the glass, the calm bay and the headland beyond.
-  camera.position.set(5.6, 1.82, 0.4);
-  camera.lookAt(-40, -9, -60);
+  // 12-02: standing eye 2.5x higher (1.82 -> 4.55 m), looking down over the lounge and the surf.
+  camera.position.set(5.6, STAND_EYE, 0.4);
+  camera.lookAt(-30, -16, -52);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
@@ -122,13 +125,15 @@ export function enterRoom(
   }
 
   const projectedControls = new THREE.Vector3(), cameraSpace = new THREE.Vector3();
-  const halfLedW = panelWidth * 0.5, ledCy = panelCenter(1), halfLedH = panelHeight * 0.5;
-  const ledWorldCorners = [
-    new THREE.Vector3(-halfLedW, ledCy + halfLedH, panelZ),
-    new THREE.Vector3( halfLedW, ledCy + halfLedH, panelZ),
-    new THREE.Vector3( halfLedW, ledCy - halfLedH, panelZ),
-    new THREE.Vector3(-halfLedW, ledCy - halfLedH, panelZ),
-  ];
+  const ledWorldCorners = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const placeLedCorners = (scale: number) => {
+    const hw = panelWidth * scale * .5, hh = panelHeight * scale * .5, cy = panelCenter(scale);
+    ledWorldCorners[0].set(-hw, cy + hh, panelZ);
+    ledWorldCorners[1].set( hw, cy + hh, panelZ);
+    ledWorldCorners[2].set( hw, cy - hh, panelZ);
+    ledWorldCorners[3].set(-hw, cy - hh, panelZ);
+  };
+  placeLedCorners(1);
   const ledCam = new THREE.Vector3(), ledProj = new THREE.Vector3();
   const ledPts = new Float64Array(8);
   let cssWidth = 0, cssHeight = 0, lastAnchor = "", lastNewsTransform = "";
@@ -138,8 +143,14 @@ export function enterRoom(
   let seated = false, stickX = 0, stickY = 0;
   let zoom = 1, targetZoom = 1, reportedZoom = 1;
   const seatedCenterRot = new THREE.Euler(0, 0, 0, "YXZ");
+  // Seated with the LED on, the whole board must fit in one look: the sofa is only ~4.7 m from
+  // the 16 m glass, so the board shrinks to a readable cinema size and the view frames it.
+  let ledShown = false, fitX = 0, fitY = 0;
+  const frameCorner = new THREE.Vector3();
 
-  const baseFov = () => THREE.MathUtils.clamp(
+  const baseFov = () => seated && fitY > 0
+    ? THREE.MathUtils.clamp(2 * Math.atan(Math.max(fitY, fitX / Math.max(.35, camera.aspect)) * 1.07) * 180 / Math.PI, 40, 104)
+    : THREE.MathUtils.clamp(
     2 * Math.atan((seated ? .95 : .66) / Math.max(.35, camera.aspect)) * 180 / Math.PI,
     seated ? 82 : 76,
     102,
@@ -450,8 +461,38 @@ export function enterRoom(
   }, { signal });
   visibility();
 
+  function aimSeated() {
+    camera.position.copy(seatedEye);
+    const scale = ledShown ? SEATED_LED_SCALE : 1;
+    windows.setDisplayScale(scale);
+    placeLedCorners(scale);
+    if (ledShown) {
+      // Aim a little below the board's middle so the surf line under it stays in the frame.
+      camera.lookAt(0, panelCenter(scale) - .45, panelZ);
+      camera.updateMatrixWorld(true);
+      fitX = fitY = 0;
+      for (const c of ledWorldCorners) {
+        frameCorner.copy(c).applyMatrix4(camera.matrixWorldInverse);
+        const depth = Math.max(.1, -frameCorner.z);
+        fitX = Math.max(fitX, Math.abs(frameCorner.x) / depth);
+        fitY = Math.max(fitY, Math.abs(frameCorner.y) / depth);
+      }
+    } else {
+      // Seated: look out over the glass and down onto the breaking surf and the bay.
+      camera.lookAt(-14, -9, windowFace - 80);
+      fitX = fitY = 0;
+    }
+    seatedCenterRot.copy(camera.rotation);
+    setFov();
+  }
+
   return {
     setLed: windows.setEnabled,
+    setLedFrame(on: boolean) {
+      if (ledShown === on) return;
+      ledShown = on;
+      if (seated) { zoom = 1; setTargetZoom(1); aimSeated(); }
+    },
     setMarket: windows.setMarket,
     setStick(x: number, y: number) { stickX = x; stickY = y; },
     setSeated(value: boolean) {
@@ -463,13 +504,10 @@ export function enterRoom(
       clear();
       if (seated) {
         returnPoint.copy(camera.position); returnRotation.copy(camera.rotation);
-        camera.position.copy(seatedEye);
-        // Frame coffee table, ocean waves, entire wide LED map, soaring 14m ceiling beams & cove in one grand vista!
-        // Seated: look out over the glass and down onto the breaking surf and the bay.
-        camera.lookAt(-14, -9, windowFace - 80);
-        seatedCenterRot.copy(camera.rotation);
+        aimSeated();
       } else {
         camera.position.copy(returnPoint); camera.rotation.copy(returnRotation);
+        windows.setDisplayScale(1); placeLedCorners(1); fitX = fitY = 0; setFov();
       }
     },
     resetZoom() {
