@@ -658,7 +658,9 @@ def _row_entries(k: str, payload: dict | None) -> list[dict] | None:
         if code:
             out.append({"code": code, "market": market, "slot": slot, "edition": data["edition"],
                         "slot_label": data["slot_label"], "slot_name": data.get("slot_name") or "",
-                        "path": path, **{f: s.get(f) for f in _ENTRY_FIELDS}})
+                        "path": path, **{f: s.get(f) for f in _ENTRY_FIELDS},
+                        "news": [{"title": str(n.get("title") or ""), "url": str(n["url"])} for n in (s.get("news") or [])[:2]
+                                 if isinstance(n, dict) and str(n.get("url") or "").startswith(("http://", "https://"))]})
     return out
 
 
@@ -718,6 +720,29 @@ def history_for_stock(code: str, limit: int | None = 5, wait: bool = False) -> l
     _ensure_history(wait)
     entries = _history_index.get(str(code).strip().upper(), [])
     return entries[:limit] if limit else list(entries)
+
+
+def all_entries(market: str, wait: bool = False) -> list[dict]:
+    """Every indexed stock line of one market ([] until indexed)."""
+    _ensure_history(wait)
+    return [e for entries in list(_history_index.values()) for e in entries if e["market"] == market]
+
+
+def history_ready() -> bool:
+    return bool(_history_slots)
+
+
+def edition_headlines(limit: int = 12) -> list[dict]:
+    """The newest editions with their stock lines, biggest move first (RSS)."""
+    seen: dict[str, dict] = {}
+    for market in MARKETS:
+        for e in all_entries(market, wait=True):
+            row = seen.setdefault(e["path"], {**{k: e[k] for k in ("path", "slot", "edition", "market", "slot_name")}, "stocks": []})
+            row["stocks"].append(e)
+    rows = sorted(seen.values(), key=lambda r: r["slot"], reverse=True)[:limit]
+    for row in rows:
+        row["stocks"].sort(key=lambda e: -abs(e["change_pct"] or 0))
+    return rows
 
 
 # ------------------------------------------------------------------ SEO

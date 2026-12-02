@@ -401,6 +401,23 @@ def _amount(value: float) -> str:
     return f"{value:+,.1f}억원"
 
 
+MOVE_DAYS = 7
+
+
+def _recent_move(entry: dict | None) -> str:
+    """급등 / 급락 when this entry is a large, recent move with a stated reason, else ''."""
+    if not entry or not entry.get("reason") or "뚜렷한 뉴스 없이" in str(entry["reason"])[:20]:
+        return ""
+    try:
+        day = datetime.fromisoformat(str(entry["edition"])).date()
+        pct = float(entry["change_pct"])
+    except (TypeError, ValueError, KeyError):
+        return ""
+    if (datetime.now(public_markets.KST).date() - day).days > MOVE_DAYS or abs(pct) < 5:
+        return ""
+    return "급등" if pct > 0 else "급락"
+
+
 def _mover_history(code: str, name: str, market: str = "kr") -> str:
     """Why this stock jumped or fell on the days it made the 급등·급락 editions.
 
@@ -895,6 +912,25 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
                 f"외국인 {kr_digest['foreign_amount']:+,.0f}억·기관 {kr_digest['institution_amount']:+,.0f}억 순매매. "
                 "차트, 기술적 지표, 수급과 뉴스를 확인하세요."
             )
+    if stock_kind in {"kr_stock", "us_stock"} and stock_code and not stock_report and not stock_landing_kind:
+        # "<회사> 급등 이유" is what people search on the day: say it in the title while it is recent.
+        try:
+            recent = movers.history_for_stock(stock_code, limit=1)
+            moved = recent[0] if recent else movers.for_stock(stock_code)
+        except Exception:
+            moved = None
+        label = _recent_move(moved)
+        if label:
+            when = f"{int(moved['edition'][5:7])}/{int(moved['edition'][8:10])}"
+            title = f"{stock_name} {label} 이유({when})·주가·차트 | K-Stock Hub"
+            reason = " ".join(str(moved["reason"]).split())
+            # The first sentence usually says what the company does; the searcher wants the cause.
+            intro, _, rest = reason.partition("다. ")
+            if rest and not re.search("상승|하락|올랐|내렸|급등|급락|강세|약세|상한가|하한가", intro):
+                reason = rest
+            description = f"{moved['edition']} {stock_name} {float(moved['change_pct']):+.2f}% {label} 이유: {reason}"
+            if len(description) > 158:
+                description = description[:157] + "…"
     if investor_code:
         try:
             investor_records = investor_fetcher.cached_investor_trend(investor_code, 30)
@@ -1554,6 +1590,36 @@ def build_rss(kr_stocks: list[dict]) -> str:
         items.append(f"<item><title>{html.escape(title)}</title><link>{html.escape(url)}</link>"
                      f"<guid isPermaLink=\"true\">{html.escape(url)}</guid><description>{html.escape(description)}</description>"
                      f"{pub_tag}</item>")
+    def add(url: str, title: str, description: str, stamp: str) -> None:
+        pub = ""
+        try:
+            published = datetime.fromisoformat(stamp)
+            if published.tzinfo is None:
+                published = published.replace(tzinfo=public_markets.KST)
+            publications.append(published)
+            pub = f"<pubDate>{format_datetime(published)}</pubDate>"
+        except ValueError:
+            pass
+        items.append(f"<item><title>{html.escape(title)}</title><link>{html.escape(url)}</link>"
+                     f'<guid isPermaLink="true">{html.escape(url)}</guid><description>{html.escape(description)}</description>{pub}</item>')
+
+    try:
+        for row in movers.edition_headlines():
+            names = ", ".join(f"{e['name']} {e['change_pct']:+.2f}%" for e in row["stocks"][:3])
+            market = "나스닥100 " if row["market"] == "us" else ""
+            add(f"{SITE}{row['path']}", f"{row['edition']} {market}{row['slot_name']} 급등·급락 이유: {names}",
+                " ".join(str(row["stocks"][0].get("reason") or "").split())[:200], row["slot"])
+    except Exception:
+        pass
+    try:
+        for path, stamp in hot_issues.sitemap_editions()[:10]:
+            _, _, day, hhmm = path.split("/")
+            slot = hot_issues.parse_slot(day, hhmm)
+            data = hot_issues.edition(slot) if slot else None
+            if data:
+                add(f"{SITE}{path}", *hot_issues.edition_metadata(data), stamp)
+    except Exception:
+        pass
     featured = [(path, *PAGES[path]) for path in ("/", "/desk", "/market-brief", "/map", "/kosdaq-map", "/etf/kr", "/etf/us", "/news")]
     for path, title, description in featured:
         url = f"{SITE}{path}"
