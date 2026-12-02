@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { cdn } from "../../staticCdn";
+import { impactSheet } from "./impactSheet";
 import type { OceanHandle } from "./ocean";
 import { seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
 
@@ -8,7 +10,7 @@ import { seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
  *  - Reefs: stratified craggy basalt geometry with seamless triplanar PBR rock photography
  *    (rocky_terrain_02 diff/normal/ARM), tidal wetness gloss, clinging sea-foam waterline,
  *    and dynamic splash-drenched sheen that flashes wet whenever a wave slams the rock.
- *  - Surface Shock Collar: horizontal churning whitewater shock-ring exploding across the
+ *  - Surface Shock Collar: crest-bound foam splitting and draining across the
  *    sea surface right around the boulders on collision and rebound.
  *  - Heavy Multi-Layer Spray (single GPU-stateless instanced draw call, 48k desktop / 19.2k mobile):
  *      kind 3 (~16%): violent, opaque rock-collision shock boil engulfing the reef instantly
@@ -20,6 +22,7 @@ import { seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
 const SLOTS_PER_SIDE = 4;
 const SLOTS = SLOTS_PER_SIDE * 2;
 const WATER_Y = -0.96;
+const IMPACT_FACE_OFFSET = 1.12;
 // Grand, heavy peak height (~20.5 m above lounge floor -> ~35.4 m total rise) with thick 3D width & depth.
 const TOP_RISE = (20.5 + seaDrop) / seaScale - WATER_Y;
 // Keep all spray grounded over the reefs in the surf zone, well away from the lounge glass.
@@ -72,7 +75,6 @@ type Side = {
   slot: number;
   energy: number;
   lastImpact: number;
-  firedInitial: boolean;
   strength: () => number;
 };
 
@@ -81,7 +83,7 @@ function waveSets(random: () => number, scale: number) {
   return () => {
     if (inSet > 0) { inSet--; return scale * (.98 + random() * .16); }
     if (--untilSet <= 0) { inSet = 1 + Math.floor(random() * 2); untilSet = 3 + Math.floor(random() * 3); return scale * (1.02 + random() * .14); }
-    return scale * (.72 + random() * .22);
+    return scale * (.48 + random() * .25);
   };
 }
 
@@ -183,7 +185,7 @@ function tidewaterFoamCells() {
  * seams, sharp fractures, and a naturally broad seated base.
  */
 function rockGeometry(random: () => number, radius: number, stretch: THREE.Vector3) {
-  const geometry = new THREE.IcosahedronGeometry(radius, 4);
+  const geometry = new THREE.IcosahedronGeometry(radius, 7);
   const pos = geometry.attributes.position as THREE.BufferAttribute;
   const v = new THREE.Vector3();
   const phase = [random() * 12, random() * 12, random() * 12];
@@ -203,10 +205,18 @@ function rockGeometry(random: () => number, radius: number, stretch: THREE.Vecto
     const baseFlare = v.y < 0 ? 1.12 - v.y * .18 : 1.0 - v.y * .08;
     const r = radius * (.76 + macro + strata + crags) * baseFlare;
     const yMul = v.y < 0 ? stretch.y * .78 : stretch.y;
-    pos.setXYZ(i, v.x * r * stretch.x, v.y * r * yMul, v.z * r * stretch.z);
+    // Intersect tilted cleavage planes with the crown to form fractured ledges.
+    const crown = radius * yMul * (.78 - .22 * v.x + .12 * v.z + .06 * Math.sin(phase[1]));
+    const y = Math.min(v.y * r * yMul, crown);
+    pos.setXYZ(i, v.x * r * stretch.x, y, v.z * r * stretch.z);
   }
-  geometry.computeVertexNormals();
-  return geometry;
+  // Triplanar mapping needs no UV seam. Weld coincident vertices before smoothing the stone.
+  geometry.deleteAttribute("uv");
+  geometry.deleteAttribute("normal");
+  const welded = mergeVertices(geometry);
+  geometry.dispose();
+  welded.computeVertexNormals();
+  return welded;
 }
 
 /**
@@ -223,6 +233,7 @@ function createReefRockMaterial(
   const uniforms = {
     uClock: { value: 0 },
     uImpact: { value: 0 },
+    uAge: { value: 99 },
     uRockDiff: { value: rockDiff },
     uRockNor: { value: rockNor },
     uRockArm: { value: rockArm },
@@ -250,7 +261,7 @@ function createReefRockMaterial(
     );
 
     shader.fragmentShader = `
-      uniform float uClock, uImpact;
+      uniform float uClock, uImpact, uAge;
       uniform sampler2D uRockDiff, uRockNor, uRockArm, uFoam;
       varying vec3 vRockWorldPos;
       varying vec3 vRockWorldNorm;
@@ -291,63 +302,39 @@ function createReefRockMaterial(
          vec3 armSample   = rockTriArm(pDetail, triW);
          float stoneAO    = mix(.55, 1.0, armSample.r);
 
-         // Authentic dark coastal basalt / weathered granite mineral tone (cool silver-charcoal highlights + deep crevices)
-         vec3 stoneCol = mix(albedoMacro, albedoFine, .48) * vec3(.62, .68, .76) * stoneAO;
-         // Subtle moss/mineral weathering on drier upward-facing ledges
-         float dryTop = smoothstep(.65, 1.45, vRockCoastY - (${WATER_Y.toFixed(2)})) * smoothstep(.45, .88, rN.y);
-         stoneCol = mix(stoneCol, stoneCol * vec3(1.12, 1.15, 1.10), dryTop * .45);
-
-         // Height above waterline in coast units: tidal zone + wave-splash drenched height
          float hAbove = vRockCoastY - (${WATER_Y.toFixed(2)});
-         float tideWave = .14 * sin(vRockWorldPos.x * .38 + uClock * 1.4) + .08 * cos(vRockWorldPos.z * .52 - uClock * 1.1);
-         float wetReach = .95 + uImpact * .85 + tideWave;
-         float wetness = 1.0 - smoothstep(wetReach - .45, wetReach + .35, hAbove);
-
-         // Wet coastal stone darkens noticeably in diffuse albedo (classic PBR water film absorption)
-         stoneCol *= mix(1.0, .46, wetness);
-
-         // Clinging real sea-foam lace around the waterline & streaming down seaward crevices on impact!
-         float foamTexA = texture2D(uFoam, vRockWorldPos.xz * .26 + vec2(uClock * .02, -uClock * .03)).r;
-         float foamTexB = texture2D(uFoam, vec2(vRockWorldPos.x + vRockWorldPos.z, vRockWorldPos.y) * .35 - vec2(0., uClock * .08)).r;
-         float foamLace = smoothstep(.34, .76, foamTexA * .55 + foamTexB * .45);
-         float waterLineBand = (1.0 - smoothstep(-.05, .42 + uImpact * .35, hAbove + tideWave * .5)) * foamLace;
-         float impactDrench = smoothstep(.20, .85, uImpact) * (1.0 - smoothstep(.15, 1.55, hAbove)) * smoothstep(.42, .80, foamTexB) * .65;
-         float foamMask = clamp(waterLineBand * .82 + impactDrench, 0., .88);
-
-         diffuseColor.rgb = mix(stoneCol, vec3(.52, .94, 1.12), foamMask);`,
+         // Discontinuous mineral seams along tilted beds; the scan breaks the lines at grain scale.
+         float bedding = dot(vRockWorldPos, vec3(.15,.60,-.11)) + albedoMacro.r * 2.4;
+         float seamDist = abs(fract(bedding + .5) - .5);
+         float mineral = (1. - smoothstep(.018, .055 + fwidth(bedding), seamDist))
+                       * smoothstep(.035, .24, albedoFine.r);
+         vec3 stoneCol = mix(albedoMacro, albedoFine, .42) * vec3(.73,.79,.86) * stoneAO;
+         float luminance = dot(stoneCol, vec3(.2126,.7152,.0722));
+         stoneCol = mix(vec3(luminance) * vec3(.89,.96,1.04), stoneCol, .23) * 1.42;
+         stoneCol += vec3(.11,.096,.078) * mineral;
+         float crestWash = smoothstep(0., .22, uAge) * exp(-max(0., uAge - .22) * .90);
+         float runnel = texture2D(uFoam, vec2(dot(vRockWorldPos.xz, vec2(.53,.37)),
+                                      vRockWorldPos.y * .12 + uAge * .22)).r;
+         float tide = .12 * sin(vRockWorldPos.x * .38 + uClock * 1.4);
+         float filmTop = .27 + tide + crestWash * uImpact * (1.16 + .52 * runnel);
+         float wetness = 1. - smoothstep(filmTop - .10, filmTop + .24, hAbove);
+         float draining = smoothstep(.30,.75,uAge) * (1. - smoothstep(1.6,4.2,uAge));
+         float trickle = smoothstep(.42,.77,runnel) * draining * (1. - smoothstep(.5,1.42,hAbove));
+         wetness = max(wetness, trickle);
+         stoneCol *= mix(1., .46, wetness);
+         float lip = (1. - smoothstep(.05,.24,abs(hAbove-filmTop))) * smoothstep(.31,.70,runnel);
+         float foamMask = clamp(.80 * lip + .46 * trickle, 0., .85);
+         diffuseColor.rgb = mix(stoneCol, vec3(.64,.78,.81), foamMask);`,
       )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>
-         vec3 rNr = normalize(vRockWorldNorm);
-         vec3 triWr = pow(abs(rNr), vec3(4.5));
-         triWr /= max(triWr.x + triWr.y + triWr.z, 1e-4);
-         vec3 armR = rockTriArm(vRockWorldPos * .42 + vec3(.37, .19, .53), triWr);
-         float hR = vRockCoastY - (${WATER_Y.toFixed(2)});
-         float wetR = 1.0 - smoothstep(.50 + uImpact * .85, 1.30 + uImpact * .85, hR);
-         // Dry basalt top stays rugged matte stone (~0.78); wet surf-battered stone gleams glossily (~0.16)!
-         roughnessFactor = mix(clamp(armR.g * .95, .58, .92), .15, wetR);`,
-      )
-      .replace(
-        "#include <normal_fragment_maps>",
-        `#include <normal_fragment_maps>
-         vec3 rNn = normalize(vRockWorldNorm);
-         vec3 triWn = pow(abs(rNn), vec3(4.5));
-         triWn /= max(triWn.x + triWn.y + triWn.z, 1e-4);
-         vec3 worldBump = rockTriNormal(vRockWorldPos * .42 + vec3(.37, .19, .53), triWn, rNn);
-         vec3 worldMacro = rockTriNormal(vRockWorldPos * .13, triWn, rNn);
-         vec3 blendedWorldN = normalize(mix(rNn, normalize(worldBump * .65 + worldMacro * .35), .82));
-         normal = normalize((viewMatrix * vec4(blendedWorldN, 0.0)).xyz);`,
-      )
-      .replace(
-        "#include <emissivemap_fragment>",
-        `#include <emissivemap_fragment>
-         // Subtle bioluminescent ocean bounce on wet lower ledges + impact flash shimmer
-         float hE = vRockCoastY - (${WATER_Y.toFixed(2)});
-         float lowerGlow = 1.0 - smoothstep(-.1, 1.05 + uImpact * .6, hE);
-         float foamE = texture2D(uFoam, vRockWorldPos.xz * .30 + vec2(uClock * .02, -uClock * .03)).r;
-         totalEmissiveRadiance += vec3(.03, .20, .30) * lowerGlow * (.45 + .85 * uImpact);
-         totalEmissiveRadiance += vec3(.14, .58, .78) * (1.0 - smoothstep(-.05, .36 + uImpact * .28, hE)) * smoothstep(.42, .80, foamE) * (.55 + 1.1 * uImpact);`,
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+         roughnessFactor = mix(mix(clamp(armSample.g, .60, .94), .17, wetness), .64, foamMask);`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+         vec3 grain = rockTriNormal(pDetail, triW, rN);
+         vec3 relief = rockTriNormal(pMacro, triW, rN);
+         vec3 stoneNormal = normalize(mix(relief, grain, .65));
+         normal = normalize(mat3(viewMatrix) * mix(stoneNormal, rN, wetness * .34));`)
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+         totalEmissiveRadiance += vec3(.035,.11,.14) * foamMask * (.5 + uImpact);`,
       );
   };
   return { material, uniforms };
@@ -360,9 +347,9 @@ function buildReef(group: THREE.Group, random: () => number, at: THREE.Vector2, 
   // Natural clustered volcanic basalt outcrop: towering central crag + jagged flanking ledges + half-submerged sea teeth.
   const pieces: [number, number, number, number, number, number, number][] = [
     // x, y, z, radius, sx, sy, sz (reef local, -z faces the sea)
-    [0, .32, .05, 1.32, 1.38, 1.02, 1.02],
-    [-1.48, .10, .42, 1.02, 1.15, .82, 1.02],
-    [1.40, .14, .32, 1.06, 1.08, .90, 1.08],
+    [0, .60, .05, 1.32, 1.42, 1.64, 1.02],
+    [-1.52, .24, .42, 1.07, 1.24, 1.04, .91],
+    [1.48, .26, .32, 1.06, 1.30, .94, 1.04],
     [.52, -.08, -1.08, .86, 1.28, .68, .86],
     [-.82, -.16, -1.24, .70, 1.08, .62, 1.02],
     [2.38, -.18, -.22, .62, 1.15, .58, 1.04],
@@ -370,68 +357,20 @@ function buildReef(group: THREE.Group, random: () => number, at: THREE.Vector2, 
     [.15, -.28, -1.95, .52, 1.35, .44, .75],
     [-1.65, -.26, -.92, .56, 1.12, .48, .92],
   ];
+  const parts: THREE.BufferGeometry[] = [];
   for (const [x, y, z, r, sx, sy, sz] of pieces) {
     const mesh = new THREE.Mesh(rockGeometry(random, r * scale, new THREE.Vector3(sx, sy, sz)), material);
     mesh.position.set(x * scale, y * scale, z * scale);
     mesh.rotation.set(random() * .35, random() * Math.PI * 2, random() * .25);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    reef.add(mesh);
+    mesh.updateMatrix();
+    parts.push(mesh.geometry.applyMatrix4(mesh.matrix));
   }
+  const outcrop = new THREE.Mesh(mergeGeometries(parts)!, material);
+  parts.forEach(g => g.dispose());
+  outcrop.castShadow = outcrop.receiveShadow = true;
+  reef.add(outcrop);
   group.add(reef);
 }
-
-/**
- * Dynamic horizontal ocean-surface shock-collar sitting around each reef at waterline:
- * violently explodes outward into churning white-cyan whitewater when a wave slams the boulders,
- * then blooms again as the heavy spray rains back down into the sea.
- */
-const shockRingVertex = `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}`;
-
-const shockRingFragment = `
-uniform float uClock, uImpactAge, uStrength;
-uniform sampler2D uField, uFoam;
-varying vec2 vUv;
-void main() {
-  if (uImpactAge < 0.0 || uImpactAge > 3.2) discard;
-  vec2 p = (vUv - .5) * 2.0;
-  float rawDist = length(p);
-  if (rawDist > 1.0) discard;
-  float ang = atan(p.y, p.x);
-
-  float t1 = clamp(uImpactAge / 1.35, 0., 1.);
-  vec2 uvFlow = p * (1.55 - .32 * t1) + vec2(cos(ang), sin(ang)) * (-uImpactAge * .28);
-  float laceA = texture2D(uFoam, uvFlow * 1.85 + vec2(uClock * .04, -uClock * .05)).r;
-  float laceB = texture2D(uFoam, uvFlow * 3.60 - vec2(uClock * .06, uClock * .03)).r;
-  float turb  = texture2D(uField, uvFlow * 1.15 - vec2(uClock * .07, uClock * .04)).a;
-
-  // Strongly warp radial distance so the surface surge reads as ragged, organic ocean froth — NEVER an oval disc!
-  float dist = clamp(rawDist + (turb - .50) * .42 + (laceA - .48) * .28, 0., 1.2);
-
-  float r1 = .26 + .56 * pow(t1, .52);
-  float ring1 = exp(-pow((dist - r1) / (.12 + .12 * t1), 2.0)) * (1.0 - smoothstep(.38, 1.0, t1));
-
-  float t2 = clamp((uImpactAge - .75) / 2.1, 0., 1.);
-  float r2 = .32 + .48 * pow(t2, .60);
-  float ring2 = smoothstep(0., .15, t2) * exp(-pow((dist - r2) / (.16 + .14 * t2), 2.0)) * (1.0 - smoothstep(.32, 1.0, t2)) * .65;
-
-  float baseBoil = exp(-dist * dist * 5.2) * (1.0 - smoothstep(.30, 1.0, t1)) * .70;
-  float tex = smoothstep(.42, .84, laceA * .52 + laceB * .32 + turb * .30);
-
-  float edgeFade = 1.0 - smoothstep(.58, .96, dist);
-  float intensity = (ring1 + ring2 + baseBoil) * tex * edgeFade * clamp(uStrength, .5, 1.2);
-  if (intensity < .01) discard;
-
-  vec3 col = mix(vec3(.12, .72, 1.02), vec3(.88, 1.04, 1.14), smoothstep(.30, .88, intensity + ring1 * .35));
-  gl_FragColor = vec4(col, clamp(intensity * .62, 0., .72));
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
 
 const sprayVertex = `
 #define SLOTS ${SLOTS}
@@ -509,8 +448,13 @@ void main() {
 
   // Thick central liquid wall + 11 distinct jagged roaring water spears.
   float offAxis = pow(r1, 1.38);
-  float rise = TOP * A.x * F.x * twin * pulseLift * (1. - .32 * offAxis * offAxis) * (.70 + .34 * r2);
+  float rise = TOP * A.x * F.x * mix(.52, 1., smoothstep(.55, 1.10, F.x)) * twin * pulseLift * (1. - .32 * offAxis * offAxis) * (.70 + .34 * r2);
 
+  // A tilted crest hits one shoulder first. Most water peels off to the sides;
+  // only a few connected lobes keep enough vertical momentum to crown the plume.
+  float across = clamp(along / (.5 * A.w), -1., 1.);
+  float lobe = .5 + .5 * cos(across * 8.4 + F.z * 6.28);
+  rise *= (.66 + .34 * lobe) * (1. - .34 * across * across);
   float fingerId = floor(fract(aRand.x * 17.3 + F.z * 3.1) * 11.);
   float fh = fract(sin(fingerId * 78.233 + F.z * 51.7) * 43758.5);
   bool inFinger = fract(aRand2.y * 7.13) < .42;
@@ -519,7 +463,7 @@ void main() {
 
   if (kind > 2.5) {
     // Explosive rock-engulfing collision collar bursting thick and bright right over the boulders.
-    rise = TOP * (.18 + .28 * r2) * F.x * C.z * (1. - .22 * offAxis);
+    rise = TOP * (.10 + .20 * r2) * F.x * C.z * (1. - .36 * abs(centerBias));
   } else if (kind > .5 && kind < 1.5) {
     rise *= .72 + .46 * r3;
   }
@@ -535,9 +479,14 @@ void main() {
   float turn = (subId - 2.0) * .18;
   dirH = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * dirH;
   vec2 vh = dirH * tan(min(cone, 1.05)) * vy;
+  vh.x *= mix(1.65, 1., smoothstep(.50, 1.05, F.x));
+  vh.x += across * vy * (.23 + .25 * (1. - lobe));
   if (kind > 2.5) {
-    vh *= .86;
-    ringOff += vec2(cos(ringAng) * 1.65, .45 + sin(ringAng) * 1.45) * (.22 + .78 * r1);
+    // The outer shoulders deflect the first sheet sideways. The central jet
+    // climbs the face before breaking apart into the taller airborne layer.
+    float shoulder = clamp(along / (A.w * .5), -1., 1.);
+    vh = vh * .48 + vec2(shoulder * .96, -.24 - .14 * r1) * vy;
+    ringOff = vec2(.18 * cos(ringAng), .72 * shoulder * shoulder + .22 * depthBias);
   }
   if (B.x > 0.) vh += normalize(ringOff + vec2(1e-4, 0.)) * vy * .34;
   // Natural slight onshore tilt right over the reef — stays grounded on the rocks, never flying into the glass!
@@ -595,7 +544,7 @@ void main() {
 
   float cy = cos(F.y), sy = sin(F.y);
   // Local x = along the rock, local z = landward (+) / seaward (-)
-  vec3 p = O.xyz + vec3(hLocal.x * cy - hLocal.y * sy, y - WATER, hLocal.x * sy + hLocal.y * cy);
+  vec3 p = O.xyz + vec3(hLocal.x * cy + hLocal.y * sy, y - WATER, -hLocal.x * sy + hLocal.y * cy);
 
   vec3 world = p * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH);
   if (world.z > WINDOW_SAFE_Z) {
@@ -603,7 +552,7 @@ void main() {
   }
   vec4 view = viewMatrix * vec4(world, 1.);
 
-  vec3 vel = vec3(vNow.x * cy - vNow.y * sy, vyNow, vNow.x * sy + vNow.y * cy) * SEA_SCALE;
+  vec3 vel = vec3(vNow.x * cy + vNow.y * sy, vyNow, -vNow.x * sy + vNow.y * cy) * SEA_SCALE;
   vec3 vView = mat3(viewMatrix) * vel;
   vec2 dir2 = length(vView.xy) > 1e-4 ? normalize(vView.xy) : vec2(0., 1.);
   float speed = length(vel);
@@ -810,7 +759,7 @@ void main() {
     col += vec3(.38, .48, .58) * (microSparkle * (.45 + .55 * vLift) * (.6 + .5 * forwardScatter) + impactFlash * trueCore);
 
     // Bioluminescent turquoise surge glow right at the turbulent rock-collision base boil
-    if (isBoil) col = mix(col, vec3(.22, .92, 1.20), .34 * (1. - vAge) * (.4 + .6 * trueCore));
+    if (isBoil) col = mix(col, vec3(.66, .87, .93), .50 * (1. - vAge) * (.4 + .6 * trueCore));
     col *= .92 + .20 * vLift;
   } else if (vKind < 1.5) {
     // Ballistic layer: Tidewater backlit liquid ribbons (vSpark > .5) & GGX moon-glinting pinpoint droplets!
@@ -839,7 +788,7 @@ void main() {
     float wisp = n1 * .55 + n2 * .45;
     float rWarp = clamp(r + (n1 - .5) * .45, 0., 1.2);
     float erode = smoothstep(.38 + .38 * vAge, .76 + .32 * vAge, wisp);
-    float topLit = smoothstep(.85, .15, vUv.y);
+    float topLit = 1. - smoothstep(.15, .85, vUv.y);
     a = exp(-3.8 * rWarp * rWarp) * (1. - smoothstep(.64, .95, rWarp)) * erode * (1. - smoothstep(.46, 1., vAge)) * mix(.015, .062, trueCore);
     col = mix(vec3(.10, .46, .76), vec3(.56, .92, 1.16), topLit * .55 + wisp * .45) * (.70 + .35 * vLift + .25 * forwardScatter);
   }
@@ -870,48 +819,20 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
   const rockNor  = loadTex("/3d/walk/out/rocky_terrain_02_nor.webp", false);
   const rockArm  = loadTex("/3d/walk/out/rocky_terrain_02_arm.webp", false);
   const foamCells = tidewaterFoamCells();
-  const { material: rockMaterial, uniforms: rockUniforms } = createReefRockMaterial(rockDiff, rockNor, rockArm, ocean.shoreFoam);
+  const reefs = [0, 1].map(() => createReefRockMaterial(rockDiff, rockNor, rockArm, ocean.shoreFoam));
 
   const coastFrame = new THREE.Group();
   coastFrame.position.set(0, -seaDrop, -seaPush);
   coastFrame.scale.setScalar(seaScale);
   scene.add(coastFrame);
 
+  const sheets = reefs.map(() => impactSheet(foamCells, mobile));
+  coastFrame.add(...sheets.map(sheet => sheet.mesh));
+
   const leftAt = new THREE.Vector2(-14, shoreZ(-14) - 8);
   const rightAt = new THREE.Vector2(1.2, shoreZ(1.2) - 11);
-  buildReef(coastFrame, random, leftAt, .32, 1.05, rockMaterial);
-  buildReef(coastFrame, random, rightAt, -.24, .88, rockMaterial);
-
-  // --- dynamic surface impact shock rings around each reef --------------------------------
-  const shockGeo = new THREE.PlaneGeometry(1, 1);
-  shockGeo.rotateX(-Math.PI / 2);
-  const createShockRing = (at: THREE.Vector2, radius: number) => {
-    const uniforms = {
-      uClock: { value: 0 },
-      uImpactAge: { value: 99 },
-      uStrength: { value: 1 },
-      uField: { value: ocean.field },
-      uFoam: { value: ocean.shoreFoam },
-    };
-    const mat = new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: shockRingVertex,
-      fragmentShader: shockRingFragment,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.NormalBlending,
-    });
-    const mesh = new THREE.Mesh(shockGeo, mat);
-    mesh.position.set(at.x, WATER_Y + .07, at.y);
-    mesh.scale.setScalar(radius * 2);
-    mesh.renderOrder = -6;
-    coastFrame.add(mesh);
-    return { mesh, mat, uniforms };
-  };
-  const shockRings = [
-    createShockRing(leftAt, 6.2),
-    createShockRing(rightAt, 5.4),
-  ];
+  buildReef(coastFrame, random, leftAt, .32, 1.05, reefs[0].material);
+  buildReef(coastFrame, random, rightAt, -.24, .88, reefs[1].material);
 
   // --- spray ------------------------------------------------------------------------------
   // High-volume GPU-stateless ocean detonation (1 draw call: 48,000 particles desktop / 19,200 mobile).
@@ -961,16 +882,16 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
   scene.add(spray);
 
   // Dynamic bioluminescent cyan-white flash illuminating the wet textured basalt & lounge floor on impact.
-  const leftLight = new THREE.PointLight(0x2ce8ff, 0, 44, 1.48);
-  leftLight.position.set(-12.5, 3.6, -10.5);
-  const rightLight = new THREE.PointLight(0x2ce8ff, 0, 38, 1.48);
-  rightLight.position.set(8.6, 3.2, -10.5);
+  const leftLight = new THREE.PointLight(0xb2e8fa, 0, 44, 1.48);
+  leftLight.position.copy(coastFrame.localToWorld(new THREE.Vector3(leftAt.x - 2.0, WATER_Y + 2.8, leftAt.y + 2.8)));
+  const rightLight = new THREE.PointLight(0xb2e8fa, 0, 38, 1.48);
+  rightLight.position.copy(coastFrame.localToWorld(new THREE.Vector3(rightAt.x - 2.0, WATER_Y + 2.8, rightAt.y + 2.8)));
   scene.add(leftLight, rightLight);
 
   // Match the natural seaward orientation of each reef so the thick 3D spray erupts right over the rocks.
   const sides: Side[] = [
-    { rock: leftAt, facing: .32, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, firedInitial: false, strength: waveSets(random, 1.02) },
-    { rock: rightAt, facing: -.24, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, firedInitial: false, strength: waveSets(random, .94) },
+    { rock: leftAt, facing: .32, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, strength: waveSets(random, 1.02) },
+    { rock: rightAt, facing: -.24, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, strength: waveSets(random, .94) },
   ];
 
   function fire(sideIndex: number, now: number, forced?: number) {
@@ -984,8 +905,8 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
     const strength = forced ?? side.strength();
     // Directly on the seaward rock face & crest where the incoming wave slams into the reef.
     const yaw = side.facing + (random() - .5) * .22;
-    const fx = side.rock.x + Math.sin(yaw) * -.45 + (random() - .5) * .55;
-    const fz = side.rock.y - Math.cos(yaw) * .45;
+    const fx = side.rock.x + Math.sin(yaw) * -IMPACT_FACE_OFFSET + (random() - .5) * .55;
+    const fz = side.rock.y - Math.cos(yaw) * IMPACT_FACE_OFFSET;
     uniforms.slotOrigin.value[s].set(fx, WATER_Y, fz, now);
     uniforms.slotFrame.value[s].set(strength, yaw, random(), 1);
     uniforms.slotA.value[s].fromArray(pattern.a);
@@ -994,7 +915,12 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
     uniforms.slotD.value[s].fromArray(pattern.d);
     side.energy = Math.max(side.energy, strength);
     side.lastImpact = now;
-    shockRings[sideIndex].uniforms.uStrength.value = strength;
+    const sheet = sheets[sideIndex];
+    sheet.mesh.position.set(fx, WATER_Y, fz);
+    sheet.mesh.rotation.y = yaw;
+    sheet.uniforms.seed.value = uniforms.slotFrame.value[s].z * 19.;
+    sheet.uniforms.strength.value = strength * pattern.a[0];
+    ocean.reefImpacts[sideIndex].set(fx, fz, now, strength);
   }
 
   return {
@@ -1006,40 +932,35 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
     },
     update(elapsed: number, dt: number) {
       uniforms.clock.value = elapsed;
-      rockUniforms.uClock.value = elapsed;
       for (let i = 0; i < sides.length; i++) {
         const side = sides[i];
-        const phase = wavePhase(side.rock.x, side.rock.y - 1, elapsed) + (i ? Math.PI * .9 : 0);
+        const phase = wavePhase(side.rock.x - IMPACT_FACE_OFFSET * Math.sin(side.facing), side.rock.y - IMPACT_FACE_OFFSET * Math.cos(side.facing), elapsed);
         const cycle = Math.floor(phase / (Math.PI * 2));
-        if (!side.firedInitial && elapsed > (i === 0 ? .35 : 2.15)) {
-          side.firedInitial = true;
-          fire(i, elapsed, i === 0 ? 1.10 : 1.00);
-        } else if (!Number.isNaN(side.cycle) && cycle > side.cycle && elapsed > 1.2 + i * 1.4) {
-          side.firedInitial = true;
-          fire(i, elapsed);
-        }
+        if (cycle > side.cycle) fire(i, elapsed);
         side.cycle = cycle;
         side.energy = Math.max(0, side.energy - dt * .40);
-        shockRings[i].uniforms.uClock.value = elapsed;
-        shockRings[i].uniforms.uImpactAge.value = elapsed - side.lastImpact;
+        const rock = reefs[i].uniforms;
+        rock.uClock.value = elapsed;
+        rock.uAge.value = elapsed - side.lastImpact;
+        rock.uImpact.value = side.energy;
+        sheets[i].uniforms.age.value = rock.uAge.value;
+        sheets[i].mesh.visible = rock.uAge.value < 1.75;
       }
-      leftLight.intensity = Math.pow(sides[0].energy, 1.3) * 28;
-      rightLight.intensity = Math.pow(sides[1].energy, 1.3) * 22;
-      rockUniforms.uImpact.value = Math.min(1.2, Math.max(sides[0].energy, sides[1].energy));
+      leftLight.intensity = 19 + Math.pow(sides[0].energy, 1.3) * 28;
+      rightLight.intensity = 19 + Math.pow(sides[1].energy, 1.3) * 22;
     },
     dispose() {
       scene.remove(spray, coastFrame, leftLight, rightLight);
       geometry.dispose();
       quad.dispose();
-      shockGeo.dispose();
       material.dispose();
-      rockMaterial.dispose();
+      reefs.forEach(reef => reef.material.dispose());
+      sheets.forEach(sheet => sheet.mesh.material.dispose());
       rockDiff.dispose();
       rockNor.dispose();
       rockArm.dispose();
       foamCells.dispose();
-      for (const r of shockRings) r.mat.dispose();
-      coastFrame.traverse(o => { if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).geometry !== shockGeo) (o as THREE.Mesh).geometry.dispose(); });
+      coastFrame.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
     },
   };
 }

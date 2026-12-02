@@ -591,6 +591,7 @@ void main() {
 }`;
 
 const seaFragment = `
+uniform vec4 reefImpacts[2];
 uniform sampler2D field;
 uniform sampler2D waterNormal;
 uniform sampler2D waveTile;
@@ -607,6 +608,45 @@ varying vec4 crestDetail;
 ${coastProfile}
 ${nightPhoto}
 ${foamCoordinates}
+
+// Foam from a single contact follows the displaced surface. The front splits around the
+// shoulders, then the ebb draws the remaining bubbles into two seaward streaks.
+float reefWhitewater(vec2 p, vec4 hit, float grain, vec2 drift) {
+  vec2 q = p - hit.xy;
+  float age = clock - hit.z;
+  if (age < 0. || age > 5.8 || dot(q,q) > 64.) return 0.;
+  q += drift * 1.2;
+  float bend = .35 * sin(q.y * 1.5 + hit.x);
+  float radius = length(vec2((q.x + bend) * .76, q.y));
+  float front = .8 + 4.1 * (1. - exp(-age * 1.45));
+  float folded = radius + (grain - .36) * .90;
+  float rim = 1. - smoothstep(.12,.87,abs(folded-front));
+  float surge = rim * smoothstep(.0,.15,age) * (1. - smoothstep(.55,2.3,age));
+  float ebb = max(0.,age-.85);
+  float channels = abs(abs(q.x+bend) - (1.45 + .15 * q.y));
+  float streak = (1. - smoothstep(.22,1.02,channels))
+               * (1. - smoothstep(.65,2.70,abs(q.y + .87 * ebb - .40)));
+  float backwash = streak * smoothstep(0.,.65,ebb) * (1. - smoothstep(1.5,4.9,ebb));
+  return clamp(hit.w * (surge * .78 + backwash * .57),0.,1.);
+}
+
+// Delayed spray fallout disturbs the reflected sky between the foam patches.
+vec2 falloutSlope(vec2 p, vec4 hit, float footprint) {
+  vec2 delta = p - hit.xy;
+  float age = clock - hit.z;
+  if (age < .8 || age > 5.4 || dot(delta,delta) > 40.) return vec2(0.);
+  vec2 tile = delta * 1.35;
+  vec2 id = floor(tile);
+  vec3 jitter = fract(sin(vec3(dot(id,vec2(12.7,31.1)),dot(id,vec2(27.3,16.7)),
+                               dot(id,vec2(57.7,21.3))) + hit.z) * 4375.3);
+  vec2 d = fract(tile) - (.36 + jitter.xy * .28);
+  float r = length(d);
+  float t = age - (.95 + 1.8 * jitter.z + .20 * length(delta));
+  float phase = r - t * .63;
+  float packet = exp(-160. * phase * phase) * smoothstep(0.,.10,t) * (1.-smoothstep(.26,.55,t));
+  float fade = (1.-smoothstep(3.,6.3,length(delta))) * (1.-smoothstep(.025,.11,footprint));
+  return d / max(r,.01) * sin(phase*42.) * packet * fade * hit.w * .28;
+}
 
 // Exact dielectric air-water Fresnel (Tidewater WaterMaterial.js, eta = 1.333)
 float waterFresnel(float cosI, float eta) {
@@ -687,6 +727,8 @@ void main() {
   vec4 capillary = texture2D(field, (rot2 * p) * vec2(1.15, 1.48) + ripples.rg * .30 - clock * vec2(.016, .058));
   vec2 nA = texture2D(waterNormal, (rot1 * p) * vec2(.115, .175) + eddy + clock * vec2(-.007, -.026)).xy - .5;
   vec2 gW = ripplesG + (nA * .16 * (1. - .55 * farCalm) + (capillary.rg - .5) * .13 * nearDetail) * antiAlias;
+
+  gW += falloutSlope(p, reefImpacts[0], footprint) + falloutSlope(p, reefImpacts[1], footprint);
 
   // Unresolved slope variance from LEAN mips + screen-space derivative AA (Kaplanyan & Hoffman)
   vec2 v1 = max(w1.zw - w1.xy * w1.xy, vec2(0.));
@@ -833,6 +875,10 @@ void main() {
   amount *= smoothstep(.12, .62, macro) * 1.25 * (.35 + .65 * nearShore) * surfEnvelope;
   // Even the thickest breaker keeps open holes: foam never lies as a flat sheet.
   amount = .56 * (1. - exp(-2.2 * max(amount, 0.)));  // 12-02: 30% less foam on the water
+
+  float reefWash = max(reefWhitewater(p, reefImpacts[0], foamH, eddy),
+                       reefWhitewater(p, reefImpacts[1], foamH, eddy));
+  amount = mix(amount, .89, reefWash);
 
   // Threshold the structure: lots of foam -> a sheet with holes; little -> torn threads and specks.
   float edgeSoft = .03 + .08 * (1. - antiAlias) + .05 * (1. - nearDetail);
@@ -1395,6 +1441,7 @@ function stars(random: () => number) {
 export type OceanHandle = {
   (timeSeconds: number): void;
   resources: {
+    reefImpacts: THREE.Vector4[];
     field: THREE.DataTexture;
     shoreFoam: THREE.Texture;
     whitewater: THREE.Texture;
@@ -1489,6 +1536,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   const starField = stars(random);
   scene.add(dome, starField.points);
 
+  const reefImpacts = [new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0)];
   const sea = new THREE.Mesh(
     waterGrid(mobile ? 136 : 176),
     new THREE.ShaderMaterial({
@@ -1497,6 +1545,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
         waterNormal: { value: waterNormal },
         waveTile: { value: waveTile },
         sandColor: { value: sandColor },
+        reefImpacts: { value: reefImpacts },
         density: carried.density,
         foamLoop: { value: foamLoop },
         foamReady,
@@ -1524,6 +1573,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
     carried.tick(seconds);
   }) as OceanHandle;
   update.resources = {
+    reefImpacts,
     field,
     shoreFoam,
     whitewater,
