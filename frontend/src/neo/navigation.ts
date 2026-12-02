@@ -5,7 +5,7 @@ const BASE_NEO_GROUPS = [
     ["/map", "코스피 맵", "KOSPI map"], ["/kosdaq-map", "코스닥 맵", "KOSDAQ map"], ["/sp500-map", "S&P 500 맵", "S&P 500 map"], ["/nasdaq100-map", "나스닥 100 맵", "NASDAQ 100 map"], ["/realestate-map", "부동산 실거래", "Real estate"],
   ] },
   { id: "markets", ko: "마켓 워크스페이스", en: "Markets", icon: "chart", links: [
-    ["/", "관제 홈", "Command home"], ["/desk", "국내 증시", "Korea desk"], ["/global", "미국 증시", "US desk"], ["/world-markets", "전세계 증시", "World markets"], ["/themes", "오늘의 테마주", "Today's themes"], ["/pulse-board", "증시 전광판", "Pulse board"], ["/exchange", "증권 거래소", "Stock exchange"], ["/wave-zone", "Wave Zone", "Wave Zone"], ["/hot-issues", "오늘의 핫이슈", "Today's hot issues"], ["/movers", "급등·급락 이유", "Why stocks moved"], ["/stocks", "종목 탐색", "Stock explorer"], ["/kospi", "코스피 지수", "KOSPI index"], ["/kosdaq", "코스닥 지수", "KOSDAQ index"], ["/nasdaq", "나스닥 지수", "NASDAQ index"],
+    ["/", "관제 홈", "Command home"], ["/desk", "국내 증시", "Korea desk"], ["/global", "미국 증시", "US desk"], ["/world-markets", "전세계 증시", "World markets"], ["/themes", "테마주 급등 이유", "Why themes surged"], ["/pulse-board", "증시 전광판", "Pulse board"], ["/exchange", "증권 거래소", "Stock exchange"], ["/wave-zone", "Wave Zone", "Wave Zone"], ["/hot-issues", "오늘의 핫이슈", "Today's hot issues"], ["/movers", "급등·급락 이유", "Why stocks moved"], ["/stocks", "종목 탐색", "Stock explorer"], ["/kospi", "코스피 지수", "KOSPI index"], ["/kosdaq", "코스닥 지수", "KOSDAQ index"], ["/nasdaq", "나스닥 지수", "NASDAQ index"],
   ] },
   { id: "etfs", ko: "ETF 마켓", en: "ETF markets", icon: "layers", links: [
     ["/etf/kr", "국내 ETF", "Korea ETFs"], ["/etf/us", "해외 ETF", "Overseas ETFs"],
@@ -41,7 +41,7 @@ export function routeLabel(path: string, lang: "ko" | "en") {
   const link = NEO_GROUPS.flatMap(group => [...group.links]).find(link => link[0].split("?")[0] === path);
   if (link) return link[lang === "ko" ? 1 : 2];
   if (path.startsWith("/movers/")) return lang === "ko" ? "급등·급락 이유" : "Why stocks moved";
-  if (path.startsWith("/themes/")) return lang === "ko" ? "오늘의 테마주" : "Today's themes";
+  if (path.startsWith("/themes/")) return lang === "ko" ? "테마주 급등 이유" : "Why themes surged";
   if (path.startsWith("/stock/")) return lang === "ko" ? "종목 분석" : "Stock intelligence";
   if (path.startsWith("/investor")) return lang === "ko" ? "투자자 분석" : "Investor intelligence";
   if (path.startsWith("/market-brief/")) return lang === "ko" ? "마켓 브리핑" : "Market briefing";
