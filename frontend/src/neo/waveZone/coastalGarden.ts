@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { cdn } from "../../staticCdn";
+import { cdn, fetchStatic } from "../../staticCdn";
 import { roomHalfWidth } from "./roomDimensions";
 
 function height(x: number, z: number) {
@@ -98,7 +98,7 @@ function createBoulderGeometry(seed: number, rx: number, ry: number, rz: number)
 }
 
 export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => void) {
-  const textures = new THREE.TextureLoader();
+  const textures = new THREE.TextureLoader().setCrossOrigin("anonymous");
   function map(path: string, color: boolean, repeat = true) {
     const t = textures.load(cdn(path));
     if (color) t.colorSpace = THREE.SRGBColorSpace;
@@ -317,7 +317,7 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   const controller = new AbortController();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const placePlants = async (species: string, points: number[][]) => {
-    const response = await fetch("/3d/wave-zone/" + species + ".glb", { signal: controller.signal });
+    const response = await fetchStatic("/3d/wave-zone/" + species + ".glb", { signal: controller.signal });
     if (!response.ok) throw new Error("Missing mesh for " + species);
     const buffer = await response.arrayBuffer();
     if (controller.signal.aborted) return;

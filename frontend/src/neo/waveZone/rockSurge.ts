@@ -858,7 +858,7 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
   };
 
   // --- photorealistic PBR basalt reefs ----------------------------------------------------
-  const loader = new THREE.TextureLoader();
+  const loader = new THREE.TextureLoader().setCrossOrigin("anonymous");
   const loadTex = (path: string, srgb: boolean) => {
     const t = loader.load(cdn(path));
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;

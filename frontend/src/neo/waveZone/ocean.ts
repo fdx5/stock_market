@@ -1407,25 +1407,25 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   const random = randomSequence();
   const field = oceanField(random);
   const waveTile = tidewaterSlopeTile();
-  const loader = new THREE.TextureLoader();
+  const loader = new THREE.TextureLoader().setCrossOrigin('anonymous');
 
   const lunarDisc = loader.load(cdn('/3d/moon.webp'));
   lunarDisc.colorSpace = THREE.SRGBColorSpace;
 
-  const panorama = loader.load('/3d/wave-zone/night-panorama.webp');
+  const panorama = loader.load(cdn('/3d/wave-zone/night-panorama.webp'));
   panorama.colorSpace = THREE.SRGBColorSpace;
   panorama.wrapS = THREE.RepeatWrapping;
 
-  const waterNormal = loader.load('/3d/wave-zone/water-detail.webp');
-  const whitewater = loader.load('/3d/wave-zone/coastal-whitewater.webp');
+  const waterNormal = loader.load(cdn('/3d/wave-zone/water-detail.webp'));
+  const whitewater = loader.load(cdn('/3d/wave-zone/coastal-whitewater.webp'));
   whitewater.minFilter = THREE.LinearFilter;
   whitewater.generateMipmaps = false;
 
-  const shoreFoam = loader.load('/3d/wave-zone/shore-foam.webp');
-  const sandColor = loader.load('/3d/walk/out/coast_sand_01_diff.webp');
+  const shoreFoam = loader.load(cdn('/3d/wave-zone/shore-foam.webp'));
+  const sandColor = loader.load(cdn('/3d/walk/out/coast_sand_01_diff.webp'));
   sandColor.colorSpace = THREE.SRGBColorSpace;
-  const sandNormal = loader.load('/3d/walk/out/coast_sand_01_nor.webp');
-  const sandArm = loader.load('/3d/walk/out/coast_sand_01_arm.webp');
+  const sandNormal = loader.load(cdn('/3d/walk/out/coast_sand_01_nor.webp'));
+  const sandArm = loader.load(cdn('/3d/walk/out/coast_sand_01_arm.webp'));
 
   for (const map of [waterNormal, shoreFoam, sandColor, sandNormal, sandArm]) {
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -1435,7 +1435,17 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   // Baked looping foam structure (scripts/wave-zone/fft_bake.py). Muted inline video so mobile browsers autoplay it; until it
   // actually plays the sea keeps its procedural foam (foamReady = 0).
   const foamVideo = document.createElement('video');
-  foamVideo.src = '/3d/wave-zone/wave-foam.mp4';
+  foamVideo.crossOrigin = 'anonymous';
+  const foamPath = '/3d/wave-zone/wave-foam.mp4';
+  const foamCdn = cdn(foamPath);
+  foamVideo.src = foamCdn;
+  if (foamCdn !== foamPath) {
+    foamVideo.addEventListener('error', () => {
+      foamVideo.src = foamPath;
+      foamVideo.load();
+      foamVideo.play().catch(() => { /* stays procedural */ });
+    }, { once: true });
+  }
   foamVideo.muted = true;
   foamVideo.loop = true;
   foamVideo.playsInline = true;

@@ -5,18 +5,25 @@
  *
  * When a file under frontend/public/3d or /img changes (or one is added), push it and move
  * STATIC_PIN to that commit — until then the CDN keeps serving the pinned version. */
-export const STATIC_PIN = "8876765";
+export const STATIC_PIN = "6e5c5eba83ed60fef2ede76b65bf1a301f43a093";
 export const SCENE_STATIC_PIN = "480e72b856f5f2f7597fcea1d0b4afde9e6d3af1";
 const SCENE_FILES = new Set(['/3d/trees-compact.bin','/3d/trees-compact.json','/3d/dense-twigs.webp','/3d/dense-twigs.bc7.gz','/3d/dense-twigs.etc2.gz']);
+// jsDelivr enforces a 20 MB per-file cap; keep only files exceeding 20 MB on origin.
+const OVER_CDN_LIMIT = new Set([
+  '/3d/walk/cars/cars.bin',
+  '/3d/exchange-floor/trading-hall-v5.glb',
+  '/3d/exchange-floor/trading-hall-v5-ktx2.glb',
+  '/3d/exchange-floor/trading-hall-v6.glb',
+  '/3d/exchange-floor/trading-hall-v6-ktx2.glb',
+  '/3d/exchange-floor/trading-hall-v7.glb',
+]);
 const ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${STATIC_PIN}/frontend/public`).replace(/\/$/, "");
 const SCENE_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${SCENE_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
 
 /** The URL a site path ("/3d/trees.bin") is fetched from: the CDN in production. */
 export function cdn(path: string): string {
   if (import.meta.env.DEV || !path.startsWith("/")) return path;
-  // Drone and walk assets were added after STATIC_PIN. Serve their deployed copy directly
-  // until a CDN pin containing them is published, rather than requesting a 404 first.
-  if (path.startsWith('/3d/drone/') || path.startsWith('/3d/walk/')) return path;
+  if (OVER_CDN_LIMIT.has(path)) return path;
   return (SCENE_FILES.has(path) ? SCENE_ROOT : ROOT) + path;
 }
 

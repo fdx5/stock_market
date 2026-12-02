@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cdn } from "../../staticCdn";
 import { floorScale, roomHalfDepth, roomHalfWidth } from "./roomDimensions";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
@@ -12,8 +13,8 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   if (!renderer.extensions.has("EXT_color_buffer_float")) return () => {};
 
-  const loader = new THREE.TextureLoader();
-  const roughnessMap = loader.load("/3d/wave-zone/marble-roughness.webp");
+  const loader = new THREE.TextureLoader().setCrossOrigin("anonymous");
+  const roughnessMap = loader.load(cdn("/3d/wave-zone/marble-roughness.webp"));
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.anisotropy = 8;
 

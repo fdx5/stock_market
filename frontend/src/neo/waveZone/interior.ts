@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { cdn, fetchStatic } from '../../staticCdn';
 import { floorScale, heightScale } from './roomDimensions';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -333,10 +334,10 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   const batches = new Map<Material, THREE.BufferGeometry[]>();
   const shadowCasters = new Set<Material>();
   const shadowReceivers = new Set<Material>();
-  const textureLoader = new THREE.TextureLoader();
+  const textureLoader = new THREE.TextureLoader().setCrossOrigin('anonymous');
 
   const texture = (file: string, color: boolean) => {
-    const t = textureLoader.load(assetRoot + file + '.webp');
+    const t = textureLoader.load(cdn(assetRoot + file + '.webp'));
     if (color) t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
@@ -484,7 +485,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   // ambientCG Marble 016 (CC0)
   const stoneAsset = (name: string, srgb = false) => {
-    const map = textureLoader.load('/3d/wave-zone/' + name + '.webp');
+    const map = textureLoader.load(cdn('/3d/wave-zone/' + name + '.webp'));
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.anisotropy = 8;
     if (srgb) map.colorSpace = THREE.SRGBColorSpace;
@@ -1133,7 +1134,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       normalMap: cloth.normalMap,
       normalScale: new THREE.Vector2(.14, .14),
     });
-    art.map = textureLoader.load('/3d/exchange-floor/art/' + file + '-1k.webp');
+    art.map = textureLoader.load(cdn('/3d/exchange-floor/art/' + file + '-1k.webp'));
     art.map.colorSpace = THREE.SRGBColorSpace;
     art.map.anisotropy = 8;
     art.emissiveMap = art.map;
@@ -1283,7 +1284,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   const controller = new AbortController();
   const gltf = new GLTFLoader();
   function prop(file: string, place: (object: THREE.Group) => void) {
-    void fetch('/3d/wave-zone/' + file + '.glb', { signal: controller.signal })
+    void fetchStatic('/3d/wave-zone/' + file + '.glb', { signal: controller.signal })
       .then(r => {
         if (!r.ok) throw new Error(file + ' unavailable');
         return r.arrayBuffer();
