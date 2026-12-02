@@ -154,7 +154,7 @@ def tick(verbose: bool = False) -> int:
                     row = naver_social_store.get(naver_social_store.key(d, e)) or {}
                     if row.get("status") in ("published", "skipped") or (row.get("attempts") or 0) >= naver_social_store.MAX_ATTEMPTS:
                         done.add(f"{d}:{e}")
-            elif result["status"] not in ("ok", "nothing_due", "busy", "deferred"):
+            elif result["status"] not in ("ok", "nothing_due", "busy", "deferred", "spacing", "daily_limit"):
                 code = 1
             for item in result.get("published", []):
                 done.add(item["key"])
@@ -165,7 +165,7 @@ def tick(verbose: bool = False) -> int:
 
     # Closing briefs (7 posts): KRX days 16:20–23:00, every 10 minutes until all are out.
     from app.services import trading_calendar
-    if (trading_calendar.is_trading_day(now.date(), "KR") and dt.time(16, 20) <= now.time() < dt.time(23, 0)
+    if (naver_publisher.BRIEFS_ON_BLOG and trading_calendar.is_trading_day(now.date(), "KR") and dt.time(16, 20) <= now.time() < dt.time(23, 0)
             and state.get("briefs_done") != now.date().isoformat()
             and time.time() - state.get("briefs_at", 0) >= 600):
         state["briefs_at"] = time.time()
@@ -211,7 +211,7 @@ def status() -> int:
     for day in days:
         d = dt.date.fromisoformat(day)
         for edition, spec in naver_social_content.EDITIONS.items():
-            if not naver_social_publisher.applies(d, edition):
+            if not naver_social_publisher.scheduled(d, edition):
                 continue
             r = rows.get(f"{day}:{edition}")
             print(f"{day[5:]} {spec[0]} {edition:<16} {(r or {}).get('status', '-'):<11} {(r or {}).get('attempts', ''):<4} "

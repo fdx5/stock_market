@@ -20,7 +20,7 @@ def _parse_signed(text: str) -> float:
     return float(cleaned) if cleaned else 0.0
 
 
-def _quote_from_data(data: dict) -> dict:
+def _quote_from_data(data: dict, *, regular_only: bool = False) -> dict:
     """Korea's NXT alternative exchange keeps trading before 09:00 and after 15:30,
     which moves market cap outside the regular KRX session — but that continued
     trading only shows up in `overMarketPriceInfo`, not in the regular
@@ -41,7 +41,7 @@ def _quote_from_data(data: dict) -> dict:
     traded_at = data.get("localTradedAt")
     quote_source = "naver_regular"
 
-    over = data.get("overMarketPriceInfo")
+    over = None if regular_only else data.get("overMarketPriceInfo")
     # A name NXT does not trade that day still carries an over-market block, with
     # overPrice "0" and a "+100%" change Naver derives from that zero. Taking it would
     # print a 0-won price at the top of every gainers list, so an NXT quote with no
@@ -95,7 +95,18 @@ def get_stock_quote(code: str) -> dict | None:
         return None
 
 
-def _fetch_quotes_chunk(codes: list[str]) -> dict[str, dict]:
+def get_regular_quote(code: str) -> dict | None:
+    """The KRX regular-session quote only (the 15:30 close once the session is over)."""
+    url = f"https://polling.finance.naver.com/api/realtime/domestic/stock/{code}"
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=4)
+        resp.raise_for_status()
+        return _quote_from_data(resp.json()["datas"][0], regular_only=True)
+    except Exception:
+        return None
+
+
+def _fetch_quotes_chunk(codes: list[str], regular_only: bool = False) -> dict[str, dict]:
     url = f"https://polling.finance.naver.com/api/realtime/domestic/stock/{','.join(codes)}"
     resp = requests.get(url, headers=HEADERS, timeout=4)
     resp.raise_for_status()
@@ -103,14 +114,14 @@ def _fetch_quotes_chunk(codes: list[str]) -> dict[str, dict]:
     quotes = {}
     for data in datas:
         try:
-            quotes[data["itemCode"]] = _quote_from_data(data)
+            quotes[data["itemCode"]] = _quote_from_data(data, regular_only=regular_only)
         except (KeyError, TypeError, ValueError):
             # One halted/malformed row must not discard the other 49 live prices.
             continue
     return quotes
 
 
-def get_stock_quotes_bulk(codes: list[str]) -> dict[str, dict]:
+def get_stock_quotes_bulk(codes: list[str], regular_only: bool = False) -> dict[str, dict]:
     """Live, NXT-aware quotes for many codes in one batch of requests, keyed by code.
     Used to overlay real-time price/change/marcap onto listings (KOSPI MAP, the
     dashboard's top-50 table) whose ranking data otherwise comes from a scrape that
@@ -123,7 +134,7 @@ def get_stock_quotes_bulk(codes: list[str]) -> dict[str, dict]:
 
     quotes: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=min(8, len(chunks))) as pool:
-        futures = {pool.submit(_fetch_quotes_chunk, chunk): chunk for chunk in chunks}
+        futures = {pool.submit(_fetch_quotes_chunk, chunk, regular_only): chunk for chunk in chunks}
         failed_chunks: list[list[str]] = []
         for future in as_completed(futures):
             try:
@@ -137,7 +148,7 @@ def get_stock_quotes_bulk(codes: list[str]) -> dict[str, dict]:
     # replacing it with an empty dictionary for the full cache window.
     for chunk in failed_chunks:
         try:
-            quotes.update(_fetch_quotes_chunk(chunk))
+            quotes.update(_fetch_quotes_chunk(chunk, regular_only))
         except Exception:
             continue
     if unique_codes and not quotes:

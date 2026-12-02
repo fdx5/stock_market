@@ -71,6 +71,11 @@ def _fetch_investor_trend(code: str, page_size: int) -> list[dict]:
     return records
 
 
+def fetch_investor_trend(code: str, page_size: int) -> list[dict]:
+    """Uncached read, for a batch that is waiting for the newest row."""
+    return _fetch_investor_trend(code, page_size)
+
+
 def get_investor_trend(code: str, page_size: int = 20) -> list[dict]:
     key = f"investor_trend:{code}:{page_size}"
     try:

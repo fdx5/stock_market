@@ -51,7 +51,7 @@ type Brief = {
     sector?: string;
     updated_at: string;
   };
-  investor: { individual_amount: number; foreign_amount: number; institution_amount: number };
+  investor: { individual_amount: number | null; foreign_amount: number | null; institution_amount: number | null };
   breadth: { advance: number; decline: number; flat: number; advance_ratio: number };
   turnover_estimate: number;
   top_up: Stock[];
@@ -243,14 +243,14 @@ export default function BriefPage({ initialDate = "", initialMarket = "KOSPI" }:
   };
 
   const go = (slug: string) => navigate(current ? `/market-brief/${current}/${slug}` : `/market-brief/latest/${slug}`);
-  const flow = (v: number) => eok(v, lang);
+  const flow = (v: number | null | undefined) => v == null ? "—" : eok(v, lang);
   const diffs = data && prev
     ? [
         { k: L("종가", "Close"), now: data.index.close.toLocaleString(), was: prev.index.close.toLocaleString(), d: data.index.close - prev.index.close, fmt: (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toLocaleString(undefined, { maximumFractionDigits: 2 })}` },
         ...(!isStock
           ? [{ k: L("상승 비중", "Advancers"), now: `${data.breadth.advance_ratio.toFixed(1)}%`, was: `${prev.breadth.advance_ratio.toFixed(1)}%`, d: data.breadth.advance_ratio - prev.breadth.advance_ratio, fmt: (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}%p` }]
           : []),
-        { k: L("외국인 순매매", "Foreign net"), now: flow(data.investor.foreign_amount), was: flow(prev.investor.foreign_amount), d: data.investor.foreign_amount - prev.investor.foreign_amount, fmt: (v: number) => flow(v) },
+        ...(data.investor.foreign_amount == null || prev.investor.foreign_amount == null ? [] : [{ k: L("외국인 순매매", "Foreign net"), now: flow(data.investor.foreign_amount), was: flow(prev.investor.foreign_amount), d: data.investor.foreign_amount - prev.investor.foreign_amount, fmt: (v: number) => flow(v) }]),
         { k: L("거래대금", "Turnover"), now: jo(data.turnover_estimate, en), was: jo(prev.turnover_estimate, en), d: data.turnover_estimate - prev.turnover_estimate, fmt: (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${jo(Math.abs(v), en)}` },
       ]
     : [];
@@ -454,14 +454,14 @@ export default function BriefPage({ initialDate = "", initialMarket = "KOSPI" }:
                 <Bars items={data.sectors || []} />
               </section>
               <section>
-                <h3 className="sk-col-head">{isStock ? L("매수 강도", "Buying strength") : L("시장 확산도", "Breadth")}</h3>
-                <div className="bf-breadth">
+                <h3 className="sk-col-head">{isStock ? L("투자자별 순매매", "Net buying") : L("시장 확산도", "Breadth")}</h3>
+                {!isStock && <div className="bf-breadth">
                   <b>
-                    {(data.breadth?.advance_ratio ?? 50).toFixed(1)}
+                    {data.breadth.advance_ratio.toFixed(1)}
                     <small>%</small>
                   </b>
-                  <span>{isStock ? L("매수 강도", "buying strength") : L("상승 종목 비중", "of names rose")}</span>
-                </div>
+                  <span>{L("상승 종목 비중", "of names rose")}</span>
+                </div>}
                 {!isStock ? (
                   <div className="d2-adbar" role="img" aria-label={`${data.breadth.advance} / ${data.breadth.flat} / ${data.breadth.decline}`}>
                     <span className="is-up" style={{ flexGrow: data.breadth.advance }}>{data.breadth.advance}</span>

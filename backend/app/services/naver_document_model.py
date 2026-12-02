@@ -149,6 +149,8 @@ def image_slots(components: list[dict]) -> list[str]:
 def _fmt_money(value) -> str:
     """Investor flows arrive in 억원; promote to 조원 past 10,000. Mirrors
     market_brief._flow_money so the blog post and the site agree on the same numbers."""
+    if value is None:
+        return "집계 전"
     try:
         amount = float(value or 0)
     except (TypeError, ValueError):
