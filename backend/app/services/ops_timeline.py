@@ -292,7 +292,9 @@ def _naver_social(day: dt.date, now: dt.datetime) -> list[dict]:
                                      "unconfigured": "네이버 세션 설정 없음"}[mode]
         elif srv["paused_until"] > now.timestamp():
             status = "failed"
-            detail = "네이버 쓰기 권한 거부" if last.get("status") == "session_refused" else "발행 일시 보류"
+            detail = {"publish_denied": "네이버 최종 발행 권한 거부",
+                      "session_expired": "네이버 발행기 로그인 확인 필요",
+                      "session_refused": "네이버 인증 또는 발행 거부"}.get(last.get("status"), "발행 일시 보류")
         elif last.get("status") == "no_session":
             status, detail = "failed", "저장된 네이버 로그인 세션 없음"
         elif last.get("published"):

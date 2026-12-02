@@ -169,7 +169,7 @@ def _publish(post: content.Post, cookies: list[dict], *, dry_run: bool, weekly_p
     return naver_blog_client.publish({}, meta, title_paragraphs, post.body, post.tags, cookies, charts=post.images,
                                      require_charts=post.edition == "weekly_market",
                                      weekly_profile=weekly_profile,
-                                     dry_run=dry_run, category_no=post.category_no, category_name=post.category_name)
+                                     dry_run=dry_run, category_name=post.category_name)
 
 
 @browser_guard.uses_browser("naver social edition")
@@ -259,12 +259,13 @@ def run_due(now: dt.datetime | None = None, *, dry_run: bool = False, only: list
                 result["waiting"].append({"key": k, "why": str(exc)[:160]})
                 result["status"] = "deferred"
                 break
-            except naver_blog_client.NaverSessionExpired as exc:
+            except (naver_blog_client.NaverSessionExpired, naver_blog_client.NaverPublicationDenied) as exc:
+                status = "publish_denied" if isinstance(exc, naver_blog_client.NaverPublicationDenied) else "session_expired"
                 if not dry_run:
-                    store.release(k, f"session refused: {exc}", refund=True)
-                    store.log_run(k, "session_refused", f"[{source}] {str(exc)[:400]}")
+                    store.release(k, str(exc), refund=True)
+                    store.log_run(k, status, f"[{source}] {exc}")
                 result["failed"].append({"key": k, "error": str(exc)[:200]})
-                result["status"] = "session_refused"
+                result["status"] = status
                 break
             except Exception as exc:
                 if _transient(exc):
@@ -353,9 +354,9 @@ def _server_tick() -> None:
         return
     result = run_due(now, source="server")
     _server["last"] = {k: v for k, v in result.items() if v}
-    if result["status"] in ("session_refused", "deferred"):
+    if result["status"] in ("session_expired", "publish_denied", "deferred"):
         _server["paused_until"] = time.time() + SERVER_PAUSE_SECONDS
-        if result["status"] == "session_refused":
+        if result["status"] != "deferred":
             _server["refused_at"] = now.isoformat(timespec="seconds")
         log.warning("Naver server publishing paused for %ss (%s)", SERVER_PAUSE_SECONDS, result["status"])
         return
@@ -363,7 +364,7 @@ def _server_tick() -> None:
             and _server["briefs_done"] != now.date().isoformat() and time.time() - _server["briefs_at"] >= 600):
         _server["briefs_at"] = time.time()
         result = naver_publisher.run(now.date().isoformat(), triggered_by="server")
-        if result.get("status") == "session_expired":
+        if result.get("status") in ("session_expired", "publish_denied"):
             _server["paused_until"] = time.time() + SERVER_PAUSE_SECONDS
             _server["refused_at"] = now.isoformat(timespec="seconds")
         elif result.get("status") == "nothing_to_do":

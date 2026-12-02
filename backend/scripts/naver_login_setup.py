@@ -106,7 +106,7 @@ def login(blog_id: str, timeout_s: int = 420) -> int:
             viewport={"width": 1280, "height": 900},
             locale="ko-KR",
             timezone_id="Asia/Seoul",
-            args=["--disable-blink-features=AutomationControlled"],
+            args=["--mute-audio"],
         )
         page = context.pages[0] if context.pages else context.new_page()
         page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
@@ -199,7 +199,7 @@ def harvest(blog_id: str = BLOG_ID_DEFAULT) -> int:
             headless=True,
             locale="ko-KR",
             timezone_id="Asia/Seoul",
-            args=["--disable-blink-features=AutomationControlled"],
+            args=["--mute-audio"],
         )
         try:
             page = context.pages[0] if context.pages else context.new_page()

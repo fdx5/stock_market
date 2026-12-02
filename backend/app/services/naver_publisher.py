@@ -65,7 +65,6 @@ SITE_URL = PRIMARY_SITE_URL
 CHARTS_ENABLED = os.environ.get("NAVER_PUBLISH_CHARTS", "1") != "0"
 
 # Blog category "오늘의 브리핑" (under 게시판). Earlier posts stay where they are.
-BRIEF_CATEGORY_NO = int(os.environ.get("NAVER_BRIEF_CATEGORY_NO", "8"))
 
 # Render queues briefs by default. A publishing worker can consume the same ledger.
 DEFER_TO_LOCAL = bool(os.environ.get("RENDER")) and os.environ.get("NAVER_PUBLISH_ON_SERVER", "0") != "1"
@@ -166,7 +165,7 @@ def publish_one(
 
     return naver_blog_client.publish(
         brief, meta, title_paragraphs, body, tags, cookies, charts=charts, dry_run=dry_run,
-        category_no=BRIEF_CATEGORY_NO, category_name="오늘의 브리핑",
+        category_name="오늘의 브리핑",
     )
 
 
@@ -280,24 +279,20 @@ def run(
                 outcome = publish_one(
                     report_date, market, cookies, dry_run=dry_run, map_image=map_image
                 )
-            except naver_blog_client.NaverSessionExpired as exc:
-                # Not this post's fault — see naver_publish_store.release_claim. The run
-                # stops either way; the row stays retryable so the recovery is a
-                # re-login, not a re-login plus a ledger reset.
-                naver_publish_store.release_claim(
-                    report_date, market, f"session expired: {exc}"
-                )
-                result["status"] = "session_expired"
+            except (naver_blog_client.NaverSessionExpired, naver_blog_client.NaverPublicationDenied) as exc:
+                denied = isinstance(exc, naver_blog_client.NaverPublicationDenied)
+                naver_publish_store.release_claim(report_date, market, str(exc))
+                result["status"] = "publish_denied" if denied else "session_expired"
                 result["failed"].append({"market": market, "error": str(exc)})
+                action = ("네이버 편집기에서 직접 발행 권한을 확인하세요." if denied else
+                          "발행기 브라우저에서 네이버 로그인을 다시 연결하세요.")
                 _alert(
-                    "📕 네이버 블로그 자동발행 중단 (세션 거부)\n\n"
+                    "📕 네이버 블로그 자동발행 보류\n\n"
                     f"날짜: {report_date}\n"
                     f"중단 지점: {market}\n"
                     f"사유: {str(exc)[:200]}\n\n"
-                    "먼저 scripts/naver_login_setup.py --check 로 세션 상태를 확인하세요.\n"
-                    "세션이 정상인데도 이 알림이 왔다면 로그인이 풀린 것이 아니라 "
-                    "이 서버에서의 글쓰기만 거부된 것입니다.\n"
-                    "미발행 건은 큐에 남아 다음 실행 때 자동으로 이어서 발행됩니다."
+                    f"{action}\n"
+                    "미발행 건은 원장에 남아 있습니다."
                 )
                 # Stop the whole run — see module docstring, point 2.
                 break
@@ -359,7 +354,7 @@ def _notify_summary(result: dict) -> None:
         return
     published = result.get("published") or []
     failed = result.get("failed") or []
-    if result.get("status") == "session_expired":
+    if result.get("status") in ("session_expired", "publish_denied"):
         return  # already alerted, with actionable detail
     if not failed:
         return

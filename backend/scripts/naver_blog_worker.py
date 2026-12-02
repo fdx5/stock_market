@@ -37,7 +37,7 @@ KST = ZoneInfo("Asia/Seoul")
 STATE = BACKEND / "app" / "data" / "store" / "naver_worker_state.json"
 PUBLISH_CONTROL = STATE.with_name("naver_publish_control.jsonl")
 LOG = BACKEND / "logs" / "naver_blog_worker.log"
-SESSION_REFUSALS = {"session_refused", "session_expired"}
+PUBLICATION_HOLD_REASONS = {"session_refused", "session_expired", "publish_denied"}
 
 
 def _setup_logging(verbose: bool) -> None:
@@ -69,7 +69,7 @@ def _publication_pause() -> str | None:
         return "control_unreadable"
     try:
         latest = json.loads(entries[-1])
-        if latest["paused"] is True and latest["reason"] in SESSION_REFUSALS | {"operator"}:
+        if latest["paused"] is True and latest["reason"] in PUBLICATION_HOLD_REASONS | {"operator"}:
             return latest["reason"]
         if latest["paused"] is False and latest["reason"] == "operator":
             return None
@@ -87,7 +87,7 @@ def _set_publication_pause(paused: bool, reason: str) -> None:
 
 def _pause_after_refusal(result: dict) -> bool:
     reason = result.get("status")
-    if reason not in SESSION_REFUSALS:
+    if reason not in PUBLICATION_HOLD_REASONS:
         return False
     _set_publication_pause(True, reason)
     logging.getLogger("naver_blog_worker").warning("Publishing paused after Naver refusal (%s)", reason)
@@ -227,6 +227,7 @@ def test(editions: list[str], day: dt.date, dry_run: bool) -> int:
     result = naver_social_publisher.run_due(dry_run=dry_run, only=names, force_day=day,
                                            weekly_profile=names == ["weekly_market"])
     if _pause_after_refusal(result):
+        print("네이버 발행 권한 거부 (no privilege)" if result["status"] == "publish_denied" else "발행기 로그인 확인 필요")
         return 1
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
     return 0 if result["status"] in ("ok", "all_done") else 1

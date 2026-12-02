@@ -16,14 +16,8 @@ and both are inverted here:
   trigger; what proves publication is the `RabbitWrite.naver` response and the `logNo`
   in it. A click that lands on nothing now fails loudly.
 
-Why the publish button is still clicked rather than POSTing RabbitWrite directly:
-publishing a *public* post requires a `tokenId` — an ncaptcha token the editor obtains
-at publish time. Its acquisition path is not publicly documented, and guessing at it
-would be the one part of this flow that silently produces drafts instead of posts. So
-the page is allowed to run its own publish routine (which mints the token correctly),
-while everything that determines *what* gets published is fully deterministic on our
-side. The interceptor records the outgoing request shape, which is what a future
-pure-HTTP path would need.
+The editor's own publish action submits the selected settings and handles Naver's
+authorization checks. The client observes the resulting response and public URL.
 """
 
 from app.services import browser_guard
@@ -37,6 +31,7 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 log = logging.getLogger(__name__)
 
@@ -49,38 +44,11 @@ SITE_URL = PRIMARY_SITE_URL
 # watch a run — the only reliable way to diagnose a selector change.
 HEADLESS = os.environ.get("NAVER_PUBLISH_HEADLESS", "1") != "0"
 
-# A datacenter IP already makes this session look unusual to Naver; a headless-shaped
-# UA string on top of that is free additional signal. Pin a normal desktop Chrome UA.
+# The public mobile listing uses this header for post-category lookups.
 USER_AGENT = os.environ.get(
     "NAVER_PUBLISH_UA",
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-)
-
-# Chrome also states its platform out of band, in the Sec-CH-UA-* client hints and in
-# navigator.userAgentData — and Playwright derives those from the host, not from
-# `user_agent`. On Render that made every request carry a Windows UA string next to a
-# "Linux" platform hint, a contradiction no real browser produces. Locally the two
-# already agreed, which is why this never showed up in a manual run.
-UA_PLATFORM = "Windows"
-
-CLIENT_HINT_HEADERS = {
-    "sec-ch-ua": '"Chromium";v="140", "Not=A?Brand";v="24", "Google Chrome";v="140"',
-    "sec-ch-ua-mobile": "?0",
-    "sec-ch-ua-platform": f'"{UA_PLATFORM}"',
-}
-
-# navigator.userAgentData is the JS-side half of the same statement; Naver's login and
-# editor scripts read it directly.
-_PLATFORM_INIT_SCRIPT = (
-    "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
-    "try {"
-    "  Object.defineProperty(navigator, 'platform', {get: () => 'Win32'});"
-    "  if (navigator.userAgentData) {"
-    "    Object.defineProperty(navigator.userAgentData, 'platform',"
-    f"      {{get: () => '{UA_PLATFORM}'}});"
-    "  }"
-    "} catch (e) {}"
 )
 
 # Failure artifacts (screenshot + page HTML) land here, never in exports/ — that path is
@@ -101,12 +69,15 @@ class NaverSessionExpired(RuntimeError):
     to a hard block, so the publisher stops the whole run on this."""
 
 
+class NaverPublicationDenied(RuntimeError):
+    """Naver explicitly refused the final publish action."""
+
+
 class NaverPublishError(RuntimeError):
     """This post failed but the session is fine — safe to retry."""
 
 
-def _rabbit_error_is_session_expired(data: dict) -> bool:
-    """RabbitWrite can reject an invalid login without redirecting to nidlogin."""
+def _publication_was_denied(data: dict) -> bool:
     result = data.get("result") or {}
     code = result.get("errorCode") or data.get("errorCode")
     return str(code or "").strip().lower() == "no privilege"
@@ -180,9 +151,8 @@ def _log_no_from_url(url: str, blog_id: str) -> str | None:
 
 
 def _assert_logged_in(page) -> None:
-    url = page.url or ""
-    if "nidlogin" in url or "nid.naver.com" in url:
-        raise NaverSessionExpired(f"redirected to the Naver login page ({url[:80]})")
+    if urlsplit(page.url).hostname == "nid.naver.com":
+        raise NaverSessionExpired("Naver redirected the editor to its sign-in or account check")
 
 
 @browser_guard.uses_browser("naver blog publish")
@@ -199,21 +169,18 @@ def publish(
     weekly_profile: bool = False,
     blog_id: str = BLOG_ID,
     dry_run: bool = False,
-    category_no: int | None = None,
     category_name: str | None = None,
 ) -> dict:
     """Publishes one post. Returns {"log_no", "post_url", "cookies", "request_seen"}.
 
-    `category_no` files the post under that blog category. It is chosen in the publish
-    layer when the dropdown is reachable, and in every case written into the outgoing
-    RabbitWrite request's populationParams, so the category never depends on what the
-    account last used. `category_name` is only the label looked for in the dropdown.
+    `category_name` selects the blog category in the editor's publish settings.
 
     `dry_run=True` stops after the content is verified inside the editor and never
     publishes — this is the safe way to exercise the whole path (session, navigation,
     document model, normalization) against the real account without producing a post.
 
-    Raises NaverSessionExpired (stop everything) or NaverPublishError (retryable).
+    Raises NaverSessionExpired when the editor redirects to sign-in, NaverPublicationDenied
+    when the final write is refused, or NaverPublishError if the attempt cannot finish.
     """
     from playwright.sync_api import sync_playwright
 
@@ -223,9 +190,8 @@ def publish(
     captured: dict = {
         "log_no": None,
         "request_seen": False,
-        "response_body": None,
-        "error_code": None,
-        "error_message": None,
+        "http_status": None,
+        "publish_denied": False,
     }
 
     with sync_playwright() as p:
@@ -239,17 +205,14 @@ def publish(
             browser = p.chromium.launch(
                 headless=HEADLESS,
                 args=[
-                    "--disable-blink-features=AutomationControlled",
                     "--no-sandbox",
                     "--disable-dev-shm-usage",
                 ],
             )
             context = browser.new_context(
                 viewport={"width": 1440, "height": 960},
-                user_agent=USER_AGENT,
                 locale="ko-KR",
                 timezone_id="Asia/Seoul",
-                extra_http_headers=CLIENT_HINT_HEADERS,
             )
             try:
                 context.add_cookies(cookies)
@@ -257,19 +220,15 @@ def publish(
                 browser.close()
                 raise NaverPublishError("Stored Naver session was not accepted by the browser") from exc
             page = context.new_page()
-            page.add_init_script(_PLATFORM_INIT_SCRIPT)
 
         def _on_response(response):
-            if "RabbitWrite.naver" in response.url or "RabbitTempPostWrite.naver" in response.url:
+            if urlsplit(response.url).path.endswith("/RabbitWrite.naver"):
                 captured["request_seen"] = True
+                captured["http_status"] = response.status
                 try:
-                    body = response.text()
-                    captured["response_body"] = body[:2000]
-                    data = json.loads(body)
+                    data = response.json()
                     result = data.get("result") or {}
-                    captured["error_code"] = result.get("errorCode") or data.get("errorCode")
-                    captured["error_message"] = result.get("errorMessage") or data.get("errorMessage")
-                    captured["session_expired"] = _rabbit_error_is_session_expired(data)
+                    captured["publish_denied"] = _publication_was_denied(data)
                     log_no = (
                         data.get("logNo")
                         or result.get("logNo")
@@ -281,9 +240,6 @@ def publish(
                     log.warning("RabbitWrite response was not parseable JSON")
 
         page.on("response", _on_response)
-
-        if category_no is not None and not dry_run:
-            _route_category(page, int(category_no), captured)
 
         try:
             frame = None
@@ -417,18 +373,9 @@ def publish(
             log_no = None
             deadline = time.time() + 90
             while time.time() < deadline:
-                if captured.get("session_expired"):
-                    # Carry Naver's own words into the ledger. The generic sentence that
-                    # used to be raised here made every rejection look identical, so the
-                    # only way to tell "cookies are stale" from "this IP may not write"
-                    # was to be watching the server's logs at 16:22.
-                    raise NaverSessionExpired(
-                        "Naver rejected blog write privilege; verify the login session "
-                        "and publishing environment "
-                        f"(errorCode={captured.get('error_code')!r}, "
-                        f"errorMessage={captured.get('error_message')!r}, "
-                        f"body={(captured.get('response_body') or '')[:300]})"
-                    )
+                if captured["publish_denied"]:
+                    raise NaverPublicationDenied("Naver refused the final publish action (no privilege)")
+                _assert_logged_in(page)
                 if captured["log_no"]:
                     log_no = captured["log_no"]
                     break
@@ -445,8 +392,7 @@ def publish(
                 detail = (
                     "no RabbitWrite request was made"
                     if not captured["request_seen"]
-                    else f"RabbitWrite fired but no logNo appeared (url={page.url[:80]}, "
-                         f"body={captured['response_body']})"
+                    else f"no post ID in the final publish response (HTTP {captured['http_status']})"
                 )
                 raise NaverPublishError(f"publish not confirmed - {detail} (debug: {shot})")
             fresh = None if weekly_profile else context.cookies()
@@ -456,7 +402,6 @@ def publish(
                 "cookies": fresh,
                 "request_seen": True,
                 "components": landed,
-                "category_sent": captured.get("category_sent"),
             }
         finally:
             try:
@@ -465,46 +410,6 @@ def publish(
                     browser.close()
             except Exception:
                 pass
-
-
-def _route_category(page, category_no: int, captured: dict) -> None:
-    """Writes the category into the RabbitWrite request itself.
-
-    The publish layer's category dropdown is a styled list whose markup Naver changes
-    from time to time; choosing from it is attempted (see _choose_category) but is not
-    what the category rests on. The request carries `populationParams`, a JSON form
-    field whose `populationMeta.categoryId` is the category the post is filed under, so
-    that one value is set here on the way out. Nothing else in the request is touched.
-    """
-    from urllib.parse import parse_qsl, urlencode
-
-    def handle(route, request):
-        try:
-            body = request.post_data or ""
-            pairs = parse_qsl(body, keep_blank_values=True)
-            changed = False
-            out = []
-            for key, value in pairs:
-                if key == "populationParams":
-                    try:
-                        params = json.loads(value)
-                        meta = params.setdefault("populationMeta", {})
-                        captured["category_before"] = meta.get("categoryId")
-                        meta["categoryId"] = category_no
-                        value = json.dumps(params, ensure_ascii=False, separators=(",", ":"))
-                        changed = True
-                        captured["category_sent"] = category_no
-                    except Exception:
-                        log.warning("populationParams was not JSON; category left as chosen in the editor")
-                out.append((key, value))
-            if changed:
-                route.continue_(post_data=urlencode(out))
-                return
-        except Exception:
-            log.exception("category rewrite failed; sending the request unchanged")
-        route.continue_()
-
-    page.route(re.compile(r".*/RabbitWrite\.naver.*"), handle)
 
 
 def _choose_category(frame, name: str) -> bool:
@@ -531,7 +436,7 @@ def _choose_category(frame, name: str) -> bool:
                 log.info("category chosen in the publish layer: %s", name)
                 return True
     except Exception as exc:
-        log.info("category dropdown not usable (%s); the request carries it anyway", str(exc).splitlines()[0][:80])
+        log.info("category dropdown not usable (%s)", str(exc).splitlines()[0][:80])
     return False
 
 
@@ -807,8 +712,8 @@ def _click_publish(page, frame, tags: list[str], *, category_name: str | None = 
         except Exception as exc:
             log.warning("could not set %s: %s", what, str(exc).splitlines()[0][:80])
 
-    if category_name:
-        _choose_category(frame, category_name)
+    if category_name and not _choose_category(frame, category_name):
+        raise NaverPublishError(f"could not select the blog category in the editor ({category_name})")
 
     if tags:
         for selector in ("#tag-input", "input#tag-input", ".tag_input", "input[placeholder*='태그']"):
@@ -839,13 +744,14 @@ def _click_publish(page, frame, tags: list[str], *, category_name: str | None = 
             "[class*='publish'] button:has-text('발행')",
         ],
         what="publish confirm",
+        allow_fallback=False,
     )
     if not committed:
         shot = _dump_debug(page, "confirm_btn_missing")
         raise NaverPublishError(f"could not click the publish confirm button (debug: {shot})")
 
 
-def _click_first(frame, selectors: list[str], *, what: str) -> bool:
+def _click_first(frame, selectors: list[str], *, what: str, allow_fallback: bool = True) -> bool:
     """Clicks the first selector that resolves, escalating through three strategies.
 
     The escalation exists because the write page floats promo tooltips and a help panel
@@ -869,7 +775,7 @@ def _click_first(frame, selectors: list[str], *, what: str) -> bool:
             reasons.append(f"{selector}: locator error {exc}")
             continue
 
-        for strategy in ("click", "force", "dispatch"):
+        for strategy in (("click", "force", "dispatch") if allow_fallback else ("click",)):
             try:
                 if strategy == "click":
                     loc.click(timeout=4000)
@@ -888,30 +794,20 @@ def _click_first(frame, selectors: list[str], *, what: str) -> bool:
 
 @browser_guard.uses_browser("naver session keep-alive")
 def keep_alive(cookies: list[dict]) -> list[dict]:
-    """Loads the blog once to let Naver rotate the session cookies, and returns the
-    refreshed jar.
-
-    This is the main defence for running on Render: the cookies were minted on a Korean
-    residential IP and are being replayed from a datacenter, which shortens their useful
-    life. Touching the session on a schedule keeps NID_SES fresh instead of letting it
-    idle out between the once-a-weekday publish runs.
-    """
+    """Checks access to the editor and returns the browser's refreshed session."""
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=HEADLESS,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"],
+            args=["--no-sandbox", "--disable-dev-shm-usage"],
         )
         context = browser.new_context(
-            user_agent=USER_AGENT,
             locale="ko-KR",
             timezone_id="Asia/Seoul",
-            extra_http_headers=CLIENT_HINT_HEADERS,
         )
         context.add_cookies(cookies)
         page = context.new_page()
-        page.add_init_script(_PLATFORM_INIT_SCRIPT)
         try:
             # Public blog pages load even with expired cookies. Require access to
             # the authenticated editor before reporting the session as healthy.

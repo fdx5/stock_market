@@ -151,15 +151,20 @@ def test_release_stale_returns_claims(store):
     assert store.claim("2026-08-17", "KOSDAQ") is True
 
 
-def test_rabbit_no_privilege_is_treated_as_expired_session():
-    from app.services.naver_blog_client import _rabbit_error_is_session_expired
+def test_rabbit_no_privilege_is_a_publish_denial():
+    from types import SimpleNamespace
+    from app.services import naver_blog_client as client
 
-    assert _rabbit_error_is_session_expired(
+    assert client._publication_was_denied(
         {"isSuccess": False, "result": {"errorCode": "no privilege"}}
     )
-    assert not _rabbit_error_is_session_expired(
+    assert not client._publication_was_denied(
         {"isSuccess": False, "result": {"errorCode": "temporary failure"}}
     )
+    client._assert_logged_in(SimpleNamespace(url="https://blog.naver.com/example/postwrite"))
+    with pytest.raises(client.NaverSessionExpired):
+        client._assert_logged_in(SimpleNamespace(url="https://nid.naver.com/nidlogin.login"))
+    assert not issubclass(client.NaverPublicationDenied, client.NaverSessionExpired)
 
 
 # --- document model -----------------------------------------------------------------

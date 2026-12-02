@@ -31,7 +31,7 @@ SNS(Buffer → X·Threads·Bluesky)로 나가는 모든 자동 판마다, 같은
   `.env`는 I:\ai_root\stock_market\backend\.env 복사본(Turso, 세션 키 유도용).
 - 판마다 SNS 시각부터 창(3~6시간) 안에서 데이터가 준비되면 게시. 데이터가 아직이면 재시도 횟수를 쓰지 않고 다음 틱에 재시도,
   창이 닫히면 `skipped`. 게시 간격 45~100초, 브리핑과 같은 리스(`naver_blog_publish_lock`)를 공유해 동시에 두 글을 쓰지 않는다.
-- 카테고리: 발행 레이어에서 선택 + RabbitWrite 요청의 `populationParams.populationMeta.categoryId`를 직접 지정. 게시 후 공개 목록 API로 실제 카테고리를 확인해 원장(`category_seen`)에 남긴다.
+- 카테고리는 네이버 편집기의 발행 설정에서 선택한다. 게시 후 공개 목록 API로 실제 카테고리를 확인해 원장(`category_seen`)에 남긴다.
 
 ## 저장(모두 추가형)
 `naver_social_posts`(판별 원장), `naver_social_runs`(시도 로그), `naver_social_perf`(게시물·일자별 측정 1행, insert-only),
@@ -51,7 +51,8 @@ API: `/api/admin/naver-blog/social?days=7`, `/api/admin/ops/timeline`.
 
 ## 수동 실행
 
-로그인 또는 글쓰기 권한이 거부되면 일반·주간 발행기가 이 PC에서 발행을 중지한다.
+발행기 편집기가 로그인으로 이동하면 `session_expired`로 기록한다. 네이버가 최종 발행을 거부하면
+`publish_denied`로 기록한다. 두 경우 일반·주간 발행기는 이 PC에서 발행을 보류한다.
 Render의 기본 모드는 일정 기록이다. 발행 대기 건과 마감된 건은 원장에서 확인할 수 있다.
 네이버의 본인확인 절차를 마치고 기존 브라우저의 블로그 편집기에서 글쓰기 권한을 확인한 뒤
 `--resume`으로 발행기를 재개한다. 작업 스케줄러를 별도로 중지했다면 작업도 다시 사용으로 바꿔야 한다.
