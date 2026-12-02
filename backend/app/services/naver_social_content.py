@@ -71,11 +71,6 @@ EDITIONS: dict[str, tuple[str, float, int, str, str, str]] = {
     "evening": ("22:15", 3, CAT_HOT, "daily", "hot", "오늘의 핫이슈 밤판"),
 }
 
-# What the Naver blog posts each day (owner decision 2026-12-02: at most six a day, on time).
-# The other editions stay on the site, SNS and Tistory; only the blog leaves them out.
-BLOG_DAILY = frozenset(("us_movers_close", "morning", "close", "movers_close", "global_mcap", "evening", "weekly_market"))
-BLOG_MAX_PER_DAY = 6
-
 DISCLAIMER = ("이 글은 공개된 시세와 뉴스를 바탕으로 정리한 참고 자료이며 특정 종목의 매수·매도를 권하는 글이 아닙니다. "
               "투자 판단과 책임은 본인에게 있습니다.")
 
@@ -446,9 +441,9 @@ def build_heatmap(day: dt.date, edition: str, variant: str) -> Post:
 
 def _krx_post(day, edition, variant, images, *, closing_day: bool) -> Post:
     now = dt.datetime.now(KST)
-    if not closing_day and (now.date() != day or not dt.time(11, 30) <= now.time() <= dt.time(14, 0)):
+    if not closing_day and (now.date() != day or not dt.time(11, 30) <= now.time() < dt.time(15, 20)):
         # The numbers are read live: written later, a "12시" post would carry the close.
-        raise NotReady("the midday post can only be written around midday")
+        raise NotReady("the midday post can only be written during the session")
     idx = _get(f"{SITE}/api/investor/indices?fresh=true")
     k, q = idx["kospi"], idx["kosdaq"]
     kp, kq = float(k["change_pct"]), float(q["change_pct"])

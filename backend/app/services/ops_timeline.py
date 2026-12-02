@@ -195,7 +195,8 @@ def _movers(day: dt.date, now: dt.datetime) -> list[dict]:
 def _brief_and_blog(day: dt.date, now: dt.datetime) -> list[dict]:
     jobs = []
     if not _trading(day, "KR"):
-        return [{"id": "brief", "group": "content", "at": "16:10", "name": "장마감 브리핑", "status": "off", "detail": "휴장일"}]
+        return [{"id": "brief", "group": "content", "at": "16:10", "name": "장마감 브리핑", "status": "off", "detail": "휴장일"},
+                {"id": "blog", "group": "blog", "at": "16:20", "name": "네이버 블로그 장마감 브리핑 7건", "status": "off", "detail": "휴장일"}]
     try:
         from app.services import market_brief_store
         markets = {d["market"].lower() for d in market_brief_store.dates(6) if d["date"] == day.isoformat()}
@@ -204,9 +205,6 @@ def _brief_and_blog(day: dt.date, now: dt.datetime) -> list[dict]:
                      "detail": f"저장됨: {', '.join(sorted(markets)) or '없음'}", "link": f"/market-brief/{day}/kospi" if markets else None})
     except Exception as exc:
         jobs.append({"id": "brief", "group": "content", "at": "16:10", "name": "장마감 브리핑", "status": "failed", "detail": type(exc).__name__})
-    from app.services import naver_publisher
-    if not naver_publisher.BRIEFS_ON_BLOG:
-        return jobs
     try:
         from app.services import naver_publish_store
         rows = [r for r in naver_publish_store.recent(8) if str(r.get("report_date")) in (day.isoformat(), day.strftime("%Y%m%d"))]
@@ -236,8 +234,6 @@ def _naver_social(day: dt.date, now: dt.datetime) -> list[dict]:
     for edition, (hhmm, hours, category, _rule, _kind, label) in content.EDITIONS.items():
         name = f"블로그 · {label}"
         jid = f"nb:{edition}"
-        if edition not in content.BLOG_DAILY:
-            continue
         if not pub.applies(day, edition):
             if edition == "weekly_market":
                 continue

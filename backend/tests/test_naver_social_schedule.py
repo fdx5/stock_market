@@ -20,31 +20,12 @@ def test_every_sns_edition_has_a_blog_twin():
         assert hhmm == sns or (edition in ("morning", "evening")), edition
 
 
-def test_due_follows_the_daily_list_and_a_two_hour_window():
+def test_due_follows_sns_time_and_window():
     # Friday 2026-11-27 (KRX open; US half day is still a session).
-    friday = dt.date(2026, 11, 27)
-    start = pub.slot_time(friday, "movers_close")
-    assert (friday, "movers_close") not in pub.due(start - dt.timedelta(minutes=1))
-    assert (friday, "movers_close") in pub.due(start)
-    assert (friday, "movers_close") not in pub.due(start + dt.timedelta(hours=2), recover=True)
-    assert (friday, "movers_open") not in pub.due(pub.slot_time(friday, "movers_open"))
-
-
-def test_at_most_six_posts_on_any_day():
-    for offset in range(14):
-        day = dt.date(2026, 11, 23) + dt.timedelta(days=offset)
-        assert sum(pub.scheduled(day, e) for e in content.EDITIONS) <= content.BLOG_MAX_PER_DAY, day
-
-
-def test_posts_keep_their_distance(monkeypatch):
-    now = at(2026, 12, 2, 18, 0)
-    rows = [{"status": "published", "published_at": "2026-12-02T17:50:00+09:00"}]
-    monkeypatch.setattr(pub.store, "for_days", lambda days: rows)
-    assert pub._too_soon(now) == "spacing"
-    rows[0]["published_at"] = "2026-12-02T17:00:00+09:00"
-    assert pub._too_soon(now) is None
-    rows.extend({"status": "published", "published_at": f"2026-12-02T0{h}:00:00+09:00"} for h in range(1, 6))
-    assert pub._too_soon(now) == "daily_limit"
+    assert (dt.date(2026, 11, 27), "movers_open") not in pub.due(at(2026, 11, 27, 9, 29))
+    assert (dt.date(2026, 11, 27), "movers_open") in pub.due(at(2026, 11, 27, 9, 30))
+    assert (dt.date(2026, 11, 27), "movers_open") not in pub.due(at(2026, 11, 27, 12, 31))
+    assert (dt.date(2026, 11, 27), "close") in pub.due(at(2026, 11, 27, 21, 59))
 
 
 def test_market_rules():
@@ -69,6 +50,18 @@ def test_tags_are_clean_and_capped():
     assert tags[:3] == ["코스피", "SP500", "AI반도체쇼크"] and len(tags) == 10
 
 
+def test_recovery_uses_archived_editions_and_prioritizes_current_slots():
+    friday = dt.date(2026, 11, 27)
+    saturday = dt.date(2026, 11, 28)
+    recoverable = pub.due(at(2026, 11, 28, 7, 16), recover=True)
+    assert recoverable.index((saturday, "morning")) < recoverable.index((friday, "evening"))
+    assert (saturday, "us_movers_open") in recoverable
+    assert (friday, "movers_close") in recoverable
+    assert (friday, "close") not in recoverable
+    assert (friday, "world_evening") not in recoverable
+    assert (friday, "evening") not in pub.due(at(2026, 11, 28, 13, 15), recover=True)
+
+
 def test_queue_records_missed_windows_and_preserves_worker_results(monkeypatch, tmp_path):
     store = pub.store
     monkeypatch.setattr(store, "TURSO_DATABASE_URL", None)
@@ -81,14 +74,14 @@ def test_queue_records_missed_windows_and_preserves_worker_results(monkeypatch, 
     store.mark_published("2026-11-27:movers_close", log_no="123456", post_url="https://example.com/123456",
                          title="title", tags=[], variant="A", campaign="campaign", category_seen=9, chars=10, images=0)
 
-    now = pub.slot_time(dt.date(2026, 11, 28), "us_movers_close") + dt.timedelta(minutes=5)
+    now = at(2026, 11, 28, 6, 30)
     queued, missed = pub.reconcile_schedule(now)
-    assert queued > 0
+    assert queued > 0 and missed > 0
     assert store.get("2026-11-27:close")["last_error"] == "source unavailable"
-    assert store.get("2026-11-27:world_evening") is None
+    assert store.get("2026-11-27:world_evening")["status"] == "skipped"
     assert store.get("2026-11-27:movers_close")["status"] == "published"
-    assert store.get("2026-11-27:evening")["status"] in ("pending", "skipped")
-    assert store.get("2026-11-28:us_movers_open") is None
+    assert store.get("2026-11-27:evening")["status"] == "pending"
+    assert store.get("2026-11-28:us_movers_open")["status"] == "pending"
     assert store.get("2026-11-28:close") is None
     assert pub.reconcile_schedule(now) == (0, 0)
 

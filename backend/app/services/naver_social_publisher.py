@@ -65,36 +65,9 @@ def applies(day: dt.date, edition: str) -> bool:
     return True
 
 
-def scheduled(day: dt.date, edition: str) -> bool:
-    """On the blog's daily list, and its market trades."""
-    return edition in content.BLOG_DAILY and applies(day, edition)
-
-
-# A post that misses its time is left out instead of being posted late in a batch.
-WINDOW = dt.timedelta(hours=2)
-MIN_GAP = dt.timedelta(minutes=20)
-
-
 def window(day: dt.date, edition: str) -> tuple[dt.datetime, dt.datetime]:
     start = slot_time(day, edition)
-    hours = dt.timedelta(hours=content.EDITIONS[edition][1])
-    return start, start + (hours if edition == "weekly_market" else min(hours, WINDOW))
-
-
-def _too_soon(now: dt.datetime) -> str | None:
-    """Why nothing may be posted right now: the last post is too recent, or the day is full."""
-    today = [r for r in store.for_days([(now.date() - dt.timedelta(days=1)).isoformat(), now.date().isoformat()])
-             if r.get("status") == "published" and r.get("published_at")]
-    stamps = []
-    for row in today:
-        try:
-            at = dt.datetime.fromisoformat(str(row["published_at"]))
-        except ValueError:
-            continue
-        stamps.append(at.astimezone(KST) if at.tzinfo else at.replace(tzinfo=KST))
-    if stamps and now - max(stamps) < MIN_GAP:
-        return "spacing"
-    return "daily_limit" if sum(s.date() == now.date() for s in stamps) >= content.BLOG_MAX_PER_DAY else None
+    return start, start + dt.timedelta(hours=content.EDITIONS[edition][1])
 
 
 def public_weekly_post(day: dt.date) -> dict | None:
@@ -122,7 +95,12 @@ def public_weekly_post(day: dt.date) -> dict | None:
 
 
 def delivery_deadline(day: dt.date, edition: str) -> dt.datetime:
-    return window(day, edition)[1]
+    _, end = window(day, edition)
+    # These builders read editions by date and slot. The heatmap and world builders
+    # use live snapshots, so those keep their original deadlines.
+    if content.EDITIONS[edition][4] in ("hot", "movers"):
+        end += dt.timedelta(hours=12)
+    return end
 
 
 def due(now: dt.datetime, *, recover: bool = False) -> list[tuple[dt.date, str]]:
@@ -132,7 +110,7 @@ def due(now: dt.datetime, *, recover: bool = False) -> list[tuple[dt.date, str]]
             start, end = window(day, edition)
             if recover:
                 end = delivery_deadline(day, edition)
-            if start >= START and start <= now < end and scheduled(day, edition):
+            if start >= START and start <= now < end and applies(day, edition):
                 out.append((day, edition))
     return sorted(out, key=lambda de: (now >= window(*de)[1], slot_time(*de)))
 
@@ -145,7 +123,7 @@ def expired(now: dt.datetime) -> list[tuple[dt.date, str]]:
         for edition in content.EDITIONS:
             start = slot_time(day, edition)
             end = delivery_deadline(day, edition)
-            if start >= START and end <= now < end + dt.timedelta(days=2) and scheduled(day, edition):
+            if start >= START and end <= now < end + dt.timedelta(days=2) and applies(day, edition):
                 out.append((day, edition))
     return out
 
@@ -241,13 +219,6 @@ def run_due(now: dt.datetime | None = None, *, dry_run: bool = False, only: list
     if not open_targets:
         result["status"] = "all_done"
         return result
-
-    if not dry_run and not force_day:
-        held = _too_soon(now)
-        if held:
-            result["status"] = held
-            return result
-        open_targets = open_targets[:1]
 
     if weekly_profile:
         from app.services import naver_weekly_profile
@@ -389,7 +360,7 @@ def _server_tick() -> None:
             _server["refused_at"] = now.isoformat(timespec="seconds")
         log.warning("Naver server publishing paused for %ss (%s)", SERVER_PAUSE_SECONDS, result["status"])
         return
-    if (naver_publisher.BRIEFS_ON_BLOG and trading_calendar.is_trading_day(now.date(), "KR") and dt.time(16, 20) <= now.time() < dt.time(23, 0)
+    if (trading_calendar.is_trading_day(now.date(), "KR") and dt.time(16, 20) <= now.time() < dt.time(23, 0)
             and _server["briefs_done"] != now.date().isoformat() and time.time() - _server["briefs_at"] >= 600):
         _server["briefs_at"] = time.time()
         result = naver_publisher.run(now.date().isoformat(), triggered_by="server")

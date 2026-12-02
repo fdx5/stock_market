@@ -81,11 +81,6 @@ def get_last_run() -> dict | None:
     return _last_run
 
 
-# The seven closing briefs stay on the site; since 2026-12-02 the blog carries a short daily
-# list instead (naver_social_content.BLOG_DAILY). Manual runs with `only` still work.
-BRIEFS_ON_BLOG = False
-
-
 def is_configured() -> bool:
     return naver_session_store.is_configured()
 
@@ -188,8 +183,6 @@ def run(
     """
     global _last_run
 
-    if not (BRIEFS_ON_BLOG or dry_run or only):
-        return {"status": "disabled", "report_date": report_date, "triggered_by": triggered_by}
     if not _lock.acquire(blocking=False):
         return {"status": "already_running"}
 
@@ -396,8 +389,6 @@ def schedule_publish_after_brief(report_date: str | None = None) -> None:
     inside the thread: the export helper reads the calendar date 5 minutes later, which
     silently produces nothing whenever the brief was keyed to the previous trading day.
     """
-    if not BRIEFS_ON_BLOG:
-        return
     report_date = report_date or dt.datetime.now(KST).date().isoformat()
     if DEFER_TO_LOCAL or not browser_guard.allowed():
         enqueue_for_date(report_date)
