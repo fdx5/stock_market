@@ -893,6 +893,14 @@ if STATIC_DIR.exists():
         return Response(content=movers_og.render(data, "us"), media_type="image/png",
                         headers={"Cache-Control": "public, max-age=86400, immutable"})
 
+    @app.api_route("/themes/{slug}", methods=["GET", "HEAD"], include_in_schema=False)
+    def mover_theme_page(slug: str):
+        from app.services import mover_themes, movers
+        # Until the index is first built nothing is known yet: serve the app and let it load.
+        if slug not in mover_themes.BY_SLUG or (mover_themes.theme(slug) is None and movers.history_ready()):
+            return HTMLResponse(unavailable_page(), status_code=404)
+        return HTMLResponse(render_spa_shell(_spa_template, f"/themes/{slug}", {}))
+
     @app.api_route("/movers/us/{day}/{hhmm}", methods=["GET", "HEAD"], include_in_schema=False)
     def us_movers_archive(day: str, hhmm: str):
         from app.services import movers

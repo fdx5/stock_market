@@ -16,6 +16,23 @@ def current(response: Response, market: str = "kr"):
     return movers.current(market="us" if market == "us" else "kr")
 
 
+@router.get("/themes")
+def themes(response: Response):
+    from app.services import mover_themes
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return {"themes": mover_themes.catalog(wait=True)}
+
+
+@router.get("/themes/{slug}")
+def theme(slug: str, response: Response):
+    from app.services import mover_themes
+    found = mover_themes.theme(slug, wait=True)
+    if not found:
+        raise HTTPException(status_code=404, detail="아직 모인 기록이 적은 테마입니다")
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return found
+
+
 @router.get("/stock/{code}")
 def stock(code: str, response: Response):
     """This stock's move and reason in the latest edition, or null (stock page banner)."""

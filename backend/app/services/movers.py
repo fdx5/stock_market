@@ -799,6 +799,8 @@ def render_content(data: dict, archive: bool = False) -> str:
         return f"<p>{'미국장 거래일 21:00 · 00:40 · 06:40(한국 시간)' if us else '평일 09:20 · 12:30 · 16:00'}에 급등·급락 종목과 이유를 정리합니다.</p>"
     parts = [f'<p><strong>{esc(data["edition"])} {esc(data["slot_label"])} {esc(data["slot_name"])}</strong> · {esc(data["headline"])}</p>',
              f'<p>{esc(data["dek"])}</p>']
+    if not us:
+        parts.append('<p><a href="/themes">테마별 급등 이유 이력 보기</a></p>')
     if archive:
         parts.append(f'<p><a href="{base_path(market)}">최신 급등·급락 이유 보기</a></p>')
     parts.append(f'<p><a href="{base_path("kr" if us else "us")}">{"국내 코스피·코스닥" if us else "미국 나스닥100"} 급등·급락 이유 보기</a></p>')

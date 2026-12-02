@@ -65,6 +65,7 @@ const NeoTop100Page = lazy(() => import("./neo/Top100Page"));
 const WorldMarketsPage = lazy(() => import("./neo/WorldMarketsPage"));
 const HotIssuesPage = lazy(() => import("./neo/HotIssuesPage"));
 const MoversPage = lazy(() => import("./neo/MoversPage"));
+const ThemesPage = lazy(() => import("./neo/ThemesPage"));
 const IndexLandingPage = lazy(() => import("./neo/IndexLandingPage"));
 const BroadsheetForecastPage = lazy(() => import("./desk2/forecast/ForecastPage"));
 const BroadsheetGradingPage = lazy(() => import("./desk2/forecast/GradingPage"));
@@ -490,6 +491,8 @@ export default function App() {
     page = <WorldMarketsPage />;
   } else if (path === "/hot-issues" || path === "/hot-issues/" || hotIssueEdition) {
     page = <HotIssuesPage key={path} archiveDay={hotIssueEdition?.[1]} archiveTime={hotIssueEdition?.[2]} />;
+  } else if (/^\/themes(?:\/[a-z-]{1,40})?\/?$/.test(path)) {
+    page = <ThemesPage key={path} slug={path.split("/")[2] || undefined} />;
   } else if (path === "/movers/us" || path === "/movers/us/" || usMoversEdition) {
     page = <MoversPage key={path} market="us" archiveDay={usMoversEdition?.[1]} archiveTime={usMoversEdition?.[2]} />;
   } else if (path === "/movers" || path === "/movers/" || moversEdition) {

@@ -659,6 +659,18 @@ export interface MoversEdition {
   indices?: { name: string; close: number | null; change_pct: number | null }[]; limit_up?: number; limit_down?: number;
   stocks: MoverStock[]; next_update?: string; day_slots?: { slot: string; label: string; name: string; published: boolean }[];
 }
+export interface MoverThemeSummary {
+  slug: string; name: string; updated: string; day_count: number; stock_count: number; up: number; down: number;
+  stocks: { code: string; name: string; change_pct: number }[];
+}
+export interface MoverTheme {
+  slug: string; name: string; updated: string;
+  stocks: { code: string; name: string; days: number; best: number }[];
+  days: { day: string; up: number; down: number; stocks: {
+    code: string; name: string; change_pct: number; reason: string; theme: string; path: string; slot_label: string;
+    news: { title: string; url: string }[];
+  }[] }[];
+}
 export interface MoverEntry {
   edition: string; slot_label: string; path: string; name: string; change_pct: number; reason: string;
   theme: string; limit: string; direction: "up" | "down";
@@ -1690,6 +1702,8 @@ export const api = {
   hotIssueSlot: (day: string, hhmm: string) => getJSON<HotIssueEdition>(`${BASE}/hot-issues/${day}/${hhmm}`),
   movers: (market: "kr" | "us" = "kr") => getJSON<MoversEdition>(`${BASE}/movers/current${market === "us" ? "?market=us" : ""}`),
   moversSlot: (day: string, hhmm: string, market: "kr" | "us" = "kr") => getJSON<MoversEdition>(`${BASE}/movers/${market === "us" ? "us/" : ""}${day}/${hhmm}`),
+  moverThemes: () => getJSON<{ themes: MoverThemeSummary[] }>(`${BASE}/movers/themes`),
+  moverTheme: (slug: string) => getJSON<MoverTheme>(`${BASE}/movers/themes/${encodeURIComponent(slug)}`),
   moverForStock: (code: string) => getJSON<{ entry: MoverEntry | null }>(`${BASE}/movers/stock/${encodeURIComponent(code)}`),
   orderbook: (code: string) => getJSON<OrderBook>(`${BASE}/stock/${code}/orderbook`),
   balanceHistory: (code: string) => getJSON<BalanceHistory>(`${BASE}/stock/${code}/balance`),

@@ -90,6 +90,8 @@
 /* themes */
 .mv-themes{padding:14px 16px;border:1px solid var(--mv-line);border-radius:18px;background:var(--mv-card)}
 .mv-themes h2{margin:0 0 10px;font-size:15px;color:#fff}
+.mv-themes h2{display:flex;align-items:center}
+.mv-page .mv-themes .mv-themes-all{margin-left:auto;padding:4px 11px}
 .mv-themes ul{display:grid;gap:12px;margin:0;padding:0;list-style:none}
 .mv-themes li{display:grid;gap:7px}
 .mv-themes b{font-size:14px;color:#d8e6ff}

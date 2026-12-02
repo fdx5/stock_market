@@ -22,6 +22,7 @@ from app.services import market_guides
 from app.services import public_markets
 from app.services import index_landing
 from app.services import hot_issues
+from app.services import mover_themes
 from app.services import movers
 from app.services.social_cards import SOCIAL_CARDS
 
@@ -658,6 +659,7 @@ PAGES.update(index_landing.PAGES)
 PAGES["/hot-issues"] = hot_issues.PAGE
 PAGES["/movers"] = movers.PAGE
 PAGES["/movers/us"] = movers.PAGE_US
+PAGES["/themes"] = mover_themes.PAGE
 PAGES.update({path: (card["title"], card["description"]) for path, card in SOCIAL_CARDS.items() if path.startswith("/community/")})
 
 
@@ -781,6 +783,12 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
                 title, description = hot_issues.edition_metadata(hot_edition)
             else:
                 description = f"[{hot_data['slot_label']}판] {hot_data['headline']} — {description}"
+    theme_data = None
+    theme_route = re.fullmatch(r"/themes/([a-z-]{1,40})", canonical_path)
+    if theme_route:
+        theme_data = mover_themes.theme(theme_route[1])
+        title, description = mover_themes.metadata(theme_data) if theme_data else mover_themes.PAGE
+        indexable = indexable and bool(theme_data)
     movers_data = movers_edition
     if canonical_path in ("/movers", "/movers/us"):
         try:
@@ -1359,6 +1367,10 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         report_content = index_landing.render_content(canonical_path)
     if hot_data is not None:
         report_content = hot_issues.render_content(hot_data, archive=hot_edition is not None)
+    if theme_data:
+        report_content = mover_themes.render_content(theme_data)
+    elif canonical_path == "/themes":
+        report_content = mover_themes.render_hub(mover_themes.catalog())
     if movers_data is not None:
         report_content = movers.render_content(movers_data, archive=movers_edition is not None)
     if canonical_path == "/world-markets":
@@ -1492,6 +1504,7 @@ def build_pages_sitemap() -> str:
     urls.extend((f"{SITE}{path}", "0.7", "never", lastmod) for path, lastmod in hot_archive)
     try:
         urls.extend((f"{SITE}{path}", "0.7", "never", lastmod) for path, lastmod in movers.sitemap_editions())
+        urls.extend((f"{SITE}{path}", "0.8", "daily", lastmod) for path, lastmod in mover_themes.sitemap())
     except Exception:
         pass
     seen_briefs = set()

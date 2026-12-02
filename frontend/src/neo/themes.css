@@ -1,0 +1,26 @@
+/* 테마별 급등 이유 — reuses the movers tokens (.mv-page). */
+.th-tabs{display:flex;gap:6px;margin:0 0 14px;padding:2px 0 6px;overflow-x:auto;scrollbar-width:none}
+.th-tabs::-webkit-scrollbar{display:none}
+.mv-page .th-tabs a{flex:none;padding:9px 14px;border:1px solid var(--mv-line-2);border-radius:999px;font-size:13.5px;font-weight:600;color:var(--mv-sub);background:#0f1628}
+.mv-page .th-tabs a[aria-current=page]{border-color:#8fb8ff;background:#22304f;color:#fff}
+.mv-mast .th-title{margin-top:16px}
+.th-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px;margin-top:14px}
+.th-card{display:flex;flex-direction:column;gap:6px;padding:16px;border:1px solid var(--mv-line);border-radius:18px;background:var(--mv-card);transition:border-color .15s}
+.th-card:hover{border-color:#8fb8ff}
+.th-card b{font-size:18px;color:#fff;letter-spacing:-.02em}
+.th-card small{font-size:12.5px;color:var(--mv-sub)}
+.th-card em{margin-top:auto;padding-top:6px;font-style:normal;font-size:12px;color:var(--mv-dim)}
+.th-card-rows{display:grid;gap:7px;margin-top:6px}
+.th-card-rows>span{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mv-ink)}
+.th-card-rows .mv-move{margin-left:auto}
+.mv-page .th-stocks{margin-top:14px}
+.mv-page .th-stocks ul{grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));gap:8px}
+.mv-page .th-stocks a{display:flex;width:100%;padding:8px 10px;border-radius:12px}
+.mv-page .th-stocks a b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mv-page .th-stocks a small{margin-left:auto;flex:none;color:var(--mv-dim)}
+.mv-page .th-stocks .mv-move{flex:none;flex-wrap:nowrap}
+.mv-page .th-stocks a .mv-move{display:inline-flex;white-space:nowrap}
+.mv-page .th-stocks p{margin:10px 2px 0;font-size:12px;color:var(--mv-dim)}
+.th-day{margin-top:22px}
+.th-moves{display:grid;gap:12px;margin-top:10px}
+@media(min-width:900px){.th-moves{grid-template-columns:1fr 1fr;align-items:start}}
