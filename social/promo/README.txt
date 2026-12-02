@@ -17,3 +17,4 @@ threads_topic: Investing
 
 - networks 생략 시 전부. 길이가 넘치는 네트워크는 건너뜀(X 280·Bluesky 300·Threads 500).
 - images는 PNG, 쉼표로 여러 장. threads_topic: none 이면 본문 첫 해시태그를 주제로.
+- video: https로 바로 열리는 공개 .mp4 주소 하나(images 대신). 리다이렉트 주소는 안 됨.
