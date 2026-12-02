@@ -22,3 +22,10 @@ test('exact child routes win over parent links and dynamic reports keep their pa
  assert.equal(menuLinkActive('/market-brief','/market-brief/2026-11-17'),true);
  assert.equal(menuLinkActive('/','/global'),false);
 });
+test('market maps come first and one movers entry closes the market workspace',()=>{
+ assert.deepEqual(MOBILE_MENU_GROUPS.slice(0,2).map(group=>group.id),['maps','markets']);
+ const markets=MOBILE_MENU_GROUPS[1].links.map(([to])=>to);
+ assert.equal(markets.at(-1),'/movers');
+ assert.equal(markets.includes('/movers/us'),false);
+ assert.equal(menuLinkActive('/movers','/movers/us'),true);
+});

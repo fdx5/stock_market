@@ -800,7 +800,7 @@ def render_content(data: dict, archive: bool = False) -> str:
     parts = [f'<p><strong>{esc(data["edition"])} {esc(data["slot_label"])} {esc(data["slot_name"])}</strong> · {esc(data["headline"])}</p>',
              f'<p>{esc(data["dek"])}</p>']
     if not us:
-        parts.append('<p><a href="/themes">테마별 급등 이유 이력 보기</a></p>')
+        parts.append('<p><a href="/themes">테마주 급등 이유 보기</a></p>')
     if archive:
         parts.append(f'<p><a href="{base_path(market)}">최신 급등·급락 이유 보기</a></p>')
     parts.append(f'<p><a href="{base_path("kr" if us else "us")}">{"국내 코스피·코스닥" if us else "미국 나스닥100"} 급등·급락 이유 보기</a></p>')

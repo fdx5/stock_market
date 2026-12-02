@@ -2,8 +2,8 @@ import { NEO_GROUPS } from "./navigation";
 
 // Major destinations reuse the site's canonical URLs and bilingual labels.
 const routes: Record<string, string[]> = {
-  markets: ["/", "/desk", "/global", "/world-markets", "/pulse-board", "/exchange", "/wave-zone", "/hot-issues", "/stocks", "/kospi", "/kosdaq", "/nasdaq"],
   maps: ["/map", "/kosdaq-map", "/sp500-map", "/nasdaq100-map", "/realestate-map"],
+  markets: ["/", "/desk", "/global", "/world-markets", "/themes", "/pulse-board", "/exchange", "/wave-zone", "/hot-issues", "/stocks", "/kospi", "/kosdaq", "/nasdaq", "/movers"],
   etfs: ["/etf/kr", "/etf/us"],
   intelligence: ["/market-brief", "/news", "/ai-prediction", "/ai-prediction/grading", "/investors", "/investment-videos", "/dram-price", "/guides"],
   rankings: ["/kospi-100", "/kosdaq-100", "/nasdaq-100", "/global-top100", "/fight", "/battle", "/index/kospi", "/index/kosdaq"],
@@ -12,7 +12,8 @@ const routes: Record<string, string[]> = {
 };
 export const MOBILE_MENU_GROUPS = Object.entries(routes).map(([id, paths]) => {
   const group = NEO_GROUPS.find(value => value.id === id)!;
-  return { ...group, links: group.links.filter(([to]) => paths.includes(to.split("?")[0])) };
+  return { ...group, links: group.links.filter(([to]) => paths.includes(to.split("?")[0]))
+    .sort((a, b) => paths.indexOf(a[0].split("?")[0]) - paths.indexOf(b[0].split("?")[0])) };
 });
 export const MOBILE_SHORTCUTS = [
   { to: "/desk", ko: "국내 증시", en: "Korea desk", icon: "chart" },

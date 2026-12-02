@@ -194,7 +194,7 @@ export default function MoversPage({ market = "kr", archiveDay, archiveTime }: {
         {downs.length > 0 && <Board title="많이 내린 종목" rows={downs} up={false} limit={shot ? 7 : undefined} />}
       </div>
       {!!data.themes?.length && !shot && <section className="mv-themes" aria-label="같이 움직인 종목">
-        <h2>같이 움직인 종목{!us && <Link to="/themes" className="mv-themes-all">테마별 이력</Link>}</h2>
+        <h2>같이 움직인 종목{!us && <Link to="/themes" className="mv-themes-all">테마주 급등 이유</Link>}</h2>
         <ul>{data.themes.map(t => <li key={t.name}><b>{t.name}</b><span>{t.codes.map(c => data.stocks.find(s => s.code === c)).filter((s): s is MoverStock => !!s).map(s =>
           <a key={s.code} href={`#m-${s.code}`}><Logo s={s} size={20} />{s.name}</a>)}</span></li>)}</ul>
       </section>}
@@ -214,7 +214,7 @@ export default function MoversPage({ market = "kr", archiveDay, archiveTime }: {
 
     <nav className="mv-more" aria-label="더 보기">
       {us ? <><Link to="/nasdaq100-map">나스닥100 히트맵</Link><Link to="/nasdaq">나스닥 지수</Link><Link to="/movers">국내 급등·급락 이유</Link></>
-        : <><Link to="/themes">테마별 급등 이유</Link><Link to="/map">코스피 히트맵</Link><Link to="/kosdaq-map">코스닥 히트맵</Link><Link to="/movers/us">나스닥100 급등·급락 이유</Link></>}
+        : <><Link to="/themes">테마주 급등 이유</Link><Link to="/map">코스피 히트맵</Link><Link to="/kosdaq-map">코스닥 히트맵</Link><Link to="/movers/us">나스닥100 급등·급락 이유</Link></>}
       <Link to="/hot-issues">오늘의 핫이슈</Link><Link to="/world-markets">세계 증시</Link>
     </nav>
     <footer className="mv-foot">

@@ -22,7 +22,7 @@ THEMES = (
     ("casino", "카지노주", ("카지노",)),
 )
 BY_SLUG = {slug: (name, words) for slug, name, words in THEMES}
-PAGE = ("테마주 급등 이유 모음 — 로봇·전선·보안·바이오 테마별 이력 | KOSPIMAP",
+PAGE = ("테마주 급등 이유, 언제 왜 올랐나 | KOSPIMAP",
         "로봇, 전선, 보안, 바이오 등 테마별로 언제 어떤 종목이 왜 급등·급락했는지 날짜순으로 모았습니다.")
 
 
@@ -76,7 +76,7 @@ def catalog(wait: bool = False) -> list[dict]:
 def metadata(data: dict) -> tuple[str, str]:
     lead = data["days"][0]["stocks"][0]
     names = ", ".join(s["name"] for s in data["stocks"][:4])
-    return (f"{data['name']} 급등 이유·관련주 {len(data['stocks'])}종목 이력 | KOSPIMAP",
+    return (f"{data['name']} 관련주·급등 이유 날짜별 정리 | KOSPIMAP",
             (f"최근 {data['updated']} {lead['name']} {lead['change_pct']:+.2f}%. {data['name']}({names} 등)가 "
              f"움직인 {len(data['days'])}일의 이유를 날짜순으로 정리했습니다.")[:160])
 

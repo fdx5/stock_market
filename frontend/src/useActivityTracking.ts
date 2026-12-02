@@ -158,6 +158,7 @@ export function pageLabel(path: string): string {
   if (path === "/wave-zone") return "Wave Zone";
   if (path === "/exchange") return "증권 거래소";
   if (path === "/world-markets") return "전세계 증시";
+  if (path === "/themes" || /^\/themes\/[a-z-]{1,40}$/.test(path)) return "테마주 급등 이유";
   if (path === "/hot-issues") return "오늘의 핫이슈";
   if (path === "/hot-issues/{edition}" || HOT_ISSUE_EDITION.test(path)) return "핫이슈 발행판";
   if (path === "/kospi") return "코스피 지수";
