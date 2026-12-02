@@ -3,10 +3,13 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { cdn, fetchStatic } from "../../staticCdn";
+import { plantDunes } from "./dunePlanting";
 import { roomHalfWidth } from "./roomDimensions";
 
+const shoreLine = (x: number) => -10.5 - .023 * x + .68 * Math.sin(x * .172 + .72) + .31 * Math.sin(x * .40 - 1.3);
+
 function height(x: number, z: number) {
-  const shore = -10.5 - .023 * x + .68 * Math.sin(x * .172 + .72) + .31 * Math.sin(x * .40 - 1.3);
+  const shore = shoreLine(x);
   const sand = Math.min(-.23, -.92 - (shore - z) * .27 - .07 * Math.sin(x * .67 + z * .25) - .045 * Math.sin(x * 1.8 - z * .9));
   const west = THREE.MathUtils.smoothstep(-x - roomHalfWidth, .15, 9);
   const front = THREE.MathUtils.smoothstep(z, -10.25, -5.8);
@@ -15,7 +18,11 @@ function height(x: number, z: number) {
   const irregular = .20 * Math.sin(x * 1.1 - z * .59)
     + .11 * Math.sin(x * 2.4 + z * 1.2) * Math.cos(z * 1.8)
     + .055 * Math.cos(x * 4.3 - z * 3.1);
-  return sand + west * front * (ridge + irregular);
+  const shoreDepth = z - shore;
+  const upperBeach = THREE.MathUtils.smoothstep(shoreDepth, .9, 4.3);
+  const dune = .65 + .26 * Math.sin(.30*x + .37*z) + .24 * Math.cos(.14*x - .48*z);
+  const perimeter = 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x)/80,(z-16)/30), .91, 1);
+  return sand + perimeter * (west * front * (ridge + irregular) + upperBeach * dune);
 }
 
 const pathCenter = (z: number) => -15.15 - .67 * Math.sin(.266 * z + .2);
@@ -67,6 +74,37 @@ const planting = {
   ],
 } satisfies Record<string, number[][]>;
 
+// Continue the high canopy down the west ridge. Lower coastal trees occupy the
+// near terrace between the old footpath and the elevated house.
+planting["garden-pine"].push([-44,-2,9.1],[-48,5,8.7],[-40,-5,7.4],[-32,-5.8,6.3],[-24,-5.4,5.6],[-20,-5.8,4.5],
+  [-13.4,-3.2,4.8],[-10.2,2.4,4.7],[-12,8.2,5.4],[-18,17,6.3]);
+planting["garden-coastal-tree"].push([-35,-5.1,6.7],[-28,-4.8,6.4],[-21,-5,5.2],[-12.6,1.4,4.7],
+  [-10.9,-4.5,3.7],[-8.1,-3.2,3.4],[-9.0,6.8,4.2],[-13.1,12.9,5.6],[-26,16,6.5]);
+planting["garden-searsia"].push([-13,-5.5,2.7],[-10.2,-6.0,2.3],[-8,-5.9,1.8],[-7.2,-2.1,2.3],
+  [-9,1.4,2.6],[-12.9,4.6,2.9],[-11,11,3.2],[-33,-6.8,2.8],[-24,-6.9,2.3],
+  [8,-3.2,1.8],[12,-3.8,2.1],[16,1.2,2.4],[21,-3.5,1.8],[31,2.2,3.1],
+  [42,-3,2.2],[55,1.8,3.1],[67,1.6,2.4],[-56,-2.5,3.1],[-66,1.3,2.9]);
+planting["garden-coastal-tree"].push([11,4.5,4.5],[16,7.6,5.5],[20,4.4,4.8],[27,14.4,6.4],
+  [41,11.5,6.6],[48,18.4,7.4],[61,12.5,5.2],[70,19.6,7.3],[-50,17,6.8],[-64,16,7.2],
+  [-8,20,6.2],[3,23,6.9],[10,17,5.6]);
+
+// Low wind-pruned shrubs step the canopy down to the sand, instead of forest ending in a lawn.
+{
+  let seed = 7411;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let z = -8.6; z < 11.5; z += 1.15) for (let x = -44; x < -8; x += 1.35) {
+    const px = x + random() * 1.1, pz = z + random() * .95;
+    const y = height(px, pz);
+    if (y < -.02 || pz - shoreLine(px) < (px > -13 ? 3.1 : 2.5) || (pz < 13 && pz > -7.4 && Math.abs(px - (-15.15 - .67 * Math.sin(.266 * pz + .2))) < 1.5)) continue;
+    const drift = .5 + .3 * Math.sin(px * .47 - pz * .62) + .2 * Math.cos(px * .9 + pz * .33);
+    if (random() > .16 + .50 * drift) continue;
+    const shore = THREE.MathUtils.smoothstep(y, 0, 1.9);
+    // Grasses stay knee-high; shrubs grow from dwarf scrub at the sand to head height inland.
+    if (random() < .66) planting["garden-searsia"].push([px, pz, .50 + .70 * shore + .50 * random()]);
+    else planting["garden-grasses"].push([px, pz, .20 + .22 * random()]);
+  }
+}
+
 // Natural coastal basalt/granite boulders anchoring the dune slope cleanly inland of the surf
 const boulderLayout: [number, number, number, number, number][] = [
   [-17.2, -6.4, 1.35, .75, 1.1],
@@ -80,15 +118,16 @@ const boulderLayout: [number, number, number, number, number][] = [
   [-23.5, -5.2, 1.95, 1.10, 1.60],
 ];
 
-function createBoulderGeometry(seed: number, rx: number, ry: number, rz: number) {
-  const geo = new THREE.IcosahedronGeometry(1, 3);
+function createBoulderGeometry(seed: number, rx: number, ry: number, rz: number, detail = 5) {
+  const geo = new THREE.IcosahedronGeometry(1, detail);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i), vy = pos.getY(i), vz = pos.getZ(i);
     // Layered craggy angular basalt fracture displacement
     const n1 = Math.sin(vx * 2.7 + seed) * Math.cos(vy * 3.1 - seed * .7) * Math.sin(vz * 2.4 + seed * 1.3);
     const n2 = Math.sin(vx * 6.3 - vz * 5.2 + seed * 2.1) * Math.cos(vy * 5.8 + seed);
-    const ridge = 1.0 + 0.24 * n1 + 0.09 * n2;
+    const chip = Math.abs(Math.sin(vx * 9.1 + vy * 7.3 + seed)) * Math.abs(Math.sin(vz * 8.2 - vy * 5.9 + seed * 1.9));
+    const ridge = .98 + 0.24 * n1 + 0.09 * n2 + .07 * chip;
     // Slightly flatter natural seated base
     const ySquash = vy < 0 ? vy * 0.62 : vy * (0.94 + 0.14 * Math.abs(n1));
     pos.setXYZ(i, vx * rx * ridge, ySquash * ry * ridge, vz * rz * ridge);
@@ -108,9 +147,9 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   }
 
   // Higher-resolution dune & coastal slope mesh with natural rock/soil/grass tri-blending
-  const ground = new THREE.PlaneGeometry(42, 28, 140, 92);
+  const ground = new THREE.PlaneGeometry(160, 60, 300, 116);
   ground.rotateX(-Math.PI / 2);
-  ground.translate(-32, 0, 2);
+  ground.translate(0, 0, 16);
   const positions = ground.attributes.position;
   const uv = ground.attributes.uv;
   const colors = new Float32Array(positions.count * 3);
@@ -122,9 +161,7 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
     const h = height(x, z);
     // Taper the forest ground cleanly beneath the beach sand along the eastern (x -> -12.7) and ocean edges
     // so the rectangular PlaneGeometry edge NEVER clips sharply through the foreground wet beach!
-    const eastFade = 1. - THREE.MathUtils.smoothstep(-x - roomHalfWidth, .15, 2.4);
-    const northFade = 1. - THREE.MathUtils.smoothstep(z, -9.6, -6.2);
-    positions.setY(i, h - .034 - eastFade * .42 - northFade * .34);
+    positions.setY(i, h - .034);
     uv.setXY(i, x * .34, z * .34);
 
     // Estimate local slope so steeper coastal embankments reveal rugged stone
@@ -147,7 +184,8 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
       + .34 * Math.sin(x * .28 + z * .19) * Math.cos(z * .34 - x * .22)
       + .20 * Math.sin(x * .62 - z * .51);
     const ochreWeight = THREE.MathUtils.clamp(organicOchre + pathShoulder + shade * .75 + .22 * (1 - edge), 0.08, 0.94);
-    const rockWeight = THREE.MathUtils.clamp(THREE.MathUtils.smoothstep(slope, .48, .85) * .72 + (1 - edge) * .22, 0, 1);
+    const rockWeight = THREE.MathUtils.clamp(THREE.MathUtils.smoothstep(slope, .48, .85) * .72 + (1 - edge) * .22
+      + (1 - THREE.MathUtils.smoothstep(h + .22 * Math.sin(x * 1.7 + z * .9) + .14 * Math.sin(x * 3.9 - z * 2.6), -.15, .85)) * .95, 0, 1);
     blends[i * 2] = ochreWeight;
     blends[i * 2 + 1] = rockWeight;
 
@@ -195,12 +233,12 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
          vec4 gMacro = texture2D(map, uvG * .37 + vec2(.41, .13));
          // Rich nocturnal coastal green grass grading (amplifies natural chlorophyll tones)
          float grassBlade = clamp((gRaw.g - gRaw.r) * 3.2 + .5, 0., 1.);
-         vec3 greenGrass = mix(gRaw.rgb, gMacro.rgb, .28) * vec3(.52, 1.18, .44) * (.86 + .32 * grassBlade);
+         vec3 greenGrass = mix(gRaw.rgb, gMacro.rgb, .28) * vec3(.66, .94, .50) * (.74 + .34 * grassBlade);
 
          // Rich warm Korean ochre / sienna forest soil (황토색 흙) with natural pebbles & humus
          vec4 sRaw = texture2D(forestFloor, uvS);
          vec4 sMacro = texture2D(forestFloor, uvS * .42 + vec2(.63, .21));
-         vec3 ochreSoil = mix(sRaw.rgb, sMacro.rgb, .30) * vec3(1.56, .96, .52);
+         vec3 ochreSoil = mix(sRaw.rgb, sMacro.rgb, .30) * vec3(1.22, .94, .66);
 
          // Crisp organic height-blended transition so grass tufts root naturally into ochre earth
          float microPatch = .5 + .28 * sin(vGroundPos.x * 1.35 + vGroundPos.z * .92) * cos(vGroundPos.z * 1.18 - vGroundPos.x * .74)
@@ -209,7 +247,7 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
          vec3 forestMix = mix(greenGrass, ochreSoil, soilMask);
 
          vec4 rTex = texture2D(rockyDiff, 1.12 * vMapUv + vec2(.43, .19));
-         diffuseColor.rgb *= mix(forestMix, rTex.rgb * vec3(.78, .80, .86), vTerrainBlend.y);`,
+         diffuseColor.rgb *= mix(forestMix, rTex.rgb * vec3(.62, .66, .72), vTerrainBlend.y);`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -224,10 +262,11 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   const groundMesh = new THREE.Mesh(ground, grass);
   groundMesh.receiveShadow = true;
   scene.add(groundMesh);
+  plantDunes(scene, height, pathCenter, shoreLine);
 
   // Sculpted 3D coastal basalt/granite boulders along the dune & shoreline transition
   const boulderMat = new THREE.MeshStandardMaterial({
-    color: 0x6f757e,
+    color: 0x9aa0a8,
     map: rockyDiff,
     normalMap: rockyNor,
     roughnessMap: rockyArm,
@@ -246,6 +285,19 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
     bGeo.translate(bx, by, bz);
     boulderGeos.push(bGeo.index ? bGeo.toNonIndexed() : bGeo);
   });
+  // Broken rock and cobbles gathered along the foot of the bank, where forest soil meets sand
+  let rockSeed = 991;
+  const rockRandom = () => (rockSeed = (Math.imul(rockSeed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 620 && boulderGeos.length < 150; i++) {
+    const bx = -46 + 37 * rockRandom(), bz = -10.2 + 7.6 * rockRandom();
+    const y = height(bx, bz);
+    if (y < -.42 || y > .95 || bz - shoreLine(bx) < 2.2 || Math.sin(bx * .8 + bz * .5) < -.35 || Math.abs(bx - pathCenter(bz)) < 1.25) continue;
+    const r = .05 + .34 * Math.pow(rockRandom(), 2.6);
+    const g = createBoulderGeometry(i * 2.3, r * (1 + .5 * rockRandom()), r * (.55 + .3 * rockRandom()), r * (.85 + .4 * rockRandom()), 1);
+    g.rotateY(rockRandom() * 6.28);
+    g.translate(bx, y - r * .22, bz);
+    boulderGeos.push(g.index ? g.toNonIndexed() : g);
+  }
   const mergedBoulders = mergeGeometries(boulderGeos)!;
   boulderGeos.forEach(g => g.dispose());
   const boulderMesh = new THREE.Mesh(mergedBoulders, boulderMat);

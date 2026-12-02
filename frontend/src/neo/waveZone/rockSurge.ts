@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { reefGeometry } from "./reefGeometry";
 import { cdn } from "../../staticCdn";
 import { impactSheet } from "./impactSheet";
 import type { OceanHandle } from "./ocean";
@@ -180,60 +180,19 @@ function tidewaterFoamCells() {
   return texture;
 }
 
-/**
- * Craggy, stratified coastal volcanic/basalt rock geometry with cleaved ledges, horizontal bedding
- * seams, sharp fractures, and a naturally broad seated base.
- */
-function rockGeometry(random: () => number, radius: number, stretch: THREE.Vector3) {
-  const geometry = new THREE.IcosahedronGeometry(radius, 7);
-  const pos = geometry.attributes.position as THREE.BufferAttribute;
-  const v = new THREE.Vector3();
-  const phase = [random() * 12, random() * 12, random() * 12];
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).normalize();
-    // Broad cleaved rock faces (Voronoi-like angular planes from abs-sin ridges)
-    const cleaveA = Math.abs(Math.sin(v.x * 2.6 + v.z * 1.9 + phase[0]));
-    const cleaveB = Math.abs(Math.sin(v.y * 3.1 - v.x * 2.2 + phase[1]));
-    const cleaveC = Math.abs(Math.sin(v.z * 2.9 + v.y * 1.7 + phase[2]));
-    const macro = (cleaveA * .44 + cleaveB * .32 + cleaveC * .24) * .28;
-    // Coastal geological strata (subtle horizontal stepped shelves carved by waves)
-    const strata = Math.sin(v.y * 11.5 + cleaveA * 2.2 + phase[0]) * .042;
-    // Sharp fracture ridges & weathered stone crags
-    const crags = Math.abs(Math.sin(v.x * 8.4 + v.z * 6.8 + phase[1])) * .075
-                + Math.sin(v.x * 18. + phase[2]) * Math.sin(v.y * 16. + phase[0]) * Math.sin(v.z * 17.) * .028;
-    // Broad flared base gripping the seafloor; craggy tapered upper ledges
-    const baseFlare = v.y < 0 ? 1.12 - v.y * .18 : 1.0 - v.y * .08;
-    const r = radius * (.76 + macro + strata + crags) * baseFlare;
-    const yMul = v.y < 0 ? stretch.y * .78 : stretch.y;
-    // Intersect tilted cleavage planes with the crown to form fractured ledges.
-    const crown = radius * yMul * (.78 - .22 * v.x + .12 * v.z + .06 * Math.sin(phase[1]));
-    const y = Math.min(v.y * r * yMul, crown);
-    pos.setXYZ(i, v.x * r * stretch.x, y, v.z * r * stretch.z);
-  }
-  // Triplanar mapping needs no UV seam. Weld coincident vertices before smoothing the stone.
-  geometry.deleteAttribute("uv");
-  geometry.deleteAttribute("normal");
-  const welded = mergeVertices(geometry);
-  geometry.dispose();
-  welded.computeVertexNormals();
-  return welded;
-}
-
-/**
- * Photorealistic wet coastal basalt reef material using triplanar-mapped PBR rock photography
- * (rocky_terrain_02 diff/normal/ARM), tidal wetness sheen, clinging shoreline whitewater foam,
- * and dynamic wave-impact splash highlight.
- */
+// Triplanar PBR scans from Poly Haven (CC0): rock_face_03 on the spires, rock_face_04 on the shelf.
 function createReefRockMaterial(
   rockDiff: THREE.Texture,
   rockNor: THREE.Texture,
   rockArm: THREE.Texture,
   shoreFoam: THREE.Texture,
+  spires: boolean,
 ) {
   const uniforms = {
     uClock: { value: 0 },
     uImpact: { value: 0 },
     uAge: { value: 99 },
+    uShelf: { value: spires ? 0 : 1 },
     uRockDiff: { value: rockDiff },
     uRockNor: { value: rockNor },
     uRockArm: { value: rockArm },
@@ -261,7 +220,7 @@ function createReefRockMaterial(
     );
 
     shader.fragmentShader = `
-      uniform float uClock, uImpact, uAge;
+      uniform float uClock, uImpact, uAge, uShelf;
       uniform sampler2D uRockDiff, uRockNor, uRockArm, uFoam;
       varying vec3 vRockWorldPos;
       varying vec3 vRockWorldNorm;
@@ -295,7 +254,7 @@ function createReefRockMaterial(
          triW /= max(triW.x + triW.y + triW.z, 1e-4);
 
          // Dual-scale seamless triplanar rock photography (macro strata + crisp close-up stone grain)
-         vec3 pMacro = vRockWorldPos * .13;
+         vec3 pMacro = vRockWorldPos * mix(vec3(.155,.12,.155),vec3(.19,.32,.19),uShelf);
          vec3 pDetail = vRockWorldPos * .42 + vec3(.37, .19, .53);
          vec3 albedoMacro = rockTriDiff(pMacro, triW);
          vec3 albedoFine  = rockTriDiff(pDetail, triW);
@@ -304,13 +263,13 @@ function createReefRockMaterial(
 
          float hAbove = vRockCoastY - (${WATER_Y.toFixed(2)});
          // Discontinuous mineral seams along tilted beds; the scan breaks the lines at grain scale.
-         float bedding = dot(vRockWorldPos, vec3(.15,.60,-.11)) + albedoMacro.r * 2.4;
+         float bedding = dot(vRockWorldPos, mix(vec3(.72,.13,-.17), vec3(.12,.89,-.09), uShelf)) + albedoMacro.r * 2.4;
          float seamDist = abs(fract(bedding + .5) - .5);
          float mineral = (1. - smoothstep(.018, .055 + fwidth(bedding), seamDist))
                        * smoothstep(.035, .24, albedoFine.r);
          vec3 stoneCol = mix(albedoMacro, albedoFine, .42) * vec3(.73,.79,.86) * stoneAO;
          float luminance = dot(stoneCol, vec3(.2126,.7152,.0722));
-         stoneCol = mix(vec3(luminance) * vec3(.89,.96,1.04), stoneCol, .23) * 1.42;
+         stoneCol = mix(vec3(luminance) * mix(vec3(.76,.90,1.06),vec3(1.27,1.06,.83),uShelf), stoneCol, .30) * 1.65;
          stoneCol += vec3(.11,.096,.078) * mineral;
          float crestWash = smoothstep(0., .22, uAge) * exp(-max(0., uAge - .22) * .90);
          float runnel = texture2D(uFoam, vec2(dot(vRockWorldPos.xz, vec2(.53,.37)),
@@ -338,38 +297,6 @@ function createReefRockMaterial(
       );
   };
   return { material, uniforms };
-}
-
-function buildReef(group: THREE.Group, random: () => number, at: THREE.Vector2, facing: number, scale: number, material: THREE.Material) {
-  const reef = new THREE.Group();
-  reef.position.set(at.x, WATER_Y, at.y);
-  reef.rotation.y = facing;
-  // Natural clustered volcanic basalt outcrop: towering central crag + jagged flanking ledges + half-submerged sea teeth.
-  const pieces: [number, number, number, number, number, number, number][] = [
-    // x, y, z, radius, sx, sy, sz (reef local, -z faces the sea)
-    [0, .60, .05, 1.32, 1.42, 1.64, 1.02],
-    [-1.52, .24, .42, 1.07, 1.24, 1.04, .91],
-    [1.48, .26, .32, 1.06, 1.30, .94, 1.04],
-    [.52, -.08, -1.08, .86, 1.28, .68, .86],
-    [-.82, -.16, -1.24, .70, 1.08, .62, 1.02],
-    [2.38, -.18, -.22, .62, 1.15, .58, 1.04],
-    [-2.48, -.22, -.28, .64, 1.08, .55, 1.12],
-    [.15, -.28, -1.95, .52, 1.35, .44, .75],
-    [-1.65, -.26, -.92, .56, 1.12, .48, .92],
-  ];
-  const parts: THREE.BufferGeometry[] = [];
-  for (const [x, y, z, r, sx, sy, sz] of pieces) {
-    const mesh = new THREE.Mesh(rockGeometry(random, r * scale, new THREE.Vector3(sx, sy, sz)), material);
-    mesh.position.set(x * scale, y * scale, z * scale);
-    mesh.rotation.set(random() * .35, random() * Math.PI * 2, random() * .25);
-    mesh.updateMatrix();
-    parts.push(mesh.geometry.applyMatrix4(mesh.matrix));
-  }
-  const outcrop = new THREE.Mesh(mergeGeometries(parts)!, material);
-  parts.forEach(g => g.dispose());
-  outcrop.castShadow = outcrop.receiveShadow = true;
-  reef.add(outcrop);
-  group.add(reef);
 }
 
 const sprayVertex = `
@@ -815,11 +742,12 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
     t.anisotropy = 8;
     return t;
   };
-  const rockDiff = loadTex("/3d/walk/out/rocky_terrain_02_diff.webp", true);
-  const rockNor  = loadTex("/3d/walk/out/rocky_terrain_02_nor.webp", false);
-  const rockArm  = loadTex("/3d/walk/out/rocky_terrain_02_arm.webp", false);
   const foamCells = tidewaterFoamCells();
-  const reefs = [0, 1].map(() => createReefRockMaterial(rockDiff, rockNor, rockArm, ocean.shoreFoam));
+  const scans = ["spire","ledge"].map(name => {
+    const root = "/3d/wave-zone/" + name;
+    return [loadTex(root + "-color.webp", true), loadTex(root + "-normal.webp", false), loadTex(root + "-arm.webp", false)] as const;
+  });
+  const reefs = scans.map((maps, i) => createReefRockMaterial(...maps, ocean.shoreFoam, i === 0));
 
   const coastFrame = new THREE.Group();
   coastFrame.position.set(0, -seaDrop, -seaPush);
@@ -831,8 +759,13 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
 
   const leftAt = new THREE.Vector2(-14, shoreZ(-14) - 8);
   const rightAt = new THREE.Vector2(1.2, shoreZ(1.2) - 11);
-  buildReef(coastFrame, random, leftAt, .32, 1.05, reefs[0].material);
-  buildReef(coastFrame, random, rightAt, -.24, .88, reefs[1].material);
+  [leftAt,rightAt].forEach((at,i) => {
+    const mesh = new THREE.Mesh(reefGeometry(i === 0), reefs[i].material);
+    mesh.position.set(at.x, WATER_Y, at.y);
+    mesh.rotation.y = i === 0 ? .32 : -.24;
+    mesh.castShadow = mesh.receiveShadow = true;
+    coastFrame.add(mesh);
+  });
 
   // --- spray ------------------------------------------------------------------------------
   // High-volume GPU-stateless ocean detonation (1 draw call: 48,000 particles desktop / 19,200 mobile).
@@ -956,9 +889,7 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
       material.dispose();
       reefs.forEach(reef => reef.material.dispose());
       sheets.forEach(sheet => sheet.mesh.material.dispose());
-      rockDiff.dispose();
-      rockNor.dispose();
-      rockArm.dispose();
+      scans.forEach(maps => maps.forEach(map => map.dispose()));
       foamCells.dispose();
       coastFrame.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });
     },

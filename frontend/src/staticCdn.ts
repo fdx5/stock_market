@@ -5,7 +5,7 @@
  *
  * When a file under frontend/public/3d or /img changes (or one is added), push it and move
  * STATIC_PIN to that commit — until then the CDN keeps serving the pinned version. */
-export const STATIC_PIN = "6e5c5eba83ed60fef2ede76b65bf1a301f43a093";
+export const STATIC_PIN = "fb4bced1e8071f7cbd7b6927f5d87700e375b4a2";
 export const SCENE_STATIC_PIN = "480e72b856f5f2f7597fcea1d0b4afde9e6d3af1";
 const SCENE_FILES = new Set(['/3d/trees-compact.bin','/3d/trees-compact.json','/3d/dense-twigs.webp','/3d/dense-twigs.bc7.gz','/3d/dense-twigs.etc2.gz']);
 // jsDelivr enforces a 20 MB per-file cap; keep only files exceeding 20 MB on origin.
