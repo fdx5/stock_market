@@ -161,18 +161,44 @@ def _get(url: str, **params):
     return response.json()
 
 
+def _official(items: list[dict]) -> dict[str, tuple[float, float]]:
+    """code -> (KRX close, change %) for rows the 16:00 after-hours session has moved.
+
+    Naver's ranking reports the KRX after-hours single price from 16:00, and the close
+    edition is cut at 16:00; ranking and quoting must use the official 15:30 close."""
+    from app.data import krx_regular, stock_quote_fetcher
+    days: dict[str, list[str]] = {}
+    for item in items:
+        day = stock_quote_fetcher._after_hours_day(item)
+        if day and item.get("itemCode"):
+            days.setdefault(day, []).append(item["itemCode"])
+    out = {}
+    for day, codes in days.items():
+        closes = krx_regular.regular_closes(day, codes)
+        for item in items:
+            code = item.get("itemCode")
+            close, change = _num(item.get("closePriceRaw") or item.get("closePrice")), _num(item.get("compareToPreviousClosePriceRaw"))
+            if code in closes and close is not None and change is not None and close - change > 0:
+                out[code] = (closes[code], round((closes[code] / (close - change) - 1) * 100, 2))
+    return out
+
+
 def _ranking(direction: str, market: str) -> list[dict]:
     data = _get(f"https://m.stock.naver.com/api/stocks/{direction}/{market}", page=1, pageSize=80)
     rows = []
+    official = _official(data.get("stocks") or [])
     for item in data.get("stocks") or []:
         name = str(item.get("stockName") or "")
         pct, turnover, marcap = _num(item.get("fluctuationsRatio")), _num(item.get("accumulatedTradingValue")), _num(item.get("marketValue"))
+        close = _num(item.get("closePrice"))
+        if item.get("itemCode") in official:
+            close, pct = official[item["itemCode"]]
         if (item.get("stockEndType") != "stock" or EXCLUDE.search(name) or pct is None
                 or (turnover or 0) < MIN_TURNOVER_M or (marcap or 0) < MIN_MARCAP_100M):
             continue
         status = (item.get("compareToPreviousPrice") or {}).get("name") or ""
         rows.append({"code": item["itemCode"], "name": name, "market": "코스피" if market == "KOSPI" else "코스닥",
-                     "close": _num(item.get("closePrice")), "change_pct": pct,
+                     "close": close, "change_pct": pct,
                      "limit": "상한가" if status == "UPPER_LIMIT" else "하한가" if status == "LOWER_LIMIT" else "",
                      "turnover_100m": round((turnover or 0) / 100), "marcap_100m": round(marcap or 0)})
     return rows
@@ -235,6 +261,14 @@ def _toss_news(symbol: str) -> list[dict]:
 
 
 def _line(code: str, foreign: bool = False) -> tuple[list[float], list[str]]:
+    if not foreign:
+        # KRX closes (Naver's day chart closes on NXT's 20:00 print).
+        try:
+            from app.data import krx_regular
+            frame = krx_regular.daily_history(code, 0.1).tail(20)
+            return [float(c) for c in frame["close"]], list(frame["date"])
+        except Exception:
+            pass
     end = _now()
     start = end - dt.timedelta(days=45)
     kind = "foreign" if foreign else "domestic"
@@ -298,13 +332,18 @@ def collect_us() -> dict:
     items = us_market_map.get_nasdaq100_map(103, fresh=True) or []
     rows = []
     for it in items:
-        close, pct = _num(it.get("close")), _num(it.get("change_pct"))
+        close, pct, basis = _num(it.get("close")), _num(it.get("change_pct")), "regular"
+        # Quotes carry the regular session as the headline (yahoo_bulk_quote). The
+        # pre-market edition ranks the pre-market leg itself, against the last
+        # regular close, and says so; every other edition ranks the regular session.
+        if it.get("session") == "pre" and _num(it.get("extended_change_pct")) is not None:
+            close, pct, basis = _num(it.get("extended_price")) or close, _num(it.get("extended_change_pct")), "pre"
         if not it.get("code") or close is None or close <= 0 or pct is None:
             continue
         volume = _num(it.get("volume")) or 0
         cap = _num(it.get("market_cap")) or 0
         rows.append({"code": str(it["code"]).upper(), "name": str(it.get("name") or it["code"]), "market": "나스닥",
-                     "close": close, "change_pct": round(pct, 2), "limit": "", "session": it.get("session") or "",
+                     "close": close, "change_pct": round(pct, 2), "limit": "", "session": basis,
                      "turnover_100m": round(close * volume / 1e8, 1), "marcap_100m": round(cap / 1e8),
                      "price_label": f"${close:,.2f}", "turnover_label": _usd(close * volume), "marcap_label": _usd(cap)})
     if len(rows) < 50:

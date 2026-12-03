@@ -53,23 +53,16 @@ def extract_quote(result: dict) -> dict | None:
     """price / previous_close / regular_close / session for one chart result, or None
     if the payload can't be read.
 
-    `previous_close` is the baseline the change should be measured against, and it
-    differs by session — this is the part that's easy to get wrong.
+    Site convention (2026-12-03, same as Yahoo/Google/Naver): `price` is always the
+    regular session's own last print and `previous_close` the regular close before it,
+    so the headline price and change never mix sessions. An extended-hours print newer
+    than the regular close is carried apart as `extended_price` (with `session` saying
+    which window it came from), measured against `regular_close`.
 
-    - Post-market: `previousClose` is the close *before* today's regular session, so a
-      change measured from it is the day's regular move plus the after-hours move. That
-      is the site's convention: after the bell a reader wants "where this name stands
-      versus yesterday", with the after-hours leg broken out separately (which is what
-      `regular_close` is carried for).
-    - Pre-market: `regularMarketPrice` is the last regular close and `previousClose` has
-      NOT rolled forward — it still names the close before that one. Today's regular
-      session hasn't run, so the only honest baseline is the last regular close, and
-      using `previousClose` here would fold yesterday's whole session into a pre-market
-      change.
-    - Regular / 24h instruments: `previousClose`, as always.
-
-    `regular_close` is the regular session's own last print, so a caller can show the
-    extended leg on its own (price vs `regular_close`) beside the day-over-day figure.
+    During pre-market `regularMarketPrice` is the last regular close and `previousClose`
+    has NOT rolled forward yet — it still names the close before that one — so
+    regular-vs-previous is exactly the last regular session's move, which is what a
+    reader sees as the headline until the new session opens.
     """
     meta = result.get("meta") or {}
     regular_price = meta.get("regularMarketPrice")
@@ -83,6 +76,15 @@ def extract_quote(result: dict) -> dict | None:
         return None
     regular_time = meta.get("regularMarketTime")
     latest = _last_traded(result)
+    quote = {
+        "price": regular_price,
+        "previous_close": previous_close,
+        "regular_close": regular_price,
+        "session": "regular",
+        "quote_time": regular_time,
+        "extended_price": None,
+        "extended_time": None,
+    }
 
     # Only a print *newer* than the regular close is an extended-hours print. This
     # is also what keeps 24h instruments (FX, crypto, futures) on the regular path:
@@ -91,36 +93,46 @@ def extract_quote(result: dict) -> dict | None:
         ts, price = latest
         if not math.isfinite(price) or price <= 0:
             return None
-        session = _session_of(ts, meta) if meta.get("instrumentType") in (None, "EQUITY", "ETF") else "regular"
-        return {
-            "price": price,
-            "previous_close": regular_price if session == "pre" else previous_close,
-            "regular_close": price if session == "regular" else regular_price,
-            "session": session,
-            "quote_time": ts,
-        }
+        if meta.get("instrumentType") in (None, "EQUITY", "ETF"):
+            quote.update(session=_session_of(ts, meta), extended_price=price, extended_time=ts)
+        else:
+            # A 24h instrument's newest bar is its live price, not an extended session.
+            quote.update(price=price, regular_close=price, quote_time=ts)
+    return quote
 
-    return {
-        "price": regular_price,
-        "previous_close": previous_close,
-        "regular_close": regular_price,
-        "session": "regular",
-        "quote_time": regular_time,
-    }
+
+def extended_fields(regular: float, extended: float | None, session: str, at=None, scale: float = 1) -> dict:
+    """The extended-hours leg every quote payload carries beside its regular price.
+
+    `extended_change(_pct)` is measured against the regular close shown as the
+    headline, the way Yahoo/Google print "After hours +0.4%". `session` is "regular"
+    whenever there is no newer extended print."""
+    if not extended or not regular:
+        return {"session": "regular", "extended_price": None, "extended_change": None,
+                "extended_change_pct": None, "extended_time": None}
+    return {"session": session, "extended_price": round(extended * scale, 4),
+            "extended_change": round((extended - regular) * scale, 4),
+            "extended_change_pct": round((extended / regular - 1) * 100, 2), "extended_time": at}
 
 
 def as_stock_quote(quote: dict) -> dict:
-    """The chart and batch paths use identical price/change/session fields."""
-    price, previous, regular = quote["price"], quote["previous_close"], quote["regular_close"]
+    """The chart and batch paths use identical price/change/session fields.
+
+    `close`/`change`/`change_pct` are the regular session versus the previous regular
+    close, always. `extended_*` is the pre/post print versus that regular close, or
+    None when there is none newer than the regular close."""
+    price, previous = quote["price"], quote["previous_close"]
+    extended = quote.get("extended_price")
     session = quote["session"]
+    change_pct = round((price / previous - 1) * 100, 2)
     return {
         "close": round(price, 4),
         "change": round(price - previous, 4),
-        "change_pct": round((price / previous - 1) * 100, 2),
-        "session": session,
-        "regular_close": round(regular, 4),
-        "regular_change_pct": None if session == "pre" else round((regular / previous - 1) * 100, 2),
-        "extended_change_pct": None if session == "regular" else round((price / regular - 1) * 100, 2),
+        "change_pct": change_pct,
+        "previous_close": round(previous, 4),
+        "regular_close": round(price, 4),
+        "regular_change_pct": change_pct,
+        **extended_fields(price, extended, session, quote.get("extended_time")),
         "quote_time": quote.get("quote_time"),
         "quote_source": "yahoo_chart",
     }

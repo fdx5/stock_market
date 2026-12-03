@@ -26,16 +26,19 @@ def payload(session="post", price=110, stamp=200):
     return {"meta": meta, "timestamp": [stamp], "indicators": {"quote": [{"close": [price]}]}}
 
 
-@pytest.mark.parametrize("session,baseline,expected", [("pre", 100, 10), ("post", 90, 22.22)])
-def test_chart_and_batch_agree_on_extended_price_baseline_and_timestamp(session, baseline, expected):
+@pytest.mark.parametrize("session,extended_pct", [("pre", 10), ("post", 10)])
+def test_chart_and_batch_agree_on_regular_headline_and_extended_leg(session, extended_pct):
     parsed = chart.as_stock_quote(chart.extract_quote(payload(session)))
     row = {"regularMarketPrice": 100, "regularMarketPreviousClose": 90, "regularMarketTime": 100,
            "marketState": "PRE" if session == "pre" else "POST", f"{session}MarketPrice": 110, f"{session}MarketTime": 200}
     quoted = batch._read(row)
-    for key in ("close", "change", "change_pct", "session", "regular_close", "regular_change_pct", "extended_change_pct", "quote_time"):
+    for key in ("close", "change", "change_pct", "session", "regular_close", "regular_change_pct",
+                "extended_price", "extended_change", "extended_change_pct", "extended_time", "quote_time"):
         assert parsed[key] == quoted[key]
-    assert quoted["change_pct"] == expected
-    assert quoted["change"] == 110 - baseline
+    # Headline: the regular session against the previous regular close, in every session.
+    assert quoted["close"] == 100 and quoted["change"] == 10 and quoted["change_pct"] == 11.11
+    assert quoted["session"] == session and quoted["extended_price"] == 110
+    assert quoted["extended_change_pct"] == extended_pct and quoted["quote_time"] == 100
 
 
 @pytest.mark.parametrize("state,extra", [("PRE", {}), ("PREPRE", {"preMarketPrice": 105, "preMarketTime": 80}), ("CLOSED", {})])
@@ -64,13 +67,14 @@ def test_detail_and_overlapping_maps_keep_newest_trade_and_last_good_on_failure(
     monkeypatch.setattr(batch, "get_quotes", lambda codes: {})
     assert index.get_sp500_constituents(fresh=True)[0]["close"] == 90
     assert recovered == ["AAPL"]
-    assert index.get_us_stock_quote("AAPL", "Apple")["close"] == 110
-    assert index.get_nasdaq100_constituents(fresh=True)[0]["close"] == 110
+    detail = index.get_us_stock_quote("AAPL", "Apple")
+    assert (detail["close"], detail["extended_price"]) == (100, 110)
+    assert index.get_nasdaq100_constituents(fresh=True)[0]["extended_price"] == 110
     # An old v7 response and then an empty one cannot overwrite the newer chart trade.
     monkeypatch.setattr(batch, "get_quotes", lambda codes: {"AAPL": {"close": 101, "quote_time": 150}})
-    assert index.get_us_stock_quote("AAPL", "Apple")["close"] == 110
+    assert index.get_us_stock_quote("AAPL", "Apple")["extended_price"] == 110
     monkeypatch.setattr(batch, "get_quotes", lambda codes: {})
-    assert index.get_sp500_constituents(fresh=True)[0]["close"] == 110
+    assert index.get_sp500_constituents(fresh=True)[0]["extended_price"] == 110
 
 
 def test_chart_recovery_is_single_flight_cached_and_normalizes_share_classes(monkeypatch):
@@ -82,7 +86,7 @@ def test_chart_recovery_is_single_flight_cached_and_normalizes_share_classes(mon
     monkeypatch.setattr(live, "_fetch_live_quote", fetch)
     with ThreadPoolExecutor(max_workers=12) as pool:
         rows = list(pool.map(live.chart_quote, ["BRK.B"] * 24))
-    assert all(row["close"] == 110 for row in rows)
+    assert all(row["close"] == 100 and row["extended_price"] == 110 for row in rows)
     assert called == ["BRK-B"]
 
 
@@ -130,7 +134,8 @@ def test_global_top100_uses_extended_print_on_both_quote_paths(monkeypatch):
     from app.data import global_top100_batch_quote as top
     monkeypatch.setattr(top, "fetch_rows", lambda codes: [{"symbol": "AAPL", "regularMarketPrice": 100,
         "regularMarketPreviousClose": 90, "regularMarketTime": 100, "marketState": "POST", "postMarketPrice": 110, "postMarketTime": 200}])
-    assert top._fetch_chunk(["AAPL"])["AAPL"]["price"] == 110
+    batch_row = top._fetch_chunk(["AAPL"])["AAPL"]
+    assert batch_row["price"] == 100 and batch_row["extended_price"] == 110
     class Response:
         def raise_for_status(self): pass
         def json(self): return {"chart": {"result": [payload()]}}
@@ -138,7 +143,8 @@ def test_global_top100_uses_extended_print_on_both_quote_paths(monkeypatch):
     def get(*args, **kwargs): params.append(kwargs["params"]); return Response()
     monkeypatch.setattr(top.requests, "get", get)
     result = top._chart_quote("AAPL")
-    assert result["price"] == 110 and result["session"] == "post" and result["quote_time"] == 200
+    assert result["price"] == 100 and result["session"] == "post" and result["extended_price"] == 110
+    assert result["extended_time"] == 200
     assert params[0]["includePrePost"] == "true" and params[0]["interval"] == "1m"
 
 

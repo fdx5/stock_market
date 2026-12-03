@@ -47,7 +47,11 @@ def _fetch_investor_trend(code: str, page_size: int) -> list[dict]:
         if not venue:
             continue
         try:
-            close = _parse_num(venue["closingPrice"])
+            # `closingPrice`/`changePrice` are the KRX+NXT integrated day (NXT's 20:00
+            # print against an integrated base): 2026-12-02 Samsung read 192,000
+            # (-0.62%) there, against the official KRX 195,500 (+1.19%). The regular-
+            # market fields are the official close and change; older rows lack them.
+            close = _parse_num(venue.get("regularMarketClosingPrice") or venue["closingPrice"])
             foreigner_qty = _parse_num(venue["foreignNetVolume"])
             organ_qty = _parse_num(venue["organizationNetVolume"])
             individual_qty = _parse_num(venue["individualNetVolume"])
@@ -62,7 +66,8 @@ def _fetch_investor_trend(code: str, page_size: int) -> list[dict]:
             {
                 "date": traded_at,
                 "close": close,
-                "change": _parse_num(venue.get("changePrice", "0")),
+                "change": _parse_num(venue.get("regularMarketChangePrice") or venue.get("changePrice", "0")),
+                "change_pct": _parse_num(venue["regularMarketChangeRate"]) if venue.get("regularMarketChangeRate") else None,
                 "individual_amount": round(individual_qty * close / 100_000_000, 1),
                 "institution_amount": round(organ_qty * close / 100_000_000, 1),
                 "foreign_amount": round(foreigner_qty * close / 100_000_000, 1),

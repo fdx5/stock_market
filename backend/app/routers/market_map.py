@@ -103,10 +103,8 @@ def sp500_map(response: Response, limit: int = Query(503, ge=1, le=503), fresh: 
     items = get_sp500_map_with_skhynix(limit, fresh=fresh)
     return map_delta.apply(f"sp500:{limit}", {
         "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
-        # Which US session these prices came from — outside regular hours each item's
-        # close is its pre/post print. The two KR maps above have no equivalent field:
-        # NXT's after-hours trading is already folded into their prices with no separate
-        # session to name (see stock_quote_fetcher).
+        # Which US session is trading now. Prices are always the regular session;
+        # each item's pre/post print rides beside it (extended_*).
         "session": us_market_session(items),
         "count": len(items),
         "items": items,

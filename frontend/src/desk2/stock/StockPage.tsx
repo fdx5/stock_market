@@ -3,7 +3,8 @@ import MoversEntry from "../../neo/MoversEntry";
 import ServiceConnections from "../../markets/ServiceConnections";
 import "../../markets/researchServices.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CompanyOverview, GlobalEnrichment, IndicatorPoint, InvestorTrendRecord, StockBoard, StockSummary } from "../../api/client";
+import type { CompanyOverview, ExtendedHours, GlobalEnrichment, IndicatorPoint, InvestorTrendRecord, StockBoard, StockSummary } from "../../api/client";
+import { extendedLabel, formatExtendedPrice } from "../../components/SessionSplit";
 import { api } from "../../api/client";
 import { useLanguage } from "../../i18n/LanguageContext";
 import AdZone from "../../neo/AdZone";
@@ -41,12 +42,11 @@ import { useStockValuation } from "./useStockValuation";
 import "../pages.css";
 import "./stockHub.css";
 
-interface Quote {
+interface Quote extends ExtendedHours {
   close: number;
   change: number;
   change_pct: number;
   marcap?: number;
-  session?: "pre" | "regular" | "post";
   name?: string;
 }
 
@@ -310,7 +310,10 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
   const explorer = `/discussion-explorer?code=${encodeURIComponent(code)}&name=${encodeURIComponent(name)}&market=${market}&asset=${asset}`;
   const marketLabel = us ? (isEtf ? L("미국 ETF", "US ETF") : L("미국 주식", "US stock")) : isEtf ? L("국내 ETF", "KRX ETF") : boardMarket === "KOSDAQ" ? L("코스닥", "KOSDAQ") : L("코스피", "KOSPI");
   const marcap = us ? (enrich?.marcap_usd ? usd(enrich.marcap_usd) : null) : quote?.marcap ? won(quote.marcap, lang) : null;
-  const sessionLabel = us && quote?.session === "pre" ? L("프리마켓", "Pre-market") : us && quote?.session === "post" ? L("애프터마켓", "After-hours") : null;
+  // The headline is always the regular session; an extended print (NXT / KRX
+  // after-hours single price / US pre-post) gets its own labelled line below it.
+  const extended = quote && quote.extended_price != null && quote.extended_change_pct != null ? quote : null;
+  const sessionLabel = extended ? L("정규장 종가", "Regular close") : null;
   const others = recents.filter((r) => r.code.toUpperCase() !== code).slice(0, 8);
   const description = us ? enrich?.description?.split(/(?<=[.!?])\s+/).slice(0, 6) ?? [] : overview?.overview ?? [];
 
@@ -435,6 +438,16 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
                         {change > 0 ? "▲" : change < 0 ? "▼" : "–"} {us ? Math.abs(change).toFixed(2) : Math.abs(change).toLocaleString()} <em>{pct(changePct)}</em>
                       </span>
                     </div>
+                    {extended && (
+                      <p className={`sk-extended is-${extended.extended_change_pct! > 0 ? "up" : extended.extended_change_pct! < 0 ? "down" : "flat"}`}>
+                        <span className="sk-extended-label">{L(extendedLabel(extended), extendedLabel(extended).replace("시간외 단일가", "KRX after-hours").replace("NXT 애프터마켓", "NXT after-market").replace("NXT 프리마켓", "NXT pre-market").replace("애프터마켓", "After-hours").replace("프리마켓", "Pre-market"))}</span>
+                        <b>{formatExtendedPrice(extended, extended.extended_price!)}</b>
+                        <span>
+                          {extended.extended_change! > 0 ? "▲" : extended.extended_change! < 0 ? "▼" : "–"} {us ? Math.abs(extended.extended_change!).toFixed(2) : Math.abs(extended.extended_change!).toLocaleString()} <em>{pct(extended.extended_change_pct!)}</em>
+                        </span>
+                        <small>{L("정규장 종가 대비", "vs regular close")}{extended.extended_time ? ` · ${new Date(extended.extended_time * 1000).toLocaleTimeString(lang === "ko" ? "ko-KR" : "en-US", { hour: "2-digit", minute: "2-digit", timeZone: us ? "America/New_York" : "Asia/Seoul" })}${us ? " ET" : ""}` : ""}</small>
+                      </p>
+                    )}
                     <dl className="sk-facts">
                       {marcap && (
                         <div>

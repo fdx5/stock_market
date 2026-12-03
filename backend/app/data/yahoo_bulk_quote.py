@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
 import math
 
-from app.data import yahoo_session
+from app.data import yahoo_quote, yahoo_session
 from app.data import yahoo_batch_transport as transport
 
 QUOTE_URLS = transport.QUOTE_URLS
@@ -72,18 +72,14 @@ _PRE_STATES = {"PRE", "PREPRE"}
 def _read(row: dict) -> dict | None:
     """One quote row, reduced to the fields every US surface on this site draws.
 
-    The baseline each change is measured against differs by session, and picking the
-    wrong one is the easy mistake here:
+    Site convention (2026-12-03, as on Yahoo/Google/Naver): `close`/`change`/`change_pct`
+    are the regular session against the previous regular close, in every session. A
+    pre/post print newer than the regular close is carried apart (`extended_*`,
+    measured against the regular close), so the headline never mixes sessions.
 
-    - Pre-market quotes against the last regular close, which is exactly what
-      `regularMarketPrice` holds during that session — today's regular session hasn't
-      run, so there is no regular leg to add. `regularMarketPreviousClose` has not
-      rolled forward yet at that hour (it still names the close before the last one),
-      and using it would fold all of yesterday's session into a pre-market change.
-    - Post-market quotes against `regularMarketPreviousClose`, so `change_pct` is the
-      day's regular move *plus* the after-hours move — where the name stands versus
-      yesterday, which is the question after the bell. The two legs are also carried
-      apart (`regular_change_pct` / `extended_change_pct`) so a card can show both.
+    During pre-market `regularMarketPrice` is the last regular close and
+    `regularMarketPreviousClose` has not rolled forward yet (it still names the close
+    before that one), so the headline is exactly the last regular session's move.
     """
     regular_close = row.get("regularMarketPrice")
     if regular_close is None:
@@ -97,29 +93,24 @@ def _read(row: dict) -> dict | None:
     regular_time = row.get("regularMarketTime")
     pre_time = row.get("preMarketTime")
     post_time = row.get("postMarketTime")
-    quote_time = regular_time
+
+    extended, session, extended_time = None, "regular", None
     if state in _PRE_STATES and pre_price is not None and (
         pre_time is None or regular_time is None or pre_time > regular_time
     ):
-        price, session = float(pre_price), "pre"
-        previous_close, regular_change_pct = regular_close, None
-        quote_time = pre_time
+        extended, session, extended_time = float(pre_price), "pre", pre_time
     elif state not in _PRE_STATES | {"REGULAR"} and post_price is not None and (
         post_time is None or regular_time is None or post_time > regular_time
     ):
-        price, session = float(post_price), "post"
-        previous_close = _previous_close(row, regular_close)
-        regular_change_pct = _pct(regular_close, previous_close)
-        quote_time = post_time
-    else:
-        price, session = regular_close, "regular"
-        previous_close = _previous_close(row, regular_close)
-        regular_change_pct = _pct(regular_close, previous_close)
+        extended, session, extended_time = float(post_price), "post", post_time
+    previous_close = _previous_close(row, regular_close)
+    change_pct = round(_pct(regular_close, previous_close) or 0.0, 2)
 
     return {
-        "close": round(price, 4),
-        "change": round(price - previous_close, 4),
-        "change_pct": round(_pct(price, previous_close) or 0.0, 2),
+        "close": round(regular_close, 4),
+        "change": round(regular_close - previous_close, 4),
+        "change_pct": change_pct,
+        "previous_close": round(previous_close, 4),
         # Absent for a name Yahoo doesn't carry fundamentals for; every existing caller
         # already ignores unrecognized keys, so this is free to add for the one caller
         # (the US maps' synthetic SK Hynix tile) that needs a real market cap rather
@@ -128,17 +119,11 @@ def _read(row: dict) -> dict | None:
         "volume": int(row.get("regularMarketVolume") or 0),
         "average_volume": int(row.get("averageDailyVolume3Month") or row.get("averageDailyVolume10Day") or 0),
         "currency": row.get("currency") or "USD",
-        "session": session,
-        "quote_time": quote_time,
+        "quote_time": regular_time,
         "quote_source": "yahoo_quote",
-        # The regular session's own close and move, so a surface showing an extended
-        # price can still say what the stock did while the exchange was open. Null
-        # `regular_change_pct` means "that session hasn't happened yet" (pre-market),
-        # which is a different statement from 0.00%.
         "regular_close": round(regular_close, 4),
-        "regular_change_pct": None if regular_change_pct is None else round(regular_change_pct, 2),
-        # The extended leg alone, versus the regular close. Null during regular hours.
-        "extended_change_pct": None if session == "regular" else round(_pct(price, regular_close) or 0.0, 2),
+        "regular_change_pct": change_pct,
+        **yahoo_quote.extended_fields(regular_close, extended, session, extended_time),
     }
 
 

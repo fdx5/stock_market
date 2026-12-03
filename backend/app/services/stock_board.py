@@ -193,6 +193,8 @@ def _kr_roster(market: str, limit: int, fresh: bool) -> list[dict]:
             "per": it.get("per"),
             "roe": it.get("roe"),
             "foreign_ratio": it.get("foreign_ratio"),
+            **{field: it.get(field) for field in ("session", "regular_close", "regular_change_pct", "extended_price",
+                                                  "extended_change", "extended_change_pct", "extended_venue")},
         }
         for rank, it in enumerate(ranked[:limit], start=1)
     ]
@@ -217,14 +219,13 @@ def _nasdaq_roster(limit: int, fresh: bool) -> list[dict]:
             "close": it["close"],
             "change": it["change"],
             "change_pct": it["change_pct"],
-            # Outside regular US hours `close` is the pre/post print and `change_pct` is
-            # measured from the previous regular close, so it already contains the
-            # extended move — these three say which session it came from and split the
-            # move back into its regular and extended legs for the card to show both.
-            # See yahoo_bulk_quote for the baselines.
+            # `close`/`change_pct` are always the regular session (yahoo_bulk_quote);
+            # a pre/post print rides beside it, measured against that regular close.
             "session": it.get("session", "regular"),
             "regular_close": it.get("regular_close"),
             "regular_change_pct": it.get("regular_change_pct"),
+            "extended_price": it.get("extended_price"),
+            "extended_change": it.get("extended_change"),
             "extended_change_pct": it.get("extended_change_pct"),
             "quote_time": it.get("quote_time"),
             "quote_source": it.get("quote_source"),
@@ -281,9 +282,8 @@ def get_board(market: str, limit: int = BOARD_LIMIT, fresh: bool = False, slim: 
         items = _kr_roster(market, limit, fresh)
         marcap_kind = "krw"
         currency = "KRW"
-        # The KR boards' own after-hours handling is NXT's, folded into the price by
-        # stock_quote_fetcher — there is no separate session to name here.
-        session = "regular"
+        # KRX regular prices; NXT/KRX after-hours prints ride beside them per item.
+        session = market_session(items)
 
     series = _sparklines(market, [it["code"] for it in items])
     items = [_apply_spark(it, series.get(it["code"])) for it in items]

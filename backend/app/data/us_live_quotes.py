@@ -29,10 +29,15 @@ def remember(quotes: dict[str, dict]) -> dict[str, dict]:
     with _lock:
         for code, quote in quotes.items():
             old = _latest.get(code) or {}
-            if old.get("quote_time") and quote.get("quote_time") and quote["quote_time"] < old["quote_time"]:
+            if _stamp(old) and _stamp(quote) and _stamp(quote) < _stamp(old):
                 continue
             _latest[code] = {**old, **quote}
         return {code: dict(_latest[code]) for code in quotes if code in _latest}
+
+
+def _stamp(quote: dict) -> float:
+    """The newest trade a quote reflects: its regular print or the extended one."""
+    return max(quote.get("quote_time") or 0, quote.get("extended_time") or 0)
 
 
 def latest(codes: list[str]) -> dict[str, dict]:

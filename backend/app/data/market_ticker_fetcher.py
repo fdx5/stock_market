@@ -123,8 +123,9 @@ def _fetch_one(entry: dict) -> dict | None:
             "change_pct": round(change_pct, 2),
             "points": points,
             "currency": entry.get("currency") or meta.get("currency") or "USD",
-            "session": quote["session"],
             "quote_time": quote.get("quote_time"),
+            **yahoo_quote.extended_fields(quote["price"], quote.get("extended_price"), quote["session"],
+                                          quote.get("extended_time"), scale),
         }
     except Exception:
         return None

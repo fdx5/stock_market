@@ -2,7 +2,7 @@ import TrendChart from "../../charts/TrendChart";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GlobalTop100Item, api } from "../../api/client";
 import CompanyLogo from "../../components/CompanyLogo";
-import SessionBadge from "../../components/SessionBadge";
+import { ExtendedChip } from "../../components/SessionBadge";
 import SessionSplit from "../../components/SessionSplit";
 import { formatPrice } from "../../components/GlobalTop100Sparkline";
 import { hiResFlagUrl } from "../../data/flagCodes";
@@ -561,7 +561,6 @@ export default function GlobalCapPage() {
                       </span>
                       <span className="gc-px">
                         <b className="d2-num">{it.price != null ? formatPrice(it.price, it.currency) : "—"}</b>
-                        <SessionBadge session={it.session} compact />
                         <em className={`d2-num is-${toneOf(it.change_pct)}`}>{pct(it.change_pct)}</em>
                         {it.currency === "USD" && <SessionSplit quote={it} />}
                       </span>
@@ -625,7 +624,7 @@ export default function GlobalCapPage() {
                         </button>
                       </td>
                       <td className="gc-tcountry">{cName(it.country)}</td>
-                      <td>{it.price != null ? formatPrice(it.price, it.currency) : "—"} <SessionBadge session={it.session} compact /></td>
+                      <td>{it.price != null ? formatPrice(it.price, it.currency) : "—"} {it.currency === "USD" && <ExtendedChip quote={it} />}</td>
                       <td>{trillion(it.market_cap_usd, lang)}</td>
                       {WINDOWS.map((w) => {
                         const v = it.returns[w.key] ?? null;

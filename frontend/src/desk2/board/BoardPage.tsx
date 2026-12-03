@@ -279,7 +279,6 @@ export default function BoardPage({ market }: { market: Market }) {
         <div className={`bd-price is-${t}`}>
           <b>
             {price(it.close)}
-            {(it.session === "pre" || it.session === "post") && <em className="bd-session">{it.session === "pre" ? "PRE" : "AFT"}</em>}
           </b>
           <span>
             {pct(it.change_pct)} <small>{it.change > 0 ? "+" : it.change < 0 ? "−" : ""}{bare(Math.abs(it.change))}</small>

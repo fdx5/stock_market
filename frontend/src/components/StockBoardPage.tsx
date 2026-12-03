@@ -431,7 +431,6 @@ function StockCard({ item, ctx, compact }: { item: StockBoardItem; ctx: CardCont
       <div className="sb-price-row">
         <span className="sb-price">
           {formatPrice(item.close, board.currency, lang)}
-          <SessionBadge session={item.session} compact />
         </span>
         <span className="sb-change" data-dir={dir}>
           <span className="sb-change-pct">{formatPct(item.change_pct)}</span>
@@ -439,10 +438,8 @@ function StockCard({ item, ctx, compact }: { item: StockBoardItem; ctx: CardCont
         </span>
       </div>
 
-      {/* After the bell `change_pct` above is the regular move plus the after-hours
-          one — this is the only place on the card that can tell a 1% session followed
-          by a −6% earnings print apart from a plain −5% day. Nothing renders during
-          regular hours or on the two KR boards. */}
+      {/* The regular session is the headline; an NXT / pre / post print, against
+          that close, goes on its own line here. Nothing renders without one. */}
       <SessionSplit quote={item} className="sb-session-split" />
 
       {/* The line the rest of this page can't show: how the stock did relative to the
@@ -930,10 +927,8 @@ export default function StockBoardPage({ market, pageTitle, subtitle, loadingLab
           <div className="sb-hero-titles">
             <h1 className="sb-title">
               {pageTitle}
-              {/* NASDAQ only, and only outside regular US hours: every card below is
-                  then priced off its pre/post print, and the breadth bar and 시총가중
-                  평균 등락 beside it are computed from those same prices. Nothing else
-                  on the page says so. */}
+              {/* While an extended session trades: cards stay on regular prices and
+                  each shows its extended print on its own line. */}
               <SessionBadge session={board?.session} />
             </h1>
             <p className="sb-subtitle">

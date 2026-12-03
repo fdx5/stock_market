@@ -8,6 +8,7 @@ import FinanceDataReader as fdr
 import pandas as pd
 import requests
 
+from app.data import krx_regular
 from app.services.cache import cache
 
 logger = logging.getLogger(__name__)
@@ -115,6 +116,13 @@ def _load_history(code: str, years: int, host: str = _YAHOO_HOSTS[0]) -> pd.Data
     # cache-busting fetch — the KRX/Naver and index paths were never the ones seen
     # serving stale data, and fdr.DataReader already handles both correctly.
     krx_code = bool(re.fullmatch(r"[0-9][0-9A-Z]{5}", code))
+    if krx_code:
+        # Naver's daily series (what FDR reads) closes each day on NXT's 20:00 print,
+        # not the KRX 15:30 close; see krx_regular. Daum's day table is KRX-only.
+        try:
+            return krx_regular.daily_history(code, years)
+        except Exception as exc:  # noqa: BLE001 - the integrated series beats no chart
+            logger.warning("price_fetcher: KRX daily for %s unavailable (%s); using Naver", code, type(exc).__name__)
     if code.isdigit() or krx_code or code.upper() in _FDR_SPECIAL_SYMBOLS:
         fetch = fdr.DataReader
         # New KRX codes can contain letters (e.g. 0158S0). They are domestic

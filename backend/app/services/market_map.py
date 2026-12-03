@@ -294,8 +294,8 @@ def _get_market_map(market: str, sosok: int, limit: int, fresh: bool = False) ->
     items.sort(key=lambda it: it["marcap"], reverse=True)
     items = items[:limit]
 
-    # The Naver page scrape above freezes at the 15:30 regular-session close, so overlay
-    # live (NXT-aware) price/change/marcap on top of it — the same data source the
+    # The Naver page scrape above is a periodic snapshot, so overlay the live KRX
+    # price/change/marcap on top of it — the same data source the
     # battle page already uses for Samsung/SK Hynix, just batched across every listed
     # code here. Quote tiers are shared across request limits and refreshed on expiry;
     # only the slow roster pages above use stale-while-revalidate.
@@ -307,9 +307,11 @@ def _get_market_map(market: str, sosok: int, limit: int, fresh: bool = False) ->
             it["change"] = quote["change"]
             it["change_pct"] = quote["change_pct"]
             it["marcap"] = quote["marcap"]
-            # Volume and value belong to the same tape as the price. In NXT pre/after
-            # hours these are the over-market counters; during KRX regular hours they
-            # are the regular counters (stock_quote_fetcher makes that selection).
+            # The KRX regular session always (stock_quote_fetcher); an NXT or KRX
+            # after-hours print rides beside it in the extended fields.
+            for field in ("session", "regular_close", "regular_change_pct", "extended_price", "extended_change",
+                          "extended_change_pct", "extended_time", "extended_venue"):
+                it[field] = quote.get(field)
             it["volume"] = quote["volume"]
             it["turnover"] = quote["turnover"]
             it["quote_time"] = quote.get("quote_time")

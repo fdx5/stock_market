@@ -26,9 +26,21 @@ def test_domestic_alphanumeric_codes_never_go_to_yahoo(monkeypatch, code, source
         calls.append(("yahoo", actual))
         return frame()
 
+    def krx(actual, years):
+        raise RuntimeError("Daum unavailable")  # exercise the Naver fallback route
+
+    monkeypatch.setattr(price_fetcher.krx_regular, "daily_history", krx)
     monkeypatch.setattr(price_fetcher.fdr, "DataReader", naver)
     monkeypatch.setattr(price_fetcher, "_fetch_yahoo_direct", yahoo)
     result = price_fetcher._load_history(code, 1)
     assert calls == [(source, symbol)]
     assert result.iloc[0]["close"] == 105
     assert result.iloc[0]["date"] == "2026-11-06"
+
+
+def test_domestic_codes_read_the_krx_only_daily_series_first(monkeypatch):
+    krx = pd.DataFrame({"date": ["2026-12-02"], "open": [197300.0], "high": [202500.0], "low": [193100.0],
+                        "close": [195500.0], "volume": [15727807]})
+    monkeypatch.setattr(price_fetcher.krx_regular, "daily_history", lambda code, years: krx)
+    monkeypatch.setattr(price_fetcher.fdr, "DataReader", lambda *a: pytest.fail("integrated series used"))
+    assert price_fetcher._load_history("005930", 1).iloc[-1]["close"] == 195500.0

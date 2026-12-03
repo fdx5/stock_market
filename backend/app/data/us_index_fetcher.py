@@ -134,7 +134,10 @@ def _with_sector(items: list[dict]) -> list[dict]:
 _REGULAR_ONLY = {
     "session": "regular",
     "regular_change_pct": None,
+    "extended_price": None,
+    "extended_change": None,
     "extended_change_pct": None,
+    "extended_time": None,
     "quote_source": "snapshot",
     "quote_time": None,
 }

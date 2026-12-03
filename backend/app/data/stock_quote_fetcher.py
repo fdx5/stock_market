@@ -1,7 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import requests
+
+from app.data import krx_regular
 
 HEADERS = {
     "User-Agent": (
@@ -10,6 +13,8 @@ HEADERS = {
     ),
     "Referer": "https://finance.naver.com/",
 }
+
+KST = ZoneInfo("Asia/Seoul")
 
 # Keeps each batched request's URL (comma-joined codes) a reasonable size.
 BULK_CHUNK_SIZE = 50
@@ -20,52 +25,115 @@ def _parse_signed(text: str) -> float:
     return float(cleaned) if cleaned else 0.0
 
 
-def _quote_from_data(data: dict, *, regular_only: bool = False) -> dict:
-    """Korea's NXT alternative exchange keeps trading before 09:00 and after 15:30,
-    which moves market cap outside the regular KRX session — but that continued
-    trading only shows up in `overMarketPriceInfo`, not in the regular
-    closePrice/marketValueFull fields (which freeze at the 15:30 close). Whenever the
-    regular session isn't open, we prefer NXT's price over the frozen regular-session
-    figure — including once the NXT after-market session itself has closed for the
-    day (overMarketStatus flips to "CLOSE" at 20:00), so the display keeps showing
-    that final NXT price through the evening instead of reverting to the stale 15:30
-    close. It only stops applying once the regular session reopens the next morning."""
+def _nxt_session(over: dict) -> str:
+    kind = str(over.get("tradingSessionType") or "").upper()
+    if kind:
+        return "pre" if kind.startswith("PRE") else "post"
+    stamp = str(over.get("localTradedAt") or "")
+    hour = int(stamp[11:13]) if stamp[11:13].isdigit() else datetime.now(KST).hour
+    return "pre" if hour < 12 else "post"
+
+
+def _after_hours_day(data: dict) -> str | None:
+    """The trade date whose 15:30 close the row no longer shows, or None.
+
+    From 16:00 the KRX after-hours single-price session (시간외 단일가) moves Naver's
+    `closePrice`. A print stamped 15:30-16:00 is still the closing price (the 15:40
+    closing-price session trades at it), so it is remembered as that day's close."""
+    stamp = str(data.get("localTradedAt") or "")
+    day, clock = stamp[:10], stamp[11:16]
+    if len(day) != 10 or not clock:
+        return None
+    if "15:30" <= clock < "16:00":
+        try:
+            krx_regular.remember(day, data["itemCode"], float(data["closePriceRaw"]))
+        except (KeyError, TypeError, ValueError):
+            pass
+        return None
+    return day if clock >= "16:00" or data.get("marketSessionType") == "afterMarket" else None
+
+
+def _parse_rows(datas: list[dict], *, regular_only: bool = False) -> dict[str, dict]:
+    """Naver rows as quotes, with the official KRX close restored after 16:00."""
+    after = {d.get("itemCode"): _after_hours_day(d) for d in datas}
+    wanted: dict[str, list[str]] = {}
+    for code, day in after.items():
+        if code and day:
+            wanted.setdefault(day, []).append(code)
+    official: dict[str, float] = {}
+    for day, codes in wanted.items():
+        official.update(krx_regular.regular_closes(day, codes))
+    quotes = {}
+    for data in datas:
+        try:
+            code = data["itemCode"]
+            quotes[code] = _quote_from_data(data, regular_only=regular_only, official_close=official.get(code))
+        except (KeyError, TypeError, ValueError):
+            # One halted/malformed row must not discard the other 49 live prices.
+            continue
+    return quotes
+
+
+def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: float | None = None) -> dict:
+    """One Naver realtime row as the site's quote shape.
+
+    Site convention (2026-12-03, as on Naver, Yahoo and Google): `close`/`change`/
+    `change_pct`/volume/market cap are always the KRX regular session — the 15:30 close
+    once it is over — against the previous KRX close. Korea's NXT alternative exchange
+    keeps trading 08:00-08:50 and 15:30-20:00; that print is carried apart as
+    `extended_*` (venue NXT), measured against the KRX close shown as the headline.
+    Until 2026-12-03 the NXT print replaced the headline after 15:30, so a stock that
+    closed +1.19% on KRX read as a faller on this site all evening.
+    """
     close_price = float(data["closePriceRaw"])
     change = float(data["compareToPreviousClosePriceRaw"])
     change_pct = float(data["fluctuationsRatioRaw"])
     marcap = float(data["marketValueFullRaw"])
-    shares = marcap / close_price if close_price else 0.0
-
+    single_price = None
+    if official_close and close_price and official_close != close_price:
+        # After 16:00 the feed shows the KRX after-hours single price; restore the
+        # official close and keep that print as an extended one if NXT has none.
+        previous = close_price - change
+        single_price = close_price
+        marcap = marcap / close_price * official_close
+        close_price = official_close
+        change = official_close - previous
+        change_pct = round((official_close / previous - 1) * 100, 2) if previous else 0.0
     volume = int(data.get("accumulatedTradingVolumeRaw") or 0)
     turnover = int(data.get("accumulatedTradingValueRaw") or 0)
     traded_at = data.get("localTradedAt")
-    quote_source = "naver_regular"
 
+    extended = {"session": "regular", "extended_price": None, "extended_change": None,
+                "extended_change_pct": None, "extended_time": None, "extended_venue": None,
+                "extended_volume": None}
     over = None if regular_only else data.get("overMarketPriceInfo")
-    # A name NXT does not trade that day still carries an over-market block, with
-    # overPrice "0" and a "+100%" change Naver derives from that zero. Taking it would
-    # print a 0-won price at the top of every gainers list, so an NXT quote with no
-    # price is ignored and the regular-session close stands.
-    if over and data.get("marketStatus") != "OPEN" and _parse_signed(over.get("overPrice") or "0") > 0:
+    # A name NXT does not trade that day still carries an over-market block with
+    # overPrice "0". Only NXT's pre (08:00-08:50) and after (15:30-20:00) markets are
+    # extended sessions; its main market runs beside KRX.
+    kind = str((over or {}).get("tradingSessionType") or "").upper()
+    in_extended = kind in ("PRE_MARKET", "AFTER_MARKET") or (not kind and data.get("marketStatus") != "OPEN")
+    if over and in_extended and _parse_signed(over.get("overPrice") or "0") > 0 and close_price > 0:
         over_price = _parse_signed(over["overPrice"])
-        change = _parse_signed(over["compareToPreviousClosePrice"])
-        change_pct = _parse_signed(over["fluctuationsRatio"])
-        close_price = over_price
-        marcap = shares * over_price
-        # Naver carries a separate accumulated tape for NXT. Pairing the NXT price
-        # above with the regular KRX volume below produced a fictitious turnover — and
-        # before 09:00 the regular fields are empty, so every pre-market name had zero
-        # volume. Once we choose the over-market quote, all session-dependent fields
-        # must come from that same object.
-        volume = int(over.get("accumulatedTradingVolumeRaw") or 0)
-        turnover = int(over.get("accumulatedTradingValueRaw") or 0)
-        traded_at = over.get("localTradedAt") or traded_at
-        quote_source = "naver_nxt"
+        extended = {
+            "session": _nxt_session(over),
+            "extended_price": over_price,
+            "extended_change": over_price - close_price,
+            "extended_change_pct": round((over_price / close_price - 1) * 100, 2),
+            "extended_time": _timestamp(over.get("localTradedAt")),
+            "extended_venue": "NXT",
+            "extended_volume": int(over.get("accumulatedTradingVolumeRaw") or 0),
+        }
 
-    try:
-        quote_time = datetime.fromisoformat(traded_at).timestamp() if traded_at else None
-    except (TypeError, ValueError):
-        quote_time = None
+    if extended["extended_price"] is None and single_price and not regular_only:
+        extended = {
+            "session": "post",
+            "extended_price": single_price,
+            "extended_change": single_price - close_price,
+            "extended_change_pct": round((single_price / close_price - 1) * 100, 2),
+            "extended_time": _timestamp(traded_at),
+            "extended_venue": "KRX",
+            "extended_volume": None,
+        }
 
     return {
         "code": data["itemCode"],
@@ -73,24 +141,35 @@ def _quote_from_data(data: dict, *, regular_only: bool = False) -> dict:
         "close": close_price,
         "change": change,
         "change_pct": change_pct,
+        "previous_close": close_price - change,
         "marcap": marcap,
         "volume": volume,
         "turnover": turnover,
-        "quote_time": quote_time,
-        "quote_source": quote_source,
+        "quote_time": _timestamp(traded_at),
+        "quote_source": "naver_regular",
+        "regular_close": close_price,
+        "regular_change_pct": change_pct,
+        **extended,
         "open": float(data.get("openPriceRaw") or 0),
         "high": float(data.get("highPriceRaw") or 0),
         "low": float(data.get("lowPriceRaw") or 0),
     }
 
 
+def _timestamp(value) -> float | None:
+    try:
+        return datetime.fromisoformat(value).timestamp() if value else None
+    except (TypeError, ValueError):
+        return None
+
+
 def get_stock_quote(code: str) -> dict | None:
-    """Live, NXT-aware price + market cap for one stock."""
+    """Live KRX price + market cap for one stock, with the NXT print beside it."""
     url = f"https://polling.finance.naver.com/api/realtime/domestic/stock/{code}"
     try:
         resp = requests.get(url, headers=HEADERS, timeout=4)
         resp.raise_for_status()
-        return _quote_from_data(resp.json()["datas"][0])
+        return next(iter(_parse_rows(resp.json()["datas"][:1]).values()), None)
     except Exception:
         return None
 
@@ -101,7 +180,7 @@ def get_regular_quote(code: str) -> dict | None:
     try:
         resp = requests.get(url, headers=HEADERS, timeout=4)
         resp.raise_for_status()
-        return _quote_from_data(resp.json()["datas"][0], regular_only=True)
+        return next(iter(_parse_rows(resp.json()["datas"][:1], regular_only=True).values()), None)
     except Exception:
         return None
 
@@ -110,19 +189,11 @@ def _fetch_quotes_chunk(codes: list[str], regular_only: bool = False) -> dict[st
     url = f"https://polling.finance.naver.com/api/realtime/domestic/stock/{','.join(codes)}"
     resp = requests.get(url, headers=HEADERS, timeout=4)
     resp.raise_for_status()
-    datas = resp.json().get("datas", [])
-    quotes = {}
-    for data in datas:
-        try:
-            quotes[data["itemCode"]] = _quote_from_data(data, regular_only=regular_only)
-        except (KeyError, TypeError, ValueError):
-            # One halted/malformed row must not discard the other 49 live prices.
-            continue
-    return quotes
+    return _parse_rows(resp.json().get("datas", []), regular_only=regular_only)
 
 
 def get_stock_quotes_bulk(codes: list[str], regular_only: bool = False) -> dict[str, dict]:
-    """Live, NXT-aware quotes for many codes in one batch of requests, keyed by code.
+    """Live KRX quotes (NXT print beside each) for many codes in one batch of requests, keyed by code.
     Used to overlay real-time price/change/marcap onto listings (KOSPI MAP, the
     dashboard's top-50 table) whose ranking data otherwise comes from a scrape that
     freezes at the 15:30 regular-session close. A failed chunk is dropped rather than

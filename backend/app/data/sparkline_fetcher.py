@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 
 import requests
 
+from app.data import krx_regular
+
 logger = logging.getLogger(__name__)
 
 # Naver's chart host is the same origin family the rest of the KR scrapes use.
@@ -156,6 +158,17 @@ def _parse_naver_rows(text: str) -> list[tuple[str, float, float, float]]:
 
 
 def _fetch_kr(code: str, start: str, end: str) -> SparkSeries | None:
+    # KRX-only adjusted bars first (krx_regular): Naver's siseJson closes each day on
+    # NXT's 20:00 print, so its returns and 52-week range mixed in after-hours trades.
+    try:
+        frame = krx_regular.daily_history(code, 1.05)
+        frame = frame[(frame["date"] >= f"{start[:4]}-{start[4:6]}-{start[6:]}")]
+        bars = [(d.replace("-", ""), float(h), float(lo), float(c))
+                for d, h, lo, c in zip(frame["date"], frame["high"], frame["low"], frame["close"])]
+        if bars:
+            return _summarize(bars)
+    except Exception:  # noqa: BLE001 - fall back to Naver's integrated series
+        pass
     url = (
         "https://api.finance.naver.com/siseJson.naver"
         f"?symbol={code}&requestType=1&startTime={start}&endTime={end}&timeframe=day"

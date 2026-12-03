@@ -113,6 +113,8 @@ export interface MarketTickerItem {
   points: number[];
   currency: string;
   session: MarketSession;
+  extended_price?: number | null;
+  extended_change_pct?: number | null;
 }
 
 export interface MarketTickerTailItem extends MarketTickerItem {
@@ -133,28 +135,30 @@ export interface NasdaqFuturesQuotes {
   night: NasdaqFuturesQuote | null;
 }
 
-/** The extended-hours half of a US quote, shared by map tiles, board cards and the
- * /global detail header so all three describe an after-hours price the same way.
+/** The regular / extended split every stock quote on this site carries (KR and US).
  *
- * When `session` is "pre" or "post", `close` is that session's print and `change_pct`
- * is measured from the *previous regular close* — i.e. it already contains the day's
- * regular move plus the extended one, which is what a reader wants after the bell.
- * `regular_change_pct` and `extended_change_pct` split that back into its two legs.
- *
- * All optional: the KR maps and boards never send them (NXT's after-hours trading is
- * folded straight into the price, with no separate session to name). */
+ * Site convention (2026-12-03, as on Naver, Yahoo and Google Finance): `close` and
+ * `change_pct` are ALWAYS the regular session (KRX 15:30 close, US 16:00 close) against
+ * the previous regular close. A print struck outside it — NXT pre/after market, the
+ * KRX after-hours single price, US pre/post market — is carried apart in `extended_*`,
+ * measured against that regular close, and shown on its own labelled line. */
 export interface ExtendedHours {
   /** Unix timestamp of the actual trade, independent of the API fetch time. */
   quote_time?: number | null;
   quote_source?: string | null;
+  /** "pre"/"post" when an extended print newer than the regular close exists. */
   session?: MarketSession;
-  /** The regular session's own last print. */
+  /** The regular session's own last print (same as `close`). */
   regular_close?: number | null;
-  /** The regular session's move. Null in pre-market — that session hasn't run yet,
-   * which is a different statement from 0.00%. */
   regular_change_pct?: number | null;
-  /** The extended leg alone, versus `regular_close`. Null during regular hours. */
+  /** The newest pre/post-market print, or null. */
+  extended_price?: number | null;
+  /** The extended print versus `regular_close`. */
+  extended_change?: number | null;
   extended_change_pct?: number | null;
+  extended_time?: number | null;
+  /** KR only: "NXT" (넥스트레이드) or "KRX" (시간외 단일가). Absent for US. */
+  extended_venue?: "NXT" | "KRX" | null;
 }
 
 export interface MarketMapItem extends ExtendedHours {
@@ -871,8 +875,11 @@ export interface EtfMarketResponse {
 
 export interface InvestorTrendRecord {
   date: string;
+  /** The official KRX 15:30 close (not the KRX+NXT integrated price). */
   close: number;
   change: number;
+  /** Versus the previous KRX close; absent on rows older than Naver's split. */
+  change_pct?: number | null;
   individual_amount: number;
   institution_amount: number;
   foreign_amount: number;

@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { MarketTickerItem } from "../api/client";
 import { useMarketTicker } from "../useMarketTicker";
-import SessionBadge from "./SessionBadge";
+import { ExtendedChip } from "./SessionBadge";
 import { Link } from "../router";
 import { marketAssetPath } from "../marketAssets";
 
@@ -85,7 +85,7 @@ const TickerCard = memo(
         <div className="ticker-card-price">
           <span className="ticker-card-value">
             {formatPrice(item)}
-            <SessionBadge session={item.session} compact />
+            <ExtendedChip quote={item} />
           </span>
           <span className={`ticker-card-change ${up ? "change-up" : "change-down"}`}>
             {up ? "▲" : "▼"} {Math.abs(item.change_pct).toFixed(2)}%

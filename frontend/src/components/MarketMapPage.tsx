@@ -865,13 +865,11 @@ export default function MarketMapPage({
                 <span className="kospi-map-live-dot" />
                 {liveBadgeText}
               </span>
-              {/* Outside regular US hours every tile is priced off its pre/post print,
-                  and the map has no other way to say so — the tiles themselves are just
-                  colored rectangles. Sits next to the live badge because the two answer
-                  the same question: how current is what I'm looking at. */}
+              {/* Tiles are always colored by the regular session; while a pre/post
+                  session trades this says so, and the tooltip/table show the print. */}
               <SessionBadge session={session} />
               {isExtendedSession && (
-                <span className="kospi-map-session-note">{t("정규장 종가 + 시간외 변동 반영")}</span>
+                <span className="kospi-map-session-note">{t("가격·등락률은 정규장 기준 · 시간외는 별도 표시")}</span>
               )}
               {/* The three card boards, right where a reader has just been told this
                   map is live — the map answers "what is the whole market doing", the
@@ -1192,9 +1190,7 @@ export default function MarketMapPage({
                           <td>{formatPrice(item.close, market, lang)}</td>
                           <td style={{ color: item.change_pct >= 0 ? "var(--up-color)" : "var(--down-color)" }}>
                             {pct(item.change_pct)}
-                            {/* Same split as the map tooltip, so the table view isn't the
-                                one place that can't tell an after-hours move apart from
-                                a regular-session one. */}
+                            {/* Same extended line as the map tooltip. */}
                             <SessionSplit quote={item} className="kospi-map-table-session" />
                           </td>
                         </tr>
@@ -1261,8 +1257,7 @@ export default function MarketMapPage({
           <div className="kospi-map-tooltip-row">{t("업종")} {t(hovered.sector)}</div>
           <div className="kospi-map-tooltip-row">{t(marcapLabel)} {formatMarcapOrWeight(hovered.marcap, market, lang)}</div>
           <div className="kospi-map-tooltip-row">
-            {t("현재가")} {formatPrice(hovered.close, market, lang)}
-            <SessionBadge session={hovered.session} compact />
+            {t(hovered.extended_price != null ? "정규장 종가" : "현재가")} {formatPrice(hovered.close, market, lang)}
           </div>
           <div
             className="kospi-map-tooltip-row"
@@ -1270,9 +1265,8 @@ export default function MarketMapPage({
           >
             {t("등락")} {formatChangeAmount(hovered.change, market, lang)} ({pct(hovered.change_pct)})
           </div>
-          {/* The row above is the move versus yesterday's close, which after the bell
-              already contains the extended leg — this splits it back apart. Renders
-              nothing during regular hours. */}
+          {/* The pre/post or NXT print, against the regular close above. Renders
+              nothing when there is none. */}
           <SessionSplit quote={hovered} className="kospi-map-tooltip-row" />
           <div className="kospi-map-tooltip-row">
             {t("맵 면적 비중")} {totalMarcap > 0 ? ((hovered.marcap / totalMarcap) * 100).toFixed(2) : "0.00"}%

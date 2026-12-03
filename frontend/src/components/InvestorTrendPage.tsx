@@ -94,7 +94,7 @@ export default function InvestorTrendPage({ code }: { code: string }) {
                 <thead>
                   <tr>
                     <th>{t("날짜")}</th>
-                    <th>{t("종가")}</th>
+                    <th title={t("KRX 정규장 종가 (NXT·시간외 제외)")}>{t("종가")}</th>
                     <th>{t("등락")}</th>
                     <th>{t("개인")}</th>
                     <th>{t("기관")}</th>
@@ -112,6 +112,7 @@ export default function InvestorTrendPage({ code }: { code: string }) {
                       <td style={{ color: record.change >= 0 ? "var(--up-color)" : "var(--down-color)" }}>
                         {record.change >= 0 ? "+" : ""}
                         {record.change.toLocaleString()}
+                        {record.change_pct != null && ` (${record.change_pct >= 0 ? "+" : ""}${record.change_pct.toFixed(2)}%)`}
                       </td>
                       <td style={{ color: amountColor(record.individual_amount) }}>
                         {formatAmount(record.individual_amount, lang)}

@@ -315,6 +315,33 @@
   font-style: normal;
   margin-left: 6px;
 }
+/* The extended-hours print (NXT / KRX after-hours / US pre-post) under the regular
+   headline: smaller, labelled, and measured against the regular close. */
+.d2 .sk-extended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 7px 0 9px;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--f-num);
+  font-variant-numeric: tabular-nums;
+}
+.d2 .sk-extended-label {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--status-warning, #f5b041) 45%, transparent);
+  color: var(--status-warning, #f5b041);
+  font-size: 12px;
+  font-weight: 700;
+}
+.d2 .sk-extended b { font-size: 20px; font-weight: 600; }
+.d2 .sk-extended span { font-size: 14px; font-weight: 600; }
+.d2 .sk-extended em { font-style: normal; margin-left: 4px; }
+.d2 .sk-extended.is-up span { color: var(--up-color, var(--up)); }
+.d2 .sk-extended.is-down span { color: var(--down-color, var(--down)); }
+.d2 .sk-extended small { color: var(--ink-3, var(--text-muted)); font-size: 12px; }
 .d2 .sk-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));

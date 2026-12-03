@@ -11,7 +11,7 @@ from app.data.toss_discussion_fetcher import get_toss_discussion
 from app.data.sparkline_fetcher import get_kr_sparklines, get_us_sparklines
 from app.data.stock_quote_fetcher import get_stock_quotes_bulk
 from app.data.yahoo_bulk_quote import get_quotes
-from app.data.yahoo_quote import BASE_PARAMS as YAHOO_CHART_PARAMS, extract_quote
+from app.data.yahoo_quote import BASE_PARAMS as YAHOO_CHART_PARAMS, extended_fields, extract_quote
 from app.data.yahoo_session import HEADERS as YAHOO_HEADERS
 from app.services.cache import cache
 
@@ -107,7 +107,7 @@ def _fetch_us_chart_quote(code: str) -> tuple[str, dict | None]:
             "volume": volume,
             "average_volume": 0,
             "currency": (result.get("meta") or {}).get("currency") or "USD",
-            "session": parsed["session"],
+            **extended_fields(price, parsed.get("extended_price"), parsed["session"], parsed.get("extended_time")),
         }
     except Exception:  # noqa: BLE001 - one unavailable ETF must not sink the board
         return code, None
