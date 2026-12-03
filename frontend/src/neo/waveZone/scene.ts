@@ -19,7 +19,9 @@ import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
 const STAND_EYE = 2.22;
-const SEATED_LED_SCALE = .64;
+// Keep the panoramic LED board fitted cleanly inside the center glass bay (between mullions and under
+// the crossbar) identically whether standing or seated on the sofa.
+const LED_WINDOW_SCALE = .64;
 export function enterRoom(
   canvas: HTMLCanvasElement,
   status: (s: string) => void,
@@ -91,6 +93,7 @@ export function enterRoom(
   const interior = buildInterior(scene, renderer, markShadowDirty);
   const disposeReflection = floorReflection(scene, renderer);
   const windows = buildMarketWindows(scene, status, "KOSPI");
+  windows.setDisplayScale(LED_WINDOW_SCALE);
 
   // 60fps-tuned HDR Post-processing: hardware 4x MSAA + silky mipmap Bloom + ACES Filmic + subtle Vignette
   let composer: EffectComposer | null = null;
@@ -130,7 +133,7 @@ export function enterRoom(
     ledWorldCorners[2].set( hw, cy - hh, panelZ);
     ledWorldCorners[3].set(-hw, cy - hh, panelZ);
   };
-  placeLedCorners(1);
+  placeLedCorners(LED_WINDOW_SCALE);
   const ledCam = new THREE.Vector3(), ledProj = new THREE.Vector3();
   const ledPts = new Float64Array(8);
   let cssWidth = 0, cssHeight = 0, lastAnchor = "", lastNewsTransform = "";
@@ -460,12 +463,11 @@ export function enterRoom(
 
   function aimSeated() {
     camera.position.copy(seatedEye);
-    const scale = ledShown ? SEATED_LED_SCALE : 1;
-    windows.setDisplayScale(scale);
-    placeLedCorners(scale);
+    windows.setDisplayScale(LED_WINDOW_SCALE);
+    placeLedCorners(LED_WINDOW_SCALE);
     if (ledShown) {
       // Aim a little below the board's middle so the surf line under it stays in the frame.
-      camera.lookAt(0, panelCenter(scale) - .45, panelZ);
+      camera.lookAt(0, panelCenter(LED_WINDOW_SCALE) - .45, panelZ);
       camera.updateMatrixWorld(true);
       fitX = fitY = 0;
       for (const c of ledWorldCorners) {
@@ -504,7 +506,7 @@ export function enterRoom(
         aimSeated();
       } else {
         camera.position.copy(returnPoint); camera.rotation.copy(returnRotation);
-        windows.setDisplayScale(1); placeLedCorners(1); fitX = fitY = 0; setFov();
+        windows.setDisplayScale(LED_WINDOW_SCALE); placeLedCorners(LED_WINDOW_SCALE); fitX = fitY = 0; setFov();
       }
     },
     resetZoom() {
