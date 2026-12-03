@@ -31,6 +31,7 @@ export const BGM_TRACKS: readonly BgmTrack[] = [
   { id: "DzYp5uqixz0", title: "Embrace · Sappheiros", channel: "BreakingCopyright", bpm: 90, energy: 0.58, bass: 0.65, bright: 0.52 },
   { id: "DHNZeIy4kjs", title: "Lost Within · A Himitsu", channel: "Audio Library", bpm: 100, energy: 0.7, bass: 0.78, bright: 0.6 },
   { id: "twTHMnVM9L4", title: "Inception · Angel Lover", channel: "Angel Lover", bpm: 90, energy: 0.6, bass: 0.62, bright: 0.55 },
+  { id: "LhMyAYil3N8", title: "Deep Focus Music · ZEN Mode Flow", channel: "Power Hour Focus", bpm: 70, energy: 0.4, bass: 0.45, bright: 0.5 },
 ];
 
 export const BGM_SESSION_KEY = "kospimap.bgm.session.v3";
