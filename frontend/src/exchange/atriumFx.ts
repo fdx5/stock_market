@@ -338,8 +338,8 @@ export function createAtriumFX(
     // Produces 100% bit-identical visuals while eliminating ~75% of exterior window GPU ALU & texture bandwidth.
     const sceneCol = vec3(blended).toVar();
     if (sea && seaCtx) {
-      // Live sea over every water pixel below the far-shore waterline (desktop only).
-      If(vRaw.greaterThan(float(SEA_WATERLINE_V + 0.0045)).and(sea.enabledNode.greaterThan(float(0.5))), () => {
+      // Live sea over every water pixel right from the far-shore waterline (desktop only).
+      If(vRaw.greaterThan(float(SEA_WATERLINE_V + 0.0005)).and(sea.enabledNode.greaterThan(float(0.5))), () => {
         const seaCol = sea.shade(seaCtx.prep, sceneCol, seaCtx.photoLow(), seaCtx.samplePano);
         sceneCol.assign(mix(sceneCol, seaCol, sea.weight(vRaw)));
       });
@@ -348,19 +348,24 @@ export function createAtriumFX(
       const reflCol = sampleRefl(wave.dx, wave.dz);
       const downBlend = smoothstep(float(0.87), float(1.10), vRaw);
       const cosTheta = clamp(viewDir.y.negate(), float(0.0), float(1.0));
-      const waterFresnel = float(0.10).add(float(0.90).mul(pow(float(1.0).sub(cosTheta), float(3.0))));
-      const deepDay = vec3(0.062, 0.118, 0.178);
-      const deepGold = vec3(0.092, 0.106, 0.148);
-      const deepNight = vec3(0.010, 0.026, 0.062);
+      const waterFresnel = float(0.08).add(float(0.92).mul(pow(float(1.0).sub(cosTheta), float(4.2))));
+      const deepDay = vec3(0.045, 0.115, 0.165);
+      const deepGold = vec3(0.078, 0.056, 0.062);
+      const deepNight = vec3(0.008, 0.088, 0.132);
       const deepWater = mix(mix(deepDay, deepGold, uWindowGoldenMix), deepNight, uWindowNightMix);
-      const waveShadedDeep = deepWater.mul(float(0.88).add(wave.h.mul(0.26)));
-      const crestGlint = pow(clamp(wave.h.mul(0.55).add(0.5), float(0.0), float(1.0)), float(6.0));
-      const glintCol = mix(
-        mix(vec3(0.28, 0.36, 0.46), vec3(0.42, 0.32, 0.24), uWindowGoldenMix),
-        vec3(0.09, 0.16, 0.28),
+      const waveShadedDeep = deepWater.mul(float(0.84).add(wave.h.mul(0.32)));
+      const reflTint = mix(
+        mix(vec3(0.94, 0.98, 1.04), vec3(1.18, 0.84, 0.64), uWindowGoldenMix),
+        vec3(0.76, 1.04, 1.18),
         uWindowNightMix,
       );
-      const vrRiver = mix(waveShadedDeep, reflCol.mul(0.90), waterFresnel).add(glintCol.mul(crestGlint.mul(0.22)));
+      const crestGlint = pow(clamp(wave.h.mul(0.55).add(0.5), float(0.0), float(1.0)), float(5.5));
+      const glintCol = mix(
+        mix(vec3(0.42, 0.48, 0.52), vec3(0.82, 0.44, 0.18), uWindowGoldenMix),
+        vec3(0.16, 0.68, 0.84),
+        uWindowNightMix,
+      );
+      const vrRiver = mix(waveShadedDeep, reflCol.mul(reflTint).mul(0.92), waterFresnel).add(glintCol.mul(crestGlint.mul(0.28)));
       sceneCol.assign(mix(sceneCol, vrRiver, downBlend));
     });
     If(vRaw.lessThan(float(0.06)), () => {
@@ -916,27 +921,37 @@ export function createAtriumFX(
     disposables.push(ceilingLight);
   }
 
-  // 1. Living Reflecting Pool Water Shader (real-time planar reflection + animated caustics!)
+  // 1. Living Reflecting Pool Water Shader (calm Tidewater-inspired caustics & mood-reactive cyan/gold/day optics!)
   const waterNode = model.getObjectByName("WaterSurface");
   if (waterNode) {
     const waterMat = new MeshPhysicalNodeMaterial({
-      color: new Color("#051b24"),
-      metalness: 0.10,
-      roughness: 0.03,
+      color: new Color("#041922"),
+      metalness: 0.08,
+      roughness: 0.026,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 2.2,
+      clearcoatRoughness: 0.024,
+      envMapIntensity: 2.35,
     });
     const wp = positionWorld.xz;
-    const nA = mx_noise_float(wp.mul(1.85).add(vec2(uTime.mul(0.38), uTime.mul(-0.24))), 0.65, 0.0);
-    const nB = mx_noise_float(wp.mul(4.1).add(vec2(uTime.mul(-0.52), uTime.mul(0.46))), 0.35, 0.0);
+    const nA = mx_noise_float(wp.mul(1.55).add(vec2(uTime.mul(0.52), uTime.mul(-0.28))), 0.65, 0.0);
+    const nB = mx_noise_float(wp.mul(3.4).add(vec2(uTime.mul(-0.64), uTime.mul(0.42))), 0.35, 0.0);
     const ripple = nA.add(nB);
-    const caustic = pow(clamp(ripple.mul(0.55).add(0.5), float(0.0), float(1.0)), float(3.2));
+    const caustic = pow(clamp(ripple.mul(0.55).add(0.5), float(0.0), float(1.0)), float(3.0));
     const ndv = clamp(abs(dot(normalView, positionViewDirection)), 0.0, 1.0);
-    const waterFresnel = float(0.16).add(pow(float(1.0).sub(ndv), float(3.5)).mul(0.36));
-    waterMat.roughnessNode = float(0.028).add(ripple.abs().mul(0.048));
-    const causticGlow = vec3(0.05, 0.30, 0.40).mul(caustic.mul(0.38).add(0.05)).mul(uHoloBoost);
-    waterMat.emissiveNode = causticGlow.add(vec3(0.04, 0.12, 0.18).mul(waterFresnel));
+    const waterFresnel = float(0.10).add(pow(float(1.0).sub(ndv), float(4.2)).mul(0.44));
+    waterMat.roughnessNode = float(0.022).add(ripple.abs().mul(0.036));
+    const poolCausticCol = mix(
+      mix(vec3(0.05, 0.28, 0.36), vec3(0.36, 0.21, 0.08), uWindowGoldenMix),
+      vec3(0.04, 0.48, 0.62),
+      uWindowNightMix,
+    );
+    const poolSheenCol = mix(
+      mix(vec3(0.06, 0.14, 0.20), vec3(0.22, 0.13, 0.07), uWindowGoldenMix),
+      vec3(0.03, 0.24, 0.34),
+      uWindowNightMix,
+    );
+    const causticGlow = poolCausticCol.mul(caustic.mul(0.42).add(0.06)).mul(uHoloBoost);
+    waterMat.emissiveNode = causticGlow.add(poolSheenCol.mul(waterFresnel));
     if (currentEnvMap) waterMat.envMap = currentEnvMap;
     envMats.push(waterMat);
     disposables.push(waterMat);
