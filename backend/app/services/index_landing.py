@@ -154,10 +154,15 @@ def _build(key: str) -> dict:
                 "change_pct": (rows[-1]["close"] / prev - 1) * 100 if prev else None, "status": None, "as_of": rows[-1]["date"]}
     # A live layer that reports 0 change after the close would print "+0.00%" in the
     # meta description although the day moved; fall back to the daily history.
-    if live and len(rows) > 1 and rows[-2]["close"] and (live.get("change_pct") in (None, 0, 0.0)):
-        prev = rows[-2]["close"]
-        if rows[-1]["close"] != prev:
-            live = {**live, "change": rows[-1]["close"] - prev, "change_pct": (rows[-1]["close"] / prev - 1) * 100}
+    if live and len(rows) > 1 and live.get("change_pct") in (None, 0, 0.0):
+        # Pre-open the daily feed can already carry a placeholder bar for the new day
+        # (same close as yesterday), so compare the live date's bar with the one before it.
+        stamp = (live.get("as_of") or "")[:10]
+        usable = [row for row in rows if not stamp or row["date"] <= stamp]
+        if len(usable) > 1 and usable[-2]["close"]:
+            prev = usable[-2]["close"]
+            if live["close"] != prev:
+                live = {**live, "change": live["close"] - prev, "change_pct": (live["close"] / prev - 1) * 100}
     year = rows[-250:]
     ytd_base = next((row["close"] for row in reversed(rows) if row["date"] < f"{dt.date.today().year}-01-01"), None)
     stats = {
