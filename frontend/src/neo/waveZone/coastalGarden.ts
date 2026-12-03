@@ -136,8 +136,8 @@ function createBoulderGeometry(seed: number, rx: number, ry: number, rz: number,
   return geo;
 }
 
-export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => void) {
-  const textures = new THREE.TextureLoader().setCrossOrigin("anonymous");
+export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => void, manager?: THREE.LoadingManager) {
+  const textures = new THREE.TextureLoader(manager).setCrossOrigin("anonymous");
   function map(path: string, color: boolean, repeat = true) {
     const t = textures.load(cdn(path));
     if (color) t.colorSpace = THREE.SRGBColorSpace;
@@ -369,57 +369,63 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   const controller = new AbortController();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const placePlants = async (species: string, points: number[][]) => {
-    const response = await fetchStatic("/3d/wave-zone/" + species + ".glb", { signal: controller.signal });
-    if (!response.ok) throw new Error("Missing mesh for " + species);
-    const buffer = await response.arrayBuffer();
-    if (controller.signal.aborted) return;
-    const { scene: source } = await loader.parseAsync(buffer, "");
-    const bounds = new THREE.Box3().setFromObject(source);
-    const center = bounds.getCenter(new THREE.Vector3());
-    const modelHeight = bounds.max.y - bounds.min.y;
-    const origin = new THREE.Matrix4().makeTranslation(-center.x, -bounds.min.y, -center.z);
-    const object = new THREE.Object3D(), adjusted = new THREE.Matrix4(), instance = new THREE.Matrix4();
-    source.traverse(node => {
-      if (!(node instanceof THREE.Mesh)) return;
-      const materials = Array.isArray(node.material) ? node.material : [node.material];
-      if (controller.signal.aborted) {
-        node.geometry.dispose();
-        for (const m of materials) {
-          for (const t of Object.values(m)) if (t instanceof THREE.Texture) {
-            t.dispose();
-            if (typeof ImageBitmap !== "undefined" && t.image instanceof ImageBitmap) t.image.close();
+    const assetKey = "/3d/wave-zone/" + species + ".glb";
+    manager?.itemStart(assetKey);
+    try {
+      const response = await fetchStatic(assetKey, { signal: controller.signal });
+      if (!response.ok) throw new Error("Missing mesh for " + species);
+      const buffer = await response.arrayBuffer();
+      if (controller.signal.aborted) return;
+      const { scene: source } = await loader.parseAsync(buffer, "");
+      const bounds = new THREE.Box3().setFromObject(source);
+      const center = bounds.getCenter(new THREE.Vector3());
+      const modelHeight = bounds.max.y - bounds.min.y;
+      const origin = new THREE.Matrix4().makeTranslation(-center.x, -bounds.min.y, -center.z);
+      const object = new THREE.Object3D(), adjusted = new THREE.Matrix4(), instance = new THREE.Matrix4();
+      source.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        if (controller.signal.aborted) {
+          node.geometry.dispose();
+          for (const m of materials) {
+            for (const t of Object.values(m)) if (t instanceof THREE.Texture) {
+              t.dispose();
+              if (typeof ImageBitmap !== "undefined" && t.image instanceof ImageBitmap) t.image.close();
+            }
+            m.dispose();
           }
-          m.dispose();
+          return;
         }
-        return;
-      }
-      for (const m of materials) {
-        if (!(m instanceof THREE.MeshStandardMaterial)) continue;
-        m.envMapIntensity = m.alphaTest > 0 ? .12 : .24;
-        if (m.alphaTest > 0) {
-          m.roughness = .94;
-          m.metalness = 0;
-          m.color.multiply(new THREE.Color(0xcbd8c6));
+        for (const m of materials) {
+          if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+          m.envMapIntensity = m.alphaTest > 0 ? .12 : .24;
+          if (m.alphaTest > 0) {
+            m.roughness = .94;
+            m.metalness = 0;
+            m.color.multiply(new THREE.Color(0xcbd8c6));
+          }
         }
-      }
-      adjusted.multiplyMatrices(origin, node.matrixWorld);
-      const mesh = new THREE.InstancedMesh(node.geometry, node.material, points.length);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      points.forEach(([x, z, h], i) => {
-        const scale = h / modelHeight;
-        // Seat roots firmly into sloped coastal terrain so no trunk edge ever hovers above ground
-        object.position.set(x, height(x, z) - Math.min(.46, h * .095), z);
-        object.scale.set(scale * (.91 + .23 * Math.sin(i * 2.57 + 1)), scale, scale);
-        object.rotation.set(.019 * Math.cos(i * 2.8), i * 2.34 + species.length, .044 * Math.sin(i * 1.7));
-        object.updateMatrix();
-        mesh.setMatrixAt(i, instance.multiplyMatrices(object.matrix, adjusted));
+        adjusted.multiplyMatrices(origin, node.matrixWorld);
+        const mesh = new THREE.InstancedMesh(node.geometry, node.material, points.length);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        points.forEach(([x, z, h], i) => {
+          const scale = h / modelHeight;
+          // Seat roots firmly into sloped coastal terrain so no trunk edge ever hovers above ground
+          object.position.set(x, height(x, z) - Math.min(.46, h * .095), z);
+          object.scale.set(scale * (.91 + .23 * Math.sin(i * 2.57 + 1)), scale, scale);
+          object.rotation.set(.019 * Math.cos(i * 2.8), i * 2.34 + species.length, .044 * Math.sin(i * 1.7));
+          object.updateMatrix();
+          mesh.setMatrixAt(i, instance.multiplyMatrices(object.matrix, adjusted));
+        });
+        mesh.computeBoundingSphere();
+        mesh.name = "Wave Zone " + species;
+        scene.add(mesh);
+        onShadowDirty?.();
       });
-      mesh.computeBoundingSphere();
-      mesh.name = "Wave Zone " + species;
-      scene.add(mesh);
-      onShadowDirty?.();
-    });
+    } finally {
+      manager?.itemEnd(assetKey);
+    }
   };
   for (const [name, points] of Object.entries(planting)) {
     void placePlants(name, points).catch(error => { if (!controller.signal.aborted) console.warn("Wave Zone garden", error); });

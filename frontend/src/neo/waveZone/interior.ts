@@ -331,13 +331,13 @@ function bookPagesTexture() {
   return tex;
 }
 
-export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer, onShadowDirty?: () => void) {
+export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer, onShadowDirty?: () => void, manager?: THREE.LoadingManager) {
   if (!scene.environment) scene.environment = buildArchitecturalEnvironment(renderer);
 
   const batches = new Map<Material, THREE.BufferGeometry[]>();
   const shadowCasters = new Set<Material>();
   const shadowReceivers = new Set<Material>();
-  const textureLoader = new THREE.TextureLoader().setCrossOrigin('anonymous');
+  const textureLoader = new THREE.TextureLoader(manager).setCrossOrigin('anonymous');
 
   const texture = (file: string, color: boolean) => {
     const t = textureLoader.load(cdn(assetRoot + file + '.webp'));
@@ -1303,7 +1303,9 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   const controller = new AbortController();
   const gltf = new GLTFLoader();
   function prop(file: string, place: (object: THREE.Group) => void) {
-    void fetchStatic('/3d/wave-zone/' + file + '.glb', { signal: controller.signal })
+    const assetKey = '/3d/wave-zone/' + file + '.glb';
+    manager?.itemStart(assetKey);
+    void fetchStatic(assetKey, { signal: controller.signal })
       .then(r => {
         if (!r.ok) throw new Error(file + ' unavailable');
         return r.arrayBuffer();
@@ -1334,7 +1336,8 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
         place(object);
         scene.add(object);
         onShadowDirty?.();
-      }).catch(error => { if (!controller.signal.aborted) console.warn('Wave Zone asset', error); });
+      }).catch(error => { if (!controller.signal.aborted) console.warn('Wave Zone asset', error); })
+      .finally(() => { manager?.itemEnd(assetKey); });
   }
 
   prop('lounge-chair', chair => {

@@ -22,6 +22,21 @@ const STAND_EYE = 2.22;
 // Keep the panoramic LED board fitted cleanly inside the center glass bay (between mullions and under
 // the crossbar) identically whether standing or seated on the sofa.
 const LED_WINDOW_SCALE = .64;
+
+export type WaveLoadStage = "init" | "ocean" | "assets" | "shaders" | "ready";
+export type WaveLoadFile = {
+  name: string;
+  kind: "3D" | "TEX";
+  done: boolean;
+};
+export type WaveLoadProgress = {
+  progress: number;
+  stage: WaveLoadStage;
+  loaded: number;
+  total: number;
+  files: WaveLoadFile[];
+};
+
 export function enterRoom(
   canvas: HTMLCanvasElement,
   status: (s: string) => void,
@@ -30,6 +45,7 @@ export function enterRoom(
   controls: HTMLDivElement,
   onZoomChange?: (zoom: number) => void,
   newsOverlay?: HTMLDivElement | null,
+  onLoadProgress?: (info: WaveLoadProgress) => void,
 ) {
   const mobile = matchMedia("(pointer:coarse)").matches;
   const maxDpr = mobile ? 1.5 : 1.75;
@@ -71,7 +87,73 @@ export function enterRoom(
   moon.shadow.radius = 3.2;
   scene.add(moon);
 
-  const ocean = buildOcean(scene, renderer, mobile);
+  // Track real Three.js texture + GLB loading progress and first GPU warmup frames for the entry loader.
+  const loadingManager = new THREE.LoadingManager();
+  let assetsDone = false, readyEmitted = false, warmupFrames = 0;
+  let lastProgress = 0, loadedCount = 0, totalCount = 0;
+  const activeFiles = new Map<string, WaveLoadFile>();
+  const doneFiles: WaveLoadFile[] = [];
+  const shortAssetName = (raw: string) => {
+    const clean = raw.split("?")[0].split("#")[0];
+    const parts = clean.split("/");
+    return parts[parts.length - 1] || raw;
+  };
+  const fileKind = (name: string): WaveLoadFile["kind"] => (/\.glb$/i.test(name) ? "3D" : "TEX");
+  const snapshotFiles = (): WaveLoadFile[] => {
+    // Show active (in-flight) files first (3D GLBs prioritized), then most recently completed files (max 4 rows).
+    const active = Array.from(activeFiles.values()).sort((a, b) => (a.kind === "3D" ? -1 : 0) - (b.kind === "3D" ? -1 : 0));
+    const list: WaveLoadFile[] = [];
+    const seen = new Set<string>();
+    for (const item of active) {
+      if (seen.has(item.name)) continue;
+      seen.add(item.name);
+      list.push(item);
+      if (list.length >= 4) return list;
+    }
+    for (let i = doneFiles.length - 1; i >= 0 && list.length < 4; i--) {
+      const item = doneFiles[i];
+      if (seen.has(item.name)) continue;
+      seen.add(item.name);
+      list.push(item);
+    }
+    return list;
+  };
+  const emitLoad = (progress: number, stage: WaveLoadStage) => {
+    const next = Math.max(lastProgress, Math.min(1, progress));
+    lastProgress = next;
+    onLoadProgress?.({ progress: next, stage, loaded: loadedCount, total: totalCount, files: snapshotFiles() });
+  };
+  loadingManager.onStart = (url, loaded, total) => {
+    loadedCount = loaded;
+    totalCount = total;
+    const name = shortAssetName(url);
+    activeFiles.set(url, { name, kind: fileKind(name), done: false });
+    emitLoad(lastProgress, lastProgress < 0.2 ? "ocean" : "assets");
+  };
+  loadingManager.onProgress = (url, loaded, total) => {
+    loadedCount = loaded;
+    totalCount = total;
+    const name = shortAssetName(url);
+    activeFiles.delete(url);
+    doneFiles.push({ name, kind: fileKind(name), done: true });
+    const ratio = total > 0 ? loaded / total : 0;
+    const stage: WaveLoadStage = ratio < 0.45 ? "ocean" : ratio < 0.95 ? "assets" : "shaders";
+    emitLoad(0.18 + ratio * 0.72, stage);
+  };
+  loadingManager.onLoad = () => {
+    activeFiles.clear();
+    assetsDone = true;
+    emitLoad(0.92, "shaders");
+  };
+  const loadSafetyTimer = window.setTimeout(() => {
+    if (!assetsDone) {
+      assetsDone = true;
+      emitLoad(0.94, "shaders");
+    }
+  }, 7500);
+  emitLoad(0.10, "init");
+
+  const ocean = buildOcean(scene, renderer, mobile, loadingManager);
   const surge = buildRockSurge(scene, ocean.resources, mobile);
   (window as unknown as { __waveZoneSurge?: typeof surge }).__waveZoneSurge = surge;
   // Ocean-side shaders place vertices in world space themselves; they read the drop as a define.
@@ -87,13 +169,14 @@ export function enterRoom(
   gardenGround.position.set(0, -seaDrop, -seaPush);
   gardenGround.scale.setScalar(seaScale);
   scene.add(gardenGround);
-  const stopGarden = buildCoastalGarden(gardenGround as unknown as THREE.Scene, markShadowDirty);
+  const stopGarden = buildCoastalGarden(gardenGround as unknown as THREE.Scene, markShadowDirty, loadingManager);
   const headlandClock = { value: 0 };
   const stopHeadland = buildHeadland(scene, -0.96 * seaScale - seaDrop, headlandClock);
-  const interior = buildInterior(scene, renderer, markShadowDirty);
-  const disposeReflection = floorReflection(scene, renderer);
+  const interior = buildInterior(scene, renderer, markShadowDirty, loadingManager);
+  const disposeReflection = floorReflection(scene, renderer, loadingManager);
   const windows = buildMarketWindows(scene, status, "KOSPI");
   windows.setDisplayScale(LED_WINDOW_SCALE);
+  emitLoad(0.18, "ocean");
 
   // 60fps-tuned HDR Post-processing: hardware 4x MSAA + silky mipmap Bloom + ACES Filmic + subtle Vignette
   let composer: EffectComposer | null = null;
@@ -354,6 +437,16 @@ export function enterRoom(
       renderer.render(scene, camera);
     }
 
+    if (!readyEmitted && assetsDone) {
+      warmupFrames++;
+      if (warmupFrames === 1) emitLoad(0.96, "shaders");
+      if (warmupFrames >= 2) {
+        readyEmitted = true;
+        clearTimeout(loadSafetyTimer);
+        emitLoad(1, "ready");
+      }
+    }
+
     if (now - lastMetricsPush > 250 && frameCount >= 8) {
       lastMetricsPush = now;
       let sum = 0;
@@ -515,6 +608,10 @@ export function enterRoom(
       camera.rotation.copy(seatedCenterRot);
     },
     dispose() {
+      clearTimeout(loadSafetyTimer);
+      loadingManager.onStart = () => {};
+      loadingManager.onProgress = () => {};
+      loadingManager.onLoad = () => {};
       delete (window as unknown as { __waveZoneMetrics?: typeof metrics }).__waveZoneMetrics;
       renderer.setAnimationLoop(null);
       events.abort();

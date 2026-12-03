@@ -1483,11 +1483,11 @@ export type OceanHandle = {
   };
 };
 
-export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mobile: boolean): OceanHandle {
+export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mobile: boolean, manager?: THREE.LoadingManager): OceanHandle {
   const random = randomSequence();
   const field = oceanField(random);
   const waveTile = tidewaterSlopeTile();
-  const loader = new THREE.TextureLoader().setCrossOrigin('anonymous');
+  const loader = new THREE.TextureLoader(manager).setCrossOrigin('anonymous');
 
   const lunarDisc = loader.load(cdn('/3d/moon.webp'));
   lunarDisc.colorSpace = THREE.SRGBColorSpace;

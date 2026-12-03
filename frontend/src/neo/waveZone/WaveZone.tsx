@@ -5,7 +5,7 @@ import { useMarketIndices } from "../../useMarketIndices";
 import { useMarketTicker } from "../../useMarketTicker";
 import { tickerChangePct } from "../marketQuote";
 import PulseStockPanel from "../PulseStockPanel";
-import { enterRoom } from "./scene";
+import { enterRoom, type WaveLoadProgress, type WaveLoadStage } from "./scene";
 import { marketNames, type MarketSelection, type WaveMarket } from "./marketWindows";
 import WaveHotNewsLed from "./WaveHotNewsLed";
 import "./waveZone.css";
@@ -44,6 +44,11 @@ export default function WaveZone() {
   const [mode, setMode] = useState<WavePanelMode>("KOSPI");
   const [focusNews, setFocusNews] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [loadInfo, setLoadInfo] = useState<WaveLoadProgress>({ progress: 0.06, stage: "init", loaded: 0, total: 0, files: [] });
+  const [displayProgress, setDisplayProgress] = useState(0.06);
+  const [loaderPhase, setLoaderPhase] = useState<"loading" | "leaving" | "done">("loading");
+  const targetProgressRef = useRef(0.06);
+  const readyRef = useRef(false);
   const hotNewsActive = led && !failure && mode === "HOT_NEWS";
   const { lang } = useLanguage();
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
@@ -59,6 +64,11 @@ export default function WaveZone() {
     : undefined;
 
   useEffect(() => {
+    targetProgressRef.current = 0.06;
+    readyRef.current = false;
+    setLoadInfo({ progress: 0.06, stage: "init", loaded: 0, total: 0, files: [] });
+    setDisplayProgress(0.06);
+    setLoaderPhase("loading");
     const el = document.createElement("canvas");
     el.className = "wz-view";
     el.tabIndex = 0;
@@ -66,11 +76,48 @@ export default function WaveZone() {
     viewport.current!.appendChild(el);
     canvas.current = el;
     try {
-      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!, setZoom, newsOverlay.current);
+      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!, setZoom, newsOverlay.current, info => {
+        targetProgressRef.current = Math.max(targetProgressRef.current, info.progress);
+        if (info.stage === "ready") readyRef.current = true;
+        setLoadInfo(info);
+      });
       el.focus({ preventScroll: true });
     } catch (error) { console.error("Wave Zone", error); fail(true); }
     return () => { scene.current?.dispose(); scene.current = undefined; canvas.current = null; el.remove(); };
   }, [version]);
+
+  useEffect(() => {
+    if (failure) { setLoaderPhase("done"); return; }
+    if (loaderPhase !== "loading") return;
+    let raf = 0;
+    let current = 0.06;
+    let holdTimer = 0;
+    let hideTimer = 0;
+    const tick = () => {
+      const target = readyRef.current ? 1 : targetProgressRef.current;
+      const gap = target - current;
+      const step = readyRef.current ? Math.max(0.025, gap * 0.22) : Math.max(0.0025, gap * 0.14);
+      if (gap > 0.001) {
+        current = Math.min(target, current + step);
+        setDisplayProgress(current);
+      }
+      if (readyRef.current && current >= 0.996) {
+        setDisplayProgress(1);
+        holdTimer = window.setTimeout(() => {
+          setLoaderPhase("leaving");
+          hideTimer = window.setTimeout(() => setLoaderPhase("done"), 640);
+        }, 220);
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(holdTimer);
+      clearTimeout(hideTimer);
+    };
+  }, [version, failure, loaderPhase]);
   useEffect(() => { scene.current?.setLed(led && mode !== "HOT_NEWS"); }, [led, mode, version]);
   useEffect(() => { scene.current?.setLedFrame(led && !failure); }, [led, failure, version]);
   useEffect(() => { if (mode !== "HOT_NEWS") scene.current?.setMarket(mode); }, [mode, version]);
@@ -93,8 +140,112 @@ export default function WaveZone() {
     event.currentTarget.style.setProperty("--stick-x", (x / scale * 18) + "px");
     event.currentTarget.style.setProperty("--stick-y", (y / scale * 18) + "px");
   };
+  const loadStageLabel = (stage: WaveLoadStage) => {
+    switch (stage) {
+      case "init": return L("네온 밤바다 셰이더 초기화", "Initializing nocturnal ocean shaders");
+      case "ocean": return L("파도 광학 · 텍스처 스트리밍", "Streaming ocean optics & textures");
+      case "assets": return L("라운지 3D 오브젝트 · 해안 조경 배치", "Placing lounge 3D props & coastal flora");
+      case "shaders": return L("달빛 반사 · 블룸 효과 준비", "Warming moonlight reflections & bloom");
+      case "ready": return L("라운지 입장 준비 완료", "Ready to enter Wave Zone");
+    }
+  };
+  const pct = Math.min(100, Math.max(0, Math.round(displayProgress * 100)));
+
   return <section className="wz" data-expanded={expanded || undefined} aria-label="Wave Zone">
     <div ref={viewport} className="wz-viewport" aria-label={L("파도 라운지 3D 탐험. WASD 이동, 드래그로 둘러보기, 착석 시 스크롤·핀치 확대", "Wave lounge. WASD to walk, drag to look, scroll or pinch to zoom while seated.")} />
+    {loaderPhase !== "done" && !failure && (
+      <div
+        className={`wz-loader${loaderPhase === "leaving" ? " is-leaving" : ""}`}
+        role="status"
+        aria-live="polite"
+        aria-label={L("Wave Zone 3D 라운지 로딩 중", "Loading Wave Zone 3D lounge")}
+      >
+        <div className="wz-loader-bg" aria-hidden="true">
+          <i className="wz-loader-mullion is-l" />
+          <i className="wz-loader-mullion is-r" />
+          <span className="wz-loader-moon-glow" />
+          <span className="wz-loader-sea-glow" />
+        </div>
+        <div className="wz-loader-card">
+          <div className="wz-loader-scene" aria-hidden="true">
+            <svg viewBox="0 0 360 112" preserveAspectRatio="none" className="wz-loader-svg">
+              <defs>
+                <radialGradient id="wzMoonOrb" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#f0fbff" stopOpacity="0.96" />
+                  <stop offset="48%" stopColor="#bae8ff" stopOpacity="0.58" />
+                  <stop offset="100%" stopColor="#22d3ee" stopOpacity="0" />
+                </radialGradient>
+                <linearGradient id="wzWaveGradA" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#22e6ff" stopOpacity="0.34" />
+                  <stop offset="100%" stopColor="#041524" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="wzWaveGradB" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="#020b14" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id="wzMoonPath" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#e0f7ff" stopOpacity="0.72" />
+                  <stop offset="45%" stopColor="#22e6ff" stopOpacity="0.36" />
+                  <stop offset="100%" stopColor="#22e6ff" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <circle cx="180" cy="30" r="30" fill="url(#wzMoonOrb)" opacity="0.48" />
+              <circle cx="180" cy="30" r="10.5" fill="#eef9ff" opacity="0.94" />
+              <rect x="164" y="54" width="32" height="44" rx="16" fill="url(#wzMoonPath)" opacity="0.58" />
+              <g className="wz-wave-track is-back">
+                <path d="M0 64 Q45 54 90 64 T180 64 T270 64 T360 64 T450 64 T540 64 L540 112 L0 112 Z" fill="url(#wzWaveGradB)" />
+                <path d="M0 64 Q45 54 90 64 T180 64 T270 64 T360 64 T450 64 T540 64" fill="none" stroke="rgba(125,211,252,0.48)" strokeWidth="1.2" />
+              </g>
+              <g className="wz-wave-track is-mid">
+                <path d="M0 76 Q45 66 90 76 T180 76 T270 76 T360 76 T450 76 T540 76 L540 112 L0 112 Z" fill="url(#wzWaveGradA)" />
+                <path d="M0 76 Q45 66 90 76 T180 76 T270 76 T360 76 T450 76 T540 76" fill="none" stroke="rgba(34,230,255,0.82)" strokeWidth="1.5" />
+              </g>
+              <g className="wz-wave-track is-front">
+                <path d="M0 90 Q45 81 90 90 T180 90 T270 90 T360 90 T450 90 T540 90" fill="none" stroke="rgba(186,246,255,0.68)" strokeWidth="1.25" />
+              </g>
+            </svg>
+          </div>
+          <div className="wz-loader-head">
+            <span className="wz-loader-kicker">KOSPIMAP · NOCTURNAL LOUNGE</span>
+            <div className="wz-loader-brand">
+              <Icon name="wave" />
+              <strong>Wave Zone</strong>
+            </div>
+            <p className="wz-loader-sub">{L("네온 밤바다 3D 라운지를 준비하고 있습니다", "Preparing the nocturnal 3D ocean lounge")}</p>
+          </div>
+          <div className="wz-loader-meter">
+            <div className="wz-loader-track" aria-hidden="true">
+              <div className="wz-loader-fill" style={{ width: `${pct}%` }} />
+              <span className="wz-loader-tip" style={{ left: `${pct}%` }} />
+            </div>
+            <div className="wz-loader-meta">
+              <span className="wz-loader-stage">
+                <i className="wz-loader-dot" aria-hidden="true" />
+                <span>{loadStageLabel(loadInfo.stage)}</span>
+                {loadInfo.total > 0 && loadInfo.stage !== "ready" && (
+                  <em>{Math.min(loadInfo.loaded, loadInfo.total)}/{loadInfo.total}</em>
+                )}
+              </span>
+              <strong className="wz-loader-pct">{pct}%</strong>
+            </div>
+            {loadInfo.files.length > 0 && (
+              <ul className="wz-loader-files" aria-label={L("로딩 중인 리소스 목록", "Loading assets")}>
+                {loadInfo.files.map(file => (
+                  <li key={file.name} className={file.done ? "is-done" : "is-active"}>
+                    <b className={`wz-loader-kind${file.kind === "3D" ? " is-3d" : ""}`}>{file.kind}</b>
+                    <span>{file.name}</span>
+                    <i>{file.done ? "✓" : "···"}</i>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <p className="wz-loader-hint">
+            {L("WASD 이동 · 드래그 둘러보기 · 소파 착석 시 LED 맵 확대", "WASD move · Drag to look · Sit on sofa to zoom LED map")}
+          </p>
+        </div>
+      </div>
+    )}
     <div
       ref={newsOverlay}
       className={`wz-led-news${focusNews ? " is-focused" : ""}`}

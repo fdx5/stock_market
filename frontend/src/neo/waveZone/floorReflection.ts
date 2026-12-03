@@ -10,10 +10,10 @@ import { Reflector } from "three/addons/objects/Reflector.js";
  *  - Modulates reflection clarity and strength by marble-roughness.webp and the exact
  *    recessed slab grout grid so reflections break naturally across stone joints.
  */
-export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
+export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRenderer, manager?: THREE.LoadingManager) {
   if (!renderer.extensions.has("EXT_color_buffer_float")) return () => {};
 
-  const loader = new THREE.TextureLoader().setCrossOrigin("anonymous");
+  const loader = new THREE.TextureLoader(manager).setCrossOrigin("anonymous");
   const roughnessMap = loader.load(cdn("/3d/wave-zone/marble-roughness.webp"));
   roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.anisotropy = 8;
