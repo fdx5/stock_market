@@ -966,8 +966,9 @@ void main() {
   float foamMoon = max(dot(foamN, normalize(moon + vec3(0., .38, 0.))), 0.);
   float foamRim = pow(max(0.0001, 1. - clamp(dot(foamN, V), 0., 1.)), 2.0);
   float bubblePacking = smoothstep(.12, .82, thick + fresh * .26);
-  vec3 thinTone = mix(col, vec3(.22, .43, .50), .40 + .32 * cellWall);
-  vec3 thickTone = mix(vec3(.39, .57, .64), vec3(.86, .94, .98), bubblePacking);
+  // Thin foam is translucent and glows cyan; thick foam is bright icy white-cyan on top.
+  vec3 thinTone = mix(vec3(.005, .20, .40), vec3(.025, .76, 1.16), smoothstep(.10, .70, thick + .25 * amount)) * pulse;
+  vec3 thickTone = mix(vec3(.10, .78, 1.15), vec3(.42, 1.05, 1.32), smoothstep(.35, .95, thick)) * (.90 + .30 * flare);
   vec3 foamCol = mix(thinTone, thickTone, bubblePacking);
   foamCol *= (.70 + .34 * foamMoon + .22 * foamRim) * (.86 + .26 * foamH);
   foamCol += vec3(.12, .08, .05) * warmSpill * (.30 + .40 * thick);
@@ -975,7 +976,7 @@ void main() {
   float foamAlpha = clamp(cover * (.36 + .57 * bubblePacking + .12 * cellWall) + swashEdge * .85, 0., .96);
   col = mix(col, foamCol, foamAlpha * nearDetail);
   // Plankton light spilling from the foam into the water around it (feeds the bloom pass).
-  col += vec3(.01, .24, .39) * cover * (1. - bubblePacking) * .36 * nearDetail;
+  col += vec3(.01, .36, .66) * cover * (.25 + .55 * thick) * .80 * nearDetail;
   col += vec3(.005, .10, .19) * nearShore * smoothstep(.15, .6, amount) * nearDetail;
   float irregularFine = foamH;
   // Electric cyan-blue bioluminescent edge sparkle right along the shoreline & curving bay
@@ -1308,8 +1309,8 @@ function rollingSurf(
         // Patches along the crest flare and fade over a few seconds, so no two breakers glow alike.
         float flare = smoothstep(.30, .78, fastFbm(field, vec2(stripe.x * .085 - clock * .045, clock * .060 + phaseSeed)));
         vec3 deepCavity = vec3(.008, .19, .35);
-        vec3 moonFroth = vec3(.28, .54, .65);
-        vec3 brightCrest = vec3(.84, .95, 1.02);
+        vec3 moonFroth = vec3(.035, .76, 1.16);
+        vec3 brightCrest = vec3(.36, 1.02, 1.32);
 
         vec3 color = mix(deepCavity, moonFroth, smoothstep(.10, .58, threads * .72 + topExposure * .38));
         color = mix(color, brightCrest, smoothstep(.52, .95, threads * .58 + ndl * .36 + topExposure * .36));
