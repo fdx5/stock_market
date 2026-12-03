@@ -13,6 +13,10 @@ import { useFxLevel } from "./settings";
 import StockLogo from "../components/StockLogo";
 import PulseInvestorFlow from "./PulseInvestorFlow";
 import ScannerStockCards from "./ScannerStockCards";
+import ScannerIndexEditor from "./ScannerIndexEditor";
+import NeoIcon from "./NeoIcon";
+import { useScannerIndices } from "./useScannerIndices";
+import { normalizeIndexPreferences, shownIndices } from "./scannerIndexPreferences";
 import { useContentScroll } from "../useContentScroll";
 import { pinnedScrollOffset } from "../scrollNavigation";
 import "./marketScanner.css";
@@ -49,6 +53,8 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
   const gridId=useId();
   const [order,setOrder]=useState<ScannerOrder>("cap"),[sector,setSector]=useState<string|null>(null);
   const [selected,setSelected]=useState<string|null>(null),[expanded,setExpanded]=useState(false),[columns,setColumns]=useState(8);
+  const indexPrefs=useScannerIndices(),[editingIndices,setEditingIndices]=useState(false),indexEditButton=useRef<HTMLButtonElement>(null);
+  const shownMarkets=indexPrefs.shown.map(key=>MARKETS.find(item=>item.key===key)!);
   const [history,setHistory]=useState<Record<string,IndicatorPoint[]>>({});
   const [reducedMotion,setReducedMotion]=useState(()=>matchMedia("(prefers-reduced-motion: reduce)").matches);
   const gridRef=useRef<HTMLDivElement>(null),positions=useRef(new Map<string,{x:number;y:number}>());
@@ -157,6 +163,8 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
     quoteLedger.current=next;return()=>{document.removeEventListener("visibilitychange",stopHidden);effects.forEach(effect=>effect.cancel());};
   },[quoteKey,fx,reducedMotion]);
   const switchMarket=(key:AtlasMarket)=>{onMarketChange(key);setSector(null);setSelected(null);setExpanded(false);positions.current.clear();};
+  // A hidden index never stays on screen: fall back to the top shown one.
+  useEffect(()=>{if(!indexPrefs.shown.includes(market))switchMarket(indexPrefs.shown[0]);},[indexPrefs.shown.join(),market]);
   const toggleExpanded=()=>{
     if(expanded&&controlsRef.current&&controlsRef.current.getBoundingClientRect().top<pinnedScrollOffset())alignControls();
     setExpanded(value=>!value);
@@ -164,8 +172,8 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
   const filters:[ScannerOrder,string][]=[["cap",L("시총순","Size")],["return",L("등락순","Return")],["activity",L("거래대금순","Turnover")],["sector",L("업종별","Sector")]];
   return <section ref={sectionRef} className="sc-scanner" aria-labelledby="sc-title" data-market={market} data-live="off">
     <i className="sc-hud-corner is-tl" aria-hidden="true"/><i className="sc-hud-corner is-tr" aria-hidden="true"/><i className="sc-hud-corner is-bl" aria-hidden="true"/><i className="sc-hud-corner is-br" aria-hidden="true"/>
-    <header className="sc-heading"><h2 id="sc-title" key={market} data-text={L("시장 스캐너","Market scanner")}><i className="sc-live-dot" aria-hidden="true"/>{L("시장 스캐너","Market scanner")}<span className="sc-hud-tag" aria-hidden="true">SCAN//{market==="nasdaq100"?"US-NDX":market==="kospi"?"KR-KOSPI":"KR-KOSDAQ"}</span></h2><p>{L("최근 제공 시세 · 전일 대비","Latest supplied quotes · vs. previous close")}<span>{quoteTime(snapshot.generatedAt)}</span>{snapshot.delayed&&<b>{L("갱신 지연","Delayed")}</b>}</p></header>
-    <div className="sc-markets" role="group" aria-label={L("시장 선택","Select market")}>{MARKETS.map(config=>{
+    <header className="sc-heading"><h2 id="sc-title" key={market} data-text={L("시장 스캐너","Market scanner")}><i className="sc-live-dot" aria-hidden="true"/>{L("시장 스캐너","Market scanner")}<span className="sc-hud-tag" aria-hidden="true">SCAN//{market==="nasdaq100"?"US-NDX":market==="kospi"?"KR-KOSPI":"KR-KOSDAQ"}</span></h2><p>{L("최근 제공 시세 · 전일 대비","Latest supplied quotes · vs. previous close")}<span>{quoteTime(snapshot.generatedAt)}</span>{snapshot.delayed&&<b>{L("갱신 지연","Delayed")}</b>}<button ref={indexEditButton} type="button" className="sc-index-edit" onClick={()=>setEditingIndices(true)} aria-haspopup="dialog" title={L("표시할 지수와 우선순위 편집","Choose indices and their priority")}><NeoIcon name="settings"/>{L("편집","Edit")}</button></p></header>
+    <div className="sc-markets" role="group" aria-label={L("시장 선택","Select market")} style={{"--sc-market-count":shownMarkets.length} as CSSProperties}>{shownMarkets.map(config=>{
       const quote=quotes[config.key],points=config.key==="nasdaq100"?ndx?.points??[]:(history[config.key]??[]).map(point=>point.close);
       const description=config.key==="nasdaq100"?L("제공 추세. 시간 간격 미제공.","Supplied trend; time intervals unavailable."):L("최근 30거래일 종가","Last 30 daily closes");
       return <button type="button" key={config.key} aria-pressed={market===config.key} onClick={()=>switchMarket(config.key)} title={`${description} · ${quoteTime(quote.at)}`}><span>{config.label}<small>{config.key==="nasdaq100"?"US":"KR"}</small></span><div><strong>{price(quote.price)}</strong><b className={`sc-index-move is-${toneOf(quote.points??quote.change)}`}><span>{quoteChange(quote.points)}{quote.points!=null&&Number.isFinite(quote.points)&&<span className="sc-index-unit">P</span>}</span><span>{quotePct(quote.change)}</span></b></div><MiniTrend values={points} tone={toneOf(quote.change)} label={`${config.label} · ${description}`}/></button>;
@@ -190,5 +198,8 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
     </div>
     <div className="sc-board-footer"><span>{order==="activity"?L("막대: 상대 거래대금 · * 종가×거래량 추정","Bar: relative turnover · * estimated close × volume"):market==="nasdaq100"?L("막대: 상대 지수 비중","Bar: relative index weight"):L("막대: 상대 시가총액","Bar: relative market cap")}</span>{remaining>0&&<button type="button" className="sc-expand" onClick={toggleExpanded} aria-expanded={expanded} aria-controls={gridId}>{expanded?L("접기","Show less"):L(`더보기 · ${remaining}종목`, `Show ${remaining} more`)}<b aria-hidden="true">{expanded?"−":"+"}</b></button>}</div>
     {active&&<div className="sc-selected" style={{"--sc-color":quoteColor(active)} as CSSProperties}><div><i/><strong>{en(active.name)}</strong><span>{active.code}</span><span>{active.sector?en(active.sector):"—"}</span></div><div><strong>{price(active.close)}</strong><b className={`is-${toneOf(hasReturn(active)?active.change_pct:undefined)}`}>{hasReturn(active)?pct(active.change_pct):"—"}</b><Link to={`/stock/${encodeURIComponent(active.code)}`}>{L("상세","Details")} ↗</Link></div></div>}
+    {editingIndices&&<ScannerIndexEditor value={indexPrefs.preferences} customized={indexPrefs.customized} returnFocus={indexEditButton} onClose={()=>setEditingIndices(false)}
+      onSave={value=>{indexPrefs.save(value);setEditingIndices(false);switchMarket(shownIndices(value??normalizeIndexPreferences(null))[0]);}}/>}
+    {!indexPrefs.persisted&&<p className="sc-pin-status" role="status">{L("브라우저 저장을 사용할 수 없어 이번 방문에만 적용됩니다.","Browser storage is unavailable. Changes apply to this visit only.")}</p>}
   </section>;
 }

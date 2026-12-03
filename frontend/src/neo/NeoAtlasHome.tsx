@@ -16,6 +16,7 @@ import AtlasMiniMaps from "./AtlasMiniMaps";
 import MarketFearGreed from "./MarketFearGreed";
 import CommunityHeadlines from "./CommunityHeadlines";
 import type { AtlasMarket } from "./useAtlasMiniMaps";
+import { isCustomIndexPreferences, readIndexPreferences, shownIndices } from "./scannerIndexPreferences";
 import { tickerChangePct } from "./marketQuote";
 import CyberQuote from "./CyberQuote";
 import AssetCellFx from "./AssetCellFx";
@@ -31,9 +32,13 @@ function quoteTime(value?: string | number | null) {
 const price = (value?: number) => value != null && Number.isFinite(value) && value > 0 ? value.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 }) : "—";
 
 const MARKET_KEY = "kospimap_home_market";
+/** The index the home opens on: the top of the user's scanner priority when they set
+ * one, otherwise the last index they looked at — never one they chose to hide. */
 function savedMarket(): AtlasMarket {
-  try { const value = window.localStorage.getItem(MARKET_KEY); if (value === "kospi" || value === "kosdaq" || value === "nasdaq100") return value; } catch { /* storage unavailable */ }
-  return "kospi";
+  const shown = shownIndices(readIndexPreferences());
+  if (isCustomIndexPreferences()) return shown[0];
+  try { const value = window.localStorage.getItem(MARKET_KEY); if ((value === "kospi" || value === "kosdaq" || value === "nasdaq100") && shown.includes(value)) return value; } catch { /* storage unavailable */ }
+  return shown[0];
 }
 
 /** Cross-market entrance. Country desks own the detailed charts and stock tables. */

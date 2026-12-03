@@ -337,3 +337,57 @@
 @media (prefers-reduced-motion: reduce) {
   .rq-strip, .rq--rolling > .rq-reel { animation: none; }
 }
+
+/* Scanner index editor (2026-12-04): which indices show, and their priority. */
+.sc-scanner .sc-markets { grid-template-columns: repeat(var(--sc-market-count, 3), minmax(0, 1fr)); }
+.sc-heading .sc-index-edit {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-block-size: 30px; padding-inline: 10px;
+  background: var(--bg-panel); color: var(--text-primary);
+  border: 1px solid var(--line-soft); border-radius: 6px;
+  font: 650 11px var(--f-sans); white-space: nowrap; cursor: pointer;
+}
+.sc-heading .sc-index-edit .ng-icon { width: 13px; height: 13px; color: var(--accent-neon); }
+.sc-heading .sc-index-edit:hover { border-color: var(--accent-neon); background: color-mix(in srgb, var(--accent-neon) 11%, var(--bg-panel)); }
+.sc-heading .sc-index-edit:focus-visible { outline: 2px solid var(--accent-neon); outline-offset: 2px; }
+.sc-index-dialog { width: min(470px, calc(100vi - 28px)); }
+.sc-index-hint { margin: 0 0 12px; color: var(--text-secondary); font: 500 12px/1.5 var(--f-sans); }
+.sc-index-list { display: grid; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.sc-index-row {
+  display: flex; align-items: center; gap: 10px;
+  min-block-size: 58px; padding: 8px 10px;
+  border: 1px solid var(--line-soft); border-radius: 8px;
+  background: var(--bg-panel); cursor: grab; user-select: none;
+  transition: opacity .15s, border-color .15s, background-color .15s;
+}
+.sc-index-row:hover { border-color: var(--line-active); }
+.sc-index-row.is-dragging { opacity: .45; border-style: dashed; border-color: var(--accent-neon); }
+.sc-index-row.is-off .sc-index-name, .sc-index-row.is-off .sc-index-rank { opacity: .42; }
+.sc-index-grip { color: var(--text-muted); font-size: 16px; line-height: 1; }
+.sc-index-rank { inline-size: 22px; block-size: 22px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--accent-neon) 16%, transparent); color: var(--accent-neon); font: 700 11px var(--f-num); }
+.sc-index-name { display: grid; gap: 2px; min-inline-size: 0; flex: 1; }
+.sc-index-name strong { font: 720 14px/1.2 var(--f-sans); }
+.sc-index-name small { color: var(--text-muted); font: 500 11px var(--f-sans); }
+.sc-index-first { padding: 3px 7px; border: 1px solid var(--accent-neon); border-radius: 999px; color: var(--accent-neon); font: 700 10px var(--f-sans); font-style: normal; white-space: nowrap; }
+.sc-index-move-buttons { display: flex; gap: 3px; }
+.sc-pin-editor .sc-index-move-buttons .sc-pin-icon-button { min-inline-size: 32px; min-block-size: 32px; }
+.sc-index-move-buttons .ng-icon { transform: rotate(-90deg); }
+.sc-index-move-buttons .is-down .ng-icon { transform: rotate(90deg); }
+.sc-index-move-buttons button:disabled { opacity: .3; cursor: default; }
+.sc-index-switch {
+  position: relative; flex: none; inline-size: 42px; block-size: 24px; padding: 0;
+  border: 1px solid var(--line-soft); border-radius: 999px; background: var(--bg-elevated); cursor: pointer;
+}
+.sc-index-switch>i { position: absolute; inset-block-start: 3px; inset-inline-start: 3px; inline-size: 16px; block-size: 16px; border-radius: 50%; background: var(--text-muted); transition: transform .15s, background-color .15s; }
+.sc-index-switch[aria-checked="true"] { border-color: var(--accent-neon); background: color-mix(in srgb, var(--accent-neon) 22%, var(--bg-panel)); }
+.sc-index-switch[aria-checked="true"]>i { transform: translateX(18px); background: var(--accent-neon); }
+.sc-index-switch[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.sc-index-switch:focus-visible { outline: 2px solid var(--accent-neon); outline-offset: 2px; }
+@media (max-width: 767px) {
+  .sc-heading .sc-index-edit { font-size: 10px; min-block-size: 28px; padding-inline: 8px; margin-inline-start: 6px; }
+  .sc-index-row { gap: 7px; padding: 8px; }
+  .sc-index-first { display: none; }
+  .sc-index-row:first-child .sc-index-rank { background: var(--accent-neon); color: var(--bg-elevated); }
+  .sc-pin-editor .sc-index-move-buttons .sc-pin-icon-button { min-inline-size: 38px; min-block-size: 38px; }
+}
+@media (prefers-reduced-motion: reduce) { .sc-index-row, .sc-index-switch>i { transition: none; } }
