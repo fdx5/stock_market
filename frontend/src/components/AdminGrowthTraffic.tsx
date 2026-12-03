@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import InsightCard from "./AdminGrowthInsight";
+import AdminGrowthUtm from "./AdminGrowthUtm";
 import type { GrowthControl, GrowthRankRow, GrowthTraffic, TrafficGroup, TrafficType } from "../adminApi";
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -178,6 +179,7 @@ export default function TrafficTab({ data, onChanged }: { data: GrowthControl; o
         유입 출처 집계 {t.coverage.days}/{t.coverage.range_days}일 (from {t.coverage.from}) · 출처 확인 {n0(t.known)}세션 / 전체 {n0(t.total)}세션.
         비중은 <b>출처를 아는 유입</b> 기준이며, 직접·미식별({pct(direct?.share)})은 따로 표시합니다.
       </p>
+      <AdminGrowthUtm data={data} />
       <section className="gc-channel-cards gc-traffic-groups">
         {t.groups.map((g) => {
           const ch = g.per_day_prev_7d ? ((g.per_day_7d - g.per_day_prev_7d) / g.per_day_prev_7d) * 100 : null;
@@ -237,10 +239,10 @@ export default function TrafficTab({ data, onChanged }: { data: GrowthControl; o
           </table>
         </div>
         <div className="gc-tagging">
-          <span>SNS 유입 중 UTM 태그로 식별된 비중</span>
+          <span>SNS·블로그·공유 도착 시 UTM 3종 완전 식별률</span>
           <Bar value={t.tagging.tagged_sns} max={t.tagging.tagged_sns + t.tagging.untagged_sns} color="var(--gc-pink)" />
           <b>{pct(t.tagging.tagged_share, 0)}</b>
-          <small>태그 {n0(t.tagging.tagged_sns)} · 태그 없음 {n0(t.tagging.untagged_sns)}</small>
+          <small>3종 완전 {n0(t.tagging.tagged_sns)} · 일부 누락·없음 {n0(t.tagging.untagged_sns)} · 정밀 집계된 날짜만</small>
         </div>
       </section>
 

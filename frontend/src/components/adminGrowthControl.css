@@ -356,3 +356,13 @@
 .gc-checkpoints li.is-reached em { color: var(--gc-good); }
 .gc-checkpoints li.is-missed em { color: var(--gc-bad); }
 @media (max-width: 560px) { .gc-checkpoints li { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Growth execution reuses the control room's existing neon tokens. */
+.gc-acquisition h3 { font-size: 1rem; margin: 1rem 0 .6rem; }
+.gc-acquisition-value { display: block; font-size: 1.6rem; color: var(--gc-blue); margin: .6rem 0; }
+.gc-acquisition .gc-grid2 > article { min-width: 0; }
+.gc-draft { display: block; box-sizing: border-box; width: 100%; min-height: 9rem; resize: vertical; padding: .8rem; margin: .6rem 0; color: inherit; background: var(--gc-bg, #09131c); border: 1px solid var(--gc-border, #294350); border-radius: .5rem; font: inherit; font-size: 1rem; overflow-wrap: anywhere; }
+.gc-execution-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.gc-execution-entry p { margin-bottom: 0; }
+.gc-acquisition .gc-hint { overflow-wrap: anywhere; }
+.gc-acquisition a { color: var(--gc-aqua); text-decoration: underline; text-underline-offset: .2em; }

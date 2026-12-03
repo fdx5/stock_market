@@ -1,0 +1,69 @@
+{
+  "checked_at": "2026-12-03T11:06:38.381Z",
+  "posts": 100,
+  "links": 100,
+  "complete": 100,
+  "platforms": {
+    "twitter": {
+      "posts": 42,
+      "links": 42,
+      "complete": 42
+    },
+    "threads": {
+      "posts": 44,
+      "links": 44,
+      "complete": 44
+    },
+    "bluesky": {
+      "posts": 14,
+      "links": 14,
+      "complete": 14
+    }
+  },
+  "missing": [],
+  "from": "2026-12-02T09:30:38.000Z",
+  "to": "2026-12-03T08:04:44.101Z",
+  "hasNextPage": true,
+  "kind": "buffer_sent_sample",
+  "scope": "Buffer 최근 발행 완료 게시물 100건 표본 (전체 게시물·프로필 링크·수동 공유는 미포함)",
+  "note": "태그의 존재를 확인한 시점별 점검입니다. 방문 수·클릭률·플랫폼 노출수나 링크 클릭 후 전달 여부를 뜻하지 않습니다.",
+  "performance": {
+    "from": "2026-11-26T15:00:00Z",
+    "to": "2026-12-03T11:15:00Z",
+    "channels": {
+      "twitter": {
+        "values": {
+          "postCount": 115,
+          "reactions": 11,
+          "comments": 7,
+          "engagementRate": 4.9,
+          "reposts": 8,
+          "impressions": 1244,
+          "clicks": 3
+        },
+        "updated_at": "2026-12-03T09:51:52.976Z"
+      },
+      "threads": {
+        "values": {
+          "postCount": 140,
+          "reactions": 38,
+          "comments": 6,
+          "engagementRate": 2.14,
+          "views": 4539,
+          "quotes": 20,
+          "reposts": 33
+        },
+        "updated_at": "2026-12-03T08:04:47.066Z"
+      },
+      "bluesky": {
+        "values": {
+          "postCount": 75,
+          "reactions": 1,
+          "comments": 0,
+          "reposts": 0
+        },
+        "updated_at": "2026-12-03T08:04:35.813Z"
+      }
+    }
+  }
+}

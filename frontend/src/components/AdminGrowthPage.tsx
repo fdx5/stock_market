@@ -13,6 +13,7 @@ import { Link, navigate } from "../router";
 import { useDocumentTitle } from "../useDocumentTitle";
 import TrafficTab from "./AdminGrowthTraffic";
 import InsightCard from "./AdminGrowthInsight";
+import ExecutionTab from "./AdminGrowthExecution";
 import "./adminGrowthControl.css";
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -37,6 +38,7 @@ const CH_COLOR: Record<GrowthChannel, string> = {
 };
 const RANGES = [7, 14, 30, 90, 180, 365, 730];
 const TABS = [
+  ["execution", "성장 실행·UTM 점검"],
   ["overview", "관제 개요"], ["traffic", "유입 출처(UTM)"], ["ledger", "일별 원장"], ["channels", "유입·채널"], ["landings", "랜딩·콘텐츠"],
   ["actions", "조치·실험"], ["automation", "봇·자동화"], ["trust", "신뢰도 진단"],
 ] as const;
@@ -789,7 +791,7 @@ function TrustTab({ data }: { data: GrowthControl }) {
 /* ── page ───────────────────────────────────────────────────────────────── */
 
 export default function AdminGrowthPage() {
-  useDocumentTitle("방문자 100배 성장 관제실 | KOSPIMAP");
+  useDocumentTitle("방문자 성장 관제실 | KOSPIMAP");
   const [days, setDays] = useState(30);
   const [custom, setCustom] = useState<{ start: string; end: string } | null>(null);
   const [draft, setDraft] = useState({ start: kstDate(29), end: kstDate() });
@@ -800,9 +802,9 @@ export default function AdminGrowthPage() {
   const [tab, setTab] = useState<Tab>(() => {
     try {
       const saved = localStorage.getItem("growth_control_tab");
-      return (TABS.some(([k]) => k === saved) ? saved : "overview") as Tab;
+      return (TABS.some(([k]) => k === saved) ? saved : "execution") as Tab;
     } catch {
-      return "overview";
+      return "execution";
     }
   });
   const [goalOpen, setGoalOpen] = useState(false);
@@ -850,8 +852,8 @@ export default function AdminGrowthPage() {
     <main className="gc-page">
       <header className="gc-head">
         <div>
-          <div className="gc-kicker"><i /> GROWTH CONTROL · 100×</div>
-          <h1>방문자 100배 성장 관제실</h1>
+          <div className="gc-kicker"><i /> GROWTH CONTROL</div>
+          <h1>방문자 성장 관제실</h1>
           <p>봇·자동화를 걷어낸 검증 방문만으로 매일의 성장, 원인, 다음 조치를 추적합니다.</p>
         </div>
         <div className="gc-head-side">
@@ -967,6 +969,7 @@ export default function AdminGrowthPage() {
             </article>
           </section>
 
+          <section className="gc-panel gc-execution-entry"><div><b>현재 기준 20배 성장 실행</b><p className="gc-hint">고정 기준 · 핵심 랜딩 3종 · 실제 게시 링크 적용률 · 도착 UTM 식별률</p></div><button type="button" className="gc-btn is-primary" onClick={() => pickTab("execution")}>성장 실행·UTM 점검 보기</button></section>
           <nav className="gc-tabs" role="tablist">
             {TABS.map(([key, label]) => (
               <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? "is-on" : ""} onClick={() => pickTab(key)}>
@@ -977,6 +980,7 @@ export default function AdminGrowthPage() {
             ))}
           </nav>
 
+          {tab === "execution" && <ExecutionTab data={data} />}
           {tab === "overview" && <OverviewTab data={data} onChanged={load} />}
           {tab === "traffic" && <TrafficTab data={data} onChanged={load} />}
           {tab === "ledger" && <LedgerTab data={data} />}

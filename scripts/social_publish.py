@@ -159,15 +159,22 @@ def tag_links(text, service, campaign):
         raw = match.group(0)
         parts = urlsplit(raw if raw.startswith("http") else "https://" + raw)
         query = parse_qsl(parts.query, keep_blank_values=True)
-        if any(key == "utm_source" for key, _ in query):
-            return raw
-        query += [("utm_source", source), ("utm_medium", "social"), ("utm_campaign", campaign)]
+        defaults = {"utm_source": source, "utm_medium": "social", "utm_campaign": campaign}
+        present = {key for key, value in query if value.strip()}
+        query = [(key, value) for key, value in query if key not in defaults or value.strip()]
+        query += [(key, value) for key, value in defaults.items() if key not in present]
         return urlunsplit(("https", parts.netloc, parts.path or "/", urlencode(query), parts.fragment))
     return _SITE_LINK.sub(fix, text)
 
 
 def untagged_links(text):
-    return [m.group(0) for m in _SITE_LINK.finditer(text) if "utm_source=" not in m.group(0)]
+    incomplete = []
+    for match in _SITE_LINK.finditer(text):
+        raw = match.group(0)
+        params = dict(parse_qsl(urlsplit(raw if raw.startswith("http") else "https://" + raw).query))
+        if not all(params.get(key, "").strip() for key in ("utm_source", "utm_medium", "utm_campaign")):
+            incomplete.append(raw)
+    return incomplete
 
 
 def story_hashtag(value):
@@ -548,6 +555,8 @@ def post_status(channel, headline, marker=None):
 
 
 def publish(channel, text, assets):
+    if untagged_links(text):
+        raise RuntimeError("Site link is missing a complete UTM tag; post was not sent")
     query = """mutation($input: CreatePostInput!) {
       createPost(input: $input) {
         __typename

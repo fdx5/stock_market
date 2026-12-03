@@ -78,13 +78,34 @@ export interface GrowthTrafficType {
   type: TrafficType; label: string; group: TrafficGroup; sessions: number; pageviews: number; share: number | null; share_known: number | null;
   bounce_rate: number | null; pages_per_session: number | null; per_day_7d: number; per_day_prev_7d: number; change_pct: number | null;
 }
+export interface GrowthUtmQuality {
+  complete: number; partial: number; missing: number; total: number; share: number | null;
+  legacy_sessions: number; days: number; range_days: number; from: string | null;
+  platforms: Array<{ platform: string; complete: number; partial: number; missing: number }>;
+}
+export interface GrowthAcquisition {
+  started_at: string; baseline_from: string; baseline_to: string; baseline_days: number;
+  baseline: number | null; target_multiplier: number; target_daily: number | null;
+  current: number | null; current_days: number; current_from: string | null; current_to: string | null;
+  multiplier: number | null; gap: number | null; metric: string;
+  focus: Array<{ key: string; label: string; path: string; caption: string; sessions: number; continued_sessions: number; continuation_rate: number | null }>;
+  campaigns: Array<{ source: string; medium: string; campaign: string; sessions: number; continued_sessions: number }>;
+  milestones: Array<{ day: string; title: string; action: string }>;
+}
+export interface GrowthLinkAudit {
+  automatic?: boolean;
+  checked_at: string; posts: number; links: number; complete: number; from: string; to: string;
+  platforms: Record<string, { posts: number; links: number; complete: number }>;
+  missing: Array<{ platform: string; date: string; url: string }>; scope: string; note: string;
+  performance?: { from: string; to: string; channels: Record<string, { values: Record<string, number>; updated_at: string | null }> };
+}
 export interface GrowthTraffic {
   coverage: { days: number; range_days: number; from: string | null };
   total: number; known: number;
   types: GrowthTrafficType[];
   groups: Array<{ group: TrafficGroup; label: string; sessions: number; share: number | null; share_known: number | null; per_day_7d: number; per_day_prev_7d: number }>;
   platforms: GrowthRankRow[]; programs: GrowthRankRow[]; posts: GrowthRankRow[]; search_engines: GrowthRankRow[]; landings: GrowthRankRow[];
-  tagging: { tagged_sns: number; untagged_sns: number; tagged_share: number | null };
+  tagging: { tagged_sns: number; untagged_sns: number; tagged_share: number | null; quality?: GrowthUtmQuality; recent?: GrowthUtmQuality };
   series: Array<{ date: string; live: boolean } & Record<TrafficType, number>>;
   type_labels: Record<TrafficType, string>; group_labels: Record<TrafficGroup, string>;
 }
@@ -123,6 +144,8 @@ export interface GrowthControl {
   baseline_options: Array<{ method: string; label: string; from: string; to: string; value: number }>;
   insights: GrowthInsight[];
   traffic?: GrowthTraffic;
+  acquisition?: GrowthAcquisition;
+  link_audit?: GrowthLinkAudit | null;
   resolved_insights?: Array<GrowthInsightMark & { key: string }>;
 }
 

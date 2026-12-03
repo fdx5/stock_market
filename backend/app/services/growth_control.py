@@ -46,7 +46,7 @@ KST = pvs.KST
 # files AI answers / mail apps correctly. v1 rows stay; the newest version of a day wins.
 # v3 (2026-11-26) sets aside repeat single-page cohorts (HAMMER_*), including the ones
 # hiding behind common Chrome strings. History was recomputed once, from the owner's PC.
-METRICS_VERSION = 3
+METRICS_VERSION = 4  # exact UTM completeness; old version rows remain untouched
 BACKFILL_DAYS = 120
 # Closed days recomputed under the newest version (older days keep their v1 payload).
 # Closed days recomputed under the newest version. Off by default: every recompute is
@@ -268,7 +268,7 @@ def compute_day(conn, day: str) -> dict:
     m = {"day": day, "version": METRICS_VERSION, "sessions": 0, "pageviews": 0, "bounces": 0, "deep_sessions": 0,
          "engaged_sessions": int((engaged[0] if engaged else 0) or 0), "events": int((engaged[1] if engaged else 0) or 0),
          "corrected_sessions": 0, "channels": {}, "sources": {}, "campaigns": {}, "landings": {}, "referrers": {},
-         "traffic": {}, "traffic_landings": {},
+         "traffic": {}, "traffic_landings": {}, "utm_quality": {},
          "devices": {}, "hourly": [[h, 0, 0] for h in range(24)],
          "suspected": {"sessions": 0, "pageviews": 0, "agents": suspected_detail, "landings": {}},
          "bots": {"sessions": 0, "pageviews": 0, "families": {}, "agents": {}, "pages": [[r, int(c)] for r, c in bot_pages]}}
@@ -296,6 +296,10 @@ def compute_day(conn, day: str) -> dict:
         bump(m["channels"], channel, sessions, pvs_, bounces)
         kind, platform, prog = tax.classify(usrc, umed, ucamp, host, ch, sname)
         bump(m["traffic"], f"{kind}|{platform}|{prog}", sessions, pvs_, bounces)
+        if tax.group_of(kind) == "sns":
+            fields = [bool(str(v or "").strip()) for v in (usrc, umed, ucamp)]
+            quality = "complete" if all(fields) else "partial" if any(fields) else "missing"
+            bump(m["utm_quality"], f"{platform}|{quality}", sessions, pvs_, bounces)
         if kind != "direct":
             bump(m["traffic_landings"], f"{kind}|{route}", sessions, pvs_, bounces)
         bump(m["sources"], f"{channel}|{label}", sessions, pvs_, bounces)
@@ -598,8 +602,9 @@ def overview(start_day: str, end_day: str) -> dict:
 
     def read(conn):
         return (_base_daily(conn, lead, end, today), _load_metrics(conn, lead.isoformat(), end.isoformat()),
-                _goal(conn), _actions(conn))
-    base, metrics, goal, actions = pvs._with_connection(read)
+                _goal(conn), _actions(conn),
+                _load_metrics(conn, "2026-11-26", "2026-12-02"))
+    base, metrics, goal, actions, anchor_metrics = pvs._with_connection(read)
     if end == today:
         try:
             metrics[today.isoformat()] = {**_today_metrics(), "computed_at": datetime.now(timezone.utc).isoformat(), "live": True}
@@ -909,6 +914,9 @@ def overview(start_day: str, end_day: str) -> dict:
         "action_categories": ACTION_CATEGORIES,
         "baseline_options": _baseline_options(ledger, goal),
     }
+    from app.services import growth_acquisition as acquisition
+    payload["acquisition"] = acquisition.sprint(ledger, metrics, anchor_metrics)
+    payload["link_audit"] = acquisition.link_audit()
     payload["traffic"] = traffic_breakdown(in_range, metrics, last7, prev7)
     payload["insights"] = _insights(payload, last7, prev7) + _traffic_insights(payload["traffic"])
     try:
@@ -994,10 +1002,14 @@ def traffic_breakdown(in_range: list[dict], metrics: dict, last7: list[dict], pr
                 break
         return out
 
+    # Legacy category proxy only: not actual three-field completeness.
     # SNS links that reached us with a tag vs without one (in-app browsers drop the
     # referrer, so an untagged SNS visit often lands in 'direct' and is lost entirely).
-    tagged = sum(types.get(k, {}).get("sessions", 0) for k in tax.OWNED)
-    untagged = types.get("community", {}).get("sessions", 0)
+    from app.services.growth_acquisition import tagging_quality
+    quality = tagging_quality(in_range, metrics)
+    recent_quality = tagging_quality(last7, metrics)
+    tagged = quality["complete"]
+    untagged = quality["partial"] + quality["missing"]
     series = []
     for r in days:
         b: dict[str, int] = defaultdict(int)
@@ -1014,7 +1026,8 @@ def traffic_breakdown(in_range: list[dict], metrics: dict, last7: list[dict], pr
         "posts": ranked_rows(rows, ("type", "platform", "program"), 40, lambda p: p.get("type") in tax.OWNED),
         "search_engines": ranked_rows(platforms, ("type", "platform"), 12, lambda p: p.get("type") in ("search", "ai")),
         "landings": ranked_rows(merged(days, "traffic_landings"), ("type", "route"), 40),
-        "tagging": {"tagged_sns": tagged, "untagged_sns": untagged, "tagged_share": _rate(tagged, tagged + untagged)},
+        "tagging": {"tagged_sns": tagged, "untagged_sns": untagged, "tagged_share": quality["share"],
+                    "quality": quality, "recent": recent_quality},
         "series": series,
         "type_labels": tax.TYPE_LABELS, "group_labels": tax.GROUP_LABELS,
     }
@@ -1037,8 +1050,8 @@ def _traffic_insights(t: dict) -> list[dict]:
         "7일 평균이 빠르게 오르는 쪽에 발행을 더 배치하세요. 직접·미식별은 비중 계산에서 뺐습니다.")
     tag = t["tagging"]
     if tag["tagged_sns"] + tag["untagged_sns"] >= 20 and (tag["tagged_share"] or 0) < 50:
-        add("warning", f"SNS 유입의 {100 - (tag['tagged_share'] or 0):.0f}%가 UTM 없이 들어옴",
-            f"태그 있음 {tag['tagged_sns']:,} · 태그 없음(리퍼러로만 식별) {tag['untagged_sns']:,} 세션",
+        add("warning", f"정밀 집계 SNS 유입의 {100 - (tag['tagged_share'] or 0):.0f}%가 UTM 불완전",
+            f"3종 완전 {tag['tagged_sns']:,} · 일부 누락·태그 없음 {tag['untagged_sns']:,} 세션. 게시물 적용률과는 다른 지표입니다.",
             "직접 올리는 글·댓글·프로필 링크에도 utm_source=<플랫폼>&utm_medium=social&utm_campaign=<주제>-<YYYYMMDD>를 붙이세요. "
             "인앱 브라우저는 리퍼러를 지우므로 태그 없는 방문은 대부분 '직접'으로 사라집니다.")
     d = ty.get("direct")

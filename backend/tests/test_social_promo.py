@@ -18,6 +18,20 @@ def test_tag_links_tags_bare_and_full_links_once():
     assert sp.tag_links("mail me@kospimap.com", "threads", "c") == "mail me@kospimap.com"
 
 
+def test_partial_or_empty_tags_are_completed_and_publish_guard_never_calls_api(monkeypatch):
+    import pytest
+    raw = "https://kospimap.com/map?utm_source=threads&utm_medium=&view=table"
+    assert sp.untagged_links(raw) == [raw]
+    tagged = sp.tag_links(raw, "threads", "sprint_heatmap_a-20261203")
+    assert not sp.untagged_links(tagged)
+    assert "view=table" in tagged and "utm_medium=social" in tagged
+    assert tagged.count("utm_source=") == 1
+    assert sp.tag_links(tagged, "x", "other") == tagged
+    monkeypatch.setattr(sp, "buffer", lambda *a, **k: pytest.fail("No publish API may be called"))
+    with pytest.raises(RuntimeError, match="UTM"):
+        sp.publish("unused", raw, [])
+
+
 def test_promo_file_is_read_and_due_in_its_window(tmp_path, monkeypatch):
     (tmp_path / "2026-11-27-drone.md").write_text(
         "---\npublish_at: 2026-11-27 19:00\ncampaign: drone_godeok\nnetworks: threads, x\nthreads_topic: none\n---\n"
