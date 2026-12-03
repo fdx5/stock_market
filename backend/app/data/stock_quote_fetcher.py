@@ -124,6 +124,26 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
             "extended_volume": int(over.get("accumulatedTradingVolumeRaw") or 0),
         }
 
+    quote_source = "naver_regular"
+    if extended["session"] == "pre" and data.get("marketStatus") != "OPEN":
+        # 08:00-08:50, before KRX opens, Naver's regular row is reset to the previous
+        # close with a 0 change, so every map and table read flat (2026-12-04). As on
+        # Naver, the NXT pre-market print is the live price then: it becomes the
+        # headline (against the previous close), with NXT's own tape, until 09:00.
+        over_price = extended["extended_price"]
+        if close_price:
+            marcap = marcap / close_price * over_price
+        change = extended["extended_change"]
+        change_pct = extended["extended_change_pct"]
+        close_price = over_price
+        volume = extended["extended_volume"] or 0
+        turnover = int((over or {}).get("accumulatedTradingValueRaw") or 0)
+        traded_at = (over or {}).get("localTradedAt") or traded_at
+        quote_source = "naver_nxt"
+        extended = {"session": "pre", "extended_price": None, "extended_change": None,
+                    "extended_change_pct": None, "extended_time": None, "extended_venue": None,
+                    "extended_volume": None}
+
     if extended["extended_price"] is None and single_price and not regular_only:
         extended = {
             "session": "post",
@@ -146,9 +166,9 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
         "volume": volume,
         "turnover": turnover,
         "quote_time": _timestamp(traded_at),
-        "quote_source": "naver_regular",
-        "regular_close": close_price,
-        "regular_change_pct": change_pct,
+        "quote_source": quote_source,
+        "regular_close": close_price - change if quote_source == "naver_nxt" else close_price,
+        "regular_change_pct": 0.0 if quote_source == "naver_nxt" else change_pct,
         **extended,
         "open": float(data.get("openPriceRaw") or 0),
         "high": float(data.get("highPriceRaw") or 0),

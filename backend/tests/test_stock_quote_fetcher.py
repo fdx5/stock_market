@@ -34,14 +34,15 @@ def _payload(status: str = "PREOPEN") -> dict:
     }
 
 
-def test_pre_market_keeps_the_krx_close_and_shows_nxt_beside_it():
+def test_pre_market_headline_is_the_nxt_print_before_krx_opens():
     quote = _quote_from_data(_payload())
 
-    # Headline: the last KRX regular close; NXT pre-market rides beside it.
-    assert quote["close"] == 250500 and quote["change_pct"] == 0.0
-    assert quote["session"] == "pre" and quote["extended_venue"] == "NXT"
-    assert quote["extended_price"] == 255000 and quote["extended_change_pct"] == 1.8
-    assert quote["extended_volume"] == 1_318_174
+    # 08:00-08:50 Naver's regular row is reset to a flat previous close; the NXT
+    # pre-market print is the live price, against that previous close.
+    assert quote["close"] == 255000 and quote["change"] == 4500 and quote["change_pct"] == 1.8
+    assert quote["session"] == "pre" and quote["quote_source"] == "naver_nxt"
+    assert quote["regular_close"] == 250500 and quote["extended_price"] is None
+    assert quote["volume"] == 1_318_174 and quote["turnover"] == 335_277_000_000
 
 
 def test_regular_market_does_not_mix_in_nxt_fields():
@@ -92,4 +93,4 @@ def test_bad_row_does_not_discard_the_rest_of_a_quote_batch(monkeypatch):
     monkeypatch.setattr(fetcher.requests, "get", lambda *args, **kwargs: Response())
     result = fetcher._fetch_quotes_chunk(["BAD", "005930"])
     assert list(result) == ["005930"]
-    assert result["005930"]["close"] == 250500
+    assert result["005930"]["close"] == 255000
