@@ -23,7 +23,7 @@ const SLOTS_PER_SIDE = 4;
 const SLOTS = SLOTS_PER_SIDE * 2;
 const WATER_Y = -0.96;
 const IMPACT_FACE_OFFSET = 1.12;
-// Grand, heavy peak height (~20.5 m above lounge floor -> ~35.4 m total rise) with thick 3D width & depth.
+// Reference rise before applying the airborne trajectory scale.
 const TOP_RISE = (20.5 + seaDrop) / seaScale - WATER_Y;
 // Keep all spray grounded over the reefs in the surf zone, well away from the lounge glass.
 const WINDOW_SAFE_Z = windowFace - 14.0;
@@ -309,6 +309,7 @@ uniform vec4 slotB[SLOTS];
 uniform vec4 slotC[SLOTS];
 uniform vec4 slotD[SLOTS];
 attribute float aSlot;
+attribute float aSatellite;
 attribute vec4 aRand;
 attribute vec4 aRand2;
 varying vec2 vUv;
@@ -316,6 +317,7 @@ varying float vAlpha, vKind, vAge, vSeed, vLift, vSpeed, vCore, vExpand, vBurstS
 varying vec3 vBurst, vWorldPos;
 
 const float G = 9.81 / SEA_SCALE;
+const float AIR_SCALE = 1.72;
 const float WATER = ${WATER_Y.toFixed(2)};
 const float TOP = ${TOP_RISE.toFixed(3)};
 const float WINDOW_SAFE_Z = ${WINDOW_SAFE_Z.toFixed(2)};
@@ -333,7 +335,8 @@ void main() {
   vec4 B = slotB[s];
   vec4 C = slotC[s];
   vec4 D = slotD[s];
-  if (F.w < .5) { hide(); return; }
+  // Old slots remain allocated until the next set reaches this reef.
+  if (F.w < .5 || clock - O.w > 10. + 5. * sqrt(F.x)) { hide(); return; }
 
   float r0 = fract(aRand.x + F.z), r1 = fract(aRand.y + F.z * 1.7), r2 = fract(aRand.z + F.z * 2.3), r3 = aRand.w;
 
@@ -346,6 +349,7 @@ void main() {
   float boilCut = .16;
   float plumeCut = boilCut + (mistCut - boilCut) * .53;
   float kind = r0 < boilCut ? 3. : (r0 < plumeCut ? 0. : (r0 < mistCut ? 1. : 2.));
+  if (aSatellite > .5 && kind > 1.5) { hide(); return; }
 
   // Full 3D volumetric emitter: broad left-right across the reef AND deep front-to-back thickness!
   float centerBias = (aRand2.x - .5);
@@ -366,12 +370,25 @@ void main() {
   float pulse = floor(aRand2.w * B.y);
   float subId = floor(fract(aRand.y * 5.73 + F.z) * 5.);
   float delay = pulse * B.z + B.w * (along + A.w * .5) + r3 * .045 + (kind > 2.5 ? r2 * .05 : subId * .048);
+  // Contact travels from the exposed face around the rock's two shoulders.
+  float shoulderDist = abs(along) / (.5 * A.w);
+  delay += .15 * shoulderDist * shoulderDist;
+  // Feed the jet from the face after the leading crest launches. Successive
+  // parcels fill its stem while the first water is already high in the air.
+  if (kind < 1.5) {
+    float feed = fract(aRand2.z * 13.27 + aRand.x * 3.41);
+    delay += 1.05 * pow(feed, 2.4) * min(F.x, 1.2);
+  }
   float pulseLift = B.y > 1.5 ? .62 + .38 * (pulse + 1.) / B.y : 1.;
   float tReal = clock - O.w - delay;
   if (tReal <= 0.) { hide(); return; }
 
   // Violent pressurized shock-thrust off the basalt face in the first 0.2s, then heavy gravity arc!
-  float t = (tReal + .17 * (1. - exp(-tReal * 7.2))) * SPEEDUP;
+  // A larger ballistic arc needs a longer flight to retain the same gravity.
+  // The initial boil at the waterline stays attached to the reef.
+  float flightScale = kind > 2.5 ? 1. : AIR_SCALE;
+  float flightTime = tReal * inversesqrt(flightScale);
+  float t = (flightTime + .17 * (1. - exp(-flightTime * 7.2))) * SPEEDUP;
 
   // Thick central liquid wall + 11 distinct jagged roaring water spears.
   float offAxis = pow(r1, 1.38);
@@ -408,6 +425,14 @@ void main() {
   vec2 vh = dirH * tan(min(cone, 1.05)) * vy;
   vh.x *= mix(1.65, 1., smoothstep(.50, 1.05, F.x));
   vh.x += across * vy * (.23 + .25 * (1. - lobe));
+  if (kind < .5) {
+    // Water near the face stays together in a rising fold. The two flanks
+    // peel off earlier, leaving separate lower fans beside the central jet.
+    float flank = smoothstep(.22, .90, abs(across));
+    ringOff.y *= .42 + .44 * flank;
+    vh.y += vy * (.13 - .47 * flank);
+    vh.x += across * vy * flank * .21;
+  }
   if (kind > 2.5) {
     // The outer shoulders deflect the first sheet sideways. The central jet
     // climbs the face before breaking apart into the taller airborne layer.
@@ -450,12 +475,9 @@ void main() {
 
     float kv = drag * .40;
     float hTarget = vy * vy / (2. * G);
-    float v = vy;
-    for (int i = 0; i < 4; i++) {
-      float f = (v - G / kv * log(1. + kv * v / G)) / kv - hTarget;
-      v -= f / max(v / (G + kv * v), 1e-3);
-    }
-    vy = v;
+    // Initial speed for the same apex under drag, expanded in kv * vy / G.
+    float dragRatio = kv * vy / G;
+    vy *= 1. + dragRatio * (1./3. + dragRatio * (1./36. - dragRatio/270.));
     float ev = exp(-kv * t);
     y = WATER - .08 + (vy + G / kv) * (1. - ev) / kv - G * t / kv;
     float tApex = log(1. + kv * vy / G) / kv;
@@ -468,6 +490,25 @@ void main() {
     vyNow = ((vy + vt) * ev - vt) * SPEEDUP;
   }
   if (age >= 1.) { hide(); return; }
+
+  float liftFraction = clamp((y - WATER) / TOP, 0., 1.);
+  hLocal *= mix(1., flightScale, smoothstep(0., .35, flightTime));
+  y = WATER + (y - WATER) * flightScale;
+  vNow *= sqrt(flightScale);
+  vyNow *= sqrt(flightScale);
+  // A daughter drop follows its parent until the ligament tears. From there
+  // it separates across the jet and falls a little faster than the spray.
+  if (aSatellite > .5) {
+    float loose = tReal - (.25 + .52 * r2);
+    if (loose <= 0.) { hide(); return; }
+    vec2 kick = vec2(cos(ringAng), sin(ringAng)) * (.55 + 1.15 * r1);
+    hLocal += kick * loose;
+    y -= .52 * loose * loose;
+    if (y < WATER) { hide(); return; }
+    vNow += kick;
+    vyNow -= 1.04 * loose;
+    kind = 1.;
+  }
 
   float cy = cos(F.y), sy = sin(F.y);
   // Local x = along the rock, local z = landward (+) / seaward (-)
@@ -489,8 +530,8 @@ void main() {
   float coverage = 1.;
   vec2 quad = position.xy;
   // Within kind 1: 44% thick shredding liquid filaments/ribbons, 56% crisp glistening pinpoint droplets!
-  float isRibbon = step(.56, fract(r1 * 11.3 + r2 * 5.7));
-  float heightNorm = clamp((y - WATER) / TOP, 0., 1.);
+  float isRibbon = step(.56, fract(r1 * 11.3 + r2 * 5.7)) * (1. - aSatellite);
+  float heightNorm = liftFraction;
   float upSurge = clamp(vyNow * SEA_SCALE / 28., 0., 1.);
 
   // True 3D centrality: 1.0 at the heavy central heart of the rock impact, tapering smoothly
@@ -508,7 +549,7 @@ void main() {
     // Larger, thicker, heavier solid breaking water core tapering smoothly to fine spray at outer edges!
     float bloom = .62 + 1.34 * pow(age, .60);
     float edgeTaper = mix(.50, 1.20, coreFactor);
-    size = SEA_SCALE * (.38 + .50 * r3) * (.88 + .42 * F.x) * bloom * edgeTaper;
+    size = SEA_SCALE * (.38 + .50 * r3) * (.88 + .42 * F.x) * bloom * edgeTaper * sqrt(flightScale);
     if (size < 1.6 * pixel) { coverage = size / (1.6 * pixel); size = 1.6 * pixel; }
     float stretch = 1. + clamp(speed * .010 / max(size, .06), 0., 1.90) * (.45 + .55 * upSurge);
     quad = mat2(dir2.y, -dir2.x, dir2.x, dir2.y) * vec2(quad.x * mix(.90, .74, upSurge), quad.y * stretch);
@@ -539,7 +580,9 @@ void main() {
   view.xy += quad * size;
   gl_Position = projectionMatrix * view;
 
-  vBurst = (p - O.xyz) + transpose(mat3(viewMatrix)) * vec3(quad * size, 0.) / SEA_SCALE;
+  // Keep the body-density and self-shadow coordinates attached to the
+  // expanding volume; wide jets must retain their dense inner water.
+  vBurst = ((p - O.xyz) + transpose(mat3(viewMatrix)) * vec3(quad * size, 0.) / SEA_SCALE) / flightScale;
   vWorldPos = world + transpose(mat3(viewMatrix)) * vec3(quad * size, 0.);
   vExpand = 1. + .52 * pow(tReal, .85);
   vBurstSeed = F.z * 17.3;
@@ -618,10 +661,16 @@ void main() {
     float yStretch = isBoil ? 1.02 : mix(.94, .48, vRiseVel);
     vec2 qa = vec2(q.x + q.z * .55, q.y * yStretch) * (isBoil ? .74 : .62) + vec2(vBurstSeed, vBurstSeed * 1.37);
 
+    // Sample the broad folds in burst space, shared by adjacent particles.
+    // Their shaded pockets stay coherent while the little bubble skins tear.
+    vec2 foldUV = vec2(q.x * .18 + .11*q.z, q.y * .11 - .07*q.z) + vBurstSeed;
+    vec4 folds = texture2D(field, foldUV + vec2(.05*vAge, -.09*vAge));
+    qa += .38 * (folds.rg - .5);
     float macroLace = texture2D(field, qa).a;
-    float turb      = texture2D(field, qa * 1.40 - vec2(vAge * .15, vAge * .38)).b;
-    float fineLace  = texture2D(foam, qa * 2.95 + vec2(.19, .61)).r;
-    float jetRibs   = texture2D(foam, vec2(qa.x * 5.2 + vBurstSeed * .3, qa.y * 1.55 - vAge * 1.15)).r;
+    float turb = folds.b;
+    vec2 cellUV = mat2(.8,.6,-.6,.8) * qa;
+    float fineLace = texture2D(field, cellUV * 1.35 + vec2(.19, .61)).a;
+    float jetRibs = texture2D(field, vec2(qa.x * 1.65, qa.y * .46 - vAge * .32)).a;
     vec3  cellTex   = texture2D(foamCells, qa * 2.10 + vec2(vSeed * .11, -vAge * .42)).rgb;
     float microDrop = texture2D(foam, qa * 6.80 + vec2(vSeed * .13, -vAge * .55)).r;
 
@@ -631,10 +680,8 @@ void main() {
     float n = macroLace * .22 + turb * .16 + jetDetail * .38 + microDrop * .26;
 
     // 3D volumetric plume normal: combines macro 3D column curvature + micro cellular billow bump gradient!
-    float dTop   = texture2D(foam, qa * 2.95 + vec2(.22, .69)).r * .55 + texture2D(foamCells, qa * 2.10 + vec2(vSeed * .11, -vAge * .42 + .06)).r * .45;
-    float dRight = texture2D(foam, qa * 2.95 + vec2(.26, .61)).r * .55 + texture2D(foamCells, qa * 2.10 + vec2(vSeed * .11 + .06, -vAge * .42)).r * .45;
-    float bumpY = (dTop - (fineLace * .55 + cellTex.r * .45)) * 2.4;
-    float bumpX = (dRight - (fineLace * .55 + cellTex.r * .45)) * 2.2;
+    float bumpY = (folds.g - .5) * 1.20;
+    float bumpX = (folds.r - .5) * 1.20;
     vec3 macroN = normalize(vec3(vBurst.x * .38 + c.x * 1.1, .35 + vLift * .65 + c.y * 1.2, vBurst.z * .38 + .45));
     vec3 N = normalize(macroN + vec3(bumpX, bumpY, 0.));
 
@@ -687,7 +734,9 @@ void main() {
 
     // Bioluminescent turquoise surge glow right at the turbulent rock-collision base boil
     if (isBoil) col = mix(col, vec3(.66, .87, .93), .50 * (1. - vAge) * (.4 + .6 * trueCore));
-    col *= .92 + .20 * vLift;
+    float exposed = smoothstep(.26,.70, folds.b + .16*dot(N,L) + .12*vLift);
+    col = mix(col * vec3(.42,.55,.60), col * vec3(1.08,1.02,.98),
+              mix(exposed, 1., .36*(1.-trueCore)));
   } else if (vKind < 1.5) {
     // Ballistic layer: Tidewater backlit liquid ribbons (vSpark > .5) & GGX moon-glinting pinpoint droplets!
     if (vSpark > .5) {
@@ -768,21 +817,31 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
   });
 
   // --- spray ------------------------------------------------------------------------------
-  // High-volume GPU-stateless ocean detonation (1 draw call: 48,000 particles desktop / 19,200 mobile).
+  // Parent ribbons and the droplets they shed share a single instanced draw.
   const perSlot = mobile ? 2400 : 6000;
-  const count = perSlot * SLOTS;
+  const parents = perSlot * SLOTS;
+  const count = parents + parents / 4;
   const quad = new THREE.PlaneGeometry(1, 1);
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.index = quad.index;
   geometry.setAttribute("position", quad.attributes.position);
   const slot = new Float32Array(count);
+  const satellite = new Uint8Array(count);
   const rand = new Float32Array(count * 4);
   const rand2 = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < parents; i++) {
     slot[i] = Math.floor(i / perSlot);
     for (let k = 0; k < 4; k++) { rand[i * 4 + k] = random(); rand2[i * 4 + k] = random(); }
   }
+  for (let i = parents; i < count; i++) {
+    const parent = (i - parents) * 4;
+    satellite[i] = 1;
+    slot[i] = slot[parent];
+    rand.copyWithin(4 * i, 4 * parent, 4 * parent + 4);
+    rand2.copyWithin(4 * i, 4 * parent, 4 * parent + 4);
+  }
   geometry.setAttribute("aSlot", new THREE.InstancedBufferAttribute(slot, 1));
+  geometry.setAttribute("aSatellite", new THREE.InstancedBufferAttribute(satellite, 1));
   geometry.setAttribute("aRand", new THREE.InstancedBufferAttribute(rand, 4));
   geometry.setAttribute("aRand2", new THREE.InstancedBufferAttribute(rand2, 4));
   geometry.instanceCount = count;

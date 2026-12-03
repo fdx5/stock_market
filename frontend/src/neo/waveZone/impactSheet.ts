@@ -18,15 +18,19 @@ export function impactSheet(cells: THREE.Texture, mobile: boolean) {
       void main() {
         sheetUV = uv;
         float x = uv.x * 2. - 1.;
-        float t = max(0., age - .14 * abs(x) - .05 * (1. + sin(4. * x + seed)));
+        float t = max(0., age - .17 * abs(x) - .055 * (1. + sin(4. * x + seed)));
         float rim = .60 + .17 * sin(9. * x + seed) + .10 * sin(17. * x - seed);
-        float velocity = (4.2 + 4.5 * strength) * (rim + .34 * (1. - x*x));
+        float velocity = (4.8 + 5.0 * strength) * (rim + .42 * (1. - x*x));
         float lift = max(0., t * (velocity - 4.5 * t));
         float v = uv.y;
-        vec3 p = vec3(x * (1.55 + v * (.6 + 1.7*t)),
-                      .02 + v * lift,
-                      .66 * x*x + v * (.52 + 1.35*t) - .90 * v*v*v);
-        p.z += v * (.23 * sin(8.*x + seed + 2.*t) + .13 * sin(16.*x - 3.*t));
+        // The foot wraps the rock. Only the upper lip overturns toward the sea.
+        float roll = smoothstep(.48, 1., v);
+        float angle = roll * (1.1 + 1.55 * smoothstep(.16, .94, t));
+        float curl = min(lift * .44, .92 + .38 * strength);
+        vec3 p = vec3(x * (1.78 + v * (.54 + 1.65*t)),
+                      .02 + v * lift + curl * (sin(angle) - roll),
+                      .96 * x*x + v * (.54 + .60*t) - curl * (1. - cos(angle)));
+        p.z += v * (.30 * sin(8.*x + seed + 2.*t) + .14 * sin(16.*x - 3.*t));
         surfacePoint = (modelMatrix * vec4(p, 1.)).xyz;
         gl_Position = projectionMatrix * viewMatrix * vec4(surfacePoint, 1.);
       }`,
@@ -45,10 +49,15 @@ export function impactSheet(cells: THREE.Texture, mobile: boolean) {
         vec3 n = normalize(cross(dFdx(surfacePoint),dFdy(surfacePoint)));
         vec3 view = normalize(cameraPosition-surfacePoint);
         float glancing = pow(1.-clamp(abs(dot(n,view)),0.,1.),2.);
-        vec3 water = mix(vec3(.045,.22,.29),vec3(.41,.64,.71),glancing);
-        vec3 col = mix(water,vec3(.83,.96,1.),clamp(rim + bubble.r*.38,0.,1.));
-        float alpha = edge * skin * (.30 + glancing*.29 + rim*.34)
-                    * smoothstep(.02,.20,age) * (1.-smoothstep(.75,1.75,age));
+        n = faceforward(n, -view, n);
+        float light = max(dot(n, normalize(vec3(.28,.64,-.72))), 0.);
+        float fold = sin(3.14159 * sheetUV.y);
+        float aeration = clamp(rim + .48*bubble.r + .28*tear, 0., 1.);
+        vec3 water = mix(vec3(.035,.14,.19),vec3(.35,.57,.64),
+                         clamp(.16 + .49*glancing + .42*light - .17*fold, 0., 1.));
+        vec3 col = mix(water, vec3(.82,.92,.96)*(.64 + .45*light), aeration);
+        float alpha = edge * skin * (.30 + .26*fold + glancing*.19 + rim*.32)
+                    * smoothstep(.02,.18,age) * (1.-smoothstep(.84,1.75,age));
         if (alpha < .012) discard;
         gl_FragColor = vec4(col,alpha);
         #include <tonemapping_fragment>
