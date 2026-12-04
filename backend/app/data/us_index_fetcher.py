@@ -11,6 +11,8 @@ from app.services.cache import cache
 SLICKCHARTS_URLS = {
     "sp500": "https://www.slickcharts.com/sp500",
     "nasdaq100": "https://www.slickcharts.com/nasdaq100",
+    # The Dow's 30 names, weighted the way the Dow itself is: by price, not cap.
+    "dowjones": "https://www.slickcharts.com/dowjones",
 }
 
 # One request returns every constituent, with weights and a delayed regular-hours
@@ -192,6 +194,12 @@ def get_sp500_constituents(fresh: bool = False) -> list[dict]:
 
 def get_nasdaq100_constituents(fresh: bool = False) -> list[dict]:
     return _constituents("nasdaq100", fresh)
+
+
+def get_dow_constituents(fresh: bool = False) -> list[dict]:
+    """The Dow Jones Industrial Average's 30 names. `marcap` is the Dow's own
+    price weight (the index is price-weighted), which is what the map sizes by."""
+    return _constituents("dowjones", fresh)
 
 
 def cached_sp500_quotes() -> list[dict]:

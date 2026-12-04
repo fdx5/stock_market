@@ -383,24 +383,24 @@ P.overview = (g, w, h, d, e) => {
   else waiting(g, cx, cy, cw, ch, e);
   // Bottom: sister markets + FX.
   const others: [string, number | null | undefined, number | null | undefined, string, number[]][] = [];
-  for (const key of Object.keys(MARKETS) as ExchangeMarket[]) {
-    if (key === d.market) continue;
-    const v = d.indices[key];
-    others.push([MARKETS[key].label, v?.close, v?.change, MARKETS[key].color, v?.points ?? []]);
+  // The other benchmarks (Dow, S&P 500, NASDAQ, KOSPI, KOSDAQ minus this floor's own) and the won.
+  for (const card of BENCHMARK_CARDS.slice(0, 5)) {
+    if (card.key === d.market) continue;
+    const v = benchmarkQuote(d, card);
+    others.push([card.label, v.close, v.change, card.color, v.points]);
   }
   const fx = d.tickers["KRW=X"];
   others.push(["USD/KRW", fx?.price, fx?.change_pct, "#4ade80", fx?.points ?? []]);
-  const nq = d.tickers["NQ=F"];
-  others.push(["NASDAQ FUT", nq?.price, nq?.change_pct, "#818cf8", nq?.points ?? []]);
   const cardW = (cw + 0) / others.length;
   others.forEach(([label, value, change, col, points], i) => {
     const x = cx + i * cardW, y = 590;
     rr(g, x + 4, y, cardW - 14, 100, 10);
     g.fillStyle = "#0d1018"; g.fill();
     g.strokeStyle = alpha(col, .4); g.lineWidth = 1.5; g.stroke();
-    txt(g, label, x + 22, y + 34, 22, col, { w: 700, f: FONT.num, ls: 2 });
-    txt(g, displayValue(value), x + 22, y + 80, 38, "#fff", { w: 700, f: FONT.num });
-    txt(g, changeText(change), x + cardW - 30, y + 34, 22, tone(change), { w: 700, f: FONT.num, a: "right" });
+    const small = cardW < 200;
+    txt(g, label, x + 18, y + 34, small ? 19 : 22, col, { w: 700, f: FONT.num, ls: small ? 1 : 2 });
+    txt(g, displayValue(value), x + 18, y + 80, small ? 30 : 38, "#fff", { w: 700, f: FONT.num, max: cardW * .62 });
+    txt(g, changeText(change), x + cardW - 26, y + 34, small ? 19 : 22, tone(change), { w: 700, f: FONT.num, a: "right" });
     spark(g, points.slice(-80), x + cardW * .55, y + 50, cardW * .4, 40, tone(change), 2);
   });
 };
@@ -627,22 +627,43 @@ P.investor = (g, w, h, d, e) => {
   }), c);
 };
 
+/** The six benchmarks a Seoul trader watches: New York's three on top (Dow, S&P 500,
+ *  NASDAQ Composite), then KOSPI, KOSDAQ and the Nasdaq-100. */
+export const BENCHMARK_CARDS: { label: string; color: string; key?: ExchangeMarket; symbol?: string }[] = [
+  { label: "DOW", color: "#7cc4ff", symbol: "^DJI" },
+  { label: "S&P 500", color: MARKETS.sp500.color, key: "sp500" },
+  { label: "NASDAQ", color: "#ff9a6b", symbol: "^IXIC" },
+  { label: "KOSPI", color: MARKETS.kospi.color, key: "kospi" },
+  { label: "KOSDAQ", color: MARKETS.kosdaq.color, key: "kosdaq" },
+  { label: "NASDAQ 100", color: "#f5c36a", symbol: "^NDX" },
+];
+export function benchmarkQuote(d: FloorSnapshot, card: typeof BENCHMARK_CARDS[number]) {
+  if (card.key) {
+    const v = d.indices[card.key];
+    return { close: v?.close, change: v?.change, points: v?.points ?? [], active: card.key === d.market };
+  }
+  const q = d.tickers[card.symbol!];
+  return { close: q?.price, change: q?.change_pct, points: (q?.points ?? []).filter(Number.isFinite), active: false };
+}
+
 P.tri = (g, w, h, d, e) => {
   background(g, w, h, "#9fb3ff");
-  const top = header(g, w, d, e, "tri", "#c7d2fe", "KOSPI · KOSDAQ · S&P 500");
-  const keys = Object.keys(MARKETS) as ExchangeMarket[];
-  const cw = (w - 76) / 3;
-  keys.forEach((k, i) => {
-    const x = 38 + i * cw, v = d.indices[k], col = MARKETS[k].color;
-    rr(g, x + 8, top + 6, cw - 16, h - top - 40, 14);
-    const grad = g.createLinearGradient(0, top, 0, h);
-    grad.addColorStop(0, alpha(col, .14)); grad.addColorStop(1, "#05060a");
+  const top = header(g, w, d, e, "tri", "#c7d2fe", "DOW · S&P 500 · NASDAQ · KOSPI · KOSDAQ");
+  const cols = 3, rowsN = 2;
+  const cw = (w - 76) / cols, ch = (h - top - 30) / rowsN;
+  BENCHMARK_CARDS.forEach((card, i) => {
+    const x = 38 + (i % cols) * cw, y = top + Math.floor(i / cols) * ch, v = benchmarkQuote(d, card), col = card.color;
+    rr(g, x + 8, y + 6, cw - 16, ch - 14, 14);
+    const grad = g.createLinearGradient(0, y, 0, y + ch);
+    grad.addColorStop(0, alpha(col, .16)); grad.addColorStop(1, "#05060a");
     g.fillStyle = grad; g.fill();
-    g.strokeStyle = alpha(col, k === d.market ? .9 : .3); g.lineWidth = k === d.market ? 3 : 1.5; g.stroke();
-    txt(g, MARKETS[k].label, x + 32, top + 58, 34, col, { w: 800, f: FONT.disp, ls: 3, glow: 10 });
-    txt(g, displayValue(v?.close), x + 32, top + 150, 70, "#fff", { w: 700, f: FONT.num, glow: 12 });
-    pill(g, v?.change, x + 34, top + 214, 28);
-    spark(g, (v?.points ?? []).slice(-90), x + 30, top + 250, cw - 76, h - top - 310, col, 3);
+    g.strokeStyle = alpha(col, v.active ? .9 : .35); g.lineWidth = v.active ? 3 : 1.5; g.stroke();
+    const size = Math.min(30, cw * .085);
+    txt(g, card.label, x + 30, y + 22 + size, size, col, { w: 800, f: FONT.disp, ls: 3, glow: 10 });
+    txt(g, changeText(v.change), x + cw - 30, y + 22 + size, size * .82, tone(v.change), { a: "right", w: 700, f: FONT.num });
+    const big = Math.min(58, cw * .15, ch * .24);
+    txt(g, displayValue(v.close), x + 30, y + ch * .52, big, "#fff", { w: 700, f: FONT.num, glow: 12, max: cw - 60 });
+    spark(g, v.points.slice(-90), x + 28, y + ch * .6, cw - 72, ch * .28, tone(v.change), 2.6);
   });
 };
 
@@ -1301,7 +1322,7 @@ function drawLogo(g: G, url: string | undefined, x: number, cy: number, size: nu
 }
 
 export function tickerEntries(style: TickerStyle, d: FloorSnapshot, lang: Language): Entry[] {
-  const idx = (Object.keys(MARKETS) as ExchangeMarket[]).map(k => ({ label: MARKETS[k].label, value: displayValue(d.indices[k]?.close), change: d.indices[k]?.change }));
+  const idx = BENCHMARK_CARDS.map(card => { const v = benchmarkQuote(d, card); return { label: card.label, value: displayValue(v.close), change: v.change }; });
   if (style === "amber" || style === "ring") {
     const rows = style === "amber" ? d.outerTickerRows.slice(0, OUTER_TICKER_STOCK_LIMIT) : d.rows.slice(0, 30);
     return [...idx, ...rows.map(r => ({

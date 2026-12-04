@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { api, type MarketMapItem, type ScannerStockMarket, type ScannerStockQuote, type ScannerStockRange } from "../api/client";
+import { api, US_SCANNER_MARKETS, type MarketMapItem, type ScannerStockMarket, type ScannerStockQuote, type ScannerStockRange } from "../api/client";
 import StockLogo from "../components/StockLogo";
 import { useLanguage } from "../i18n/LanguageContext";
 import { startVisibilityAwareInterval } from "../pollVisibility";
@@ -15,7 +15,7 @@ const LEADER_REFRESH_MS = 50_000;
 const QUOTE_REFRESH_MS = 20_000;
 const RANGE_REFRESH_MS = 5 * 60_000;
 const EMPTY_STOCKS: readonly ScannerStock[] = [];
-const MARKET_TITLE = { kospi: "KOSPI", kosdaq: "KOSDAQ", nasdaq100: "NASDAQ 100" };
+const MARKET_TITLE = { kospi: "KOSPI", kosdaq: "KOSDAQ", nasdaq100: "NASDAQ 100", nasdaq: "NASDAQ", dow: "DOW" };
 
 function positive(value?: number | null): value is number {
   return value != null && Number.isFinite(value) && value > 0;
@@ -73,7 +73,7 @@ function useMissingQuotes(market: ScannerStockMarket, missingCodes: string) {
     if (!missingCodes) return;
     const controller = new AbortController();
     const codes = missingCodes.split(",");
-    const fetchQuote = market === "nasdaq100" ? api.usStockQuote : api.quote;
+    const fetchQuote = US_SCANNER_MARKETS.has(market) ? api.usStockQuote : api.quote;
     let inFlight = false;
     const load = async () => {
       if (inFlight || document.hidden) return;
@@ -109,7 +109,7 @@ function useStockRanges(market: ScannerStockMarket, codesKey: string) {
       if (inFlight || document.hidden) return;
       inFlight = true;
       try {
-        const response = await api.scannerRanges(codes, market === "nasdaq100" ? "us" : "kr", controller.signal);
+        const response = await api.scannerRanges(codes, US_SCANNER_MARKETS.has(market) ? "us" : "kr", controller.signal);
         if (!controller.signal.aborted) setRanges(previous => Object.fromEntries(codes.flatMap(code => {
           const value = response.items[code] ?? previous[code];
           return value ? [[code, value]] : [];
@@ -191,7 +191,7 @@ export default function ScannerStockCards({ market, snapshot }: { market: Scanne
   const { items: leaders, failed, basis } = useScannerLeaders(market, saved === null && !collapsed, retry);
   const defaults = market === "kospi" ? KOSPI_SCANNER_STOCKS : leaders.length ? leaders : EMPTY_STOCKS;
   const stocks = saved ?? defaults;
-  const us = market === "nasdaq100";
+  const us = US_SCANNER_MARKETS.has(market);
   const observed = useMemo(() => new Map(snapshot.filter(row => positive(row.close)).map(row => [row.code, row])), [snapshot]);
   const ranked = useMemo(() => new Map((saved === null ? leaders : []).filter(row => positive(row.close)).map(row => [row.code, row])), [leaders, saved]);
   const missingCodes = collapsed ? "" : stocks.filter(({ code }) => {
@@ -227,7 +227,7 @@ export default function ScannerStockCards({ market, snapshot }: { market: Scanne
     <header className="sc-pins-head">
       <div>
         <h3 id={heading}>{L("종목 카드", "Stock cards")}</h3>
-        <span>{saved !== null ? L("내 목록", "My list") : market === "kospi" ? L("기본 구성", "Default list") : market === "nasdaq100" ? (basis === "marcap" ? L("지수 비중 상위", "Top index weight") : L("정규장 거래대금 추정 상위", "Estimated regular-session turnover")) : L("거래대금 상위", "Top turnover")}</span>
+        <span>{saved !== null ? L("내 목록", "My list") : market === "kospi" ? L("기본 구성", "Default list") : US_SCANNER_MARKETS.has(market) ? (basis === "marcap" ? L("지수 비중 상위", "Top index weight") : L("정규장 거래대금 추정 상위", "Estimated regular-session turnover")) : L("거래대금 상위", "Top turnover")}</span>
       </div>
       <div className="sc-pins-actions">
         {!collapsed && <button ref={editButton} className="sc-pin-edit" type="button" onClick={() => setEditing(true)}>
@@ -258,7 +258,7 @@ export default function ScannerStockCards({ market, snapshot }: { market: Scanne
       </div>}
     </>}</div>
     {memoryOnly && <p className="sc-pin-status" role="status">{L("브라우저 저장을 사용할 수 없어 이번 방문에만 적용됩니다.", "Browser storage is unavailable. Changes apply to this visit only.")}</p>}
-    {editing && <ScannerStockEditor market={market} marketTitle={MARKET_TITLE[market]} stocks={stocks} suggestions={market === "nasdaq100" ? leaders : snapshot} customized={saved !== null}
+    {editing && <ScannerStockEditor market={market} marketTitle={MARKET_TITLE[market]} stocks={stocks} suggestions={US_SCANNER_MARKETS.has(market) ? leaders : snapshot} customized={saved !== null}
       onSave={save} onClose={() => setEditing(false)} returnFocus={editButton} />}
   </section>;
 }

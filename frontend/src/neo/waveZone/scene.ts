@@ -591,6 +591,7 @@ export function enterRoom(
       if (seated) { zoom = 1; setTargetZoom(1); aimSeated(); }
     },
     setMarket: windows.setMarket,
+    setIndices: windows.setIndices,
     setStick(x: number, y: number) { stickX = x; stickY = y; },
     setSeated(value: boolean) {
       if (seated === value) return;

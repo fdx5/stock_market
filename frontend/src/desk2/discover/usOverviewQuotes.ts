@@ -2,13 +2,18 @@ import type { MarketMapItem, MarketSession, MarketTickerItem } from "../../api/c
 
 /** Futures are separate instruments: never apply their moves to the cash index. */
 export function usOverviewQuotes(ticker: MarketTickerItem[], session?: MarketSession | null, english = false) {
+  // The three benchmarks the news quotes — Dow, S&P 500, NASDAQ Composite — each
+  // opening its own index page. Futures: each index's own contract (the Nasdaq one
+  // trades on the Nasdaq-100, as every US index future does).
   const cash = [
-    { symbol: "^GSPC", name: "S&P 500", url: "/sp500-map", futures: false },
-    { symbol: "^NDX", name: "NASDAQ 100", url: "/nasdaq100-map", futures: false },
+    { symbol: "^DJI", name: english ? "DOW" : "다우", url: "/dow", futures: false },
+    { symbol: "^GSPC", name: "S&P 500", url: "/sp500", futures: false },
+    { symbol: "^IXIC", name: english ? "NASDAQ" : "나스닥", url: "/nasdaq", futures: false },
   ];
   const futures = [
-    { symbol: "ES=F", name: english ? "S&P 500 futures" : "S&P 500 선물", url: "/sp500-map", futures: true },
-    { symbol: "NQ=F", name: english ? "NASDAQ 100 futures" : "나스닥100 선물", url: "/nasdaq100-map", futures: true },
+    { symbol: "YM=F", name: english ? "Dow futures" : "다우 선물", url: "/dow", futures: true },
+    { symbol: "ES=F", name: english ? "S&P 500 futures" : "S&P 500 선물", url: "/sp500", futures: true },
+    { symbol: "NQ=F", name: english ? "NASDAQ 100 futures" : "나스닥100 선물", url: "/nasdaq100", futures: true },
   ];
   const extended = session === "pre" || session === "post";
   return (extended ? [...futures, ...cash] : [...cash, ...futures]).map(entry => {

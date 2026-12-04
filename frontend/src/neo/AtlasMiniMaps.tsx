@@ -4,7 +4,7 @@ import { Link } from "../router";
 import { pct, toneOf } from "../desk2/lib";
 import { changeToRgb, rgbToCss, textColorForRgb } from "../treemap";
 import { atlasMiniMap } from "./atlasMiniMapModel";
-import { useAtlasMiniMaps, type AtlasMapSnapshot, type AtlasMarket } from "./useAtlasMiniMaps";
+import { isUsAtlas, useAtlasMiniMaps, type AtlasMapSnapshot, type AtlasMarket } from "./useAtlasMiniMaps";
 import NeoIcon from "./NeoIcon";
 import CyberQuote from "./CyberQuote";
 import { hasReturn, quotePct } from "./marketQuote";
@@ -15,7 +15,8 @@ export interface AtlasMapQuote { price?: number; change?: number }
 const MARKETS = [
   { key: "kospi", title: "코스피", en: "KOSPI", region: "SEOUL / LARGE CAP", to: "/map", accent: "#d6b54e" },
   { key: "kosdaq", title: "코스닥", en: "KOSDAQ", region: "SEOUL / GROWTH", to: "/kosdaq-map", accent: "#bf85ff" },
-  { key: "nasdaq100", title: "나스닥100", en: "NASDAQ 100", region: "NEW YORK / TECHNOLOGY", to: "/nasdaq100-map", accent: "#f27560" },
+  { key: "nasdaq", title: "나스닥", en: "NASDAQ", region: "NEW YORK / NASDAQ", to: "/nasdaq-map", accent: "#f27560" },
+  { key: "dow", title: "다우", en: "DOW", region: "NEW YORK / BLUE CHIPS", to: "/dow-map", accent: "#5fb7ff" },
 ] as const;
 
 function mapTime(value: string | null) {
@@ -51,8 +52,8 @@ export function AtlasMiniMapCard({ market, snapshot, quote, lang }: {
         {data.tiles.map(tile => {
           const known = hasReturn(tile.item);
           const rgb = known ? changeToRgb(tile.item.change_pct) : { r: 63, g: 56, b: 69 };
-          const label = market === "nasdaq100" ? tile.item.code : tile.item.name ? en(tile.item.name) : tile.item.code;
-          const latin = market === "nasdaq100" || !/[가-힣]/.test(label);
+          const label = isUsAtlas(market) ? tile.item.code : tile.item.name ? en(tile.item.name) : tile.item.code;
+          const latin = isUsAtlas(market) || !/[가-힣]/.test(label);
           const showName = tile.w >= 51 && tile.h >= 27;
           const twoLines = tile.w >= 62 && tile.h >= 48;
           const fontSize = tile.w > 220 && tile.h > 100 ? 25 : tile.w > 130 && tile.h > 65 ? 18 : 13;
@@ -72,7 +73,7 @@ export function AtlasMiniMapCard({ market, snapshot, quote, lang }: {
     <div className="ng-mini-map-meta"><span>{data.count ? L(`주요 ${data.count}종목`, `${data.count} leading stocks`) : L("주요 종목 미리보기", "Leading stocks preview")}</span><span>{data.count > 0 && <><i className="is-up">↑ {data.up}</i><i className="is-down">↓ {data.down}</i></>}</span></div>
     <div className="ng-mini-map-time"><span>{time ? L(`맵 기준 ${time} KST`, `Map as of ${time} KST`) : L("맵 기준 시각 확인 중", "Waiting for map timestamp")}</span>{snapshot.delayed && data.count > 0 && <b>{L("갱신 지연", "Update delayed")}</b>}</div>
     <footer><span>{L("전체 맵 보기", "Explore full map")}</span><NeoIcon name="arrow" /></footer>
-  </Link><Link to={market === "nasdaq100" ? "/community/global" : "/community/kr"} className="ng-mini-map-community"><NeoIcon name="news" /><span>{L(market === "nasdaq100" ? "해외 증시 커뮤니티" : "국내 증시 커뮤니티", market === "nasdaq100" ? "Global community" : "Korea community")}</span><span className="ng-research-new" aria-label={L("신규", "New")}>N</span><b>↗</b></Link></div>;
+  </Link><Link to={isUsAtlas(market) ? "/community/global" : "/community/kr"} className="ng-mini-map-community"><NeoIcon name="news" /><span>{L(isUsAtlas(market) ? "해외 증시 커뮤니티" : "국내 증시 커뮤니티", isUsAtlas(market) ? "Global community" : "Korea community")}</span><span className="ng-research-new" aria-label={L("신규", "New")}>N</span><b>↗</b></Link></div>;
 }
 
 function PopulatedMaps({ quotes, lang, market }: { quotes: Record<AtlasMarket, AtlasMapQuote>; lang: "ko" | "en"; market: AtlasMarket }) {
@@ -99,10 +100,10 @@ export default function AtlasMiniMaps({ quotes, lead = "kospi", onLeadChange, af
   }, []);
   const placeholder: AtlasMapSnapshot = { items: [], generatedAt: null, settled: false, delayed: false };
   return <section ref={sectionRef} className="ng-atlas-mini-maps" aria-labelledby="ng-mini-maps-h">
-    <header><div><span className="ng-kicker">MARKET MAPS</span><h2 id="ng-mini-maps-h">{L("시장별 종목 지도", "Market maps")}</h2><p>{L("코스피 · 코스닥 · 나스닥100 주요 종목", "Leading KOSPI, KOSDAQ and NASDAQ 100 constituents")}</p></div><div className="ng-mini-map-legend"><span><i className="is-up" />{L("상승", "Up")}</span><span><i className="is-flat" />{L("보합", "Flat")}</span><span><i className="is-down" />{L("하락", "Down")}</span></div></header>
+    <header><div><span className="ng-kicker">MARKET MAPS</span><h2 id="ng-mini-maps-h">{L("시장별 종목 지도", "Market maps")}</h2><p>{L("코스피 · 코스닥 · 나스닥 · 다우 주요 종목", "Leading KOSPI, KOSDAQ, NASDAQ and Dow stocks")}</p></div><div className="ng-mini-map-legend"><span><i className="is-up" />{L("상승", "Up")}</span><span><i className="is-flat" />{L("보합", "Flat")}</span><span><i className="is-down" />{L("하락", "Down")}</span></div></header>
     <div className="ng-mini-map-tabs" role="group" aria-label={L("지도 시장 선택", "Choose the map's market")}>{MARKETS.map(market => <button type="button" key={market.key} aria-pressed={market.key === lead} onClick={() => onLeadChange?.(market.key)} style={{ "--map-accent": market.accent } as CSSProperties}><span>{lang === "ko" ? market.title : market.en}</span><b className={`is-${toneOf(quotes[market.key].change)}`}>{quotePct(quotes[market.key].change)}</b></button>)}</div>
     <div className="ng-mini-map-grid">{active ? <PopulatedMaps quotes={quotes} lang={lang} market={lead} /> : <AtlasMiniMapCard key={lead} market={lead} snapshot={placeholder} quote={quotes[lead]} lang={lang} />}</div>
-    <p className="ng-mini-map-basis">{L("면적은 국내 시가총액·미국 지수 편입 비중, 색은 전일 대비 등락입니다. 주요 종목을 축약한 미리보기입니다.", "Area: Korean market cap / US index weight. Color: change vs. previous close. A preview of leading constituents.")}</p>
+    <p className="ng-mini-map-basis">{L("면적은 국내 시가총액·나스닥 시가총액 비중·다우 가격 비중, 색은 전일 대비 등락입니다. 주요 종목을 축약한 미리보기입니다.", "Area: Korean market cap / US index weight. Color: change vs. previous close. A preview of leading constituents.")}</p>
     {afterNasdaq}
   </section>;
 }

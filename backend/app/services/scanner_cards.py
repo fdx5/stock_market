@@ -8,7 +8,12 @@ from app.data import korea_fundamentals_fetcher as naver
 from app.data import yahoo_bulk_quote
 from app.data.naver_price_fetcher import fetch_kosdaq_turnover_page
 from app.services.cache import cache
-from app.services.us_market_map import get_nasdaq100_map
+from app.services.us_market_map import get_dow_map, get_nasdaq100_map, get_nasdaq_map
+
+# US scanner markets and the roster each ranks. The Composite is ranked over its
+# 100 largest names: turnover beyond them never reaches the top six.
+# Looked up at call time, so the module-level names stay the single point to patch.
+_US_ROSTERS = {"nasdaq100": lambda: get_nasdaq100_map(), "nasdaq": lambda: get_nasdaq_map(100), "dow": lambda: get_dow_map()}
 
 FIELDS = ("code", "name", "close", "change", "change_pct", "marcap", "market_cap")
 
@@ -25,14 +30,14 @@ def _volume_quotes(codes: list[str]) -> dict[str, dict]:
     return yahoo_bulk_quote.get_quotes(codes)
 
 
-def _nasdaq_ranked() -> tuple[str, list[tuple[float, dict]]]:
-    rows = get_nasdaq100_map()
+def _us_ranked(market: str) -> tuple[str, list[tuple[float, dict]]]:
+    rows = _US_ROSTERS[market]()
     ranked = [(_nasdaq_turnover(row), row) for row in rows]
     if any(turnover > 0 for turnover, _ in ranked):
         return "turnover", ranked
     # The chart fallback carries no volume; fill it from the bulk quote feed.
     try:
-        quotes = cache.get_or_set("scanner_leaders:nasdaq100:volumes", 600,
+        quotes = cache.get_or_set(f"scanner_leaders:{market}:volumes", 600,
                                   lambda: _volume_quotes([row["code"] for row in rows]))
     except Exception:
         quotes = {}
@@ -54,7 +59,7 @@ def _leaders(market: str) -> dict:
         rows = fetch_kosdaq_turnover_page()
         ranked = [(row["turnover"], row) for row in rows]
     else:
-        basis, ranked = _nasdaq_ranked()
+        basis, ranked = _us_ranked(market)
 
     seen: set[str] = set()
     items = []

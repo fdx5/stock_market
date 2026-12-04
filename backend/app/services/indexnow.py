@@ -35,7 +35,8 @@ ENDPOINT = "https://api.indexnow.org/indexnow"
 ENABLED = os.environ.get("INDEXNOW_ENABLED", "1" if os.environ.get("RENDER") else "0") == "1"
 
 # Pages whose content is rewritten every trading day.
-DAILY = ["/", "/today", "/map", "/kosdaq-map", "/nasdaq100-map", "/sp500-map", "/kospi", "/kosdaq", "/nasdaq",
+DAILY = ["/", "/today", "/map", "/kosdaq-map", "/nasdaq-map", "/nasdaq100-map", "/sp500-map", "/dow-map", "/kospi", "/kosdaq", "/nasdaq",
+         "/nasdaq100", "/dow", "/sp500",
          "/world-markets", "/hot-issues", "/movers", "/movers/us", "/market-brief", "/desk", "/stocks"]
 
 _sent: dict[str, float] = {}

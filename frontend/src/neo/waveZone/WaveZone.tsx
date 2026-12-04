@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { useMarketIndices } from "../../useMarketIndices";
@@ -54,14 +54,24 @@ export default function WaveZone() {
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const indices = useMarketIndices();
   const ticker = useMarketTicker();
-  const ndx = ticker.find(item => item.symbol === "^NDX");
+  const usQuote = (symbol: string) => ticker.find(item => item.symbol === symbol);
+  const US_SYMBOL: Record<string, string> = { "S&P 500": "^GSPC", NASDAQ: "^IXIC", "DOW 30": "^DJI" };
   const indexChange = stock
     ? stock.market === "kospi"
       ? indices.kospi?.change_pct
       : stock.market === "kosdaq"
         ? indices.kosdaq?.change_pct
-        : tickerChangePct(ndx)
+        : tickerChangePct(usQuote(US_SYMBOL[stock.label] ?? "^IXIC"))
     : undefined;
+  // The LED's benchmark strip: New York's three, then Seoul's two.
+  const dji = usQuote("^DJI"), spx = usQuote("^GSPC"), ixic = usQuote("^IXIC");
+  const benchmarks = useMemo(() => [
+    { label: "DOW", value: dji?.price, change: tickerChangePct(dji) },
+    { label: "S&P 500", value: spx?.price, change: tickerChangePct(spx) },
+    { label: "NASDAQ", value: ixic?.price, change: tickerChangePct(ixic) },
+    { label: "KOSPI", value: indices.kospi?.close, change: indices.kospi?.change_pct },
+    { label: "KOSDAQ", value: indices.kosdaq?.close, change: indices.kosdaq?.change_pct },
+  ], [dji?.price, dji?.change_pct, spx?.price, spx?.change_pct, ixic?.price, ixic?.change_pct, indices.kospi?.close, indices.kospi?.change_pct, indices.kosdaq?.close, indices.kosdaq?.change_pct]);
 
   useEffect(() => {
     targetProgressRef.current = 0.06;
@@ -121,6 +131,7 @@ export default function WaveZone() {
   useEffect(() => { scene.current?.setLed(led && mode !== "HOT_NEWS"); }, [led, mode, version]);
   useEffect(() => { scene.current?.setLedFrame(led && !failure); }, [led, failure, version]);
   useEffect(() => { if (mode !== "HOT_NEWS") scene.current?.setMarket(mode); }, [mode, version]);
+  useEffect(() => { scene.current?.setIndices(benchmarks); }, [benchmarks, version]);
   useEffect(() => { scene.current?.setSeated(seated); if (!seated) setZoom(1); }, [seated, version]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
@@ -299,6 +310,7 @@ export default function WaveZone() {
         item={stock.item}
         stocks={stock.stocks}
         market={stock.market}
+        marketLabel={stock.label}
         indexChange={indexChange}
         onClose={() => selectStock(null)}
         lang={lang}

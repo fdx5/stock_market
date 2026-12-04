@@ -3,7 +3,9 @@ from concurrent.futures import ThreadPoolExecutor
 from app.data import yahoo_bulk_quote
 from app.data.exchange_fetcher import get_usd_krw
 from app.data.stock_quote_fetcher import get_stock_quote
+from app.data.nasdaq_composite import get_nasdaq_composite_constituents
 from app.data.us_index_fetcher import (
+    get_dow_constituents,
     get_nasdaq100_constituents,
     get_sp500_constituents,
     get_us_stock_quote,
@@ -19,6 +21,15 @@ def get_sp500_map(limit: int = 503, fresh: bool = False) -> list[dict]:
 
 def get_nasdaq100_map(limit: int = 103, fresh: bool = False) -> list[dict]:
     return get_nasdaq100_constituents(fresh=fresh)[:limit]
+
+
+def get_nasdaq_map(limit: int = 500, fresh: bool = False) -> list[dict]:
+    """The NASDAQ Composite's 500 largest listings (see nasdaq_composite)."""
+    return get_nasdaq_composite_constituents(limit, fresh=fresh)
+
+
+def get_dow_map(limit: int = 30, fresh: bool = False) -> list[dict]:
+    return get_dow_constituents(fresh=fresh)[:limit]
 
 
 # SK Hynix, standing in as a permanent Information Technology tile on both US maps — an

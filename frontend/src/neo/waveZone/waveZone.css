@@ -61,7 +61,7 @@ html:has(.wz[data-expanded]) :is(.ng-header,.ng-sidebar,.ng-mobile-nav,.ng-conte
 .wz-window-controls button{min-height:34px;padding:0 10px;border:0;border-radius:4px;color:#c5e3de;background:#152730d9;font-size:11px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .wz-window-controls button[aria-pressed=true]{color:#d9fff3;background:#286253d9;box-shadow:inset 0 -2px #86dfbc}
 .wz-window-controls .wz-window-news-btn[aria-pressed=true]{color:#fff4f5;background:#6d2838d9;box-shadow:inset 0 -2px #ff8a96}
-@media(max-width:520px){.wz-window-controls{gap:3px;padding:3px}.wz-window-controls button{padding:0 7px;font-size:10.5px;letter-spacing:0}}
+@media(max-width:520px){.wz-window-controls{gap:3px;padding:3px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 24px)}.wz-window-controls button{padding:0 7px;font-size:10.5px;letter-spacing:0}}
 
 /* Transparent 3D LED Hot News Widget (projected onto panoramic glass LED quad) */
 .wz-led-news{

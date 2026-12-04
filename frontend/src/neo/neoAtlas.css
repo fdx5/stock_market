@@ -259,3 +259,20 @@ html[data-design="neo"] .ng-content .ed-market-details{background:#150f19f2;bord
 html[data-design="neo"] .ng-content .ed-lens-toolbar{width:fit-content;margin:16px 0 0 auto;padding:6px 12px;background:#150f19f2;border:1px solid var(--line-soft);border-radius:2px}
 @media(max-width:599px){html[data-design="neo"] .ng-content .d2-main>.d2-sec{padding:16px 12px}}
 html[data-design="neo"] .ng-footer .d2-colophon{background:#150f19f2;padding:24px 18px 18px;border:1px solid var(--line-soft);border-radius:2px}
+/* MARKET PULSE belt: a continuous right-to-left ticker beside the label. */
+.ng-pulse-values{overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,transparent,#000 28px,#000 calc(100% - 36px),transparent)}
+.ng-pulse-track{display:flex;height:100%;width:max-content;animation:ng-pulse-belt 46s linear infinite;will-change:transform}
+.ng-pulse-run{display:flex;height:100%;flex-shrink:0}
+.ng-pulse-values:hover .ng-pulse-track,.ng-pulse-values:focus-within .ng-pulse-track{animation-play-state:paused}
+.ng-pulse-values>.ng-pulse-track>.ng-pulse-run>a{height:100%;display:flex;align-items:center;gap:9px;padding:0 18px;border-left:1px solid var(--line-soft);text-decoration:none;white-space:nowrap;font:10px var(--f-num);color:var(--text-secondary);transition:background .15s}
+.ng-pulse-run>a>b{color:var(--text-primary);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.ng-pulse-run>a>em{font-size:10px;font-style:normal}
+.ng-pulse-run>a:hover,.ng-pulse-run>a:focus-visible{background:#f3c96b14;outline:none}
+.ng-pulse-run>a:hover>span,.ng-pulse-run>a:focus-visible>span{color:#f3d58a}
+@keyframes ng-pulse-belt{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
+html[data-fx="minimal"] .ng-pulse-track{animation:none}
+html[data-fx="minimal"] .ng-pulse-values{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none}
+html[data-fx="minimal"] .ng-pulse-run[aria-hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.ng-pulse-track{animation:none}.ng-pulse-values{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none}.ng-pulse-run[aria-hidden]{display:none}}
+@media(max-width:899px){.ng-pulse-track{animation-duration:38s}.ng-pulse-run>a{padding:0 13px}}
+@media(max-width:599px){.ng-pulse-run>a{gap:7px;padding-inline:11px;font-size:9px}.ng-pulse-run>a>b{font-size:10px}.ng-pulse-run>a>em{font-size:9px}}

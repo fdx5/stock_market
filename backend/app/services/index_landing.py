@@ -1,4 +1,4 @@
-"""Index landing pages: /kospi, /kosdaq, /nasdaq. Read-only; no database writes.
+"""Index landing pages: /kospi, /kosdaq, /nasdaq, /nasdaq100, /dow, /sp500. Read-only; no database writes.
 
 People who search "코스피", "코스닥" or "나스닥" want the index itself — its level,
 today's move, the recent closes and what moved it. The maps answered a different
@@ -54,9 +54,10 @@ LANDINGS: dict[str, dict] = {
     "nasdaq": {
         "path": "/nasdaq", "name": "나스닥", "en": "NASDAQ Composite", "history": "^IXIC", "live": "^IXIC",
         "partner": "^NDX", "partner_name": "나스닥 100",
-        "market": "nasdaq100", "map": "/nasdaq100-map", "map_label": "나스닥 100 시가총액 맵",
+        "market": "nasdaq", "map": "/nasdaq-map", "map_label": "나스닥 시가총액 맵 (상위 500)",
+        "related": [("/nasdaq100-map", "나스닥 100 맵")],
         "title": "나스닥 지수 시세·차트 — 나스닥 종합·나스닥100 오늘 등락 | KOSPIMAP",
-        "description": "나스닥 종합지수(NASDAQ Composite)와 나스닥 100 지수의 현재가, 전일 대비 등락, 최근 거래일 종가, 52주 최고·최저와 오늘 많이 오른·내린 나스닥 100 종목을 한국어로 확인하세요.",
+        "description": "나스닥 종합지수(NASDAQ Composite)와 나스닥 100 지수의 현재가, 전일 대비 등락, 최근 거래일 종가, 52주 최고·최저와 나스닥 시가총액 상위 500종목 중 오늘 많이 오른·내린 종목을 한국어로 확인하세요.",
         "currency": "pt",
         "faq": [
             ("나스닥 종합지수와 나스닥 100은 어떻게 다른가요?",
@@ -65,8 +66,60 @@ LANDINGS: dict[str, dict] = {
              "미국 정규장은 현지 시간 오전 9시 30분~오후 4시로, 한국 시간으로는 밤 11시 30분~다음 날 오전 6시입니다. 미국 서머타임 기간에는 한 시간 빠른 밤 10시 30분~오전 5시입니다."),
             ("나스닥은 왜 한국 증시에 영향을 주나요?",
              "반도체·인터넷 등 기술주 비중이 높아, 엔비디아·마이크론 같은 미국 기술주의 움직임이 다음 날 삼성전자·SK하이닉스 등 국내 기술주 흐름과 자주 이어집니다."),
-            ("나스닥 100 종목별 등락은 어디서 보나요?",
-             "이 페이지의 상승·하락 종목 표와 나스닥 100 시가총액 맵에서 종목별 등락과 비중을 확인할 수 있습니다."),
+            ("나스닥 종목별 등락은 어디서 보나요?",
+             "이 페이지의 상승·하락 종목 표와 나스닥 시가총액 맵(상위 500종목)에서 종목별 등락과 비중을 확인할 수 있습니다. 대형 기술주만 보려면 나스닥 100 맵을 이용하세요."),
+        ],
+    },
+    "nasdaq100": {
+        "path": "/nasdaq100", "name": "나스닥 100", "en": "NASDAQ-100", "history": "^NDX", "live": "^NDX",
+        "partner": "NQ=F", "partner_name": "나스닥 100 선물",
+        "market": "nasdaq100", "map": "/nasdaq100-map", "map_label": "나스닥 100 시가총액 맵",
+        "related": [("/nasdaq-100", "나스닥 TOP 100 순위")],
+        "title": "나스닥 100 지수 시세·차트 — 오늘 나스닥100 등락과 선물 | KOSPIMAP",
+        "description": "나스닥 100(NASDAQ-100) 지수 현재가와 전일 대비 등락, 나스닥 100 선물, 최근 거래일 종가, 52주 최고·최저와 오늘 많이 오른·내린 나스닥 100 종목을 한국어로 확인하세요.",
+        "currency": "pt",
+        "faq": [
+            ("나스닥 100 지수란 무엇인가요?",
+             "나스닥에 상장된 금융업 제외 시가총액 상위 100여 개 기업으로 구성된 지수입니다. 애플·엔비디아·마이크로소프트 등 대형 기술주 비중이 높습니다."),
+            ("나스닥 100과 QQQ·국내 나스닥100 ETF는 어떤 관계인가요?",
+             "QQQ와 TIGER·KODEX 미국나스닥100 같은 ETF는 이 지수를 따라가도록 설계된 상품입니다. 환율과 보수 때문에 원화 수익률은 지수와 다를 수 있습니다."),
+            ("나스닥 100 선물은 언제 거래되나요?",
+             "선물은 미국 정규장 밖에서도 거의 24시간 거래되어, 한국 낮 시간에 미국 증시 분위기를 가늠하는 지표로 쓰입니다."),
+        ],
+    },
+    "dow": {
+        "path": "/dow", "name": "다우", "en": "Dow Jones Industrial Average", "history": "^DJI", "live": "^DJI",
+        "partner": "YM=F", "partner_name": "다우 선물",
+        "market": "dow", "map": "/dow-map", "map_label": "다우 30 맵",
+        "title": "다우 지수 시세·차트 — 오늘 다우존스 산업평균 등락 | KOSPIMAP",
+        "description": "다우존스 산업평균지수(DJIA) 현재가와 전일 대비 등락, 다우 선물, 최근 거래일 종가, 52주 최고·최저와 다우 30 구성 종목의 오늘 등락을 한국어로 확인하세요.",
+        "currency": "pt",
+        "faq": [
+            ("다우 지수(다우존스 산업평균지수)란 무엇인가요?",
+             "미국을 대표하는 우량 기업 30개로 구성된 지수입니다. 1896년부터 발표된 가장 오래된 미국 주가지수 중 하나입니다."),
+            ("다우 지수는 어떻게 계산하나요?",
+             "시가총액이 아니라 주가를 기준으로 하는 가격 가중 방식입니다. 그래서 주가가 높은 종목의 등락이 지수에 더 크게 반영됩니다. 다우 30 맵의 면적도 이 가격 비중을 따릅니다."),
+            ("다우와 S&P 500, 나스닥은 어떻게 다른가요?",
+             "다우는 30개 우량주, S&P 500은 미국 대형주 500개, 나스닥은 기술주 중심의 나스닥 상장 종목 전체를 추적합니다. 셋을 함께 보면 미국 증시의 폭과 성격을 함께 읽을 수 있습니다."),
+            ("다우 거래 시간은 한국 시간으로 언제인가요?",
+             "뉴욕 정규장과 같아 한국 시간 밤 11시 30분~다음 날 오전 6시(서머타임 기간 밤 10시 30분~오전 5시)입니다."),
+        ],
+    },
+    "sp500": {
+        "path": "/sp500", "name": "S&P 500", "en": "S&P 500", "history": "^GSPC", "live": "^GSPC",
+        "partner": "ES=F", "partner_name": "S&P 500 선물",
+        "market": "sp500", "map": "/sp500-map", "map_label": "S&P 500 맵",
+        "related": [("/ranking/sp500-market-cap", "S&P 500 시가총액 순위")],
+        "title": "S&P 500 지수 시세·차트 — 오늘 S&P500 등락과 선물 | KOSPIMAP",
+        "description": "S&P 500 지수 현재가와 전일 대비 등락, S&P 500 선물, 최근 거래일 종가, 52주 최고·최저와 오늘 많이 오른·내린 S&P 500 종목을 한국어로 확인하세요.",
+        "currency": "pt",
+        "faq": [
+            ("S&P 500 지수란 무엇인가요?",
+             "미국 대형주 약 500개를 시가총액(유동주식 기준) 가중으로 담은 지수로, 미국 주식시장 전체를 대표하는 지표로 가장 널리 쓰입니다."),
+            ("S&P 500에 투자하려면 어떻게 하나요?",
+             "SPY·VOO·IVV 같은 미국 ETF나 국내 상장 S&P500 ETF로 지수를 따라가는 투자가 가능합니다. 원화 수익률은 환율의 영향을 받습니다."),
+            ("S&P 500 종목별 등락은 어디서 보나요?",
+             "이 페이지의 상승·하락 종목 표와 S&P 500 맵에서 업종별·종목별 등락과 비중을 확인할 수 있습니다."),
         ],
     },
 }
@@ -93,7 +146,8 @@ def _live(spec: dict) -> dict | None:
                 "status": value.get("market_status"), "as_of": value.get("updated_at")}
     from app.data import yahoo_bulk_quote
     symbols = [spec["live"], spec["partner"]]
-    quotes = cache.get_or_set("index_landing:us_quotes", 30, lambda: yahoo_bulk_quote.get_quotes(symbols), allow_stale=True)
+    # One cache entry per page: the pages ask for different symbols.
+    quotes = cache.get_or_set(f"index_landing:us_quotes:{spec['live']}", 30, lambda: yahoo_bulk_quote.get_quotes(symbols), allow_stale=True)
     out = {}
     for symbol in symbols:
         q = (quotes or {}).get(symbol) or {}
@@ -193,7 +247,8 @@ def _build(key: str) -> dict:
     return {
         "key": key, "path": spec["path"], "name": spec["name"], "en": spec["en"], "title": spec["title"],
         "description": spec["description"], "map": spec["map"], "map_label": spec["map_label"],
-        "partner_name": spec.get("partner_name"), "live": live, "stats": stats,
+        "partner_name": spec.get("partner_name"), "related": [{"path": p, "label": l} for p, l in spec_related(key)],
+        "live": live, "stats": stats,
         "history": rows[-30:], "chart": [{"date": row["date"], "close": row["close"]} for row in rows[-120:]],
         "investor": investor, "breadth": breadth, "faq": [{"q": q, "a": a} for q, a in spec["faq"]],
         "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
@@ -203,7 +258,7 @@ def _build(key: str) -> dict:
 def payload(key: str) -> dict:
     if key not in LANDINGS:
         raise KeyError(key)
-    return cache.get_or_set(f"index_landing:v1:{key}", 60, lambda: _build(key), allow_stale=True)
+    return cache.get_or_set(f"index_landing:v2:{key}", 60, lambda: _build(key), allow_stale=True)
 
 
 # ── server-rendered HTML ──────────────────────────────────────────────────────
@@ -266,9 +321,13 @@ def render_content(path: str) -> str:
                      + table("많이 오른 종목", b["gainers"]) + table("많이 내린 종목", b["losers"]) + table("시가총액 상위", b["largest"]) + '</section>')
     parts.append('<section><h2>자주 묻는 질문</h2>' + "".join(f'<h3>{esc(f["q"])}</h3><p>{esc(f["a"])}</p>' for f in data["faq"]) + '</section>')
     others = [(spec["path"], f'{spec["name"]} 지수') for k, spec in LANDINGS.items() if k != key]
-    links = [(data["map"], data["map_label"]), *others, ("/today", "오늘 증시 한눈에"), ("/market-brief", "오늘 브리핑")]
+    links = [(data["map"], data["map_label"]), *spec_related(key), *others, ("/today", "오늘 증시 한눈에"), ("/market-brief", "오늘 브리핑")]
     parts.append('<p>' + " · ".join(f'<a href="{h}">{esc(label)}</a>' for h, label in links) + '</p>')
     return "".join(parts)
+
+
+def spec_related(key: str) -> list[tuple[str, str]]:
+    return list(LANDINGS[key].get("related") or [])
 
 
 def structured_data(path: str, site: str) -> dict | None:

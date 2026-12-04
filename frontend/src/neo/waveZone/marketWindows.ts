@@ -15,6 +15,8 @@ const clock = new Intl.DateTimeFormat("ko-KR", {
 
 export type MarketSelection = {
   market: BoardMarket;
+  /** The LED's market name (S&P 500, NASDAQ, DOW 30 share the US board behaviour). */
+  label: WaveMarket;
   item: MarketMapItem;
   stocks: MarketMapItem[];
 };
@@ -22,42 +24,50 @@ export type MarketSelection = {
 const BOARD_MARKET: Record<WaveMarket, BoardMarket> = {
   KOSPI: "kospi",
   KOSDAQ: "kosdaq",
-  "NASDAQ 100": "nasdaq100",
+  "S&P 500": "nasdaq100",
+  NASDAQ: "nasdaq100",
+  "DOW 30": "nasdaq100",
 };
+const US_MARKETS = new Set<WaveMarket>(["S&P 500", "NASDAQ", "DOW 30"]);
+/** What a tile's area means on each US board. */
+const BASIS: Partial<Record<WaveMarket, string>> = { "S&P 500": "지수 비중", NASDAQ: "시가총액 비중", "DOW 30": "가격 비중" };
+export type WaveIndexQuote = { label: string; value?: number | null; change?: number | null };
 
 type PanelSpec = {
   name: WaveMarket;
   limit: number;
   fetch: (signal: AbortSignal) => Promise<MarketMapResponse>;
 };
-export const marketNames = ["KOSPI", "KOSDAQ", "NASDAQ 100"] as const;
+export const marketNames = ["KOSPI", "KOSDAQ", "S&P 500", "NASDAQ", "DOW 30"] as const;
 export type WaveMarket = typeof marketNames[number];
 const markets: PanelSpec[] = [
   { name: "KOSPI", limit: 100, fetch: signal => api.marketMap(100, false, signal) },
   { name: "KOSDAQ", limit: 100, fetch: signal => api.kosdaqMap(100, false, signal) },
-  {
-    name: "NASDAQ 100", limit: 100,
-    fetch: async signal => {
-      // Ask for the complete roster. The public map appends comparison tiles
-      // after the constituents, even when a constituent limit is specified.
-      const response = await fetch("/api/market/nasdaq100-map?limit=103&fresh=false", { signal });
-      if (!response.ok) throw new Error("NASDAQ map unavailable");
-      return response.json();
-    },
-  },
+  { name: "S&P 500", limit: 100, fetch: signal => usMap("/api/market/sp500-map?limit=503&fresh=false", signal) },
+  // The NASDAQ Composite's 100 largest listings; the full 500 live on /nasdaq-map.
+  { name: "NASDAQ", limit: 100, fetch: signal => usMap("/api/market/nasdaq-map?limit=100&fresh=false", signal) },
+  { name: "DOW 30", limit: 30, fetch: signal => usMap("/api/market/dow-map?limit=30&fresh=false", signal) },
 ];
+
+async function usMap(url: string, signal: AbortSignal): Promise<MarketMapResponse> {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("US map unavailable");
+  return response.json();
+}
 
 function constituents(spec: PanelSpec, data: MarketMapResponse) {
   const unique = new Map<string, MarketMapItem>();
   for (const item of data.items) {
     if (!item.code || !Number.isFinite(item.marcap) || item.marcap <= 0) continue;
-    if (spec.name === "NASDAQ 100" && (item.code === "SKHY" || "listed_on" in item)) continue;
+    // The S&P map appends comparison tiles (SK hynix, recent listings) after its
+    // constituents; they are not members. On the NASDAQ board SKHY is a real listing.
+    if (spec.name === "S&P 500" && (item.code === "SKHY" || "listed_on" in item)) continue;
     unique.set(item.code, item);
   }
   return Array.from(unique.values()).sort((a, b) => b.marcap - a.marcap).slice(0, spec.limit);
 }
 
-function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string) {
+function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string, indices: WaveIndexQuote[] = []) {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
   // Subtle architectural micro-LED dot-matrix perimeter fading softly into clear panoramic glass
@@ -95,7 +105,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   ink(`${spec.name} MAP`, 22, 68, 52, "rgba(236,251,255,0.94)", 600);
   ctx.textAlign = "center";
   ink("WAVE ZONE", WIDTH / 2, 64, 30, "rgba(210,240,252,0.74)", 500);
-  const basis = spec.name === "NASDAQ 100" ? "지수 비중" : "시가총액";
+  const basis = BASIS[spec.name] ?? "시가총액";
   ctx.textAlign = "right";
   ink(`${basis} 상위  ·  ${rows.length} / ${spec.limit} 종목`, WIDTH - 22, 60, 22, "rgba(202,236,246,0.86)", 500);
 
@@ -149,7 +159,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
 
     if (w < 26 || h < 16) continue;
     ctx.textAlign = "center";
-    let label = spec.name === "NASDAQ 100" ? item.code : item.name || item.code;
+    let label = US_MARKETS.has(spec.name) ? item.code : item.name || item.code;
     const font = Math.min(34, Math.max(10, Math.floor(Math.min(h * 0.28, w * 0.21))));
     ctx.font = `600 ${font}px ${FONT}`;
     const available = w - 8;
@@ -195,6 +205,25 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   ink("보합·미확인", 182, HEIGHT - 27, 20, "rgba(198,220,228,0.82)");
   ctx.textAlign = "right";
   ink([stamp, rows.length ? status : ""].filter(Boolean).join("   ·   "), WIDTH - 22, HEIGHT - 27, 19, "rgba(202,232,236,0.82)");
+
+  // Benchmark strip along the bottom rail: Dow, S&P 500, NASDAQ, KOSPI, KOSDAQ.
+  const shown = indices.filter(q => q.value != null && Number.isFinite(q.value) && (q.value as number) > 0);
+  if (shown.length) {
+    const left = 330, right = WIDTH - 470, slot = (right - left) / shown.length;
+    shown.forEach((q, i) => {
+      const cx = left + slot * i + slot / 2, change = q.change;
+      const up = change != null && change > 0, down = change != null && change < 0;
+      const value = (q.value as number).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const pct = change == null || !Number.isFinite(change) ? "—" : quotePct(change);
+      ctx.font = `600 19px ${FONT}`;
+      const a = ctx.measureText(q.label + "  ").width, b = ctx.measureText(value + "  ").width, c = ctx.measureText(pct).width;
+      let x = cx - (a + b + c) / 2;
+      ctx.textAlign = "left";
+      ink(q.label, x, HEIGHT - 27, 19, "rgba(176,226,240,0.86)", 600); x += a;
+      ink(value, x, HEIGHT - 27, 19, "rgba(244,252,255,0.94)", 600); x += b;
+      ink(pct, x, HEIGHT - 27, 19, up ? "rgba(255,186,198,0.95)" : down ? "rgba(176,222,255,0.95)" : "rgba(214,232,240,0.85)", 600);
+    });
+  }
   return rects;
 }
 
@@ -232,11 +261,12 @@ export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => 
   const cache = new Map<WaveMarket, MarketSnapshot>();
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
   let market = initial, request: AbortController | undefined, disposed = false;
+  let indices: WaveIndexQuote[] = [], indexKey = "";
   let layout: ReturnType<typeof drawPanel> = [];
   const spec = () => markets.find(m => m.name === market)!;
   const paint = () => {
     const data = cache.get(market);
-    layout = drawPanel(ctx, spec(), data?.rows ?? [], data?.stamp ?? "", data?.status || (data?.rows.length ? "" : "시세 연결 중"));
+    layout = drawPanel(ctx, spec(), data?.rows ?? [], data?.stamp ?? "", data?.status || (data?.rows.length ? "" : "시세 연결 중"), indices);
     texture.needsUpdate = true;
     onStatus(market + " " + (data?.rows.length ?? 0) + "/" + spec().limit + (data?.status ? "  " + data.status : ""));
   };
@@ -286,7 +316,7 @@ export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => 
       const cell = layout.find(r => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
       const rows = cache.get(market)?.rows;
       const stock = cell && rows?.find(row => row.code === cell.id);
-      return stock && rows ? { market: BOARD_MARKET[market], item: stock, stocks: rows } : null;
+      return stock && rows ? { market: BOARD_MARKET[market], label: market, item: stock, stocks: rows } : null;
     },
     setMarket(next: WaveMarket) {
       if (next === market) return;
@@ -294,6 +324,14 @@ export function buildMarketWindows(scene: THREE.Scene, onStatus: (s: string) => 
       market = next;
       paint();
       void refresh();
+    },
+    /** The benchmark strip; repaints only when a figure actually changed. */
+    setIndices(next: WaveIndexQuote[]) {
+      const key = next.map(q => `${q.label}:${q.value}:${q.change}`).join("|");
+      if (key === indexKey) return;
+      indexKey = key;
+      indices = next;
+      if (!disposed && mesh.visible) paint();
     },
     setEnabled(enabled: boolean) {
       mesh.visible = enabled;

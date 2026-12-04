@@ -18,6 +18,13 @@ MARKETS = {
     "kosdaq": {"name": "코스닥", "path": "/kosdaq-map", "limit": 200, "currency": "KRW"},
     "nasdaq100": {"name": "나스닥 100", "path": "/nasdaq100-map", "limit": 103, "currency": "USD"},
 }
+# Index-page samples only (/nasdaq, /dow, /sp500 breadth). Kept out of MARKETS so they
+# do not grow /today variants, RSS feeds or sitemap rows of their own.
+INDEX_MARKETS = {
+    "nasdaq": {"name": "나스닥 종합 상위 500", "path": "/nasdaq-map", "limit": 500, "currency": "USD"},
+    "dow": {"name": "다우 30", "path": "/dow-map", "limit": 30, "currency": "USD"},
+    "sp500": {"name": "S&P 500", "path": "/sp500-map", "limit": 503, "currency": "USD"},
+}
 PAGE_MARKETS = {"/today": "kospi", "/map": "kospi", "/kospi-100": "kospi",
                 "/kosdaq-map": "kosdaq", "/kosdaq-100": "kosdaq", "/nasdaq100-map": "nasdaq100", "/nasdaq-100": "nasdaq100"}
 PAGES = {
@@ -68,7 +75,7 @@ def number(value):
 
 
 def summarize(market: str, items: list[dict], collected_at: str) -> dict:
-    spec = MARKETS[market]
+    spec = MARKETS.get(market) or INDEX_MARKETS[market]
     rows, seen = [], set()
     for item in items:
         code = str(item.get("code") or "").strip().upper()
@@ -104,7 +111,8 @@ def summarize(market: str, items: list[dict], collected_at: str) -> dict:
         "turnover": sorted((row for row in rows if row["turnover"] is not None), key=lambda row: (-row["turnover"], row["code"]))[:6],
         "largest": rows[:15],
         "sectors": sorted(({"name": name, "count": len(values), "average_change": sum(values) / len(values)} for name, values in sectors.items()), key=lambda row: (-row["average_change"], row["name"]))[:8],
-        "basis": ("나스닥 100 구성 종목 중 시세가 제공된 표본. " if market == "nasdaq100" else "기존 시장 지도에 포함된 시가총액 상위 표본. ") + "전체 시장·지수 수익률이 아니며 평균은 표본의 단순평균입니다. 집계 시각과 실제 체결 시각은 다를 수 있습니다.",
+        "basis": ({"nasdaq100": "나스닥 100 구성 종목 중 시세가 제공된 표본. ", "nasdaq": "나스닥 상장 시가총액 상위 500종목 중 시세가 제공된 표본. ",
+                   "dow": "다우 30 구성 종목 중 시세가 제공된 표본. ", "sp500": "S&P 500 구성 종목 중 시세가 제공된 표본. "}.get(market, "기존 시장 지도에 포함된 시가총액 상위 표본. ")) + "전체 시장·지수 수익률이 아니며 평균은 표본의 단순평균입니다. 집계 시각과 실제 체결 시각은 다를 수 있습니다.",
         "_rows": rows,
     }
 
@@ -112,8 +120,9 @@ def summarize(market: str, items: list[dict], collected_at: str) -> dict:
 def snapshot(market: str) -> dict:
     def build():
         from app.services import market_map, us_market_map
-        loaders = {"kospi": market_map.get_kospi_map, "kosdaq": market_map.get_kosdaq_map, "nasdaq100": us_market_map.get_nasdaq100_map}
-        items = loaders[market](MARKETS[market]["limit"], fresh=False)
+        loaders = {"kospi": market_map.get_kospi_map, "kosdaq": market_map.get_kosdaq_map, "nasdaq100": us_market_map.get_nasdaq100_map,
+                   "nasdaq": us_market_map.get_nasdaq_map, "dow": us_market_map.get_dow_map, "sp500": us_market_map.get_sp500_map}
+        items = loaders[market]((MARKETS.get(market) or INDEX_MARKETS[market])["limit"], fresh=False)
         if not items:
             raise RuntimeError("Market snapshot is not ready")
         return summarize(market, items, datetime.now(KST).isoformat(timespec="seconds"))

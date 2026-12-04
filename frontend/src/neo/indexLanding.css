@@ -55,3 +55,12 @@
 .il-links a{padding:9px 14px;border:1px solid var(--line-soft);color:var(--text-primary);text-decoration:none;font-size:13px}
 .il-links a:hover{border-color:var(--accent-neon)}
 @media(max-width:900px){.il-grid,.il-mover-grid{grid-template-columns:1fr}.il-page{padding:18px 16px 48px}}
+/* Index switcher: every index page one tap from the others. */
+.il-switch{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0 4px;margin-bottom:-6px}
+.il-switch::-webkit-scrollbar{display:none}
+.il-switch>a{flex:0 0 auto;display:inline-flex;align-items:baseline;gap:6px;min-height:36px;align-items:center;padding:0 14px;border:1px solid var(--line-soft,#ffffff1f);border-radius:999px;color:var(--text-secondary);text-decoration:none;font:600 12px var(--f-sans);background:#ffffff05;transition:border-color .15s,color .15s,background .15s}
+.il-switch>a>small{font:600 9px var(--f-type,ui-monospace);letter-spacing:.08em;opacity:.6}
+.il-switch>a:hover{color:var(--text-primary);border-color:#f3c96b80}
+.il-switch>a[aria-current="page"]{color:#1b130b;background:linear-gradient(180deg,#f8dc8e,#e2b04f);border-color:#f3c96b;box-shadow:0 0 14px #f3c96b40}
+.il-switch>a[aria-current="page"]>small{opacity:.75}
+:root[data-tone="light"] .il-switch>a{background:#0000000a}

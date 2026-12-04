@@ -3,7 +3,7 @@ import { ownScrollRestoration, pinnedScrollOffset } from "./scrollNavigation";
 
 const PREFIX = "kstock_browse_v1:";
 const memory = new Map<string, unknown>();
-const MAPS = new Set(["/map", "/kosdaq-map", "/sp500-map", "/nasdaq100-map", "/realestate-map"]);
+const MAPS = new Set(["/map", "/kosdaq-map", "/sp500-map", "/nasdaq-map", "/nasdaq100-map", "/dow-map", "/realestate-map"]);
 export const isBrowsingPage = (url: string) => MAPS.has(url.split(/[?#]/)[0]) || ["/desk", "/desk2"].includes(url.split(/[?#]/)[0]);
 export const readingUrl = () => window.location.pathname + window.location.search + window.location.hash;
 

@@ -100,7 +100,7 @@ const periodLabel = (period: BoardPeriod) => period === 1 ? "전일 대비" : pe
 type Sort = "region" | "up" | "down";
 const indexLinks: Record<string, [string, string]> = {
   KOSPI: ["/kospi", "코스피 상세"], KOSDAQ: ["/kosdaq", "코스닥 상세"],
-  SPX: ["/sp500-map", "S&P 500 종목 지도"], IXIC: ["/nasdaq", "나스닥 상세"],
+  SPX: ["/sp500", "S&P 500 상세"], IXIC: ["/nasdaq", "나스닥 상세"], DJI: ["/dow", "다우 상세"],
 };
 
 // CNBC labels treasury prints in New York time ("2:37 AM EST"); the page speaks KST.

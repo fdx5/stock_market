@@ -173,7 +173,7 @@ export default function HotIssuesPage({ archiveDay, archiveTime }: { archiveDay?
         <section className="hi-panel" aria-labelledby="hi-index-h"><h3 id="hi-index-h">이번 판 이슈</h3><ol className="hi-index">{data.stories.map(s => <li key={s.id}><a href={`#${s.id}`}><span className={`hi-dot ${IMPACT_CLASS[s.impact]}`} aria-hidden="true" />{s.title}</a></li>)}</ol></section>
         {!!data.takeaways?.length && <section className="hi-panel" aria-labelledby="hi-take-h"><h3 id="hi-take-h">핵심 정리</h3><ul className="hi-takeaways">{data.takeaways.map((t, i) => <li key={i}>{t}</li>)}</ul></section>}
         {!!data.watchlist?.length && <section className="hi-panel" aria-labelledby="hi-watch-h"><h3 id="hi-watch-h">다음에 볼 일정</h3><ol className="hi-watch">{data.watchlist.map((w, i) => <li key={i}><time>{w.when}</time><b>{w.event}</b>{w.note && <span>{w.note}</span>}</li>)}</ol></section>}
-        <section className="hi-panel hi-links"><h3>시장 바로 보기</h3><Link to="/kospi">코스피 지수 ↗</Link><Link to="/kosdaq">코스닥 지수 ↗</Link><Link to="/nasdaq">나스닥 지수 ↗</Link><Link to="/pulse-board">증시 전광판 ↗</Link></section>
+        <section className="hi-panel hi-links"><h3>시장 바로 보기</h3><Link to="/kospi">코스피 지수 ↗</Link><Link to="/kosdaq">코스닥 지수 ↗</Link><Link to="/dow">다우 지수 ↗</Link><Link to="/sp500">S&amp;P 500 지수 ↗</Link><Link to="/nasdaq">나스닥 지수 ↗</Link><Link to="/pulse-board">증시 전광판 ↗</Link></section>
       </aside>
     </div>
     <footer className="hi-foot">

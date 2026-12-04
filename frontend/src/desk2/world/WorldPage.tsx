@@ -26,6 +26,7 @@ import { jumpTo, useBroadsheet, useFinderHotkey, useScrollSpy } from "../shell";
 import "../pages.css";
 import "./world.css";
 import TreasuryDesk from "./TreasuryDesk";
+import UsIndexDesk from "./UsIndexDesk";
 import PremarketForecast from "../forecast/PremarketForecast";
 import { useDesignMode } from "../../neo/settings";
 import NeoSectorDigest from "../../neo/NeoSectorDigest";
@@ -57,6 +58,7 @@ type Lens = "usd" | "krw";
 const SECTIONS: DeskSection[] = [
   { id: "w-treasuries", no: "T", ko: "미국 국채", en: "Treasuries" },
   { id: "w-front", no: "00", ko: "시장 요약", en: "Market" },
+  { id: "w-indices", no: "IX", ko: "3대 지수", en: "Indices" },
   { id: "w-investors", no: "01", ko: "거물 포트폴리오", en: "Investors" },
   { id: "w-videos", no: "02", ko: "미국 투자 영상", en: "US videos" },
   { id: "w-ext", no: "03", ko: "시간외", en: "Extended" },
@@ -185,8 +187,9 @@ export default function WorldPage() {
 
   const session = snap.session;
   const extended = session === "pre" || session === "post";
+  const dow = tk(extended ? "YM=F" : "^DJI");
   const sp = tk(extended ? "ES=F" : "^GSPC");
-  const ndx = tk(extended ? "NQ=F" : "^NDX");
+  const ndx = tk(extended ? "NQ=F" : "^IXIC");
   const asOf = snap.generatedAt
     ? new Intl.DateTimeFormat(lang === "ko" ? "ko-KR" : "en-US", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(snap.generatedAt))
     : null;
@@ -209,7 +212,7 @@ export default function WorldPage() {
         active={active}
         onJump={jump}
         onFind={() => setFinderOpen(true)}
-        market={[sp && { label: extended ? L("S&P 500 선물", "S&P 500 futures") : "S&P 500", t: sp }, ndx && { label: extended ? L("나스닥100 선물", "NDX futures") : L("나스닥100", "NDX 100"), t: ndx }, fx && { label: L("원/달러", "USD/KRW"), t: fx }]
+        market={[dow && { label: extended ? L("다우 선물", "Dow futures") : L("다우", "Dow"), t: dow }, sp && { label: extended ? L("S&P 500 선물", "S&P 500 futures") : "S&P 500", t: sp }, ndx && { label: extended ? L("나스닥100 선물", "NDX futures") : L("나스닥", "Nasdaq"), t: ndx }, fx && { label: L("원/달러", "USD/KRW"), t: fx }]
           .filter((x): x is { label: string; t: MarketTickerItem } => !!x)
           .map(({ label, t }) => (
             <span key={label} className={`d2-cmd-idx is-${toneOf(t.change_pct)}`}>
@@ -232,6 +235,7 @@ export default function WorldPage() {
             </div>}
           </details>
         </section>
+        <UsIndexDesk ticker={ticker} extended={extended} />
         <PremarketForecast scope="us" />
         <TreasuryDesk />
         <AdZone kind="break" />

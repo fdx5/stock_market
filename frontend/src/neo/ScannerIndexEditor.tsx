@@ -7,7 +7,8 @@ import { shownIndices, type ScannerIndexPreferences } from "./scannerIndexPrefer
 const LABEL: Record<AtlasMarket, { name: string; ko: string; en: string; region: string }> = {
   kospi: { name: "KOSPI", ko: "코스피", en: "Korea large caps", region: "KR" },
   kosdaq: { name: "KOSDAQ", ko: "코스닥", en: "Korea growth", region: "KR" },
-  nasdaq100: { name: "NASDAQ 100", ko: "나스닥 100", en: "US tech", region: "US" },
+  nasdaq: { name: "NASDAQ", ko: "나스닥", en: "US growth", region: "US" },
+  dow: { name: "DOW", ko: "다우", en: "US blue chips", region: "US" },
 };
 
 type Props = {

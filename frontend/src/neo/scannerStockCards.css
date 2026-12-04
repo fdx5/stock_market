@@ -391,3 +391,9 @@
   .sc-pin-editor .sc-index-move-buttons .sc-pin-icon-button { min-inline-size: 38px; min-block-size: 38px; }
 }
 @media (prefers-reduced-motion: reduce) { .sc-index-row, .sc-index-switch>i { transition: none; } }
+/* Four indices (KOSPI · KOSDAQ · NASDAQ · DOW) don't fit one phone row at full-size
+   figures: two by two below 768px, so 24,186.78 and 50,760.79 are never clipped. */
+@media (max-width: 767px) {
+  .sc-scanner .sc-markets { grid-template-columns: repeat(min(var(--sc-market-count, 3), 2), minmax(0, 1fr)); }
+  .sc-scanner .sc-markets > button:nth-child(n+3) { border-top: 1px solid var(--sc-rule, #ffffff1a); }
+}

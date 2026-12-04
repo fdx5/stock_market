@@ -49,7 +49,7 @@ def market_data() -> dict:
     """Live figures from the site's own services (read-only)."""
     from app.services import index_landing
     out: dict = {}
-    for key in ("kospi", "kosdaq", "nasdaq"):
+    for key in ("kospi", "kosdaq", "nasdaq", "dow", "sp500"):
         try:
             d = index_landing.payload(key)
             live = d.get("live") or {}
@@ -58,8 +58,8 @@ def market_data() -> dict:
             out[d["name"]] = {"value": live.get("close"), "change_pct": live.get("change_pct"), "as_of": live.get("as_of"),
                               "investor_net_100m_krw": d.get("investor"), "top_gainers": fmt(breadth.get("gainers") or []),
                               "top_losers": fmt(breadth.get("losers") or [])}
-            if live.get("partner"):
-                out["나스닥 100"] = {"value": live["partner"].get("close"), "change_pct": live["partner"].get("change_pct")}
+            if live.get("partner") and d.get("partner_name"):
+                out[d["partner_name"]] = {"value": live["partner"].get("close"), "change_pct": live["partner"].get("change_pct")}
         except Exception as exc:
             out[key] = {"error": type(exc).__name__}
     try:

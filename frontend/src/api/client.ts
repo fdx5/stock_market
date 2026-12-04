@@ -629,8 +629,8 @@ export interface BoardComment {
 export interface IndexLandingQuote { close: number; change: number | null; change_pct: number | null; status: string | null; as_of: string | null; partner?: IndexLandingQuote | null }
 export interface IndexLandingStock { code: string; name: string; close: number; change_pct: number | null; sector: string }
 export interface IndexLanding {
-  key: "kospi" | "kosdaq" | "nasdaq"; path: string; name: string; en: string; title: string; description: string;
-  map: string; map_label: string; partner_name: string | null; live: IndexLandingQuote | null;
+  key: "kospi" | "kosdaq" | "dow" | "sp500" | "nasdaq" | "nasdaq100"; path: string; name: string; en: string; title: string; description: string;
+  map: string; map_label: string; partner_name: string | null; related?: { path: string; label: string }[]; live: IndexLandingQuote | null;
   stats: { high_52w: number | null; low_52w: number | null; return_1w: number | null; return_1m: number | null; return_3m: number | null; return_ytd: number | null; ma20: number | null; ma60: number | null };
   history: { date: string; open: number | null; high: number | null; low: number | null; close: number }[];
   chart: { date: string; close: number }[];
@@ -834,7 +834,9 @@ export interface MarketSparkline {
   returns: MarketReturns;
 }
 
-export type ScannerStockMarket = "kospi" | "kosdaq" | "nasdaq100";
+export type ScannerStockMarket = "kospi" | "kosdaq" | "nasdaq100" | "nasdaq" | "dow";
+/** US scanner markets: their codes are tickers and their quotes come from the US feeds. */
+export const US_SCANNER_MARKETS: ReadonlySet<ScannerStockMarket> = new Set(["nasdaq100", "nasdaq", "dow"]);
 export interface ScannerStockRange {
   week52_low: number;
   week52_high: number;
@@ -1706,7 +1708,7 @@ export const api = {
     ),
   news: (code: string) =>
     getJSON<{ code: string; name: string; items: NewsItem[] }>(`${BASE}/stock/${code}/news`),
-  indexLanding: (key: "kospi" | "kosdaq" | "nasdaq") => getJSON<IndexLanding>(`${BASE}/market/index-landing/${key}`),
+  indexLanding: (key: "kospi" | "kosdaq" | "dow" | "sp500" | "nasdaq" | "nasdaq100") => getJSON<IndexLanding>(`${BASE}/market/index-landing/${key}`),
   hotIssues: () => getJSON<HotIssueEdition>(`${BASE}/hot-issues/current`),
   hotIssueHeadlines: () => getJSON<HotIssueHeadlines>(`${BASE}/hot-issues/headlines`),
   hotIssueSlot: (day: string, hhmm: string) => getJSON<HotIssueEdition>(`${BASE}/hot-issues/${day}/${hhmm}`),
@@ -1748,6 +1750,14 @@ export const api = {
   nasdaq100Map: (limit = 103, fresh = false) =>
     fresh ? getJSONFresh<MarketMapResponse>(`${BASE}/market/nasdaq100-map?limit=${limit}&fresh=true`)
       : mapDelta(`${BASE}/market/nasdaq100-map?limit=${limit}&fresh=false`),
+  /** NASDAQ Composite: the 500 largest NASDAQ listings. */
+  nasdaqMap: (limit = 500, fresh = false, signal?: AbortSignal) =>
+    fresh ? getJSONFresh<MarketMapResponse>(`${BASE}/market/nasdaq-map?limit=${limit}&fresh=true`, signal)
+      : mapDelta(`${BASE}/market/nasdaq-map?limit=${limit}&fresh=false`),
+  /** Dow Jones Industrial Average: its 30 names, sized by the Dow's price weight. */
+  dowMap: (limit = 30, fresh = false, signal?: AbortSignal) =>
+    fresh ? getJSONFresh<MarketMapResponse>(`${BASE}/market/dow-map?limit=${limit}&fresh=true`, signal)
+      : mapDelta(`${BASE}/market/dow-map?limit=${limit}&fresh=false`),
   stockBoard: (market: "kospi" | "kosdaq" | "nasdaq", fresh = false) =>
     getJSONFresh<StockBoard>(`${BASE}/market/board?market=${market}&fresh=${fresh}`),
   /** The same board without its sparkline history — for a page that already has one.

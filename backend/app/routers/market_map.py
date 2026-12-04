@@ -34,7 +34,9 @@ from app.services.stock_universe_page import MARKET_KEYS as UNIVERSE_MARKETS
 from app.services.stock_universe_page import PAGE_SIZE, get_page
 from app.services.us_market_map import (
     US_SECTOR_PEER_LIMIT,
+    get_dow_map,
     get_nasdaq100_map_with_skhynix,
+    get_nasdaq_map,
     get_sp500_map,
     get_sp500_map_with_skhynix,
     get_us_sector_map,
@@ -124,6 +126,35 @@ def nasdaq100_map(response: Response, limit: int = Query(103, ge=1, le=103), fre
     }, since, token)
 
 
+@router.get("/nasdaq-map")
+def nasdaq_map(response: Response, limit: int = Query(500, ge=1, le=500), fresh: bool = Query(False),
+               since: int | None = Query(None, ge=0), token: str | None = Query(None, max_length=32)):
+    """The NASDAQ Composite's 500 largest listings. `marcap` is each name's share of
+    those 500's combined market cap, in percent."""
+    response.headers["Cache-Control"] = "no-store"
+    items = get_nasdaq_map(limit, fresh=fresh)
+    return map_delta.apply(f"nasdaq:{limit}", {
+        "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
+        "session": us_market_session(items),
+        "count": len(items),
+        "items": items,
+    }, since, token)
+
+
+@router.get("/dow-map")
+def dow_map(response: Response, limit: int = Query(30, ge=1, le=30), fresh: bool = Query(False),
+            since: int | None = Query(None, ge=0), token: str | None = Query(None, max_length=32)):
+    """The Dow Jones Industrial Average's 30 names; `marcap` is the Dow's price weight."""
+    response.headers["Cache-Control"] = "no-store"
+    items = get_dow_map(limit, fresh=fresh)
+    return map_delta.apply(f"dow:{limit}", {
+        "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
+        "session": us_market_session(items),
+        "count": len(items),
+        "items": items,
+    }, since, token)
+
+
 @router.get("/board")
 def stock_board(
     market: str = Query(..., pattern="^(kospi|kosdaq|nasdaq)$"),
@@ -144,7 +175,7 @@ def stock_board(
 
 
 @router.get("/scanner-leaders")
-def scanner_leaders(market: str = Query(..., pattern="^(kosdaq|nasdaq100)$")):
+def scanner_leaders(market: str = Query(..., pattern="^(kosdaq|nasdaq100|nasdaq|dow)$")):
     try:
         return get_scanner_leaders(market)
     except (RuntimeError, ValueError) as exc:

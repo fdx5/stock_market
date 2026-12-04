@@ -37,7 +37,7 @@ const MARKET_KEY = "kospimap_home_market";
 function savedMarket(): AtlasMarket {
   const shown = shownIndices(readIndexPreferences());
   if (isCustomIndexPreferences()) return shown[0];
-  try { const value = window.localStorage.getItem(MARKET_KEY); if ((value === "kospi" || value === "kosdaq" || value === "nasdaq100") && shown.includes(value)) return value; } catch { /* storage unavailable */ }
+  try { const value = window.localStorage.getItem(MARKET_KEY); const market = value === "nasdaq100" ? "nasdaq" : value; if ((market === "kospi" || market === "kosdaq" || market === "nasdaq" || market === "dow") && shown.includes(market)) return market; } catch { /* storage unavailable */ }
   return shown[0];
 }
 
@@ -70,7 +70,8 @@ export default function NeoAtlasHome() {
     <AtlasMiniMaps quotes={{
       kospi: { price: indices.kospi?.close, change: indices.kospi?.change_pct },
       kosdaq: { price: indices.kosdaq?.close, change: indices.kosdaq?.change_pct },
-      nasdaq100: { price: tick("^NDX")?.price, change: tickerChangePct(tick("^NDX")) },
+      nasdaq: { price: tick("^IXIC")?.price, change: tickerChangePct(tick("^IXIC")) },
+      dow: { price: tick("^DJI")?.price, change: tickerChangePct(tick("^DJI")) },
     }} lead={market} onLeadChange={chooseMarket} afterNasdaq={<TodayEntry />} />
     <section className="ng-atlas-destinations" aria-labelledby="ng-explore-h"><header><span className="ng-kicker">CHOOSE YOUR PERSPECTIVE</span><h2 id="ng-explore-h">{L("다른 시선으로 시장 읽기", "Change your perspective")}</h2></header><div>{[
       ["/map", "map", "MAP", L("면적으로 읽는 증시", "The market, in area"), L("시가총액과 등락을 한 장의 지도로", "Capitalization and returns on one map")],

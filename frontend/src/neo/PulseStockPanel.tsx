@@ -20,14 +20,14 @@ const pp = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFi
 
 /** A short, rule-based read of where the stock stands right now, from the board's own data:
  *  its move against the index and its sector, how much money is changing hands, and its size. */
-function readFlow(item: MarketMapItem, stocks: MarketMapItem[], market: BoardMarket, indexChange: number | null | undefined, lang: "ko" | "en") {
+function readFlow(item: MarketMapItem, stocks: MarketMapItem[], market: BoardMarket, indexChange: number | null | undefined, lang: "ko" | "en", label?: string) {
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const lines: string[] = [];
   if (!hasReturn(item)) return { verdict: L("시세 확인 중", "Quote pending"), lines };
   const c = item.change_pct;
   const verdict = c >= 5 ? L("강한 상승 탄력", "Strong upward momentum") : c >= 1 ? L("상승 흐름", "Rising") : c > -1 ? L("보합권 · 방향 탐색", "Flat · finding direction") : c > -5 ? L("하락 압력", "Under selling pressure") : L("급락 · 변동성 확대", "Sharp drop · volatile");
   if (indexChange != null && Number.isFinite(indexChange)) {
-    const gap = c - indexChange, idx = MARKET_LABEL[market];
+    const gap = c - indexChange, idx = label ?? MARKET_LABEL[market];
     lines.push(Math.abs(gap) < 0.3
       ? L(`${idx}(${pct(indexChange)})와 비슷하게 움직이며 시장 흐름을 따라가고 있습니다.`, `Moving with the ${idx} (${pct(indexChange)}).`)
       : gap > 0
@@ -78,11 +78,13 @@ function useDiscussionTitles(code: string, market: BoardMarket) {
   return titles;
 }
 
-export default function PulseStockPanel({ item, stocks, market, indexChange, onClose, lang }: {
+export default function PulseStockPanel({ item, stocks, market, marketLabel, indexChange, onClose, lang }: {
   item: MarketMapItem; stocks: MarketMapItem[]; market: BoardMarket; indexChange: number | null | undefined; onClose: () => void; lang: "ko" | "en";
+  /** Overrides the market name shown (the Wave Zone's S&P 500, NASDAQ and DOW 30 boards). */
+  marketLabel?: string;
 }) {
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
-  const flow = useMemo(() => readFlow(item, stocks, market, indexChange, lang), [item, stocks, market, indexChange, lang]);
+  const flow = useMemo(() => readFlow(item, stocks, market, indexChange, lang, marketLabel), [item, stocks, market, indexChange, lang, marketLabel]);
   const titles = useDiscussionTitles(item.code, market);
   const [index, setIndex] = useState(0);
   useEffect(() => { setIndex(0); }, [item.code]);
@@ -96,7 +98,7 @@ export default function PulseStockPanel({ item, stocks, market, indexChange, onC
   return <aside className={`pbp is-${toneOf(known ? item.change_pct : undefined)}`} style={{ "--sc-color": quoteColor(item) } as CSSProperties} aria-label={L(`${item.name} 상세`, `${item.name} details`)}>
     <header className="pbp-head">
       <StockLogo code={item.code} name={item.name} className="pbp-logo" />
-      <div className="pbp-id"><strong>{item.name}</strong><small>{item.code} · {MARKET_LABEL[market]}{item.sector ? ` · ${item.sector}` : ""}</small></div>
+      <div className="pbp-id"><strong>{item.name}</strong><small>{item.code} · {marketLabel ?? MARKET_LABEL[market]}{item.sector ? ` · ${item.sector}` : ""}</small></div>
       <button type="button" className="pbp-close" onClick={onClose} aria-label={L("닫기", "Close")}>×</button>
     </header>
     <div className="pbp-quote">

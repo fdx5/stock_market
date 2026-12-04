@@ -7,9 +7,9 @@ type AdWindow = Window & { adsbygoogle?: { push(request: object): unknown } };
 
 const bannerRoutes = new Set([
   "/", "/desk", "/global", "/world-markets", "/map", "/kosdaq-map", "/sp500-map",
-  "/nasdaq100-map", "/realestate-map", "/pulse-board-ship", "/hot-issues",
+  "/nasdaq-map", "/nasdaq100-map", "/dow-map", "/realestate-map", "/pulse-board-ship", "/hot-issues",
   "/kospi-100", "/kosdaq-100", "/nasdaq-100", "/etf/kr", "/etf/us",
-  "/kospi", "/kosdaq", "/nasdaq", "/stocks", "/news", "/global-top100", "/market-brief",
+  "/kospi", "/kosdaq", "/nasdaq", "/nasdaq100", "/dow", "/sp500", "/stocks", "/news", "/global-top100", "/market-brief",
   "/discussion-explorer",
   "/markets", "/market-inside", "/stock-tradeoffs", "/recovery-lab", "/market-radar",
   "/stock-screener", "/stock-compare", "/sector-strength", "/decision-brief", "/global-peers",

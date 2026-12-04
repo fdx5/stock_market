@@ -1,4 +1,4 @@
-import type { ScannerStockMarket } from "../api/client";
+import { US_SCANNER_MARKETS, type ScannerStockMarket } from "../api/client";
 
 export type ScannerStock = { code: string; name: string };
 export type ScannerPreferences = {
@@ -19,13 +19,13 @@ export const KOSPI_SCANNER_STOCKS: readonly ScannerStock[] = [
 // This list is tied to the browser profile. Neither an account identifier
 // nor any quote data is stored with it.
 export const SCANNER_PREFS_KEY = "kospimap.scanner.cards.v1";
-const markets: ScannerStockMarket[] = ["kospi", "kosdaq", "nasdaq100"];
-const defaults: ScannerPreferences = { collapsed: false, lists: { kospi: null, kosdaq: null, nasdaq100: null } };
+const markets: ScannerStockMarket[] = ["kospi", "kosdaq", "nasdaq100", "nasdaq", "dow"];
+const defaults: ScannerPreferences = { collapsed: false, lists: { kospi: null, kosdaq: null, nasdaq100: null, nasdaq: null, dow: null } };
 let memory = defaults;
 let memoryOnly = false;
 
 export function validScannerCode(code: string, market: ScannerStockMarket) {
-  return market === "nasdaq100" ? /^[A-Z][A-Z0-9.-]{0,11}$/.test(code) : /^\d[A-Z0-9]{5}$/.test(code);
+  return US_SCANNER_MARKETS.has(market) ? /^[A-Z][A-Z0-9.-]{0,11}$/.test(code) : /^\d[A-Z0-9]{5}$/.test(code);
 }
 
 function parseScannerStocks(value: unknown, market: ScannerStockMarket): ScannerStock[] | null {
@@ -55,6 +55,8 @@ export function readScannerPreferences(): ScannerPreferences {
       const value = stored?.lists ? stored.lists[market] : parseJson(localStorage.getItem(`${SCANNER_PREFS_KEY}.${market}`));
       lists[market] = parseScannerStocks(value, market);
     }
+    // A US list saved for the Nasdaq-100 board carries over to the Composite.
+    if (!lists.nasdaq && lists.nasdaq100) lists.nasdaq = lists.nasdaq100;
     return { collapsed: stored?.collapsed === true, lists };
   } catch {
     return memory;

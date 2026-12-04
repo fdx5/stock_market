@@ -67,6 +67,7 @@ const HotIssuesPage = lazy(() => import("./neo/HotIssuesPage"));
 const MoversPage = lazy(() => import("./neo/MoversPage"));
 const ThemesPage = lazy(() => import("./neo/ThemesPage"));
 const IndexLandingPage = lazy(() => import("./neo/IndexLandingPage"));
+import type { IndexLandingKey } from "./neo/IndexLandingPage";
 const BroadsheetForecastPage = lazy(() => import("./desk2/forecast/ForecastPage"));
 const BroadsheetGradingPage = lazy(() => import("./desk2/forecast/GradingPage"));
 const BroadsheetGlobalCapPage = lazy(() => import("./desk2/globalcap/GlobalCapPage"));
@@ -114,6 +115,8 @@ const KospiMapPage = lazy(() => import("./components/KospiMapPage"));
 const KosdaqMapPage = lazy(() => import("./components/KosdaqMapPage"));
 const Sp500MapPage = lazy(() => import("./components/Sp500MapPage"));
 const Nasdaq100MapPage = lazy(() => import("./components/Nasdaq100MapPage"));
+const NasdaqMapPage = lazy(() => import("./components/NasdaqMapPage"));
+const DowMapPage = lazy(() => import("./components/DowMapPage"));
 const RealEstateMapPage = lazy(() => import("./components/RealEstateMapPage"));
 const DroneExplorePage = lazy(loadDroneExplorePage);
 const DriveGamePage = lazy(() => import("./drivegame/DriveGamePage"));
@@ -198,6 +201,14 @@ const PUBLIC_PAGE_SEO: Record<string, { title: string; description: string }> = 
   "/sp500-map": {
     title: "S&P500 시가총액 맵·미국 주식 히트맵 | K-Stock Hub",
     description: "S&P500 종목의 시가총액 비중과 등락률을 한눈에 비교하는 미국 주식 시장 히트맵입니다.",
+  },
+  "/nasdaq-map": {
+    title: "나스닥 시가총액 맵 · 나스닥 상위 500종목 히트맵 | K-Stock Hub",
+    description: "나스닥 상장 시가총액 상위 500종목의 비중과 등락률을 업종별 실시간 주식 히트맵으로 한눈에 확인하세요.",
+  },
+  "/dow-map": {
+    title: "다우 30 맵 · 다우존스 구성 종목 히트맵 | K-Stock Hub",
+    description: "다우존스 산업평균지수 30개 구성 종목의 지수 내 가격 비중과 등락률을 히트맵으로 확인하세요.",
   },
   "/nasdaq100-map": {
     title: "나스닥100 시가총액 맵·미국 증시 | K-Stock Hub",
@@ -485,8 +496,8 @@ export default function App() {
     page = <BroadsheetStocksPage />;
   } else if (path === "/stocks/catalog" || path.startsWith("/stocks/catalog/")) {
     page = <StockCatalogPage />;
-  } else if (path === "/kospi" || path === "/kosdaq" || path === "/nasdaq") {
-    page = <IndexLandingPage key={path} index={path.slice(1) as "kospi" | "kosdaq" | "nasdaq"} />;
+  } else if (path === "/kospi" || path === "/kosdaq" || path === "/nasdaq" || path === "/nasdaq100" || path === "/dow" || path === "/sp500") {
+    page = <IndexLandingPage key={path} index={path.slice(1) as IndexLandingKey} />;
   } else if (path === "/world-markets") {
     page = <WorldMarketsPage />;
   } else if (path === "/hot-issues" || path === "/hot-issues/" || hotIssueEdition) {
@@ -511,6 +522,10 @@ export default function App() {
     page = <Sp500MapPage />;
   } else if (path === "/nasdaq100-map") {
     page = <Nasdaq100MapPage />;
+  } else if (path === "/nasdaq-map") {
+    page = <NasdaqMapPage />;
+  } else if (path === "/dow-map") {
+    page = <DowMapPage />;
   } else if (path === "/realestate-map") {
     page = <RealEstateMapPage />;
   } else if (path === "/drone-explore" || path === "/drone-explore/") {

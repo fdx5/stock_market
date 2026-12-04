@@ -1,0 +1,3002 @@
+[
+{
+"code": "AAPL",
+"name": "Apple Inc.",
+"cap": 5039252091230.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "NVDA",
+"name": "NVIDIA Corporation",
+"cap": 3626327000000.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "GOOGL",
+"name": "Alphabet Inc.",
+"cap": 3585149233200.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "MSFT",
+"name": "Microsoft Corporation",
+"cap": 3468552689403.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AMZN",
+"name": "Amazon.com Inc.",
+"cap": 2797791405294.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SPCX",
+"name": "Space Exploration Technologies Corp.",
+"cap": 1883557725801.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TSLA",
+"name": "Tesla Inc.",
+"cap": 1678558425559.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "AVGO",
+"name": "Broadcom Inc.",
+"cap": 1642462827651.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "META",
+"name": "Meta Platforms Inc.",
+"cap": 1604066948670.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ANT",
+"name": "Anthropic PBC",
+"cap": 1598651340437.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SKHY",
+"name": "SK hynix Inc.",
+"cap": 1024602676625.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "WMT",
+"name": "Walmart Inc.",
+"cap": 997806391847.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "MU",
+"name": "Micron Technology Inc.",
+"cap": 861795407246.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AMD",
+"name": "Advanced Micro Devices Inc.",
+"cap": 812075911488.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ASML",
+"name": "ASML Holding N.V.",
+"cap": 527683033505.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "COST",
+"name": "Costco Wholesale Corporation",
+"cap": 485439339243.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "PLTR",
+"name": "Palantir Technologies Inc.",
+"cap": 437757501076.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CSCO",
+"name": "Cisco Systems Inc.",
+"cap": 430042247911.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "PANW",
+"name": "Palo Alto Networks Inc.",
+"cap": 379273265000.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "INTC",
+"name": "Intel Corporation",
+"cap": 335323350000.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CRWD",
+"name": "CrowdStrike Holdings Inc.",
+"cap": 279889403173.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AMAT",
+"name": "Applied Materials Inc.",
+"cap": 273037200264.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TXN",
+"name": "Texas Instruments Incorporated",
+"cap": 269215010500.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LRCX",
+"name": "Lam Research Corporation",
+"cap": 263650031260.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AMGN",
+"name": "Amgen Inc.",
+"cap": 258371782313.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "NFLX",
+"name": "Netflix Inc.",
+"cap": 245394035963.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LIN",
+"name": "Linde plc",
+"cap": 242589050499.0,
+"nasdaq_sector": "Basic Materials"
+},
+{
+"code": "GILD",
+"name": "Gilead Sciences Inc.",
+"cap": 213065367113.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "KLAC",
+"name": "KLA Corporation",
+"cap": 201333755456.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "PEP",
+"name": "PepsiCo Inc.",
+"cap": 192253280635.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "ARM",
+"name": "Arm Holdings plc",
+"cap": 191338415415.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SHOP",
+"name": "Shopify Inc.",
+"cap": 181309547292.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "QCOM",
+"name": "QUALCOMM Incorporated",
+"cap": 180840700000.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TMUS",
+"name": "T-Mobile US Inc.",
+"cap": 178741653631.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "ADI",
+"name": "Analog Devices Inc.",
+"cap": 176466496593.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ISRG",
+"name": "Intuitive Surgical Inc.",
+"cap": 145250650716.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MRVL",
+"name": "Marvell Technology Inc.",
+"cap": 141784136987.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "VRTX",
+"name": "Vertex Pharmaceuticals Incorporated",
+"cap": 135074731200.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "STX",
+"name": "Seagate Technology Holdings PLC",
+"cap": 133549470772.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "APP",
+"name": "Applovin Corporation",
+"cap": 132807137737.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SNY",
+"name": "Sanofi ADS",
+"cap": 132039565955.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SNDK",
+"name": "Sandisk Corporation",
+"cap": 129558865112.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SBUX",
+"name": "Starbucks Corporation",
+"cap": 124692737000.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ADP",
+"name": "Automatic Data Processing Inc.",
+"cap": 124436068155.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "WDC",
+"name": "Western Digital Corporation",
+"cap": 123444327651.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "PDD",
+"name": "PDD Holdings Inc.",
+"cap": 121444186138.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "FTNT",
+"name": "Fortinet Inc.",
+"cap": 120830364005.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CME",
+"name": "CME Group Inc.",
+"cap": 113503617058.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "BKNG",
+"name": "Booking Holdings Inc.",
+"cap": 110008289935.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "MAR",
+"name": "Marriott International",
+"cap": 109156113888.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ABNB",
+"name": "Airbnb Inc.",
+"cap": 107038437449.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "REGN",
+"name": "Regeneron Pharmaceuticals Inc.",
+"cap": 103581306738.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "EQIX",
+"name": "Equinix Inc.",
+"cap": 100629544312.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "MRNA",
+"name": "Moderna Inc.",
+"cap": 99544852270.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CSX",
+"name": "CSX Corporation",
+"cap": 97110217703.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "CEG",
+"name": "Constellation Energy Corporation",
+"cap": 92645324719.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "CMCSA",
+"name": "Comcast Corporation",
+"cap": 88420057742.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "CTAS",
+"name": "Cintas Corporation",
+"cap": 86745024817.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "MNST",
+"name": "Monster Beverage Corporation",
+"cap": 85680296826.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "ADBE",
+"name": "Adobe Inc.",
+"cap": 84763868000.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "MDLZ",
+"name": "Mondelez International Inc.",
+"cap": 84114960285.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "CDNS",
+"name": "Cadence Design Systems Inc.",
+"cap": 84031312540.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "HLT",
+"name": "Hilton Worldwide Holdings Inc.",
+"cap": 82081856560.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SNPS",
+"name": "Synopsys Inc.",
+"cap": 81621880264.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "DASH",
+"name": "DoorDash Inc.",
+"cap": 76125827156.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "MELI",
+"name": "MercadoLibre Inc.",
+"cap": 75863201481.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "HON",
+"name": "Honeywell International Inc.",
+"cap": 75309176321.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ARGX",
+"name": "argenx SE",
+"cap": 74160806758.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "ORLY",
+"name": "O'Reilly Automotive Inc.",
+"cap": 72866127393.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "NXPI",
+"name": "NXP Semiconductors N.V.",
+"cap": 72316522787.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "INTU",
+"name": "Intuit Inc.",
+"cap": 71973129150.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "MPWR",
+"name": "Monolithic Power Systems Inc.",
+"cap": 71131541760.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AEP",
+"name": "American Electric Power Company Inc.",
+"cap": 70962671326.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "DDOG",
+"name": "Datadog Inc.",
+"cap": 68821929928.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "GM",
+"name": "General Motors Company",
+"cap": 68791455446.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "KMB",
+"name": "Kimberly-Clark Corporation",
+"cap": 67252677661.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "NTES",
+"name": "NetEase Inc.",
+"cap": 66116452959.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ROST",
+"name": "Ross Stores Inc.",
+"cap": 66056514086.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "HOOD",
+"name": "Robinhood Markets Inc.",
+"cap": 65942976215.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "NDAQ",
+"name": "Nasdaq Inc.",
+"cap": 61911644502.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "FAST",
+"name": "Fastenal Company",
+"cap": 61518305787.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "PCAR",
+"name": "PACCAR Inc.",
+"cap": 59563547870.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "IDXX",
+"name": "IDEXX Laboratories Inc.",
+"cap": 56129698774.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "LITE",
+"name": "Lumentum Holdings Inc.",
+"cap": 55645357000.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "HONA",
+"name": "Honeywell Aerospace Inc.",
+"cap": 54608733751.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "CCEP",
+"name": "Coca-Cola Europacific Partners plc",
+"cap": 53043669386.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "XEL",
+"name": "Xcel Energy Inc.",
+"cap": 52884035771.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "FANG",
+"name": "Diamondback Energy Inc.",
+"cap": 50691296569.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "MDLN",
+"name": "Medline Inc.",
+"cap": 50468883423.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "ONC",
+"name": "BeOne Medicines Ltd.",
+"cap": 50141821899.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "KDP",
+"name": "Keurig Dr Pepper Inc.",
+"cap": 49945111370.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "ZS",
+"name": "Zscaler Inc.",
+"cap": 49732640417.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ADSK",
+"name": "Autodesk Inc.",
+"cap": 49335520000.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "BKR",
+"name": "Baker Hughes Company",
+"cap": 49058076566.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "PYPL",
+"name": "PayPal Holdings Inc.",
+"cap": 48190641158.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ROP",
+"name": "Roper Technologies Inc.",
+"cap": 48084167008.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "EXC",
+"name": "Exelon Corporation",
+"cap": 47843273794.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "EBAY",
+"name": "eBay Inc.",
+"cap": 47122260000.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "TRI",
+"name": "Thomson Reuters Corporation",
+"cap": 46570820456.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "BIIB",
+"name": "Biogen Inc.",
+"cap": 45546367111.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "FER",
+"name": "Ferrovial N.V.",
+"cap": 44836607105.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "NTRA",
+"name": "Natera Inc.",
+"cap": 44198828046.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "TTWO",
+"name": "Take-Two Interactive Software Inc.",
+"cap": 42909331450.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "RPRX",
+"name": "Royalty Pharma plc",
+"cap": 41454455248.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "PAYX",
+"name": "Paychex Inc.",
+"cap": 41044548537.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "OKTA",
+"name": "Okta Inc.",
+"cap": 40607565114.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "WDAY",
+"name": "Workday Inc.",
+"cap": 40586140000.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "RVMD",
+"name": "Revolution Medicines Inc.",
+"cap": 40328785085.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "TER",
+"name": "Teradyne Inc.",
+"cap": 39807127762.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ODFL",
+"name": "Old Dominion Freight Line Inc.",
+"cap": 38199794864.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ALAB",
+"name": "Astera Labs Inc.",
+"cap": 38095501067.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FOXA",
+"name": "Fox Corporation",
+"cap": 38021476936.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "RKLB",
+"name": "Rocket Lab Corporation",
+"cap": 37997097410.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "INSM",
+"name": "Insmed Incorporated",
+"cap": 37415311700.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "GEHC",
+"name": "GE HealthCare Technologies Inc.",
+"cap": 37396320002.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "GMAB",
+"name": "Genmab A/S ADS",
+"cap": 37387347731.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MCHP",
+"name": "Microchip Technology Incorporated",
+"cap": 36375907229.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TEAM",
+"name": "Atlassian Corporation",
+"cap": 35848752319.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "UAL",
+"name": "United Airlines Holdings Inc.",
+"cap": 35387495325.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ERIC",
+"name": "Ericsson",
+"cap": 35146341837.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "IBKR",
+"name": "Interactive Brokers Group Inc.",
+"cap": 34952427055.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "NTAP",
+"name": "NetApp Inc.",
+"cap": 34258012209.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ROIV",
+"name": "Roivant Sciences Ltd.",
+"cap": 34192055297.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "ESLT",
+"name": "Elbit Systems Ltd.",
+"cap": 34146858609.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "JD",
+"name": "JD.com Inc.",
+"cap": 34016640000.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ACGL",
+"name": "Arch Capital Group Ltd.",
+"cap": 33975079318.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "NBIS",
+"name": "Nebius Group N.V.",
+"cap": 33654486335.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ILMN",
+"name": "Illumina Inc.",
+"cap": 32920776000.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "WTW",
+"name": "Willis Towers Watson Public Limited Company",
+"cap": 32574461792.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "STLD",
+"name": "Steel Dynamics Inc.",
+"cap": 32000214532.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "VOD",
+"name": "Vodafone Group Plc",
+"cap": 31650220000.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "CBRS",
+"name": "Cerebras Systems Inc.",
+"cap": 31150601231.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "NTRS",
+"name": "Northern Trust Corporation",
+"cap": 30857040608.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "TW",
+"name": "Tradeweb Markets Inc.",
+"cap": 30619662442.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CRWV",
+"name": "CoreWeave Inc.",
+"cap": 30370025788.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "EXPE",
+"name": "Expedia Group Inc.",
+"cap": 29994555940.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "MSTR",
+"name": "Strategy Inc",
+"cap": 29957612275.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FLEX",
+"name": "Flex Ltd.",
+"cap": 29623367265.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "RYAAY",
+"name": "Ryanair Holdings plc",
+"cap": 29500666211.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "BSP",
+"name": "Bending Spoons S.p.A.",
+"cap": 29452867113.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AXON",
+"name": "Axon Enterprise Inc.",
+"cap": 29356492676.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "FISV",
+"name": "Fiserv Inc.",
+"cap": 29326470326.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "VRSN",
+"name": "VeriSign Inc.",
+"cap": 29292880500.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CTSH",
+"name": "Cognizant Technology Solutions Corporation",
+"cap": 28927338802.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "HBAN",
+"name": "Huntington Bancshares Incorporated",
+"cap": 28890576243.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CINF",
+"name": "Cincinnati Financial Corporation",
+"cap": 28618929703.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "ON",
+"name": "ON Semiconductor Corporation",
+"cap": 27855251610.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "DLTR",
+"name": "Dollar Tree Inc.",
+"cap": 27592315370.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "FWONK",
+"name": "Liberty Media Corporation",
+"cap": 27557877189.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ECHO",
+"name": "EchoStar Corporation",
+"cap": 27188998803.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SYM",
+"name": "Symbotic Inc.",
+"cap": 27001416026.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ULTA",
+"name": "Ulta Beauty Inc.",
+"cap": 26716214742.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "DXCM",
+"name": "DexCom Inc.",
+"cap": 26680908960.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "ZM",
+"name": "Zoom Communications Inc.",
+"cap": 26311910255.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CASY",
+"name": "Casey's General Stores Inc.",
+"cap": 26255024230.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ENTG",
+"name": "Entegris Inc.",
+"cap": 26096712000.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "COIN",
+"name": "Coinbase Global Inc.",
+"cap": 25795899816.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CPRT",
+"name": "Copart Inc. (DE)",
+"cap": 25734781284.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "VRSK",
+"name": "Verisk Analytics Inc.",
+"cap": 25255746915.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TCOM",
+"name": "Trip.com Group Limited",
+"cap": 25024485522.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ARXS",
+"name": "Arxis Inc.",
+"cap": 24968947558.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "BNTX",
+"name": "BioNTech SE",
+"cap": 24381895764.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "UTHR",
+"name": "United Therapeutics Corporation",
+"cap": 24060926641.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "INCY",
+"name": "Incyte Corp.",
+"cap": 23917704611.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "ALNY",
+"name": "Alnylam Pharmaceuticals Inc.",
+"cap": 23702932825.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "PFG",
+"name": "Principal Financial Group Inc",
+"cap": 23246728078.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "FCNCA",
+"name": "First Citizens BancShares Inc.",
+"cap": 23145187982.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "GFS",
+"name": "GlobalFoundries Inc.",
+"cap": 22937775513.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "VTRS",
+"name": "Viatris Inc.",
+"cap": 22780055465.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SMMT",
+"name": "Summit Therapeutics Inc.",
+"cap": 22665309436.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "GH",
+"name": "Guardant Health Inc.",
+"cap": 22604933563.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CDW",
+"name": "CDW Corporation",
+"cap": 22602968395.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "FFIV",
+"name": "F5 Inc.",
+"cap": 22318377919.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "TROW",
+"name": "T. Rowe Price Group Inc.",
+"cap": 22300964622.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "BIDU",
+"name": "Baidu Inc. ADS",
+"cap": 22293354218.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "JBHT",
+"name": "J.B. Hunt Transport Services Inc.",
+"cap": 22267156124.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "RGLD",
+"name": "Royal Gold Inc.",
+"cap": 21896156228.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "AFRM",
+"name": "Affirm Holdings Inc.",
+"cap": 21734183565.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "WWD",
+"name": "Woodward Inc.",
+"cap": 21716295932.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "CRDO",
+"name": "Credo Technology Group Holding Ltd",
+"cap": 21482738484.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LPLA",
+"name": "LPL Financial Holdings Inc.",
+"cap": 21450801071.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "PTC",
+"name": "PTC Inc.",
+"cap": 21435540124.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "MDB",
+"name": "MongoDB Inc.",
+"cap": 20937963667.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "EVRG",
+"name": "Evergy Inc.",
+"cap": 20691985014.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "LSCC",
+"name": "Lattice Semiconductor Corporation",
+"cap": 20479077247.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "EXE",
+"name": "Expand Energy Corporation",
+"cap": 19883118089.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "TSCO",
+"name": "Tractor Supply Company",
+"cap": 19578749666.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "TPG",
+"name": "TPG Inc.",
+"cap": 19244914600.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "SWKS",
+"name": "Skyworks Solutions Inc.",
+"cap": 19243987563.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LNT",
+"name": "Alliant Energy Corporation",
+"cap": 19159045233.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "MTSI",
+"name": "MACOM Technology Solutions Holdings Inc.",
+"cap": 19031797242.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FTAI",
+"name": "FTAI Aviation Ltd.",
+"cap": 18888737550.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "NDSN",
+"name": "Nordson Corporation",
+"cap": 18853678397.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "GEN",
+"name": "Gen Digital Inc.",
+"cap": 18581406826.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ASND",
+"name": "Ascendis Pharma A/S",
+"cap": 18471923996.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SBAC",
+"name": "SBA Communications Corporation",
+"cap": 18129743170.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "CHKP",
+"name": "Check Point Software Technologies Ltd.",
+"cap": 17999320768.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SSNC",
+"name": "SS&C Technologies Holdings Inc.",
+"cap": 17951678689.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "RIVN",
+"name": "Rivian Automotive Inc.",
+"cap": 17829119513.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "BBIO",
+"name": "BridgeBio Pharma Inc.",
+"cap": 17637262802.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "KYMR",
+"name": "Kymera Therapeutics Inc.",
+"cap": 17618605643.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MEDP",
+"name": "Medpace Holdings Inc.",
+"cap": 17580204651.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "HST",
+"name": "Host Hotels & Resorts Inc.",
+"cap": 17574253016.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "SOFI",
+"name": "SoFi Technologies Inc.",
+"cap": 17501378428.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "NBIX",
+"name": "Neurocrine Biosciences Inc.",
+"cap": 17468313409.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "TLN",
+"name": "Talen Energy Corporation",
+"cap": 17329905982.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "CHTR",
+"name": "Charter Communications Inc.",
+"cap": 17286021149.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "KSPI",
+"name": "Joint Stock Company Kaspi.kz American Depository Shares",
+"cap": 17180118614.0,
+"nasdaq_sector": ""
+},
+{
+"code": "CHRW",
+"name": "C.H. Robinson Worldwide Inc.",
+"cap": 17143129264.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "WMG",
+"name": "Warner Music Group Corp.",
+"cap": 17142878419.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SMCI",
+"name": "Super Micro Computer Inc.",
+"cap": 17100357900.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "EXEL",
+"name": "Exelixis Inc.",
+"cap": 16792829794.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "JAZZ",
+"name": "Jazz Pharmaceuticals plc",
+"cap": 16598005066.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "EWBC",
+"name": "East West Bancorp Inc.",
+"cap": 16500663822.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "FSLR",
+"name": "First Solar Inc.",
+"cap": 16470411579.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TSEM",
+"name": "Tower Semiconductor Ltd.",
+"cap": 16420013370.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ICLR",
+"name": "ICON plc",
+"cap": 16281275988.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "HTHT",
+"name": "H World Group Limited",
+"cap": 16154226212.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LAMR",
+"name": "Lamar Advertising Company",
+"cap": 15715510801.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "SAIL",
+"name": "SailPoint Inc.",
+"cap": 15674378884.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "HAS",
+"name": "Hasbro Inc.",
+"cap": 15629644321.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "NWS",
+"name": "News Corporation",
+"cap": 15540476627.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ZBRA",
+"name": "Zebra Technologies Corporation",
+"cap": 15478117004.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "NTSK",
+"name": "Netskope Inc.",
+"cap": 15425908669.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "VNOM",
+"name": "Viper Energy Inc.",
+"cap": 15252778990.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "APA",
+"name": "APA Corporation",
+"cap": 15177850206.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "MKSI",
+"name": "MKS Inc.",
+"cap": 15087480382.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "QNT",
+"name": "Quantinuum Inc.",
+"cap": 14917597119.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "MANH",
+"name": "Manhattan Associates Inc.",
+"cap": 14902165457.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FROG",
+"name": "JFrog Ltd.",
+"cap": 14848772662.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "COKE",
+"name": "Coca-Cola Consolidated Inc.",
+"cap": 14730678262.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "CG",
+"name": "The Carlyle Group Inc.",
+"cap": 14630835434.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "AKAM",
+"name": "Akamai Technologies Inc.",
+"cap": 14629165220.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LECO",
+"name": "Lincoln Electric Holdings Inc.",
+"cap": 14577430807.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "WSE",
+"name": "Wise Group plc",
+"cap": 14333980407.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "DOCU",
+"name": "DocuSign Inc.",
+"cap": 14331680019.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SITM",
+"name": "SiTime Corporation",
+"cap": 14269868535.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LOGI",
+"name": "Logitech International S.A.",
+"cap": 14045708598.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ARCC",
+"name": "Ares Capital Corporation",
+"cap": 13819200808.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "REG",
+"name": "Regency Centers Corporation",
+"cap": 13749030856.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "CHYM",
+"name": "Chime Financial Inc.",
+"cap": 13624252516.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CART",
+"name": "Maplebear Inc.",
+"cap": 13445321714.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "TIGO",
+"name": "Millicom International Cellular S.A.",
+"cap": 13433423669.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "BTSG",
+"name": "BrightSpring Health Services Inc.",
+"cap": 13415542541.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CSGP",
+"name": "CoStar Group Inc.",
+"cap": 13092056653.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "NTNX",
+"name": "Nutanix Inc.",
+"cap": 12964411504.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FUTU",
+"name": "Futu Holdings Limited",
+"cap": 12957095440.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "BMRN",
+"name": "BioMarin Pharmaceutical Inc.",
+"cap": 12919438758.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "BSY",
+"name": "Bentley Systems Incorporated",
+"cap": 12835478184.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TXRH",
+"name": "Texas Roadhouse Inc.",
+"cap": 12833698335.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SEIC",
+"name": "SEI Investments Company",
+"cap": 12798001959.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "ERIE",
+"name": "Erie Indemnity Company",
+"cap": 12701768918.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "TEM",
+"name": "Tempus AI Inc.",
+"cap": 12619051015.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TRMB",
+"name": "Trimble Inc.",
+"cap": 12491451124.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ASTS",
+"name": "AST SpaceMobile Inc.",
+"cap": 12144830832.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "JKHY",
+"name": "Jack Henry & Associates Inc.",
+"cap": 12024544109.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "INIO",
+"name": "INNIO N.V.",
+"cap": 11865000000.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "DPZ",
+"name": "Domino's Pizza Inc",
+"cap": 11728759806.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "GRAB",
+"name": "Grab Holdings Limited",
+"cap": 11604363446.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "NXT",
+"name": "Nextpower Inc.",
+"cap": 11547637779.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LI",
+"name": "Li Auto Inc.",
+"cap": 11458543196.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "FIVE",
+"name": "Five Below Inc.",
+"cap": 11419186804.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "FRHC",
+"name": "Freedom Holding Corp.",
+"cap": 11278135211.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "SOLS",
+"name": "Solstice Advanced Materials Inc.",
+"cap": 11260240167.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "SIRI",
+"name": "SiriusXM Holdings Inc.",
+"cap": 11230244113.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "GSAT",
+"name": "Globalstar Inc.",
+"cap": 11212074554.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "RGEN",
+"name": "Repligen Corporation",
+"cap": 11086933119.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "HALO",
+"name": "Halozyme Therapeutics Inc.",
+"cap": 11071511100.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "COO",
+"name": "The Cooper Companies Inc.",
+"cap": 10981468229.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "ENSG",
+"name": "The Ensign Group Inc.",
+"cap": 10952293228.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "ENLT",
+"name": "Enlight Renewable Energy Ltd.",
+"cap": 10941939519.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "ALGN",
+"name": "Align Technology Inc.",
+"cap": 10918444510.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "GLPI",
+"name": "Gaming and Leisure Properties Inc.",
+"cap": 10911076904.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "LULU",
+"name": "lululemon athletica inc.",
+"cap": 10888859880.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "NVMI",
+"name": "Nova Ltd.",
+"cap": 10874543870.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "PRAX",
+"name": "Praxis Precision Medicines Inc.",
+"cap": 10820605197.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "TGTX",
+"name": "TG Therapeutics Inc.",
+"cap": 10651387369.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SMTC",
+"name": "Semtech Corporation",
+"cap": 10630790608.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "KRYS",
+"name": "Krystal Biotech Inc.",
+"cap": 10615302340.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MDGL",
+"name": "Madrigal Pharmaceuticals Inc.",
+"cap": 10528101636.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "VSAT",
+"name": "ViaSat Inc.",
+"cap": 10432258946.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LLYVK",
+"name": "Liberty Live Holdings Inc.",
+"cap": 10415941523.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LFUS",
+"name": "Littelfuse Inc.",
+"cap": 10276496868.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "AGNC",
+"name": "AGNC Investment Corp.",
+"cap": 10114016797.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "STRL",
+"name": "Sterling Infrastructure Inc.",
+"cap": 9916374779.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "SYRE",
+"name": "Spyre Therapeutics Inc.",
+"cap": 9838807462.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "WTFC",
+"name": "Wintrust Financial Corporation",
+"cap": 9703571523.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "XP",
+"name": "XP Inc.",
+"cap": 9662008296.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "DRS",
+"name": "Leonardo DRS Inc.",
+"cap": 9610357009.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "MTCH",
+"name": "Match Group Inc.",
+"cap": 9565338667.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AEIS",
+"name": "Advanced Energy Industries Inc.",
+"cap": 9563465554.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TTEK",
+"name": "Tetra Tech Inc.",
+"cap": 9561476512.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "PCTY",
+"name": "Paylocity Holding Corporation",
+"cap": 9526433806.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SAIA",
+"name": "Saia Inc.",
+"cap": 9525157823.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "UMBF",
+"name": "UMB Financial Corporation",
+"cap": 9453826346.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "BRKR",
+"name": "Bruker Corporation",
+"cap": 9389372230.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "PTGX",
+"name": "Protagonist Therapeutics Inc.",
+"cap": 9333626302.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "HSIC",
+"name": "Henry Schein Inc.",
+"cap": 9278052523.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CAE",
+"name": "CAE Inc.",
+"cap": 9231699071.0,
+"nasdaq_sector": "Miscellaneous"
+},
+{
+"code": "PODD",
+"name": "Insulet Corporation",
+"cap": 9169464464.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "PAYP",
+"name": "PayPay Corporation American Depository Shares",
+"cap": 9033089421.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "GTLB",
+"name": "GitLab Inc.",
+"cap": 9019356376.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "RMBS",
+"name": "Rambus Inc.",
+"cap": 9002488499.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AMKR",
+"name": "Amkor Technology Inc.",
+"cap": 8980641249.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "BPOP",
+"name": "Popular Inc.",
+"cap": 8943683499.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "DKNG",
+"name": "DraftKings Inc.",
+"cap": 8909444689.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ALKS",
+"name": "Alkermes plc",
+"cap": 8847492381.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CYTK",
+"name": "Cytokinetics Incorporated",
+"cap": 8847155822.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SANM",
+"name": "Sanmina Corporation",
+"cap": 8740815451.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ONB",
+"name": "Old National Bancorp",
+"cap": 8733977220.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "ZION",
+"name": "Zions Bancorporation N.A.",
+"cap": 8711252617.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CGNX",
+"name": "Cognex Corporation",
+"cap": 8696726799.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "MORN",
+"name": "Morningstar Inc.",
+"cap": 8663485575.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CBC",
+"name": "Central Bancompany Inc.",
+"cap": 8653668735.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "QLYS",
+"name": "Qualys Inc.",
+"cap": 8517199316.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CELH",
+"name": "Celsius Holdings Inc.",
+"cap": 8418691982.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "WYNN",
+"name": "Wynn Resorts Limited",
+"cap": 8398976941.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "PCVX",
+"name": "Vaxcyte Inc.",
+"cap": 8372485995.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "RYTM",
+"name": "Rhythm Pharmaceuticals Inc.",
+"cap": 8341894610.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "AAL",
+"name": "American Airlines Group Inc.",
+"cap": 8309235162.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "KNSA",
+"name": "Kiniksa Pharmaceuticals International plc",
+"cap": 8261029064.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "DBX",
+"name": "Dropbox Inc.",
+"cap": 8235839254.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AMRX",
+"name": "Amneal Pharmaceuticals Inc.",
+"cap": 8180730806.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "VCTR",
+"name": "Victory Capital Holdings Inc.",
+"cap": 8171901580.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CORT",
+"name": "Corcept Therapeutics Incorporated",
+"cap": 8163361500.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "VIAV",
+"name": "Viavi Solutions Inc.",
+"cap": 8122807690.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "IESC",
+"name": "IES Holdings Inc.",
+"cap": 8114494692.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "IMVT",
+"name": "Immunovant Inc.",
+"cap": 8083379427.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "AUR",
+"name": "Aurora Innovation Inc.",
+"cap": 8071285099.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TWST",
+"name": "Twist Bioscience Corporation",
+"cap": 8058039607.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "HQY",
+"name": "HealthEquity Inc.",
+"cap": 8018940999.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "KOD",
+"name": "Kodiak Sciences Inc",
+"cap": 7927248935.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "NAVN",
+"name": "Navan Inc.",
+"cap": 7856584574.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TXG",
+"name": "10x Genomics Inc.",
+"cap": 7851275741.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "POOL",
+"name": "Pool Corporation",
+"cap": 7843144276.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "AXSM",
+"name": "Axsome Therapeutics Inc.",
+"cap": 7761916787.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "TTMI",
+"name": "TTM Technologies Inc.",
+"cap": 7745100720.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FCFS",
+"name": "FirstCash Holdings Inc.",
+"cap": 7725356177.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "HUT",
+"name": "Hut 8 Corp.",
+"cap": 7711212597.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "RIOT",
+"name": "Riot Platforms Inc.",
+"cap": 7663132485.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CGON",
+"name": "CG Oncology Inc.",
+"cap": 7659097047.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "COLB",
+"name": "Columbia Banking System Inc.",
+"cap": 7637413931.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "DSGX",
+"name": "Descartes Systems Group Inc. (The)",
+"cap": 7543047378.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CROX",
+"name": "Crocs Inc.",
+"cap": 7527255920.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "APPF",
+"name": "AppFolio Inc.",
+"cap": 7471950234.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SFD",
+"name": "Smithfield Foods Inc.",
+"cap": 7450711628.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "ARWR",
+"name": "Arrowhead Pharmaceuticals Inc.",
+"cap": 7438784370.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SLAB",
+"name": "Silicon Laboratories Inc.",
+"cap": 7426994098.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "DUOL",
+"name": "Duolingo Inc.",
+"cap": 7355562517.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "VLY",
+"name": "Valley National Bancorp",
+"cap": 7314633370.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "LINE",
+"name": "Lineage Inc.",
+"cap": 7256128445.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "VICR",
+"name": "Vicor Corporation",
+"cap": 7244407228.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CBSH",
+"name": "Commerce Bancshares Inc.",
+"cap": 7204313779.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "BOKF",
+"name": "BOK Financial Corporation",
+"cap": 7182902144.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CVLT",
+"name": "Commvault Systems Inc.",
+"cap": 7141701885.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "PPC",
+"name": "Pilgrim's Pride Corporation",
+"cap": 7107643499.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "ORKA",
+"name": "Oruka Therapeutics Inc.",
+"cap": 7106426776.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SAIC",
+"name": "Science Applications International Corporation",
+"cap": 7075463111.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CPB",
+"name": "The Campbell's Company",
+"cap": 7047285796.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "TTD",
+"name": "The Trade Desk Inc.",
+"cap": 6984552954.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "ABVX",
+"name": "Abivax SA",
+"cap": 6979431222.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "AAON",
+"name": "AAON Inc.",
+"cap": 6964785706.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "VFS",
+"name": "VinFast Auto Ltd.",
+"cap": 6948421950.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "IREN",
+"name": "IREN Limited",
+"cap": 6914903556.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "MIRM",
+"name": "Mirum Pharmaceuticals Inc.",
+"cap": 6914021280.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "TTAN",
+"name": "ServiceTitan Inc.",
+"cap": 6868514694.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CHRD",
+"name": "Chord Energy Corporation",
+"cap": 6843613275.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "EXLS",
+"name": "ExlService Holdings Inc.",
+"cap": 6802079655.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "COGT",
+"name": "Cogent Biosciences Inc.",
+"cap": 6799703184.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "RUSHB",
+"name": "Rush Enterprises Inc.",
+"cap": 6783821611.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "FORM",
+"name": "FormFactor Inc. FormFactor Inc.",
+"cap": 6783004065.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FSV",
+"name": "FirstService Corporation",
+"cap": 6758959070.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "SRRK",
+"name": "Scholar Rock Holding Corporation",
+"cap": 6748067678.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "IDCC",
+"name": "InterDigital Inc.",
+"cap": 6726746810.0,
+"nasdaq_sector": "Miscellaneous"
+},
+{
+"code": "BZ",
+"name": "KANZHUN LIMITED American Depository Shares",
+"cap": 6713997547.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LNTH",
+"name": "Lantheus Holdings Inc.",
+"cap": 6691872578.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "POWL",
+"name": "Powell Industries Inc.",
+"cap": 6671900742.0,
+"nasdaq_sector": "Energy"
+},
+{
+"code": "ZG",
+"name": "Zillow Group Inc.",
+"cap": 6628052021.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "XMTR",
+"name": "Xometry Inc.",
+"cap": 6573603636.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ERAS",
+"name": "Erasca Inc.",
+"cap": 6568149325.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "NXST",
+"name": "Nexstar Media Group Inc.",
+"cap": 6554708025.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "WULF",
+"name": "TeraWulf Inc.",
+"cap": 6474593768.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CHDN",
+"name": "Churchill Downs Incorporated",
+"cap": 6473705418.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "AVT",
+"name": "Avnet Inc.",
+"cap": 6448860858.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "FTDR",
+"name": "Frontdoor Inc.",
+"cap": 6442196829.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LYFT",
+"name": "Lyft Inc.",
+"cap": 6435573495.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "MWH",
+"name": "SOLV Energy Inc.",
+"cap": 6397504561.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "SUPN",
+"name": "Supernus Inc.",
+"cap": 6348048435.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MAAS",
+"name": "Maase Inc.",
+"cap": 6292158475.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "ALGM",
+"name": "Allegro MicroSystems Inc.",
+"cap": 6258381293.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CWST",
+"name": "Casella Waste Systems Inc.",
+"cap": 6212304798.0,
+"nasdaq_sector": "Utilities"
+},
+{
+"code": "GLBE",
+"name": "Global-E Online Ltd.",
+"cap": 6196675290.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LGND",
+"name": "Ligand Pharmaceuticals Incorporated",
+"cap": 6192524406.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "URBN",
+"name": "Urban Outfitters Inc.",
+"cap": 6057888000.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "OCTV",
+"name": "Octave Intelligence plc",
+"cap": 6055956497.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "KTOS",
+"name": "Kratos Defense & Security Solutions Inc.",
+"cap": 6052993282.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "PI",
+"name": "Impinj Inc.",
+"cap": 6044157535.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "SIGI",
+"name": "Selective Insurance Group Inc.",
+"cap": 6040623887.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "UBSI",
+"name": "United Bankshares Inc.",
+"cap": 6024599749.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "AUGO",
+"name": "Aura Minerals Inc.",
+"cap": 5988912887.0,
+"nasdaq_sector": "Basic Materials"
+},
+{
+"code": "CZR",
+"name": "Caesars Entertainment Inc.",
+"cap": 5963395980.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "IBRX",
+"name": "ImmunityBio Inc.",
+"cap": 5936149487.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "STEP",
+"name": "StepStone Group Inc.",
+"cap": 5902996327.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "ACT",
+"name": "Enact Holdings Inc.",
+"cap": 5895272492.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "FIGR",
+"name": "Figure Technology Solutions Inc.",
+"cap": 5877530886.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "TENB",
+"name": "Tenable Holdings Inc.",
+"cap": 5849291659.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "BLTE",
+"name": "Belite Bio Inc",
+"cap": 5843488094.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MIDD",
+"name": "Middleby Corporation (The)",
+"cap": 5842098008.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "MKTX",
+"name": "MarketAxess Holdings Inc.",
+"cap": 5833062601.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CRUS",
+"name": "Cirrus Logic Inc.",
+"cap": 5780009068.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "VRNS",
+"name": "Varonis Systems Inc.",
+"cap": 5766081386.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "WFRD",
+"name": "Weatherford International Corp",
+"cap": 5699063134.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SIMO",
+"name": "Silicon Motion Technology Corporation",
+"cap": 5687089174.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "VEON",
+"name": "VEON Ltd. ADS",
+"cap": 5649372438.0,
+"nasdaq_sector": "Telecommunications"
+},
+{
+"code": "SBRA",
+"name": "Sabra Health Care REIT Inc.",
+"cap": 5647889099.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "PLXS",
+"name": "Plexus Corp.",
+"cap": 5572037791.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "OLLI",
+"name": "Ollie's Bargain Outlet Holdings Inc.",
+"cap": 5540462128.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "RDNT",
+"name": "RadNet Inc.",
+"cap": 5532360665.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "OTEX",
+"name": "Open Text Corporation",
+"cap": 5524017650.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "AVAV",
+"name": "AeroVironment Inc.",
+"cap": 5519128237.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "TVTX",
+"name": "Travere Therapeutics Inc.",
+"cap": 5506110011.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "LQDA",
+"name": "Liquidia Corporation",
+"cap": 5490185511.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "VSEC",
+"name": "VSE Corporation",
+"cap": 5466616257.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "REYN",
+"name": "Reynolds Consumer Products Inc.",
+"cap": 5463875356.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LSTR",
+"name": "Landstar System Inc.",
+"cap": 5446691010.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "ATAT",
+"name": "Atour Lifestyle Holdings Limited",
+"cap": 5437646544.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "BGC",
+"name": "BGC Group Inc.",
+"cap": 5428067883.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "PSMT",
+"name": "PriceSmart Inc.",
+"cap": 5426357427.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "LIVN",
+"name": "LivaNova PLC",
+"cap": 5347827418.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MRCY",
+"name": "Mercury Systems Inc",
+"cap": 5333738610.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CAKE",
+"name": "Cheesecake Factory Incorporated (The)",
+"cap": 5328546541.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "EWTX",
+"name": "Edgewise Therapeutics Inc.",
+"cap": 5324146765.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "SEZL",
+"name": "Sezzle Inc.",
+"cap": 5301967110.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "BRZE",
+"name": "Braze Inc.",
+"cap": 5296441831.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "OZK",
+"name": "Bank OZK",
+"cap": 5289114171.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CVCO",
+"name": "Cavco Industries Inc.",
+"cap": 5282304623.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "BCPC",
+"name": "Balchem Corporation",
+"cap": 5250249471.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "LFST",
+"name": "LifeStance Health Group Inc.",
+"cap": 5218860008.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CAI",
+"name": "Caris Life Sciences Inc.",
+"cap": 5208006593.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "WAY",
+"name": "Waystar Holding Corp.",
+"cap": 5190534541.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "MMED",
+"name": "MiniMed Group Inc.",
+"cap": 5162771234.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "PECO",
+"name": "Phillips Edison & Company Inc.",
+"cap": 5149680000.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "NICE",
+"name": "NICE Ltd",
+"cap": 5146132135.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "PTCT",
+"name": "PTC Therapeutics Inc.",
+"cap": 5123770938.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MEOH",
+"name": "Methanex Corporation",
+"cap": 5118032819.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "BLLN",
+"name": "BillionToOne Inc.",
+"cap": 5090887803.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "OMAB",
+"name": "Grupo Aeroportuario del Centro Norte S.A.B. de C.V. ADS",
+"cap": 5087782161.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "CAR",
+"name": "Avis Budget Group Inc.",
+"cap": 5068503953.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ADPT",
+"name": "Adaptive Biotechnologies Corporation",
+"cap": 5045696552.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "IONS",
+"name": "Ionis Pharmaceuticals Inc.",
+"cap": 5019669314.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "RELY",
+"name": "Remitly Global Inc.",
+"cap": 4988633007.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SSRM",
+"name": "SSR Mining Inc.",
+"cap": 4985109494.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "HLNE",
+"name": "Hamilton Lane Incorporated",
+"cap": 4967241637.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CIGI",
+"name": "Colliers International Group Inc.",
+"cap": 4944294682.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "IRDM",
+"name": "Iridium Communications Inc",
+"cap": 4940615613.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "BILI",
+"name": "Bilibili Inc.",
+"cap": 4939073335.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "DNTH",
+"name": "Dianthus Therapeutics Inc.",
+"cap": 4920604775.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MMYT",
+"name": "MakeMyTrip Limited",
+"cap": 4908686423.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "MMSI",
+"name": "Merit Medical Systems Inc.",
+"cap": 4906442953.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "APLD",
+"name": "Applied Digital Corporation",
+"cap": 4886576182.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "PBLS",
+"name": "Parabilis Medicines Inc.",
+"cap": 4879042462.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CACC",
+"name": "Credit Acceptance Corporation",
+"cap": 4870747809.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "CAMT",
+"name": "Camtek Ltd.",
+"cap": 4863863945.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "LKQ",
+"name": "LKQ Corporation",
+"cap": 4849829050.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "GRAL",
+"name": "GRAIL Inc.",
+"cap": 4846472412.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "NOVT",
+"name": "Novanta Inc.",
+"cap": 4839685078.0,
+"nasdaq_sector": "Miscellaneous"
+},
+{
+"code": "RRR",
+"name": "Red Rock Resorts Inc.",
+"cap": 4807595851.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "MYRG",
+"name": "MYR Group Inc.",
+"cap": 4782639357.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "PEGA",
+"name": "Pegasystems Inc.",
+"cap": 4770792337.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "DOX",
+"name": "Amdocs Limited",
+"cap": 4760574670.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "NSIT",
+"name": "Insight Enterprises Inc.",
+"cap": 4756607111.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "SNEX",
+"name": "StoneX Group Inc.",
+"cap": 4750154993.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "SHC",
+"name": "Sotera Health Company",
+"cap": 4744328352.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "VSNT",
+"name": "Versant Media Group Inc.",
+"cap": 4740502177.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "OPCH",
+"name": "Option Care Health Inc.",
+"cap": 4718690676.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CRVL",
+"name": "CorVel Corp.",
+"cap": 4709832003.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "EBC",
+"name": "Eastern Bankshares Inc.",
+"cap": 4686466461.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "SFM",
+"name": "Sprouts Farmers Market Inc.",
+"cap": 4683573205.0,
+"nasdaq_sector": "Consumer Staples"
+},
+{
+"code": "MRX",
+"name": "Marex Group Limited",
+"cap": 4679264671.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "ACIW",
+"name": "ACI Worldwide Inc.",
+"cap": 4672071214.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "GRFS",
+"name": "Grifols S.A.",
+"cap": 4671935600.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "MXL",
+"name": "MaxLinear Inc.",
+"cap": 4669210410.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "CHEF",
+"name": "The Chefs' Warehouse Inc.",
+"cap": 4658787715.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "ITRI",
+"name": "Itron Inc.",
+"cap": 4646135244.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "LAUR",
+"name": "Laureate Education Inc.",
+"cap": 4612645478.0,
+"nasdaq_sector": "Real Estate"
+},
+{
+"code": "HWC",
+"name": "Hancock Whitney Corporation",
+"cap": 4610804497.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "SYNA",
+"name": "Synaptics Incorporated",
+"cap": 4609302426.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "TNGX",
+"name": "Tango Therapeutics Inc.",
+"cap": 4590540284.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "DFTX",
+"name": "Definium Therapeutics Inc.",
+"cap": 4589570321.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "CRSP",
+"name": "CRISPR Therapeutics AG",
+"cap": 4589108463.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "EQPT",
+"name": "EquipmentShare.com Inc",
+"cap": 4587623593.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "CCC",
+"name": "CCC Intelligent Solutions Holdings Inc.",
+"cap": 4553972230.0,
+"nasdaq_sector": "Technology"
+},
+{
+"code": "GLXY",
+"name": "Galaxy Digital Inc.",
+"cap": 4543981106.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "IPAR",
+"name": "Interparfums Inc.",
+"cap": 4536706849.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "BWIN",
+"name": "The Baldwin Insurance Group Inc.",
+"cap": 4531258718.0,
+"nasdaq_sector": "Finance"
+},
+{
+"code": "ROAD",
+"name": "Construction Partners Inc.",
+"cap": 4517948185.0,
+"nasdaq_sector": "Industrials"
+},
+{
+"code": "UFPI",
+"name": "UFP Industries Inc.",
+"cap": 4488282984.0,
+"nasdaq_sector": "Basic Materials"
+},
+{
+"code": "FELE",
+"name": "Franklin Electric Co. Inc.",
+"cap": 4464749288.0,
+"nasdaq_sector": "Consumer Discretionary"
+},
+{
+"code": "CDNA",
+"name": "CareDx Inc.",
+"cap": 4454051969.0,
+"nasdaq_sector": "Health Care"
+},
+{
+"code": "RLAY",
+"name": "Relay Therapeutics Inc.",
+"cap": 4429132576.0,
+"nasdaq_sector": "Health Care"
+}
+]

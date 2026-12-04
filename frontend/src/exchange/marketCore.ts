@@ -30,7 +30,7 @@ export const PANEL_LABELS: Record<string, [string, string, "market" | "stocks" |
   sectors: ["업종 관제", "Sector desk", "market"],
   capshare: ["시가총액 비중", "Cap concentration", "market"],
   investor: ["투자자별 수급", "Investor flows", "market"],
-  tri: ["3대 시장", "Three markets", "market"],
+  tri: ["주요 6대 지수", "Six benchmarks", "market"],
   session: ["거래 세션", "Trading sessions", "global"],
   clocks: ["세계 시각", "World clocks", "global"],
   leaders: ["시가총액 상위", "Market leaders", "stocks"],

@@ -47,19 +47,29 @@ import { adRoute } from "./AdSenseBanner";
 const Finder = lazy(() => import("../desk2/Finder"));
 const MAP_DESTINATIONS = [
   ["/map", "코스피", "KOSPI"], ["/kosdaq-map", "코스닥", "KOSDAQ"],
-  ["/sp500-map", "S&P 500", "S&P 500"], ["/nasdaq100-map", "나스닥100", "NASDAQ 100"],
-  ["/realestate-map", "부동산", "Property"],
+  ["/sp500-map", "S&P 500", "S&P 500"], ["/nasdaq-map", "나스닥", "NASDAQ"], ["/nasdaq100-map", "나스닥100", "NASDAQ 100"],
+  ["/dow-map", "다우 30", "DOW 30"], ["/realestate-map", "부동산", "Property"],
 ] as const;
+/** US benchmarks on the belt, each opening its own index page. */
+const PULSE_US = [["^DJI", "DOW", "/dow"], ["^GSPC", "S&P 500", "/sp500"], ["^IXIC", "NASDAQ", "/nasdaq"], ["^NDX", "NASDAQ 100", "/nasdaq100"]] as const;
 function NeoPulse() {
   const { kospi, kosdaq } = useMarketIndices();
   const ticker = useMarketTicker();
+  const { lang } = useLanguage();
   const pulseAssets = ["usd-krw", "wti", "gold", "bitcoin"].map(key => MARKET_ASSETS.find(asset => asset.key === key)!);
+  const quote = (symbol: string) => ticker.find(item => item.symbol === symbol);
   const values = [
-    { name: "KOSPI", price: kospi?.close, change: kospi?.change_pct, to: "/map" },
-    { name: "KOSDAQ", price: kosdaq?.close, change: kosdaq?.change_pct, to: "/kosdaq-map" },
-    ...["^GSPC", "^NDX", ...pulseAssets.map(asset => asset.symbol)].map((symbol, i) => { const value = ticker.find(item => item.symbol === symbol); return { name: i < 2 ? ["S&P 500", "NASDAQ 100"][i] : pulseAssets[i - 2].code.replace(/ /g, ""), price: value?.price, change: value?.change_pct, to: marketAssetPath(symbol) ?? (i ? "/nasdaq100-map" : "/sp500-map") }; }),
+    { name: "KOSPI", price: kospi?.close, change: kospi?.change_pct, to: "/kospi" },
+    { name: "KOSDAQ", price: kosdaq?.close, change: kosdaq?.change_pct, to: "/kosdaq" },
+    ...PULSE_US.map(([symbol, name, to]) => ({ name, price: quote(symbol)?.price, change: quote(symbol)?.change_pct, to })),
+    ...pulseAssets.map(asset => ({ name: asset.code.replace(/ /g, ""), price: quote(asset.symbol)?.price, change: quote(asset.symbol)?.change_pct, to: marketAssetPath(asset.symbol) ?? "/" })),
   ];
-  return <div className="ng-pulse"><span className="ng-pulse-label"><i /> MARKET PULSE</span><div className="ng-pulse-values">{values.map(value => <Link key={value.name} to={value.to}><span>{value.name}</span><b>{value.price != null && Number.isFinite(value.price) && value.price > 0 ? value.price.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—"}</b><em className={value.change == null ? "" : value.change > 0 ? "is-up" : value.change < 0 ? "is-down" : "is-flat"}>{pct(value.change)}</em></Link>)}</div></div>;
+  const item = (value: typeof values[number], copy: boolean) => <Link key={(copy ? "copy-" : "") + value.name} to={value.to} tabIndex={copy ? -1 : undefined} title={lang === "ko" ? `${value.name} 상세 보기` : `Open ${value.name}`}><span>{value.name}</span><b>{value.price != null && Number.isFinite(value.price) && value.price > 0 ? value.price.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—"}</b><em className={value.change == null ? "" : value.change > 0 ? "is-up" : value.change < 0 ? "is-down" : "is-flat"}>{pct(value.change)}</em></Link>;
+  /* The belt scrolls right to left on a loop. It renders the list twice so the loop
+     has no seam; the second copy is hidden from assistive tech and the tab order.
+     Hover or keyboard focus holds it still, and reduced motion / Minimal FX leave a
+     plain, swipeable row. */
+  return <div className="ng-pulse"><span className="ng-pulse-label"><i /> MARKET PULSE</span><div className="ng-pulse-values" aria-label={lang === "ko" ? "주요 지수·자산 시세" : "Key indices and assets"}><div className="ng-pulse-track"><div className="ng-pulse-run">{values.map(value => item(value, false))}</div><div className="ng-pulse-run" aria-hidden="true">{values.map(value => item(value, true))}</div></div></div></div>;
 }
 
 export default function NeoShell({ path, children }: { path: string; children: ReactNode }) {
@@ -229,7 +239,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
     <aside className="ng-sidebar" aria-label={L("워크스페이스 탐색", "Workspace navigation")}>
       <div className="ng-sidebar-cap"><span>WORKSPACE</span><b>01 / KOSPIMAP</b></div>
       {NEO_GROUPS.map(group => {
-        const limit = group.id === "explore" ? group.links.length : group.id === "markets" ? 10 : group.id === "maps" ? 5 : 4;
+        const limit = group.id === "explore" ? group.links.length : group.id === "markets" ? 10 : group.id === "maps" ? 7 : 4;
         const primary = group.links.slice(0, limit), extra = group.links.slice(limit);
         const active = extra.find(link => current(link[0]));
         const remaining = extra.filter(link => link !== active);

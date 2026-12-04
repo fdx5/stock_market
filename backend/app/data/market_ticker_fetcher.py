@@ -29,8 +29,13 @@ SYMBOLS = [
     {"symbol": "JPYKRW=X", "label": "JPY/KRW", "scale": 100},
     {"symbol": "EURKRW=X", "label": "EUR/KRW"},
     {"symbol": "GBPKRW=X", "label": "GBP/KRW"},
+    # The three US benchmarks the way the news quotes them: Dow, S&P 500 and the
+    # NASDAQ Composite ("나스닥"). The Nasdaq-100 stays for its futures and maps.
+    {"symbol": "^DJI", "label": "Dow Jones"},
     {"symbol": "^GSPC", "label": "S&P 500"},
+    {"symbol": "^IXIC", "label": "Nasdaq"},
     {"symbol": "^NDX", "label": "Nasdaq 100"},
+    {"symbol": "YM=F", "label": "Dow Futures", "currency": "pt"},
     {"symbol": "ES=F", "label": "S&P 500 Futures", "currency": "pt"},
     {"symbol": "NQ=F", "label": "Nasdaq 100 Futures", "currency": "pt"},
     {"symbol": "NVDA", "label": "NVIDIA"},
