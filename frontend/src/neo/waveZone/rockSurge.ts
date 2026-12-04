@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { reefGeometry } from "./reefGeometry";
 import { cdn } from "../../staticCdn";
-import { impactSheet } from "./impactSheet";
+import { impactSheet, SHEET_LIFE } from "./impactSheet";
+import { reefSwell, SWELL_APPROACH } from "./reefSwell";
+import { reefFlipbook, FLIPBOOK } from "./reefFlipbook";
 import type { OceanHandle } from "./ocean";
 import { seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
 
@@ -76,6 +78,8 @@ type Side = {
   energy: number;
   lastImpact: number;
   strength: () => number;
+  // The swell on its way in, and where and how hard it will hit.
+  pending: { at: number; strength: number; yaw: number; x: number; z: number; pattern?: number } | null;
 };
 
 function waveSets(random: () => number, scale: number) {
@@ -322,7 +326,7 @@ const float WATER = ${WATER_Y.toFixed(2)};
 const float TOP = ${TOP_RISE.toFixed(3)};
 const float WINDOW_SAFE_Z = ${WINDOW_SAFE_Z.toFixed(2)};
 // Explosive slam off the rock face with heavy, weighty hang-time & forceful downward crash.
-const float SPEEDUP = 1.48;
+const float SPEEDUP = 1.0;
 
 float y0Guess(float vy, float t) { return vy * t - .5 * G * t * t; }
 void hide() { gl_Position = vec4(2., 2., 2., 1.); vAlpha = 0.; }
@@ -345,9 +349,9 @@ void main() {
   //  kind 0 (~42%): thick, heavy, opaque surging water wall & sculpted billowing foam core
   //  kind 1 (~37%): whipping liquid filaments (44%) & thousands of sparkling flying droplets (56%)
   //  kind 2 (~5%):  delicate atomized moonlit sea-spray haze (never foggy whiteout)
-  float mistCut = 1. - clamp(C.w * .22, .04, .065);
-  float boilCut = .16;
-  float plumeCut = boilCut + (mistCut - boilCut) * .53;
+  float mistCut = 1. - clamp(C.w * .10, .015, .03);
+  float boilCut = .22;
+  float plumeCut = boilCut + (mistCut - boilCut) * .78;
   float kind = r0 < boilCut ? 3. : (r0 < plumeCut ? 0. : (r0 < mistCut ? 1. : 2.));
   if (aSatellite > .5 && kind > 1.5) { hide(); return; }
 
@@ -377,7 +381,7 @@ void main() {
   // parcels fill its stem while the first water is already high in the air.
   if (kind < 1.5) {
     float feed = fract(aRand2.z * 13.27 + aRand.x * 3.41);
-    delay += 1.05 * pow(feed, 2.4) * min(F.x, 1.2);
+    delay += .45 * pow(feed, 2.4) * min(F.x, 1.2);
   }
   float pulseLift = B.y > 1.5 ? .62 + .38 * (pulse + 1.) / B.y : 1.;
   float tReal = clock - O.w - delay;
@@ -423,6 +427,10 @@ void main() {
   float turn = (subId - 2.0) * .18;
   dirH = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * dirH;
   vec2 vh = dirH * tan(min(cone, 1.05)) * vy;
+  // Water that climbs highest left the face nearly vertical; the bulk that
+  // goes less high spreads wide. The column narrows as it rises.
+  float reach = clamp(rise / max(TOP * A.x * max(F.x, .3), .1), 0., 1.);
+  if (kind < 1.5) vh *= mix(1.15, .30, smoothstep(.15, .85, reach));
   vh.x *= mix(1.65, 1., smoothstep(.50, 1.05, F.x));
   vh.x += across * vy * (.23 + .25 * (1. - lobe));
   if (kind < .5) {
@@ -483,16 +491,22 @@ void main() {
     float tApex = log(1. + kv * vy / G) / kv;
     float yApex = WATER - .08 + hTarget;
     float vt = G / kv;
-    life = tApex + min(sqrt(2. * (yApex - WATER + .48) / G) * 1.15, (yApex - WATER + .48) / vt + 1. / kv);
+    // Life is the whole flight: up, the hang at the top, and the long fall back to the sea.
+    float fallH = yApex - WATER + .08;
+    float tFall = fallH / vt + log(2.) / kv;
+    tFall = min(tFall, sqrt(2. * fallH / G) * 1.35);
+    life = (tApex + tFall) * 1.08;
     if (kind > 2.5) life *= 1.22;
     age = t / life;
+    // Water that is back down at the surface is gone; water still in the air stays.
+    if (t > tApex && y < WATER - .05) { hide(); return; }
     vNow = (vh * e + wind * (1. - e)) * SPEEDUP;
     vyNow = ((vy + vt) * ev - vt) * SPEEDUP;
   }
   if (age >= 1.) { hide(); return; }
 
   float liftFraction = clamp((y - WATER) / TOP, 0., 1.);
-  hLocal *= mix(1., flightScale, smoothstep(0., .35, flightTime));
+  hLocal *= mix(1., sqrt(flightScale), smoothstep(0., .35, flightTime));
   y = WATER + (y - WATER) * flightScale;
   vNow *= sqrt(flightScale);
   vyNow *= sqrt(flightScale);
@@ -540,24 +554,25 @@ void main() {
   float centerAngle = 1. - offAxis;
   float centerHeight = 1. - smoothstep(.32, .96, heightNorm);
   float coreFactor = clamp(
-    pow(centerAlong * .52 + centerAngle * .48, 1.35) * (.32 + .68 * centerHeight) * (1. - .38 * age)
+    pow(centerAlong * .52 + centerAngle * .48, 1.35) * (.32 + .68 * centerHeight) * (1. - .14 * age)
     + (kind > 2.5 ? .34 * centerAlong * (1. - .45 * age) : 0.),
     0., 1.
   );
 
   if (kind < .5) {
     // Larger, thicker, heavier solid breaking water core tapering smoothly to fine spray at outer edges!
-    float bloom = .62 + 1.34 * pow(age, .60);
+    float bloom = (.70 + 1.0 * pow(age, .60)) * mix(1.15, .55, smoothstep(.05, .80, heightNorm));
     float edgeTaper = mix(.50, 1.20, coreFactor);
     size = SEA_SCALE * (.38 + .50 * r3) * (.88 + .42 * F.x) * bloom * edgeTaper * sqrt(flightScale);
     if (size < 1.6 * pixel) { coverage = size / (1.6 * pixel); size = 1.6 * pixel; }
-    float stretch = 1. + clamp(speed * .010 / max(size, .06), 0., 1.90) * (.45 + .55 * upSurge);
+    float downSurge = clamp(-vyNow * SEA_SCALE / 22., 0., 1.);
+    float stretch = 1. + clamp(speed * .016 / max(size, .05), 0., 2.6) * (.45 + .55 * max(upSurge, downSurge));
     quad = mat2(dir2.y, -dir2.x, dir2.x, dir2.y) * vec2(quad.x * mix(.90, .74, upSurge), quad.y * stretch);
   } else if (kind < 1.5) {
     // Bold whipping liquid ribbons near the core, tapering to delicate fine droplets at the outer rim.
-    float rimScale = mix(.64, 1.14, coreFactor);
-    float ribbonSize = SEA_SCALE * (.090 + .138 * r3) * (.85 + .35 * F.x) * (.70 + .78 * age) * rimScale;
-    float dropSize = SEA_SCALE * (.018 + .046 * r3 * r3) * (.85 + .35 * F.x) * mix(.75, 1.12, coreFactor);
+    float rimScale = mix(.64, 1.14, coreFactor) * mix(1.15, .55, smoothstep(.10, .85, heightNorm));
+    float ribbonSize = 1.45 * SEA_SCALE * (.090 + .138 * r3) * (.85 + .35 * F.x) * (.70 + .78 * age) * rimScale;
+    float dropSize = 2.1 * SEA_SCALE * (.018 + .046 * r3 * r3) * (.85 + .35 * F.x) * mix(.75, 1.12, coreFactor);
     size = mix(dropSize, ribbonSize, isRibbon);
     if (size < 1.35 * pixel) { coverage = size / (1.35 * pixel); size = 1.35 * pixel; }
     float maxLen = mix(3.4, 4.8, isRibbon);
@@ -572,7 +587,7 @@ void main() {
     quad = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * quad;
   } else {
     // Thicker rock-collision impact boil densest right at the central boulders, feathering outward!
-    size = SEA_SCALE * (.44 + .52 * r3) * (.88 + .40 * F.x) * (.70 + 1.18 * pow(age, .52)) * mix(.64, 1.16, centerAlong);
+    size = .85 * SEA_SCALE * (.44 + .52 * r3) * (.88 + .40 * F.x) * (.70 + 1.18 * pow(age, .52)) * mix(.64, 1.16, centerAlong);
     float rot = r2 * 6.283 + tReal * (r1 - .5) * 1.1;
     quad = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * quad;
   }
@@ -592,7 +607,7 @@ void main() {
   float nearGlassFade = smoothstep(2.2, 7.8, -view.z);
   // Instant visceral collision snap (0.018s fade-in) so the rock hit feels explosive!
   float fadeIn = smoothstep(0., kind > 1.5 && kind < 2.5 ? .32 : .018, kind > 1.5 && kind < 2.5 ? age * life : tReal);
-  float fadeOut = kind > 1.5 && kind < 2.5 ? 1. : (1. - smoothstep(.66, 1., age));
+  float fadeOut = kind > 1.5 && kind < 2.5 ? 1. : (1. - smoothstep(.90, 1., age));
   vAlpha = underwater * nearGlassFade * fadeIn * fadeOut * coverage * clamp(F.x * 1.08, .45, 1.18);
   vUv = position.xy + .5;
   vKind = kind;
@@ -649,7 +664,7 @@ void main() {
   // Per-pixel 3D radial centrality from the burst's central impact axis (scaled for the thicker, larger 3D volume):
   float radialDist = length(vBurst.xz) / (2.85 + 2.65 * vLift);
   float axialCore = 1.0 - smoothstep(.18, 1.24, radialDist);
-  float trueCore = clamp(vCore * .60 + axialCore * .40 * (1. - .32 * vAge), 0., 1.);
+  float trueCore = clamp(vCore * .60 + axialCore * .40 * (1. - .12 * vAge), 0., 1.);
 
   if (vKind < .5 || vKind > 2.5) {
     // Tidewater-inspired physically shaded 3D breaking water volume:
@@ -691,20 +706,20 @@ void main() {
     float relief = clamp(.44 + bumpY * 1.15 + (vUv.y - .46) * .55, 0., 1.);
 
     // Organic domain-warped boundary (never circular balls!), heavier solid core tapering into lacy rim.
-    float coreSolid = smoothstep(.20, .70, trueCore * (1. - vAge * .50));
+    float coreSolid = smoothstep(.20, .70, trueCore * (1. - vAge * .22));
     float warpAmt = mix(.56, .28, coreSolid);
     float rWarp = clamp(r + (turb - .50) * warpAmt + (cellTex.r - .48) * .28 + (microDrop - .48) * .16, 0., 1.25);
     float soft = exp(-mix(3.8, 2.2, coreSolid) * rWarp * rWarp) * (1. - smoothstep(.58, .95, rWarp));
 
     // Radial thickness gradient: heavy solid liquid heart -> wispy translucent Voronoi-laced outer rim!
-    float tear = (isBoil ? .04 : .05) + .30 * pow(vAge, .92) + .42 * (1. - trueCore);
+    float tear = (isBoil ? .04 : .05) + .12 * pow(vAge, .92) + .42 * (1. - trueCore);
     float clot = smoothstep(tear, tear + .17, n);
     float fineEdge = smoothstep(.22, .72, cellLace * .55 + microDrop * .45);
     clot *= mix(fineEdge, 1.0, coreSolid);
 
     float density = isBoil
-      ? mix(.16, .98, pow(trueCore, 1.08))
-      : mix(.08, .98, pow(trueCore, 1.18)) * (1. - .38 * vGlassHit);
+      ? mix(.30, .98, pow(trueCore, 1.0))
+      : mix(.40, 1., pow(trueCore, .85)) * mix(1.10, .65, smoothstep(.15, .90, vLift)) * (1. - .38 * vGlassHit);
     a = soft * clot * density;
 
     // --- TIDEWATER OPTICAL WATER SHADING (Beer-Lambert absorption + HG moonlight backlighting + GGX glints!) ---
@@ -737,6 +752,16 @@ void main() {
     float exposed = smoothstep(.26,.70, folds.b + .16*dot(N,L) + .12*vLift);
     col = mix(col * vec3(.42,.55,.60), col * vec3(1.08,1.02,.98),
               mix(exposed, 1., .36*(1.-trueCore)));
+    // Colour carries the density: the packed heart of the burst is opaque
+    // white water; toward the flanks and the top it thins to translucent
+    // cyan, and the outermost wisps to dark sea teal.
+    float packed = smoothstep(.30, .85, trueCore) * (1. - .45 * smoothstep(.30, .95, vLift));
+    float thinOut = (1. - smoothstep(.10, .55, trueCore)) * (.5 + .5 * vLift);
+    vec3 whiteCore = vec3(.88, .98, 1.06) * (.72 + .30 * ndl + .12 * relief);
+    vec3 thinTeal = vec3(.025, .30, .48) * (.70 + .45 * ndl) + backLightCol * forwardScatter * .18;
+    col = mix(col, thinTeal, thinOut * .75);
+    col = mix(col, whiteCore, packed * (.55 + .45 * clot));
+    a *= mix(.55, 1., smoothstep(.15, .75, trueCore));
   } else if (vKind < 1.5) {
     // Ballistic layer: Tidewater backlit liquid ribbons (vSpark > .5) & GGX moon-glinting pinpoint droplets!
     if (vSpark > .5) {
@@ -745,15 +770,15 @@ void main() {
       float foamTex = texture2D(foam, qa).r * .52 + texture2D(foamCells, qa * 1.35).r * .48;
       float rWarp = clamp(r + (foamTex - .48) * .42, 0., 1.2);
       float body = exp(-4.2 * rWarp * rWarp) * (1. - smoothstep(.60, .94, rWarp));
-      float clot = smoothstep(.18 + .24 * vAge + .18 * (1. - trueCore), .42 + .24 * vAge + .18 * (1. - trueCore), foamTex);
-      a = body * clot * mix(.18, .94, pow(trueCore, 1.15));
+      float clot = smoothstep(.18 + .10 * vAge + .18 * (1. - trueCore), .42 + .10 * vAge + .18 * (1. - trueCore), foamTex);
+      a = body * clot * mix(.50, 1., pow(trueCore, .9));
       vec3 ribCol = mix(vec3(.16, .72, 1.06), vec3(.96, 1.12, 1.26), clamp(trueCore * .48 + foamTex * .30 + vLift * .28, 0., 1.));
       col = ribCol * (.88 + .26 * forwardScatter);
     } else {
       // Pinpoint glistening water droplet catching crisp moonlit GGX forward-scattered highlight!
       float core = exp(-8.2 * r * r);
       float glint = exp(-24. * length(c - vec2(-.08, .10)));
-      a = (core * .88 + glint * .86) * (1. - smoothstep(.78, 1., r)) * mix(.22, .96, pow(trueCore, 1.05));
+      a = (core * .88 + glint * .86) * (1. - smoothstep(.78, 1., r)) * mix(.55, 1., pow(trueCore, .9));
       col = mix(vec3(.24, .84, 1.20), vec3(1.14, 1.28, 1.44), clamp(trueCore * .44 + glint * .66 + vLift * .24, 0., 1.)) * (.90 + .22 * forwardScatter);
     }
   } else {
@@ -803,13 +828,35 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
   coastFrame.scale.setScalar(seaScale);
   scene.add(coastFrame);
 
-  const sheets = reefs.map(() => impactSheet(foamCells, mobile));
-  coastFrame.add(...sheets.map(sheet => sheet.mesh));
+  const sheets = reefs.map(() => [impactSheet(foamCells, mobile, 0), impactSheet(foamCells, mobile, 1)]);
+  coastFrame.add(...sheets.flat().map(sheet => sheet.mesh));
+  const swells = reefs.map(() => reefSwell(foamCells, ocean.moonDirection, mobile));
+  coastFrame.add(...swells.map(swell => swell.mesh));
+  // The simulated slam (Blender FLIP, pre-rendered from the lounge). While its
+  // atlas loads, or if it fails, the GPU spray below stands in.
+  const flipbooks = reefs.map(() => reefFlipbook(mobile, ocean.moonDirection));
+  flipbooks.forEach((book, i) => { book.uniforms.flip.value = i; coastFrame.add(book.mesh); });
+  // One render serves both reefs: the right one is mirrored, leans, stands
+  // broader and plays a little slower, so the two never read as twins.
+  flipbooks[1].vary({ lean: .30, zoomX: .84, shiftX: .05, rate: .9 });
 
   const leftAt = new THREE.Vector2(-14, shoreZ(-14) - 8);
   const rightAt = new THREE.Vector2(1.2, shoreZ(1.2) - 11);
+  // Each flipbook stands on its reef and turns to face the viewer.
+  [leftAt, rightAt].forEach((at, i) => {
+    const scale = i === 0 ? 1 : .86;
+    flipbooks[i].anchorAt(at.x, WATER_Y + FLIPBOOK.centreUp * scale, at.y);
+  });
   [leftAt,rightAt].forEach((at,i) => {
-    const mesh = new THREE.Mesh(reefGeometry(i === 0), reefs[i].material);
+    const reefShape = reefGeometry(i === 0);
+    // The front slam card must stand clear of the whole rock: its widest reach
+    // from the centre, across the water.
+    const p = reefShape.attributes.position;
+    let reach = 0;
+    for (let v = 0; v < p.count; v++) reach = Math.max(reach, Math.hypot(p.getX(v), p.getZ(v)));
+    // The right reef stands nearer the lounge: its slam a little lower.
+    flipbooks[i].setSize(FLIPBOOK.size * (i === 0 ? 1 : .86), reach + .3, i === 0 ? 1 : .85);
+    const mesh = new THREE.Mesh(reefShape, reefs[i].material);
     mesh.position.set(at.x, WATER_Y, at.y);
     mesh.rotation.y = i === 0 ? .32 : -.24;
     mesh.castShadow = mesh.receiveShadow = true;
@@ -882,36 +929,58 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
 
   // Match the natural seaward orientation of each reef so the thick 3D spray erupts right over the rocks.
   const sides: Side[] = [
-    { rock: leftAt, facing: .32, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, strength: waveSets(random, 1.02) },
-    { rock: rightAt, facing: -.24, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, strength: waveSets(random, .94) },
+    { rock: leftAt, facing: .32, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, strength: waveSets(random, 1.02), pending: null },
+    { rock: rightAt, facing: -.24, bag: [], last: -1, cycle: Number.NaN, slot: 0, energy: 0, lastImpact: -99, strength: waveSets(random, .94), pending: null },
   ];
 
-  function fire(sideIndex: number, now: number, forced?: number) {
+  /** Send a swell toward the reef; it strikes SWELL_APPROACH seconds later. */
+  function launch(sideIndex: number, now: number, forced?: number, pattern?: number) {
     const side = sides[sideIndex];
+    const strength = forced ?? side.strength();
+    const yaw = side.facing + (random() - .5) * .22;
+    const x = side.rock.x + Math.sin(yaw) * -IMPACT_FACE_OFFSET + (random() - .5) * .55;
+    const z = side.rock.y - Math.cos(yaw) * IMPACT_FACE_OFFSET;
+    side.pending = { at: now + SWELL_APPROACH, strength, yaw, x, z, pattern };
+    const swell = swells[sideIndex];
+    swell.mesh.position.set(x, WATER_Y, z);
+    swell.mesh.rotation.y = yaw;
+    swell.uniforms.seed.value = random() * 19;
+    swell.uniforms.strength.value = strength;
+    swell.uniforms.age.value = 0;
+  }
+
+  const bookStart = [-99, -99];
+  let sprayLive = false;
+
+  function fire(sideIndex: number, now: number) {
+    const side = sides[sideIndex];
+    const hit = side.pending!;
+    side.pending = null;
+    if (hit.pattern !== undefined) side.bag.push(hit.pattern);
     if (!side.bag.length) side.bag = shuffled(random, side.last);
     const index = side.bag.pop()!;
     side.last = index;
     const pattern = PATTERNS[index];
     const s = sideIndex * SLOTS_PER_SIDE + side.slot;
     side.slot = (side.slot + 1) % SLOTS_PER_SIDE;
-    const strength = forced ?? side.strength();
-    // Directly on the seaward rock face & crest where the incoming wave slams into the reef.
-    const yaw = side.facing + (random() - .5) * .22;
-    const fx = side.rock.x + Math.sin(yaw) * -IMPACT_FACE_OFFSET + (random() - .5) * .55;
-    const fz = side.rock.y - Math.cos(yaw) * IMPACT_FACE_OFFSET;
+    const { strength, yaw, x: fx, z: fz } = hit;
+    const simulated = flipbooks[sideIndex].ready;
     uniforms.slotOrigin.value[s].set(fx, WATER_Y, fz, now);
-    uniforms.slotFrame.value[s].set(strength, yaw, random(), 1);
+    // With the simulation playing, the GPU spray stays off for this hit.
+    uniforms.slotFrame.value[s].set(strength, yaw, random(), simulated ? 0 : 1);
+    if (!simulated) sprayLive = true;
     uniforms.slotA.value[s].fromArray(pattern.a);
     uniforms.slotB.value[s].fromArray(pattern.b);
     uniforms.slotC.value[s].fromArray(pattern.c);
     uniforms.slotD.value[s].fromArray(pattern.d);
     side.energy = Math.max(side.energy, strength);
     side.lastImpact = now;
-    const sheet = sheets[sideIndex];
-    sheet.mesh.position.set(fx, WATER_Y, fz);
-    sheet.mesh.rotation.y = yaw;
-    sheet.uniforms.seed.value = uniforms.slotFrame.value[s].z * 19.;
-    sheet.uniforms.strength.value = strength * pattern.a[0];
+    for (const sheet of sheets[sideIndex]) {
+      sheet.mesh.position.set(fx, WATER_Y, fz);
+      sheet.mesh.rotation.y = yaw;
+      sheet.uniforms.seed.value = uniforms.slotFrame.value[s].z * 19. + sheet.uniforms.layer.value * 7.;
+      sheet.uniforms.strength.value = strength * pattern.a[0];
+    }
     ocean.reefImpacts[sideIndex].set(fx, fz, now, strength);
   }
 
@@ -919,8 +988,7 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
     patterns: PATTERNS.map(p => p.name),
     /** Debug/testing: force the next burst on a side with a given pattern. */
     fireNow(sideIndex: number, pattern?: number, strength?: number) {
-      if (pattern !== undefined) sides[sideIndex].bag.push(pattern);
-      fire(sideIndex, uniforms.clock.value, strength);
+      launch(sideIndex, uniforms.clock.value, strength, pattern);
     },
     update(elapsed: number, dt: number) {
       uniforms.clock.value = elapsed;
@@ -928,16 +996,38 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
         const side = sides[i];
         const phase = wavePhase(side.rock.x - IMPACT_FACE_OFFSET * Math.sin(side.facing), side.rock.y - IMPACT_FACE_OFFSET * Math.cos(side.facing), elapsed);
         const cycle = Math.floor(phase / (Math.PI * 2));
-        if (cycle > side.cycle) fire(i, elapsed);
+        const manual = import.meta.env.DEV && (window as unknown as { __waveZoneManual?: boolean }).__waveZoneManual;
+        // Let a simulated slam finish falling before this reef takes the next swell.
+        const busy = flipbooks[i].ready && elapsed < bookStart[i] + flipbooks[i].life - 1.2;
+        if (cycle > side.cycle && !side.pending && !manual && !busy) launch(i, elapsed);
         side.cycle = cycle;
+        const lead = FLIPBOOK.contact / FLIPBOOK.fps;
+        if (side.pending && flipbooks[i].ready && bookStart[i] < side.pending.at - lead - .01 && elapsed >= side.pending.at - lead) {
+          bookStart[i] = side.pending.at - lead;
+          flipbooks[i].uniforms.strength.value = side.pending.strength;
+          flipbooks[i].start();
+        }
+        if (side.pending && elapsed >= side.pending.at) fire(i, side.pending.at);
+        const swell = swells[i];
+        swell.uniforms.age.value += dt;
+        swell.mesh.visible = swell.uniforms.age.value < SWELL_APPROACH + 1.4;
         side.energy = Math.max(0, side.energy - dt * .40);
         const rock = reefs[i].uniforms;
         rock.uClock.value = elapsed;
         rock.uAge.value = elapsed - side.lastImpact;
         rock.uImpact.value = side.energy;
-        sheets[i].uniforms.age.value = rock.uAge.value;
-        sheets[i].mesh.visible = rock.uAge.value < 1.75;
+        const book = flipbooks[i];
+        book.uniforms.age.value = elapsed - bookStart[i];
+        // The video keeps its own clock; the card shows while it plays.
+        book.mesh.visible = book.update();
+        for (const sheet of sheets[i]) {
+          sheet.uniforms.age.value = rock.uAge.value;
+          sheet.mesh.visible = !book.ready && rock.uAge.value < SHEET_LIFE;
+        }
       }
+      // Once the simulated slams are loaded the GPU spray is only a fallback:
+      // skip its 75k-instance draw entirely (after any hit it is still showing).
+      spray.visible = !flipbooks.every(book => book.ready) || elapsed - Math.max(sides[0].lastImpact, sides[1].lastImpact) < 12 && sprayLive;
       leftLight.intensity = 19 + Math.pow(sides[0].energy, 1.3) * 28;
       rightLight.intensity = 19 + Math.pow(sides[1].energy, 1.3) * 22;
     },
@@ -947,7 +1037,9 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
       quad.dispose();
       material.dispose();
       reefs.forEach(reef => reef.material.dispose());
-      sheets.forEach(sheet => sheet.mesh.material.dispose());
+      sheets.flat().forEach(sheet => sheet.mesh.material.dispose());
+      swells.forEach(swell => swell.mesh.material.dispose());
+      flipbooks.forEach(book => book.dispose());
       scans.forEach(maps => maps.forEach(map => map.dispose()));
       foamCells.dispose();
       coastFrame.traverse(o => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose(); });

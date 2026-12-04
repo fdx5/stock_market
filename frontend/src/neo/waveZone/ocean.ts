@@ -915,12 +915,24 @@ void main() {
                        reefWhitewater(p, reefImpacts[1], foamH, eddy));
   amount = mix(amount, .89, reefWash);
 
+  // On the sand the wash is only a thin film: the foam it carries spreads out
+  // into a lace of strands and loose bubbles. As the backwash drains, the
+  // films between bubbles pop, the holes widen and the lace disappears.
+  float sandSheet = (1. - smoothstep(.02, .38, depth)) * (1. - smoothstep(2.5, 8.0, shoreRange)) * (1. - reefWash);
+  float drain = backwashState * smoothstep(.10, .90, 1. - runupState);
+  float sandLace = .30 * (.55 + .45 * runupState) * (1. - .85 * drain);
+  amount = mix(amount, sandLace, sandSheet);
+  float popping = smoothstep(.30, .85, capillary.b + .55 * drain);
+
   // Packed bubbles scatter light at a breaking crest. As the crest passes,
   // thin films drain first in the cell interiors, leaving connected strands.
   float fresh = clamp(foldLine + reefWash + swashBand * runupState * .55, 0., 1.);
   float drained = (1. - fresh) * smoothstep(.16, .88, max(tailRow, carried) + residual);
   foamH += nearDetail * (.10 * fresh * (microWall - .30)
                        + drained * .29 * (cellWall - .45));
+  // Strands along the bubble walls, broken where films have popped.
+  float laceH = cellWall * .62 + microWall * .38 - .30 * popping * drain;
+  foamH = mix(foamH, laceH, sandSheet * nearDetail);
 
   // Threshold the structure: lots of foam -> a sheet with holes; little -> torn threads and specks.
   float edgeSoft = .03 + .08 * (1. - antiAlias) + .05 * (1. - nearDetail);
@@ -928,7 +940,7 @@ void main() {
   // (the baked field has median ~.31; 95th percentile ~.75).
   float level = .78 * pow(1. - amount, 1.3);
   float cover = smoothstep(level - edgeSoft, level + edgeSoft, foamH) * smoothstep(.02, .12, amount);
-  float thick = clamp((foamH - level) * 3.0, 0., 1.) * cover;
+  float thick = clamp((foamH - level) * 3.0, 0., 1.) * cover * (1. - .80 * sandSheet);
   // Wet halo: water just outside the foam is darkened (bubbles under the surface, soaked film).
   float halo = smoothstep(level - edgeSoft * 3.5, level - edgeSoft, foamH) * (1. - cover) * smoothstep(.05, .3, amount);
 
@@ -948,6 +960,7 @@ void main() {
   float rimThickness = mix(.14, .34, runupState);
   float swashRim = smoothstep(.002, .022, depth) * (1. - smoothstep(.055, rimThickness, depth));
   float swashEdge = swashRim * (.45 + .55 * smoothstep(.25, .75, foamH)) * (.64 + .56 * runupState);
+  swashEdge *= 1. - .75 * drain;
   float meniscus = smoothstep(.002, .016, depth) * (1. - smoothstep(.020, .056, depth));
   vec3 meniscusN = normalize(N + vec3(0., .28, .75 * meniscus));
   float meniscusSpec = pow(max(0.0001, dot(meniscusN, H)), 96.) * meniscus * (.52 + .48 * runupState);

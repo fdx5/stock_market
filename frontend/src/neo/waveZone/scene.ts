@@ -402,7 +402,8 @@ export function enterRoom(
 
   function render(now: number) {
     const rawMs = previous ? now - previous : 16.67;
-    const dt = previous ? Math.min(.05, rawMs * .001) : 0;
+    const timeScale = import.meta.env.DEV ? (window as unknown as { __waveZoneTimeScale?: number }).__waveZoneTimeScale ?? 1 : 1;
+    const dt = previous ? Math.min(.05, rawMs * .001) * timeScale : 0;
     previous = now;
     elapsed += dt;
     if (dt > 0) {

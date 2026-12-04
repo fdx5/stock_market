@@ -11,7 +11,10 @@ const SCENE_FILES = new Set(['/3d/trees-compact.bin','/3d/trees-compact.json','/
 /** Wave Zone's files alone, on the branch asset/wave-zone-20261202. jsDelivr refuses (403, at random)
  * files it has not cached yet from a commit over 50 MB, and the whole repository is; that small commit is not.
  * A new or changed Wave Zone file goes on a new asset commit, and this pin moves to it. */
-export const WAVE_STATIC_PIN = "2a6770d46cc2b8a6e3047715829ba94763e1a324";
+export const WAVE_STATIC_PIN = "c83c3c95c37b1c37dedfb9d4eba6586299b8c4ad";
+/** The reef slam videos live on their own asset branch (asset/reef-splash-20261204):
+ * together with the rest of the Wave Zone they would pass jsDelivr's 50 MB package limit. */
+export const REEF_STATIC_PIN = "cf37d867d8dbe525e5733dfba9f9f9c16157cefc";
 const WAVE_SHARED_FILES = new Set([
   '/3d/exchange-floor/art/starry-night-1k.webp',
   '/3d/exchange-floor/art/water-lilies-1k.webp',
@@ -59,11 +62,13 @@ const ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://
 const SCENE_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${SCENE_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
 
 const WAVE_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${WAVE_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
+const REEF_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${REEF_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
 
 /** The URL a site path ("/3d/trees.bin") is fetched from: the CDN in production. */
 export function cdn(path: string): string {
   if (import.meta.env.DEV || !path.startsWith("/")) return path;
   if (OVER_CDN_LIMIT.has(path)) return path;
+  if (path.startsWith("/3d/wave-zone/reef-splash-")) return REEF_ROOT + path;
   if (path.startsWith("/3d/wave-zone/") || WAVE_SHARED_FILES.has(path)) return WAVE_ROOT + path;
   return (SCENE_FILES.has(path) ? SCENE_ROOT : ROOT) + path;
 }
