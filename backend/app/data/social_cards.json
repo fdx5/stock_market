@@ -30,8 +30,8 @@
     "alt": "K Stock Hub ETF 마켓 — ETF market"
   },
   "/map": {
-    "title": "코스피맵 | 코스피 시가총액 맵과 주식 히트맵",
-    "description": "코스피 히트맵 — 삼성전자·SK하이닉스 등 종목의 시가총액을 면적, 오늘 등락을 색으로 한눈에 보는 주식 시장 지도입니다.",
+    "title": "코스피 히트맵 | 오늘 코스피 시가총액 맵과 업종별 등락 | 코스피맵",
+    "description": "오늘 코스피 히트맵 — 삼성전자·SK하이닉스 등 종목의 시가총액을 면적, 오늘 등락을 색으로 업종별로 한눈에 보는 주식 시장 지도입니다.",
     "image": "/img/social/map-9a99b64ed4.png",
     "alt": "K Stock Hub 코스피 맵 — KOSPI map"
   },
