@@ -74,7 +74,7 @@ def test_server_prepares_once_and_records_publication_without_replacing_draft(mo
         calls.append(slot.key)
         if slot.key != "intro":
             raise editorial.content.NotReady("waiting")
-        return editorial.INTRO_TITLE, "<p>original draft</p>"
+        return editorial.INTRO_TITLE, "<p>original draft</p>", ["코스피맵", "코스피"]
 
     rss = _rss([(f"{editorial.BLOG}/1", "utm_campaign=ts_intro")])
     monkeypatch.setattr(editorial, "compose", compose)
@@ -84,7 +84,20 @@ def test_server_prepares_once_and_records_publication_without_replacing_draft(mo
     assert editorial.tick(now)
     assert calls == ["intro"]
     assert editorial.get_draft("intro")["html"] == "<p>original draft</p>"
+    assert editorial.tags(editorial.get_draft("intro")) == ["코스피맵", "코스피"]
     result = editorial.status(FRIDAY, now=now)
     assert result["publish_mode"] == "api_retired" and result["feed_ok"] is True
     assert result["jobs"][0]["state"] == "published"
     assert result["jobs"][0]["published_url"] == f"{editorial.BLOG}/1"
+
+
+def test_tags_are_clean_capped_and_cover_drafts_saved_without_them():
+    slot = next(s for s in editorial.plan(FRIDAY) if s.edition == "brief_kospi")
+    tags = editorial._tags(slot)
+    assert tags[0] == "코스피" and "11월27일증시" in tags and len(tags) <= editorial.MAX_TAGS
+    movers = next(s for s in editorial.plan(FRIDAY) if s.edition == "movers_close")
+    tags = editorial._tags(movers, ["#에코프로", "급등주", "x", "삼성 전자!"])
+    assert "에코프로" in tags and "삼성전자" in tags and tags.count("급등주") == 1 and "x" not in tags
+    old = {"key": "2026-12-04:nasdaq_close", "category": "코스피,코스닥,나스닥", "tags": None}
+    assert editorial.tags(old)[:2] == ["나스닥", "나스닥100"]
+    assert editorial.tags({"key": "2026-12-04:close", "tags": "a1,b2"}) == ["a1", "b2"]

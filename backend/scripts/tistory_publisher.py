@@ -93,6 +93,14 @@ async ({title, html, category, images}) => {
   fire(item); await sleep(400);
   const chosen = document.querySelector('#category-btn').textContent.replace('더보기', '').trim();
   if (chosen !== category) throw new Error('category not applied');
+  return true;
+}
+"""
+
+# Opens the publish layer and selects public visibility (after tags are entered).
+PUBLISH_JS = r"""
+async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   document.querySelector('#publish-layer-btn').click(); await sleep(800);
   document.querySelector('label[for=open20]').click(); await sleep(400);
   const label = document.querySelector('#publish-btn').textContent.trim();
@@ -254,6 +262,32 @@ def _public_campaigns() -> set[str]:
     return set(re.findall(r"utm_campaign=(ts_[a-z0-9_]+)", body))
 
 
+def editorial_tags(draft: dict) -> list[str]:
+    from app.services import tistory_editorial as editorial
+
+    return editorial.tags(draft)
+
+
+def _fill_tags(page, tags: list[str]) -> None:
+    """Types each tag into the editor's tag field (#tagText) and confirms it with Enter.
+
+    A tag that does not appear as a chip is only logged: the post still goes out."""
+    if not tags or not page.query_selector("#tagText"):
+        if tags:
+            log.warning("tag field not found; publishing without tags")
+        return
+    for tag in tags:
+        page.click("#tagText")
+        page.keyboard.type(tag)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+    shown = page.evaluate("() => [...document.querySelectorAll('.editor_tag .txt_tag a:first-child')]"
+                          ".map(a => a.textContent.replace(/^#/, '').trim())")
+    missing = [tag for tag in tags if tag not in shown]
+    if missing:
+        log.warning("tags not applied: %s", ",".join(missing))
+
+
 def _publish(context, draft: dict, dry_run: bool) -> str | None:
     alerts: list[str] = []
     page = context.new_page()
@@ -269,6 +303,8 @@ def _publish(context, draft: dict, dry_run: bool) -> str | None:
             raise SessionExpired("redirected away from the editor")
         page.evaluate(FILL_JS, {"title": draft["title"], "html": draft["html"],
                                 "category": draft["category"], "images": _images(draft["html"])})
+        _fill_tags(page, editorial_tags(draft))
+        page.evaluate(PUBLISH_JS)
         if dry_run:
             log.info("dry-run filled %s", draft["key"])
             return None

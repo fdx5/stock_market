@@ -102,6 +102,56 @@ INTRO = Slot(START_DAY, "intro", "00:00", "KOSPIMAP 소개", "kospimap 소개")
 SKIPPED_EDITIONS = frozenset(("movers_noon", "midday", "us_movers_pre", "world_morning", "us_movers_open", "global_mcap"))
 
 
+# Tistory tags become /tag/<name> pages and feed Daum/Google search; at most 10 per post.
+MAX_TAGS = 10
+BASE_TAGS = {
+    "close": ("코스피", "코스닥", "코스피히트맵", "장마감시황", "국내증시", "주식시황"),
+    "midday": ("코스피", "코스닥", "코스피히트맵", "장중시황", "국내증시"),
+    "nasdaq_close": ("나스닥", "나스닥100", "미국증시", "나스닥히트맵", "뉴욕증시", "미국주식"),
+    "world_morning": ("세계증시", "글로벌증시", "해외증시", "미국증시", "증시순위"),
+    "world_evening": ("세계증시", "글로벌증시", "해외증시", "미국증시", "증시순위"),
+    "morning": ("오늘의핫이슈", "증시뉴스", "주식뉴스", "코스피", "코스닥"),
+    "evening": ("오늘의핫이슈", "증시뉴스", "주식뉴스", "코스피", "코스닥"),
+    "movers_open": ("급등주", "급락주", "급등이유", "특징주", "국내증시"),
+    "movers_noon": ("급등주", "급락주", "급등이유", "특징주", "국내증시"),
+    "movers_close": ("급등주", "급락주", "급등이유", "특징주", "국내증시"),
+    "us_movers_close": ("미국주식", "미국급등주", "나스닥100", "급등이유", "미국증시"),
+    "us_movers_open": ("미국주식", "미국급등주", "나스닥100", "급등이유", "미국증시"),
+    "us_movers_pre": ("미국주식", "미국급등주", "나스닥100", "프리마켓", "미국증시"),
+}
+
+
+def _tags(slot: "Slot", extra: list[str] | tuple[str, ...] = ()) -> list[str]:
+    if slot.edition == "intro":
+        return content.clean_tags(["코스피맵", "KOSPIMAP", "코스피", "코스닥", "나스닥", "주식시황", "히트맵"], MAX_TAGS)
+    if slot.edition in BRIEFS:
+        base = [*BRIEFS[slot.edition]["keywords"][:6], "장마감브리핑"]
+    else:
+        base = list(BASE_TAGS.get(slot.edition, ("주식시황", "국내증시")))
+    dated = f"{slot.day.month}월{slot.day.day}일증시"
+    # The Naver post's tags open with generic words; keep only the day's names (stocks,
+    # themes) from them so the cap does not cut those off.
+    generic = {tag for group in BASE_TAGS.values() for tag in group} | {"주식", "주식시황", "증시", "해외주식", "뉴욕증시"}
+    names = [t for t in content.clean_tags(list(extra), 30) if t not in generic and not re.search(r"\d+월\d+일", t)]
+    return content.clean_tags([*base[:4], *names[:4], dated, *base[4:], *names[4:], "코스피맵"], MAX_TAGS)
+
+
+def tags(draft: dict) -> list[str]:
+    """Tags for a prepared draft. Drafts saved before 2026-12-05 have none stored."""
+    stored = [t for t in (draft.get("tags") or "").split(",") if t]
+    if stored:
+        return stored[:MAX_TAGS]
+    key = draft.get("key") or ""
+    if key == "intro":
+        return _tags(INTRO)
+    day, _, edition = key.partition(":")
+    try:
+        slot = Slot(dt.date.fromisoformat(day), edition, "00:00", "", draft.get("category") or "")
+    except ValueError:
+        return []
+    return _tags(slot)
+
+
 def plan(day: dt.date) -> list[Slot]:
     if day < START_DAY:
         return []
@@ -123,6 +173,10 @@ def _ready_connection():
         connection = turso.connect(database=str(LOCAL_DB_PATH))
     connection.execute(_SCHEMA)
     connection.execute("CREATE INDEX IF NOT EXISTS idx_tistory_editorial_day ON tistory_editorial_drafts(source_day)")
+    # Added 2026-12-05 (additive only): search tags for the Tistory tag field.
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(tistory_editorial_drafts)").fetchall()}
+    if "tags" not in columns:
+        connection.execute("ALTER TABLE tistory_editorial_drafts ADD COLUMN tags TEXT")
     connection.commit()
     return connection
 
@@ -156,9 +210,9 @@ def _index(days: list[dt.date]) -> dict[str, dict]:
 
 
 def get_draft(key: str) -> dict | None:
-    names = ("key", "category", "title", "html", "prepared_at", "published_url")
+    names = ("key", "category", "title", "html", "prepared_at", "published_url", "tags")
     row = _db(lambda db: db.execute(
-        "SELECT draft_key, category, title, html, prepared_at, published_url FROM tistory_editorial_drafts WHERE draft_key = ?",
+        "SELECT draft_key, category, title, html, prepared_at, published_url, tags FROM tistory_editorial_drafts WHERE draft_key = ?",
         (key,)).fetchone())
     return dict(zip(names, row)) if row else None
 
@@ -167,9 +221,9 @@ def pending(since: dt.date) -> list[dict]:
     """Prepared drafts from `since` on that are not yet public, oldest due first.
 
     Used by the local PC publisher (scripts/tistory_publisher.py)."""
-    names = ("key", "source_day", "edition", "campaign", "category", "title", "html")
+    names = ("key", "source_day", "edition", "campaign", "category", "title", "html", "tags")
     rows = _db(lambda db: db.execute(
-        "SELECT draft_key, source_day, edition, campaign, category, title, html FROM tistory_editorial_drafts "
+        "SELECT draft_key, source_day, edition, campaign, category, title, html, tags FROM tistory_editorial_drafts "
         "WHERE published_url IS NULL AND (draft_key = 'intro' OR source_day >= ?)", (str(since),)).fetchall())
     drafts = [dict(zip(names, row)) for row in rows if row[2] not in SKIPPED_EDITIONS]
     due = {slot.key: slot.due_at for day in {dt.date.fromisoformat(d["source_day"]) for d in drafts}
@@ -185,12 +239,13 @@ def mark_published(key: str, url: str) -> None:
         (url, _now(), key)), db.commit()))
 
 
-def _save(slot: Slot, title: str, html: str) -> None:
+def _save(slot: Slot, title: str, html: str, tag_list: list[str] | None = None) -> None:
     def insert(db):
         db.execute(
-            "INSERT INTO tistory_editorial_drafts (draft_key, source_day, edition, campaign, category, title, html, prepared_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(draft_key) DO NOTHING",
-            (slot.key, str(slot.day), slot.edition, slot.campaign, slot.category, title, html, _now()))
+            "INSERT INTO tistory_editorial_drafts (draft_key, source_day, edition, campaign, category, title, html, prepared_at, tags) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(draft_key) DO NOTHING",
+            (slot.key, str(slot.day), slot.edition, slot.campaign, slot.category, title, html, _now(),
+             ",".join(tag_list or []) or None))
         db.commit()
     _db(insert)
 
@@ -304,13 +359,16 @@ def _archive_article(slot: Slot) -> tuple[str, str, str]:
         raise content.NotReady("dated chart not available")
     path = "/world-markets" if edition.startswith("world_") else "/nasdaq100-map" if edition == "nasdaq_close" else "/map"
     title = f"{day:%Y-%m-%d} {slot.label}"
-    header = f"<p>{day:%Y년 %m월 %d일} {slot.at} 한국시간 배포판입니다. 당시 시세와 순위는 아래 자료에 표시했습니다.</p>"
+    # Tistory uses the opening text as the search snippet, so it leads with the topic.
+    header = (f"<p>{day.year}년 {day.month}월 {day.day}일 {slot.label}입니다. "
+              f"{slot.at} 한국시간 기준 시세와 순위를 아래 자료로 정리했습니다.</p>")
     charts = "\n".join(_image(url, slot.label) for url in images if url)
     return title, f"{header}\n{charts}\n<p>{escape(content.DISCLAIMER)}</p>", path
 
 
-def compose(slot: Slot) -> tuple[str, str]:
+def compose(slot: Slot) -> tuple[str, str, list[str]]:
     edition, day = slot.edition, slot.day
+    extra: list[str] = []
     if edition == "intro":
         title, html, path = INTRO_TITLE, _intro(slot), "/"
     elif edition in BRIEFS:
@@ -329,6 +387,7 @@ def compose(slot: Slot) -> tuple[str, str]:
         clock = "0700" if edition == "morning" else "2200"
         path = f"/hot-issues/{day}/{clock}"
         title, html = post.title, _components(post.body, slot, {"cover": f"{content.SITE}/hot-issues/og/{day}/{clock}.png"})
+        extra = post.tags
     else:
         post = content.build_movers(day, edition, "A-tight", include_image=False)
         import movers_social
@@ -340,7 +399,8 @@ def compose(slot: Slot) -> tuple[str, str]:
         except (requests.RequestException, ValueError):
             figure = None
         title, html = post.title, _components(post.body, slot, {"movers": figure} if figure else None)
-    return title, f'{html}\n<p>{_anchor("KOSPIMAP에서 보기", content.SITE + path, slot)}</p>'
+        extra = post.tags
+    return title, f'{html}\n<p>{_anchor("KOSPIMAP에서 보기", content.SITE + path, slot)}</p>', _tags(slot, extra)
 
 
 def _feed_links(data: bytes) -> dict[str, str]:
@@ -387,8 +447,8 @@ def tick(now: dt.datetime | None = None) -> bool:
             if slot.key in existing or now < slot.due_at:
                 continue
             try:
-                title, html = compose(slot)
-                _save(slot, title, html)
+                title, html, tag_list = compose(slot)
+                _save(slot, title, html, tag_list)
             except content.NotReady:
                 continue
             except Exception as exc:
