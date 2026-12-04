@@ -9,6 +9,11 @@ export function extendedLabel(quote: ExtendedHours): string {
   return quote.extended_venue === "NXT" ? `NXT ${window}` : window;
 }
 
+/** True when the headline price is the extended print and the regular close rides beside it. */
+export function headlineIsExtended(quote: ExtendedHours): boolean {
+  return !!quote.extended_headline && quote.regular_close != null;
+}
+
 export function formatExtendedPrice(quote: ExtendedHours, price: number): string {
   return quote.extended_venue
     ? `${Math.round(price).toLocaleString("ko-KR")}원`
@@ -29,6 +34,19 @@ export function formatExtendedPrice(quote: ExtendedHours, price: number): string
 export default function SessionSplit({ quote, className = "" }: { quote: ExtendedHours; className?: string }) {
   const t = useT();
   const { extended_price, extended_change_pct } = quote;
+  if (headlineIsExtended(quote)) {
+    // The headline is already the price trading now; show the regular session beside it.
+    const regularPct = quote.regular_change_pct;
+    return (
+      <span className={`session-split${className ? ` ${className}` : ""}`} title={t("가격·등락률은 시간외(NXT·프리/애프터) 실시간 시세이며, 정규장 종가를 함께 표시합니다.")}>
+        <span className="session-split-leg">
+          <span className="session-split-label">{t("정규장 종가")}</span>{" "}
+          <span className="session-split-price">{formatExtendedPrice(quote, quote.regular_close!)}</span>
+          {regularPct != null && <>{" "}<b data-dir={regularPct > 0 ? "up" : regularPct < 0 ? "down" : "flat"}>{pct(regularPct)}</b></>}
+        </span>
+      </span>
+    );
+  }
   if (extended_price == null || extended_change_pct == null) return null;
 
   return (

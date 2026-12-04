@@ -113,9 +113,19 @@ def _fetch_one(entry: dict) -> dict | None:
             except Exception:
                 pass
 
+        regular_price, extended_headline = price, False
+        if quote.get("extended_price") and quote["session"] in ("pre", "post"):
+            # Outside US regular hours the belt shows the price trading now (2026-12-04):
+            # pre-market against the last close, after-hours against the close before it.
+            if quote["session"] == "pre":
+                prev_close = price
+            price, extended_headline = quote["extended_price"] * scale, True
         change = float(price) - float(prev_close)
         change_pct = (change / prev_close * 100) if prev_close else 0.0
         return {
+            "extended_headline": extended_headline,
+            "regular_close": round(float(regular_price), 4),
+            "regular_change_pct": round((regular_price / (quote["previous_close"] * scale) - 1) * 100, 2) if quote["previous_close"] else None,
             "symbol": symbol,
             "label": entry["label"],
             "price": round(float(price), 4),

@@ -106,7 +106,7 @@ def _read(row: dict) -> dict | None:
     previous_close = _previous_close(row, regular_close)
     change_pct = round(_pct(regular_close, previous_close) or 0.0, 2)
 
-    return {
+    return yahoo_quote.live_headline({
         "close": round(regular_close, 4),
         "change": round(regular_close - previous_close, 4),
         "change_pct": change_pct,
@@ -124,7 +124,7 @@ def _read(row: dict) -> dict | None:
         "regular_close": round(regular_close, 4),
         "regular_change_pct": change_pct,
         **yahoo_quote.extended_fields(regular_close, extended, session, extended_time),
-    }
+    })
 
 
 def _fetch_chunk_from(url: str, symbols: list[str], retry: bool = True) -> dict[str, dict]:

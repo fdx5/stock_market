@@ -124,26 +124,6 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
             "extended_volume": int(over.get("accumulatedTradingVolumeRaw") or 0),
         }
 
-    quote_source = "naver_regular"
-    if extended["session"] == "pre" and data.get("marketStatus") != "OPEN":
-        # 08:00-08:50, before KRX opens, Naver's regular row is reset to the previous
-        # close with a 0 change, so every map and table read flat (2026-12-04). As on
-        # Naver, the NXT pre-market print is the live price then: it becomes the
-        # headline (against the previous close), with NXT's own tape, until 09:00.
-        over_price = extended["extended_price"]
-        if close_price:
-            marcap = marcap / close_price * over_price
-        change = extended["extended_change"]
-        change_pct = extended["extended_change_pct"]
-        close_price = over_price
-        volume = extended["extended_volume"] or 0
-        turnover = int((over or {}).get("accumulatedTradingValueRaw") or 0)
-        traded_at = (over or {}).get("localTradedAt") or traded_at
-        quote_source = "naver_nxt"
-        extended = {"session": "pre", "extended_price": None, "extended_change": None,
-                    "extended_change_pct": None, "extended_time": None, "extended_venue": None,
-                    "extended_volume": None}
-
     if extended["extended_price"] is None and single_price and not regular_only:
         extended = {
             "session": "post",
@@ -154,6 +134,30 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
             "extended_venue": "KRX",
             "extended_volume": None,
         }
+
+    # Outside KRX hours the headline is the price trading now (owner's call, 2026-12-04):
+    # NXT pre (08:00-08:50) / after (15:30-20:00), or the KRX after-hours single price,
+    # against the previous day's KRX close — the whole day's move, as NXT and Naver
+    # count it. Before 09:00 Naver resets the regular row to that close with a 0 change,
+    # so without this every map read flat. The KRX session itself stays in
+    # `regular_close`/`regular_change_pct`, and `extended_*` keeps the leg against it.
+    regular_close, regular_change_pct = close_price, change_pct
+    quote_source, extended_headline = "naver_regular", False
+    # Naver keeps marketStatus "OPEN" through the after-hours sessions, so only a
+    # pre-market block seen while KRX is already open (a stale 08:50 print) is skipped.
+    stale_pre = extended["session"] == "pre" and data.get("marketStatus") == "OPEN"
+    if extended["extended_price"] is not None and not stale_pre:
+        live = extended["extended_price"]
+        previous = close_price - change
+        if close_price:
+            marcap = marcap / close_price * live
+        close_price, change = live, live - previous
+        change_pct = round((live / previous - 1) * 100, 2) if previous else 0.0
+        if extended["extended_venue"] == "NXT":
+            volume = extended["extended_volume"] or 0
+            turnover = int((over or {}).get("accumulatedTradingValueRaw") or 0)
+            traded_at = (over or {}).get("localTradedAt") or traded_at
+        quote_source, extended_headline = ("naver_nxt" if extended["extended_venue"] == "NXT" else "krx_single"), True
 
     return {
         "code": data["itemCode"],
@@ -167,8 +171,9 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
         "turnover": turnover,
         "quote_time": _timestamp(traded_at),
         "quote_source": quote_source,
-        "regular_close": close_price - change if quote_source == "naver_nxt" else close_price,
-        "regular_change_pct": 0.0 if quote_source == "naver_nxt" else change_pct,
+        "regular_close": regular_close,
+        "regular_change_pct": regular_change_pct,
+        "extended_headline": extended_headline,
         **extended,
         "open": float(data.get("openPriceRaw") or 0),
         "high": float(data.get("highPriceRaw") or 0),

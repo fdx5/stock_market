@@ -310,7 +310,7 @@ def _get_market_map(market: str, sosok: int, limit: int, fresh: bool = False) ->
             # The KRX regular session always (stock_quote_fetcher); an NXT or KRX
             # after-hours print rides beside it in the extended fields.
             for field in ("session", "regular_close", "regular_change_pct", "extended_price", "extended_change",
-                          "extended_change_pct", "extended_time", "extended_venue"):
+                          "extended_change_pct", "extended_time", "extended_venue", "extended_headline"):
                 it[field] = quote.get(field)
             it["volume"] = quote["volume"]
             it["turnover"] = quote["turnover"]

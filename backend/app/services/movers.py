@@ -338,6 +338,9 @@ def collect_us() -> dict:
         # regular close, and says so; every other edition ranks the regular session.
         if it.get("session") == "pre" and _num(it.get("extended_change_pct")) is not None:
             close, pct, basis = _num(it.get("extended_price")) or close, _num(it.get("extended_change_pct")), "pre"
+        elif it.get("extended_headline") and _num(it.get("regular_close")) is not None:
+            # Live surfaces put the after-hours print in the headline; editions rank the regular session.
+            close, pct = _num(it.get("regular_close")), _num(it.get("regular_change_pct"))
         if not it.get("code") or close is None or close <= 0 or pct is None:
             continue
         volume = _num(it.get("volume")) or 0

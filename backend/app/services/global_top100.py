@@ -320,7 +320,7 @@ def get_top100() -> dict:
         if quote and quote.get("price") is not None:
             merged["price"] = quote["price"]
             merged["currency"] = quote.get("currency")
-            for field in ("session", "regular_close", "regular_change_pct", "extended_price", "extended_change", "extended_change_pct", "extended_time", "quote_time", "quote_source"):
+            for field in ("session", "regular_close", "regular_change_pct", "extended_price", "extended_change", "extended_change_pct", "extended_time", "quote_time", "quote_source", "extended_headline"):
                 merged[field] = quote.get(field)
             if quote.get("change_pct") is not None:
                 merged["change_pct"] = quote["change_pct"]

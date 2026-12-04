@@ -194,7 +194,7 @@ def _kr_roster(market: str, limit: int, fresh: bool) -> list[dict]:
             "roe": it.get("roe"),
             "foreign_ratio": it.get("foreign_ratio"),
             **{field: it.get(field) for field in ("session", "regular_close", "regular_change_pct", "extended_price",
-                                                  "extended_change", "extended_change_pct", "extended_venue")},
+                                                  "extended_change", "extended_change_pct", "extended_venue", "extended_headline")},
         }
         for rank, it in enumerate(ranked[:limit], start=1)
     ]

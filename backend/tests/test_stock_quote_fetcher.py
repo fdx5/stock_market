@@ -41,7 +41,8 @@ def test_pre_market_headline_is_the_nxt_print_before_krx_opens():
     # pre-market print is the live price, against that previous close.
     assert quote["close"] == 255000 and quote["change"] == 4500 and quote["change_pct"] == 1.8
     assert quote["session"] == "pre" and quote["quote_source"] == "naver_nxt"
-    assert quote["regular_close"] == 250500 and quote["extended_price"] is None
+    assert quote["regular_close"] == 250500 and quote["extended_headline"] is True
+    assert quote["extended_price"] == 255000 and quote["extended_change_pct"] == 1.8
     assert quote["volume"] == 1_318_174 and quote["turnover"] == 335_277_000_000
 
 
@@ -57,7 +58,7 @@ def test_regular_market_does_not_mix_in_nxt_fields():
     assert quote["turnover"] == 888000
 
 
-def test_after_market_never_replaces_the_krx_close():
+def test_after_market_headline_is_nxt_with_the_krx_close_kept_apart():
     payload = _payload("CLOSE")
     payload["localTradedAt"] = "2026-11-04T15:30:00+09:00"
     payload["compareToPreviousClosePriceRaw"] = "5000"
@@ -67,8 +68,10 @@ def test_after_market_never_replaces_the_krx_close():
         "localTradedAt": "2026-11-04T20:00:00+09:00", "overPrice": "248,000",
     })
     quote = _quote_from_data(payload)
-    assert quote["close"] == 250500 and quote["change_pct"] == 2.04
-    assert quote["quote_source"] == "naver_regular" and quote["session"] == "post"
+    # Headline: NXT 248,000 against the previous KRX close 245,500 (the whole day).
+    assert quote["close"] == 248000 and quote["change_pct"] == 1.02
+    assert quote["regular_close"] == 250500 and quote["regular_change_pct"] == 2.04
+    assert quote["quote_source"] == "naver_nxt" and quote["session"] == "post"
     assert quote["extended_price"] == 248000 and quote["extended_change_pct"] == -1.0
     assert quote["extended_time"] == fetcher.datetime.fromisoformat("2026-11-04T20:00:00+09:00").timestamp()
 
@@ -81,7 +84,10 @@ def test_krx_single_price_after_16_is_corrected_to_the_official_close(monkeypatc
     payload["overMarketPriceInfo"] = None
     monkeypatch.setattr(fetcher.krx_regular, "regular_closes", lambda day, codes: {"005930": 201000.0})
     quote = fetcher._parse_rows([payload])["005930"]
-    assert (quote["close"], quote["change"], quote["change_pct"]) == (201000.0, 5500.0, 2.81)
+    # Headline: the after-hours single price against the previous close; the
+    # official 15:30 close is kept as the regular session.
+    assert (quote["close"], quote["change"], quote["change_pct"]) == (200500.0, 5000.0, 2.56)
+    assert (quote["regular_close"], quote["regular_change_pct"]) == (201000.0, 2.81)
     assert quote["extended_venue"] == "KRX" and quote["extended_price"] == 200500
     assert quote["extended_change_pct"] == -0.25
 

@@ -26,7 +26,7 @@ import "../desk2/maps.css";
 import Tape from "../desk2/Tape";
 import RankIcon from "./RankIcon";
 import SessionBadge from "./SessionBadge";
-import SessionSplit from "./SessionSplit";
+import SessionSplit, { extendedLabel } from "./SessionSplit";
 import FloatingTip from "./FloatingTip";
 import StockIcon from "./StockIcon";
 import {
@@ -865,11 +865,11 @@ export default function MarketMapPage({
                 <span className="kospi-map-live-dot" />
                 {liveBadgeText}
               </span>
-              {/* Tiles are always colored by the regular session; while a pre/post
-                  session trades this says so, and the tooltip/table show the print. */}
+              {/* Outside regular hours tiles are colored by the live pre/after print
+                  (2026-12-04); the tooltip/table show the regular close beside it. */}
               <SessionBadge session={session} />
               {isExtendedSession && (
-                <span className="kospi-map-session-note">{t("가격·등락률은 정규장 기준 · 시간외는 별도 표시")}</span>
+                <span className="kospi-map-session-note">{t("가격·등락률은 시간외 실시간(전일 종가 대비) · 정규장 종가는 별도 표시")}</span>
               )}
               {/* The three card boards, right where a reader has just been told this
                   map is live — the map answers "what is the whole market doing", the
@@ -1257,7 +1257,7 @@ export default function MarketMapPage({
           <div className="kospi-map-tooltip-row">{t("업종")} {t(hovered.sector)}</div>
           <div className="kospi-map-tooltip-row">{t(marcapLabel)} {formatMarcapOrWeight(hovered.marcap, market, lang)}</div>
           <div className="kospi-map-tooltip-row">
-            {t(hovered.extended_price != null ? "정규장 종가" : "현재가")} {formatPrice(hovered.close, market, lang)}
+            {t(hovered.extended_headline ? extendedLabel(hovered) : hovered.extended_price != null ? "정규장 종가" : "현재가")} {formatPrice(hovered.close, market, lang)}
           </div>
           <div
             className="kospi-map-tooltip-row"

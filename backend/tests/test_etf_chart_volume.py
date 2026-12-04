@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.data.yahoo_quote import extended_fields
+from app.data.yahoo_quote import extended_fields, live_headline
 
 
 def read_quote(meta_volume, bars):
@@ -14,7 +14,7 @@ def read_quote(meta_volume, bars):
     result = {'meta': {'currency': 'USD', 'regularMarketVolume': meta_volume}, 'indicators': {'quote': [{'volume': bars}]}}
     response = SimpleNamespace(raise_for_status=lambda: None, json=lambda: {'chart': {'result': [result]}})
     env = {'requests': SimpleNamespace(get=lambda *_args, **_kwargs: response), 'YAHOO_CHART_PARAMS': {}, 'YAHOO_HEADERS': {},
-           'US_CHART_FALLBACK_TIMEOUT_SECONDS': 1, 'extended_fields': extended_fields,
+           'US_CHART_FALLBACK_TIMEOUT_SECONDS': 1, 'extended_fields': extended_fields, 'live_headline': live_headline,
            'extract_quote': lambda _result: {'price': 101, 'previous_close': 100, 'session': 'pre', 'extended_price': 102.01}}
     exec(compile(ast.Module(body=[function], type_ignores=[]), 'etf-chart-fixture', 'exec'), env)
     return env['_fetch_us_chart_quote']('SPY')[1]
@@ -23,8 +23,9 @@ def read_quote(meta_volume, bars):
 def test_premarket_zero_bars_keep_the_real_regular_session_volume():
     quote = read_quote(31_454_797, [0, None, 0])
     assert quote['volume'] == 31_454_797
-    # The headline is the regular session; the pre-market print rides beside it.
-    assert quote['close'] == 101 and quote['session'] == 'pre'
+    # Pre-market: the headline is the pre-market print against the last regular close.
+    assert quote['close'] == 102.01 and quote['change_pct'] == 1.0 and quote['session'] == 'pre'
+    assert quote['regular_close'] == 101 and quote['extended_headline'] is True
     assert quote['extended_price'] == 102.01 and quote['extended_change_pct'] == 1.0
 
 

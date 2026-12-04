@@ -115,6 +115,28 @@ def extended_fields(regular: float, extended: float | None, session: str, at=Non
             "extended_change_pct": round((extended / regular - 1) * 100, 2), "extended_time": at}
 
 
+def live_headline(quote: dict) -> dict:
+    """Puts the newest pre/post print in the headline (2026-12-04, owner's call).
+
+    Outside the regular session readers want the price that is trading now, so
+    `close`/`change`/`change_pct` become the extended print against the last close
+    before it: the regular close in pre-market, the previous regular close after the
+    bell (the whole day's move, the way NXT and Naver count it). The regular session
+    stays in `regular_close`/`regular_change_pct`, and `extended_*` keeps the leg
+    against that regular close, so every surface can still show both.
+    `extended_headline` marks a quote whose headline is the extended print."""
+    extended, regular = quote.get("extended_price"), quote.get("regular_close")
+    if not extended or not regular or quote.get("session") not in ("pre", "post"):
+        quote["extended_headline"] = False
+        return quote
+    base = regular if quote["session"] == "pre" else (quote.get("previous_close") or regular)
+    quote.update(close=round(extended, 4), change=round(extended - base, 4),
+                 change_pct=round((extended / base - 1) * 100, 2) if base else 0.0,
+                 previous_close=round(base, 4), extended_headline=True,
+                 quote_time=quote.get("extended_time") or quote.get("quote_time"))
+    return quote
+
+
 def as_stock_quote(quote: dict) -> dict:
     """The chart and batch paths use identical price/change/session fields.
 
@@ -125,7 +147,7 @@ def as_stock_quote(quote: dict) -> dict:
     extended = quote.get("extended_price")
     session = quote["session"]
     change_pct = round((price / previous - 1) * 100, 2)
-    return {
+    return live_headline({
         "close": round(price, 4),
         "change": round(price - previous, 4),
         "change_pct": change_pct,
@@ -135,4 +157,4 @@ def as_stock_quote(quote: dict) -> dict:
         **extended_fields(price, extended, session, quote.get("extended_time")),
         "quote_time": quote.get("quote_time"),
         "quote_source": "yahoo_chart",
-    }
+    })

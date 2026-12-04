@@ -151,6 +151,9 @@ export interface ExtendedHours {
   /** The regular session's own last print (same as `close`). */
   regular_close?: number | null;
   regular_change_pct?: number | null;
+  /** True when `close`/`change_pct` are that pre/post print (outside regular hours,
+   * 2026-12-04): the regular session then sits in regular_close/regular_change_pct. */
+  extended_headline?: boolean | null;
   /** The newest pre/post-market print, or null. */
   extended_price?: number | null;
   /** The extended print versus `regular_close`. */
