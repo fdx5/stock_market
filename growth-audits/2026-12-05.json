@@ -1,0 +1,34 @@
+{
+  "checked_at": "2026-12-05T01:41:27.766686+09:00",
+  "posts": 150,
+  "links": 149,
+  "complete": 148,
+  "platforms": {
+    "bluesky": {
+      "posts": 50,
+      "links": 50,
+      "complete": 50
+    },
+    "threads": {
+      "posts": 50,
+      "links": 50,
+      "complete": 49
+    },
+    "twitter": {
+      "posts": 50,
+      "links": 49,
+      "complete": 49
+    }
+  },
+  "missing": [
+    {
+      "platform": "threads",
+      "date": "2026-12-03T13:12:15.000Z",
+      "url": "https://kospimap.com/exchange"
+    }
+  ],
+  "from": "2026-12-01T07:01:46.931Z",
+  "to": "2026-12-04T15:52:55.972Z",
+  "scope": "Buffer 발행 완료 게시물 플랫폼별 최대 50건 표본 · 프로필·외부 수동 게시 제외",
+  "note": "기존 SNS 작업에서 하루 한 번 점검한 표본입니다. 링크 태그 존재 여부이며 도착 방문 수가 아닙니다."
+}
