@@ -114,10 +114,10 @@ export function reefFlipbook(mobile: boolean, moon: THREE.Vector3) {
         // take the sea's colour.
         float luma = dot(c.rgb, vec3(.2126, .7152, .0722)) / max(c.a, .001);
         // (Linear values: the output's sRGB curve lightens and washes them.)
-        vec3 cyan = vec3(.025, .46, .86) * (.25 + .80 * luma);
-        vec3 white = vec3(.74, .93, 1.) * min(luma, 1.);
-        float foam = smoothstep(.84, 1., luma) * smoothstep(.80, .98, c.a);
-        c.rgb = mix(cyan, white, foam * .45) * c.a;
+        vec3 cyan = vec3(.015, .42, .84) * (.26 + .80 * luma);
+        vec3 white = vec3(.70, .92, 1.) * min(luma, 1.);
+        float foam = smoothstep(.88, 1., luma) * smoothstep(.85, .99, c.a);
+        c.rgb = mix(cyan, white, foam * .30) * c.a;
         // The last few tenths of a second: what is left melts into the foam.
         c *= 1. - smoothstep(FRAMES - 24., FRAMES - 1., f);
         c *= clamp(.75 + .30 * strength, .6, 1.);
@@ -146,8 +146,8 @@ export function reefFlipbook(mobile: boolean, moon: THREE.Vector3) {
     const len = Math.hypot(dx, dz) || 1;
     const yaw = Math.atan2(dx, dz);
     mesh.rotation.y = yaw;
-    // A squashed card keeps its waterline: its centre drops with its top.
-    const centreY = anchor.y - (1 - squash) * size / 2;
+    // A squashed card keeps its waterline (seaCut up the card) where it was.
+    const centreY = anchor.y - (1 - squash) * size * (.5 - FLIPBOOK.seaCut);
     toCard.set(anchor.x - dx / len * .55 - eye.x, centreY - eye.y, anchor.z - dz / len * .55 - eye.z);
     const distance = toCard.length();
     const k = Math.max(.05, (distance - (reach + .55)) / distance);

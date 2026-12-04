@@ -840,11 +840,14 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
   // broader and plays a little slower, so the two never read as twins.
   flipbooks[1].vary({ lean: .30, zoomX: .84, shiftX: .05, rate: .9 });
 
+  // The slams stand at half their rendered height: a smaller card (SLAM_SCALE)
+  // squashed further (setSize's height), so they do not look flattened.
+  const SLAM_SCALE = .72;
   const leftAt = new THREE.Vector2(-14, shoreZ(-14) - 8);
   const rightAt = new THREE.Vector2(1.2, shoreZ(1.2) - 11);
   // Each flipbook stands on its reef and turns to face the viewer.
   [leftAt, rightAt].forEach((at, i) => {
-    const scale = i === 0 ? 1 : .86;
+    const scale = (i === 0 ? 1 : .86) * SLAM_SCALE;
     flipbooks[i].anchorAt(at.x, WATER_Y + FLIPBOOK.centreUp * scale, at.y);
   });
   [leftAt,rightAt].forEach((at,i) => {
@@ -855,7 +858,7 @@ export function buildRockSurge(scene: THREE.Scene, ocean: OceanHandle["resources
     let reach = 0;
     for (let v = 0; v < p.count; v++) reach = Math.max(reach, Math.hypot(p.getX(v), p.getZ(v)));
     // The right reef stands nearer the lounge: its slam a little lower.
-    flipbooks[i].setSize(FLIPBOOK.size * (i === 0 ? 1 : .86), reach + .3, i === 0 ? 1 : .85);
+    flipbooks[i].setSize(FLIPBOOK.size * (i === 0 ? 1 : .86) * SLAM_SCALE, reach + .3, i === 0 ? .70 : .59);
     const mesh = new THREE.Mesh(reefShape, reefs[i].material);
     mesh.position.set(at.x, WATER_Y, at.y);
     mesh.rotation.y = i === 0 ? .32 : -.24;
