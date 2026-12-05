@@ -171,7 +171,7 @@ export function enterRoom(
   const stopHeadland = buildHeadland(scene, -0.96 * seaScale - seaDrop, headlandClock, loadingManager);
   const interior = buildInterior(scene, renderer, markShadowDirty, loadingManager);
   const disposeReflection = floorReflection(scene, renderer, loadingManager);
-  const windows = buildMarketWindows(scene, status, "KOSPI");
+  const windows = buildMarketWindows(scene, status, "KOSPI", renderer);
   windows.setDisplayScale(LED_WINDOW_SCALE);
   emitLoad(0.18, "ocean");
 
@@ -305,7 +305,17 @@ export function enterRoom(
 
   canvas.addEventListener("pointermove", e => {
     const prev = pointers.get(e.pointerId);
-    if (!prev) return;
+    if (!prev) {
+      if (e.pointerType === "mouse" && pointers.size === 0) {
+        const box = canvas.getBoundingClientRect();
+        if (box.width && box.height) {
+          const nx = 2 * (e.clientX - box.left) / box.width - 1;
+          const ny = 1 - 2 * (e.clientY - box.top) / box.height;
+          canvas.style.cursor = windows.hover(camera, nx, ny) ? "pointer" : "";
+        }
+      }
+      return;
+    }
     const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
     prev.x = e.clientX; prev.y = e.clientY;
     if (pointers.size >= 2 && seated) {
@@ -321,6 +331,10 @@ export function enterRoom(
     if (e.pointerId !== primaryId || wasPinch) return;
     travel += Math.hypot(dx, dy);
     if (travel > 6) look(dx, dy);
+  }, { signal });
+  canvas.addEventListener("pointerleave", () => {
+    windows.clearHover();
+    canvas.style.cursor = "";
   }, { signal });
 
   const releasePointer = (e: PointerEvent, allowClick: boolean) => {
@@ -440,6 +454,7 @@ export function enterRoom(
     ocean(elapsed);
     headlandClock.value = elapsed;
     interior.update(elapsed);
+    windows.update(elapsed);
 
     if (useComposer && composer) {
       renderer.toneMapping = THREE.NoToneMapping;
