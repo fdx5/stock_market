@@ -323,3 +323,9 @@ html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label
   html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-actions > :is(label, div):last-child { flex:1 1 0; min-width:0; }
   html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-actions select { min-width:0; width:100%; }
 }
+/* Logo = the ink height of the name beside it, bottom on the same line (measured in the
+   map font: Hangul runs 0.86em above the baseline to 0.08em below; Latin capitals 0.72em to 0). */
+.kospi-map-tile .kospi-map-tile-name { align-items:baseline; }
+.kospi-map-tile img.kospi-map-tile-logo { align-self:baseline; position:relative; }
+.kospi-map-tile img.kospi-map-tile-logo.is-ko { width:.94em; height:.94em; top:.08em; }
+.kospi-map-tile img.kospi-map-tile-logo.is-en { width:.72em; height:.72em; top:0; border-radius:18%; }

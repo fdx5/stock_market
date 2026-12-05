@@ -1012,7 +1012,7 @@ export default function MarketMapPage({
                         {label.showName && (() => {
                           const logo = tileLogoSize(name, label.nameSize, tile.w);
                           return <span className="kospi-map-tile-name" style={{ fontSize: logo ?? label.nameSize }}>
-                            {logo != null && <StockLogo code={tile.item.code} name={name} className="kospi-map-tile-logo" />}
+                            {logo != null && <StockLogo code={tile.item.code} name={name} className={`kospi-map-tile-logo ${/[ㄱ-힝]/.test(name) ? "is-ko" : "is-en"}`} />}
                             {name}
                           </span>;
                         })()}
