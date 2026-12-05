@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import coastalNightUrl from './finishes/coastal-night.webp';
 import { cdn } from '../../staticCdn';
 
 const moonDirection = new THREE.Vector3(.18, .25, -1).normalize();
@@ -215,27 +216,24 @@ void main() {
 const skyFragment = `
 uniform sampler2D field;
 uniform sampler2D lunarDisc;
-uniform sampler2D panorama;
+uniform sampler2D coastalNight;
 uniform vec3 moon;
 uniform float clock;
 varying vec3 bearing;
-${nightPhoto}
 void main() {
   vec3 d = normalize(bearing);
   float altitude = max(0., d.y);
   float a = atan(d.x, -d.z);
-  float longitude = fract(.60 + (a - .18) * .15915494);
-
-  vec3 horizonCol = vec3(.014, .048, .078);
-  vec3 zenithCol  = vec3(.0012, .0048, .014);
-  vec3 col = mix(horizonCol, zenithCol, smoothstep(-.03, .62, altitude));
-
-  vec3 captured = sampleNightSky(panorama, d);
-  col = mix(col, captured * vec3(.22, .42, .60), .64 * smoothstep(-.02, .09, altitude));
+  float sideBay = smoothstep(.18, .94, abs(a));
+  // The photographed ridges rise along the flanks and dip below the open, central horizon.
+  float latitude = asin(clamp(d.y, -1., 1.));
+  vec2 plateUV = vec2(.44 + a / 3.14159265, mix(.29, .075, sideBay) + latitude * 1.30);
+  vec3 captured = texture2D(coastalNight, plateUV).rgb;
+  captured = mix(captured, vec3(dot(captured, vec3(.2126, .7152, .0722))), .24);
+  vec3 col = mix(captured * vec3(.67, .73, .77), vec3(.002, .006, .019), smoothstep(.84, 1.20, plateUV.y));
 
   // Smooth Mie & Rayleigh moonlight halo with subtle nocturnal cyan atmosphere
   float separation = length(d - moon);
-  float cosTheta = clamp(dot(d, moon), 0., 1.);
   float horizonGlow = exp(-6.2 * altitude) * exp(-2.2 * abs(a - atan(moon.x, -moon.z)));
   col += vec3(.018, .062, .098) * exp(-4.0 * separation);
   col += vec3(.076, .158, .235) * exp(-13.2 * separation);
@@ -254,37 +252,9 @@ void main() {
     col = mix(col, lunarSurface, rim);
   }
 
-  vec2 cloudUV = d.xz / (altitude + .105) * .14;
-  vec2 driftA = vec2(clock * .00062, clock * .00014);
-  vec2 driftB = vec2(-clock * .00038, clock * .00021);
-  float c0 = texture2D(field, cloudUV * vec2(.72, 1.55) + driftA).b;
-  float c1 = texture2D(field, cloudUV * 2.25 + driftB + vec2(c0 * .14)).b;
-  float cloud = c0 * .74 + c1 * .26;
-  float bank = smoothstep(.42, .72, cloud) * (1. - smoothstep(.10, .48, altitude)) * smoothstep(.005, .045, altitude);
-  float cirrus = smoothstep(.55, .75, texture2D(field, cloudUV * vec2(.65, 3.6) - driftA * 1.4).b) * smoothstep(.04, .18, altitude);
-  float silverLining = pow(cosTheta, 14.) * smoothstep(.36, .62, cloud) * (1. - smoothstep(.62, .80, cloud));
-  vec3 cloudBase = vec3(.012, .026, .056) + vec3(.060, .096, .168) * exp(-6.8 * separation);
-  col = mix(col, cloudBase, bank * .34 + cirrus * .10);
-  col += vec3(.20, .28, .42) * silverLining * (1. - smoothstep(.08, .55, altitude)) * .50;
-
-  // Distant coastal headlands & warm harbor lights
-  float farCoast = smoothstep(.29, .56, abs(a + .08));
-  float nearCoast = smoothstep(.49, .90, abs(a + .04));
-  float coastRidge = texture2D(field, vec2(a * .28 + .39, .17)).b;
+  float farCoast = smoothstep(.40, .75, abs(a));
+  float nearCoast = smoothstep(.65, 1.10, abs(a));
   float detail = texture2D(field, vec2(a * .54 + .65, .63)).b;
-  float ridgeA = farCoast * (.028 + .015 * sin(a * 10. + 1.8) + .036 * coastRidge * coastRidge + .010 * detail
-                      + .008 * abs(sin(a * 40. + coastRidge * 4.5)) + .0023 * sin(a * 98.));
-  float ridgeB = nearCoast * (.010 + .026 * pow(detail, 1.6) + .021 * coastRidge + .007 * sin(a * 29.3)
-                       + .005 * abs(sin(a * 68. + 4.6 * detail)) + .002 * sin(a * 147.));
-  float trees = texture2D(field, vec2(a * 2.1 + .14, .29)).b;
-  float ridgeC = nearCoast * (.010 + .017 * trees + .007 * sin(a * 13.1));
-  vec3 slopeTone = texture2D(panorama, vec2(fract(longitude * .88 + .09), .574 + clamp((d.y - ridgeB) * .7, -.09, .02))).rgb;
-  float stone = dot(slopeTone, vec3(.2126, .7152, .0722));
-  float air = exp(-6.5 * separation);
-  col = mix(col, vec3(.010, .019, .038) + vec3(.016, .025, .045) * air, farCoast * (1. - smoothstep(ridgeA - .0011, ridgeA + .0011, d.y)));
-  col = mix(col, vec3(.0045, .010, .021) + vec3(.011, .017, .030) * air + stone * vec3(.016, .022, .034), nearCoast * (1. - smoothstep(ridgeB - .0008, ridgeB + .0008, d.y)));
-  col = mix(col, vec3(.0028, .0065, .013) + stone * vec3(.012, .017, .022), nearCoast * .83 * (1. - smoothstep(ridgeC - .0005, ridgeC + .0005, d.y)));
-
   float cluster = texture2D(field, vec2(a * .77, .37)).b;
   float shoreLine = .0024 + .003 * detail + .0014 * sin(a * 13.);
   float lamps = 0.;
@@ -1466,7 +1436,7 @@ function stars(random: () => number, dpr: number) {
         float hero = smoothstep(.74, .99, flux);
         float twinkle = .78 + .22 * sin(clock * (1.4 + 3.6 * temp) + aPhase)
                             + .10 * sin(clock * (4.1 + 2.8 * flux) + aPhase * 2.1);
-        float baseSize = mix(1.3 + 1.9 * flux, 4.6 + 5.6 * hero, hero);
+        float baseSize = mix(1.25 + 1.1 * flux, 2.7 + 2.8 * hero, hero);
         gl_PointSize = clamp(baseSize * uDpr, 1.3, 14.5);
         float skyMask = smoothstep(.052, .19, position.y) * smoothstep(.060, .25, length(position - moon));
         vFlux = flux;
@@ -1587,15 +1557,19 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   const carried = foamTransport(renderer, field, clock, mobile);
   const shared = { clock, field: { value: field }, moon: { value: moonDirection }, panorama: { value: panorama } };
 
+  // Independent sky plate: water and wet sand continue sampling their original environment.
+  const coastalNight = loader.load(coastalNightUrl);
+  coastalNight.colorSpace = THREE.SRGBColorSpace;
+  coastalNight.wrapS = THREE.MirroredRepeatWrapping;
   const skyMaterial = new THREE.ShaderMaterial({
-    uniforms: { ...shared, lunarDisc: { value: lunarDisc } },
+    uniforms: { ...shared, coastalNight: { value: coastalNight }, lunarDisc: { value: lunarDisc } },
     vertexShader: skyVertex,
     fragmentShader: skyFragment,
     side: THREE.BackSide,
     depthWrite: false,
   });
   skyMaterial.addEventListener('dispose', () => {
-    for (const map of [field, waveTile, lunarDisc, panorama, waterNormal, whitewater, shoreFoam, sandColor, sandNormal, sandArm]) {
+    for (const map of [coastalNight, field, waveTile, lunarDisc, panorama, waterNormal, whitewater, shoreFoam, sandColor, sandNormal, sandArm]) {
       map.dispose();
     }
     carried.dispose();

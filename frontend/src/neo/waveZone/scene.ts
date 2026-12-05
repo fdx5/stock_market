@@ -65,8 +65,8 @@ export function enterRoom(
   const camera = new THREE.PerspectiveCamera(78, 1, 0.04, 4000);
   camera.rotation.order = "YXZ";
   // Enter from the rear gallery with the dining lanterns and coast in the same sightline.
-  camera.position.set(3.8, STAND_EYE, 6.35);
-  camera.lookAt(-3.1, 1.53, -.40);
+  camera.position.set(2.1, STAND_EYE, 4.83);
+  camera.lookAt(-2.85, 1.65, -1.0);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
@@ -168,7 +168,7 @@ export function enterRoom(
   scene.add(gardenGround);
   const stopGarden = buildCoastalGarden(gardenGround as unknown as THREE.Scene, markShadowDirty, loadingManager);
   const headlandClock = { value: 0 };
-  const stopHeadland = buildHeadland(scene, -0.96 * seaScale - seaDrop, headlandClock);
+  const stopHeadland = buildHeadland(scene, -0.96 * seaScale - seaDrop, headlandClock, loadingManager);
   const interior = buildInterior(scene, renderer, markShadowDirty, loadingManager);
   const disposeReflection = floorReflection(scene, renderer, loadingManager);
   const windows = buildMarketWindows(scene, status, "KOSPI");
@@ -202,6 +202,20 @@ export function enterRoom(
     } catch (err) {
       console.warn("Wave Zone postprocessing fallback", err);
     }
+  }
+
+  // Prime materials outside the entry view while the loading overlay is up. Match the
+  // composer's linear framebuffer so the first turn can reuse the same shader variants.
+  let preparedViews = false;
+  function prepareViews() {
+    const target = renderer.getRenderTarget();
+    if (useComposer && composer) renderer.setRenderTarget(composer.inputBuffer);
+    try {
+      renderer.compile(scene, camera);
+    } finally {
+      renderer.setRenderTarget(target);
+    }
+    preparedViews = true;
   }
 
   const projectedControls = new THREE.Vector3(), cameraSpace = new THREE.Vector3();
@@ -422,6 +436,7 @@ export function enterRoom(
       if (Math.abs(targetZoom - zoom) <= 0.001) zoom = targetZoom;
       setFov();
     }
+    if (assetsDone && !preparedViews) prepareViews();
     ocean(elapsed);
     headlandClock.value = elapsed;
     interior.update(elapsed);
@@ -619,6 +634,7 @@ export function enterRoom(
       disposeReflection();
       interior.dispose();
       stopGarden();
+      stopHeadland();
       if (composer) composer.dispose();
       const materials = new Set<THREE.Material>(), textures = new Set<THREE.Texture>(), geometries = new Set<THREE.BufferGeometry>();
       scene.traverse(object => {

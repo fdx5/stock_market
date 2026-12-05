@@ -305,6 +305,26 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   boulderMesh.receiveShadow = true;
   scene.add(boulderMesh);
 
+  // Dry-laid basalt seat wall on the downhill side of the garden path. Each course
+  // follows the land independently so joints turn with the curve and stay rooted.
+  const blocks: THREE.BufferGeometry[] = [];
+  for (let course = 0; course < 3; course++) {
+    for (let bay = 0; bay < 19; bay++) {
+      const z = -6.2 + bay * .86 + (course % 2) * .42;
+      const x = pathCenter(z) + 1.20;
+      const shoulder = height(x, z);
+      const yaw = Math.atan2(pathCenter(z + .4) - pathCenter(z - .4), .8);
+      const block = new THREE.BoxGeometry(.38 - .02 * course, .16, .835);
+      const uv = block.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, .43 * uv.getX(i) + bay * .29, .15 * uv.getY(i) + course * .27);
+      blocks.push(block.rotateY(yaw).translate(x, shoulder + .05 + .165 * course, z));
+    }
+  }
+  const wall = new THREE.Mesh(mergeGeometries(blocks)!, boulderMat);
+  blocks.forEach(g => g.dispose());
+  wall.castShadow = wall.receiveShadow = true;
+  scene.add(wall);
+
   // Curved interlocking concrete paver walkway with full ARM roughness/AO relief
   const path = new THREE.PlaneGeometry(2, 20, 6, 96);
   path.rotateX(-Math.PI / 2);
@@ -417,6 +437,9 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
           object.rotation.set(.019 * Math.cos(i * 2.8), i * 2.34 + species.length, .044 * Math.sin(i * 1.7));
           object.updateMatrix();
           mesh.setMatrixAt(i, instance.multiplyMatrices(object.matrix, adjusted));
+          // Slight shifts between individual crowns keep the repeated scans from reading as clones.
+          const tint = .5 + .5 * Math.sin(i * 3.71 + x * .29);
+          mesh.setColorAt(i, new THREE.Color().setRGB(.79 + .20 * tint, .86 + .12 * tint, .75 + .17 * tint));
         });
         mesh.computeBoundingSphere();
         mesh.name = "Wave Zone " + species;

@@ -3,7 +3,7 @@ import type { LuxurySuiteContext, Vec3Tuple } from './luxurySuite';
 import { floorScale } from './roomDimensions';
 
 type Drawing = Pick<LuxurySuiteContext, 'add' | 'box' | 'cylinder' | 'groundShadow'>;
-type Finishes = Record<'walnut' | 'bronze' | 'stone' | 'upholstery' | 'opal' | 'ceramic' | 'foliage' | 'rug' | 'binding' | 'amber', THREE.Material>;
+type Finishes = Record<'walnut' | 'bronze' | 'stone' | 'linen' | 'upholstery' | 'opal' | 'ceramic' | 'foliage' | 'rug' | 'binding' | 'amber', THREE.Material>;
 
 const cx = -4.1, cz = 2.05;
 const chairs = [-1, 1].flatMap(side =>
@@ -55,6 +55,14 @@ export function buildDiningRoom({ add, box, cylinder, groundShadow }: Drawing, m
       [.295, .42], [.322, .415], [.352, .67], [.357, .79], [.349, .812], [.329, .81], [.321, .78], [.295, .42],
     ].map(([r, y]) => new THREE.Vector2(r, y)), 32, -1.80, 3.60);
     add(m.walnut, shell, [x, 0, z], [0, angle, 0]);
+    // A linen napkin, a folded return and a brushed-metal pair of chopsticks per setting.
+    box(m.linen, [x - .20, .852, cz + side * .41], [.117, .014, .21], .005, [0, .08 * side, 0]);
+    box(m.linen, [x - .20, .863, cz + side * .38], [.117, .009, .14], .004, [0, .08 * side, 0]);
+    for (const dx of [.19, .207]) {
+      cylinder(m.bronze, [x + dx, .859, cz + side * .43], .003, .005, .245, 8, [Math.PI / 2, 0, 0]);
+    }
+    add(m.ceramic, turned([[.041, 0], [.046, .009], [.055, .082], [.053, .087], [.048, .085], [.040, .012], [0, .012]], 24),
+      [x + .195, .846, cz + side * .21]);
     oval(m.ceramic, [x, .848, cz + side * .45], [[0, 0], [.74, 0], [1, .022], [.99, .030], [.72, .009], [0, .009]], .142, .142);
   }
 
@@ -72,7 +80,6 @@ export function buildDiningRoom({ add, box, cylinder, groundShadow }: Drawing, m
     }
   }
 
-  // Ribbed silk lanterns, each turned to a different silhouette. Ridge shadows are geometric.
   // Cantilever the ceiling from the bookcase wall. The staggered ends describe
   // a shallow wave over the table and leave the glazing open along both edges.
   const ceiling = 3.97;
@@ -90,15 +97,15 @@ export function buildDiningRoom({ add, box, cylinder, groundShadow }: Drawing, m
     const x = cx + dx;
     const cordTop = ceiling - .15, cordEnd = y + h + .04;
     cylinder(m.bronze, [x, (cordTop + cordEnd) / 2, cz], .009, .009, cordTop - cordEnd, 8);
-    const profile: number[][] = [];
-    for (let i = 0;i <= 20;i++) {
-      const t = i / 20;
-      const radius = r * (.17 + .83 * Math.pow(Math.sin(Math.PI * t), .69));
-      const level = -h + 2 * h * t;
-      profile.push([radius, level]);
-      if (i > 0 && i < 20) profile.push([radius + .009, level + .006], [radius, level + .012]);
+    // A stack of turned alabaster shades with bronze collars and a low central diffuser.
+    cylinder(m.bronze, [x, y + h * .64, cz], .026, .026, h * .79, 14);
+    for (let j = 0; j < 3; j++) {
+      const level = y + (.36 - j * .59) * h;
+      const span = r * [ .63, 1, .75 ][j];
+      const lens = turned([[.035, .069], [.38, .063], [.82, .025], [1, -.026], [.996, -.048], [.77, -.061], [.30, -.036], [.035, -.018]]);
+      add(m.opal, lens.scale(span, .82, span), [x, level, cz]);
+      cylinder(m.bronze, [x, level + .061, cz], span * .25, span * .32, .024, 32);
     }
-    add(m.opal, turned(profile), [x, y, cz]);
-    for (const end of [-1, 1]) cylinder(m.bronze, [x, y + end * h, cz], r * .18, r * .18, .036, 24);
+    cylinder(m.opal, [x, y, cz], .045, .075, h * 1.61, 28);
   }
 }

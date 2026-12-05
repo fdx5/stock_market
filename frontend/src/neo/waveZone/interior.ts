@@ -6,6 +6,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildLuxuryLoungeSuite } from './luxurySuite';
 
+import { plantLounge, planterBounds } from './loungePlanting';
+import leafUrl from './finishes/strelitzia-leaf.webp';
+import stoneUrl from './finishes/vein-cut-travertine.webp';
+import rugUrl from './finishes/contour-wool.webp';
+import { buildGalleryArcade, buildWindowDrapes } from './galleryArchitecture';
 import { buildDiningRoom, diningBounds } from './diningRoom';
 
 type Bounds = [number, number, number, number];
@@ -20,10 +25,11 @@ export const seatedEye = seatPoint(4, 1.62, 1.68);
 const seatBounds: Bounds[] = [
   [1.38, 6.74, 1.25, 2.96], [5.37, 6.74, -1.24, 1.25],
   [2.15, 4.76, -.82, .27], [-1.38, .02, -.38, 1.11],
-  [6.95, 7.81, 1.02, 1.88],
+  [6.95, 7.81, 1.02, 1.88], [2.02, 6.0, 2.99, 3.37],
 ];
 export const furnitureBounds: Bounds[] = [
   ...diningBounds,
+  ...planterBounds,
   ...seatBounds.map(([x0, x1, z0, z1]): Bounds => {
     const corners = [seatPoint(x0, 0, z0), seatPoint(x0, 0, z1), seatPoint(x1, 0, z0), seatPoint(x1, 0, z1)];
     const x = corners.map(p => p.x), z = corners.map(p => p.z);
@@ -209,114 +215,6 @@ function bookCoverTexture(bg: string, accent: string, title: string, subtitle: s
   }, true);
 }
 
-/**
- * Procedural luxury hand-tufted dark-grey silk-wool plush pile rug (Minotti / Tai Ping aesthetic):
- *  - Abstract organic charcoal & silver-ash painterly tonal cloud pattern (matching docs/wave zone.png)
- *  - Fine directional brushed velvet-wool pile tufts (융) with swirling nap luster & subtle woven weft
- */
-function luxuryPlushRugMaps() {
-  const size = 1024;
-  let seed = 7331;
-  const rnd = () => { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return seed / 4294967296; };
-
-  // Precompute smooth multi-octave tileable cloud noise for organic abstract tonal marbling & nap direction
-  const grid = 64;
-  const gNoise = Float32Array.from({ length: grid * grid }, rnd);
-  const sampleN = (u: number, v: number, period: number) => {
-    const x = u * period, y = v * period;
-    const i = Math.floor(x), j = Math.floor(y), m = period - 1;
-    const a = x - i, b = y - j;
-    const su = a * a * (3 - 2 * a), sv = b * b * (3 - 2 * b);
-    const n00 = gNoise[(j & m) * grid + (i & m)];
-    const n10 = gNoise[(j & m) * grid + ((i + 1) & m)];
-    const n01 = gNoise[((j + 1) & m) * grid + (i & m)];
-    const n11 = gNoise[((j + 1) & m) * grid + ((i + 1) & m)];
-    return (n00 + (n10 - n00) * su) * (1 - sv) + (n01 + (n11 - n01) * su) * sv;
-  };
-  const fbm = (u: number, v: number) =>
-    sampleN(u, v, 4) * 0.48 + sampleN(u + 0.17, v + 0.31, 8) * 0.28 + sampleN(u + 0.43, v + 0.19, 16) * 0.16 + sampleN(u, v, 32) * 0.08;
-
-  const diff = canvasTexture(size, size, ctx => {
-    const img = ctx.createImageData(size, size);
-    const data = img.data;
-    for (let y = 0; y < size; y++) {
-      const v = y / size;
-      for (let x = 0; x < size; x++) {
-        const u = x / size;
-        // Domain-warped organic dark-grey painterly cloud pattern (inspired by concept art rug)
-        const wx = fbm(u * 1.1, v * 1.1) - 0.5;
-        const wy = fbm(u * 1.1 + 0.37, v * 1.1 + 0.61) - 0.5;
-        const cloud = fbm(u * 1.25 + wx * 0.42, v * 1.25 + wy * 0.42);
-        const vein = Math.pow(Math.abs(fbm(u * 2.2 - wy * 0.35, v * 2.2 + wx * 0.35) - 0.5) * 2.0, 0.72);
-        // Subtle hand-tufted velvet-pile nap shimmer patches + fine wool fiber micro-grain
-        const nap = fbm(u * 2.8 + 0.21, v * 2.8 + 0.53);
-        const tuftGrain = (rnd() - 0.5) * 14;
-        const loomWeft = (Math.sin(y * 1.15) * 0.5 + Math.sin(x * 0.85) * 0.5) * 3.2;
-
-        // Subtle dark border vignette framing the abstract charcoal interior
-        const edgeDist = Math.min(u, 1 - u, v, 1 - v);
-        const borderTone = Math.min(1, edgeDist / 0.055);
-        const borderDarken = 0.78 + 0.22 * borderTone;
-
-        // Deep charcoal graphite (#292a2e) -> smoky silver-ash highlights (#5d6068)
-        const pattern = cloud * 0.68 + (1 - vein) * 0.20 + nap * 0.12;
-        const baseLuma = (38 + pattern * 54) * borderDarken + tuftGrain + loomWeft;
-        const r = THREE.MathUtils.clamp(Math.round(baseLuma * 0.99), 18, 128);
-        const g = THREE.MathUtils.clamp(Math.round(baseLuma * 1.00), 19, 130);
-        const b = THREE.MathUtils.clamp(Math.round(baseLuma * 1.04), 21, 136);
-        const idx = (y * size + x) * 4;
-        data[idx] = r;
-        data[idx + 1] = g;
-        data[idx + 2] = b;
-        data[idx + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-
-    // Layer thousands of ultra-fine directional silk-wool pile micro-fibers (융 질감!)
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 24000; i++) {
-      const px = rnd() * size, py = rnd() * size;
-      const angle = (fbm(px / size * 2.0, py / size * 2.0) - 0.5) * 2.4 + 0.35;
-      const len = 3 + rnd() * 6.5;
-      const bright = rnd() > 0.44;
-      ctx.strokeStyle = bright
-        ? `rgba(175,180,190,${0.045 + rnd() * 0.065})`
-        : `rgba(18,19,22,${0.07 + rnd() * 0.09})`;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px + Math.cos(angle) * len, py + Math.sin(angle) * len);
-      ctx.stroke();
-    }
-  }, true);
-  diff.wrapS = diff.wrapT = THREE.ClampToEdgeWrapping;
-
-  // Matching anisotropic-feel pile roughness map (brushed silk-wool pools shimmer softly at grazing angles!)
-  const rough = canvasTexture(512, 512, ctx => {
-    const img = ctx.createImageData(512, 512);
-    const data = img.data;
-    for (let y = 0; y < 512; y++) {
-      const v = y / 512;
-      for (let x = 0; x < 512; x++) {
-        const u = x / 512;
-        const nap = fbm(u * 2.6 + 0.21, v * 2.6 + 0.53);
-        const tuft = (rnd() - 0.5) * 24;
-        // Plush velvet-wool ranges from silky 0.66 in brushed nap pools to matte 0.94 in upright tufts
-        const rv = THREE.MathUtils.clamp(Math.round(172 + (1 - nap) * 62 + tuft), 148, 248);
-        const idx = (y * 512 + x) * 4;
-        data[idx] = rv;
-        data[idx + 1] = rv;
-        data[idx + 2] = rv;
-        data[idx + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }, false);
-  rough.wrapS = rough.wrapT = THREE.ClampToEdgeWrapping;
-
-  return { diff, rough };
-}
-
 /** Fine horizontal paper page striations for book edges. */
 function bookPagesTexture() {
   const tex = canvasTexture(64, 256, ctx => {
@@ -351,7 +249,16 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   const brushedRough = brushedMetalMaps();
   const stonewareDiff = ceramicStonewareMap();
-  const plushRugMaps = luxuryPlushRugMaps();
+  const pile = textureLoader.load(rugUrl);
+  pile.colorSpace = THREE.SRGBColorSpace;
+  pile.anisotropy = 8;
+  const travertine = textureLoader.load(stoneUrl);
+  travertine.colorSpace = THREE.SRGBColorSpace;
+  travertine.wrapS = travertine.wrapT = THREE.MirroredRepeatWrapping;
+  travertine.anisotropy = 8;
+  const honedStone = new THREE.MeshStandardMaterial({
+    map: travertine, bumpMap: travertine, bumpScale: .008, roughness: .68, envMapIntensity: .62,
+  });
   const pageTex = bookPagesTexture();
 
   // ================= FULL PBR ARCHITECTURAL & FURNITURE MATERIALS =================
@@ -444,18 +351,18 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     envMapIntensity: .42,
   });
 
-  // Deep dark-grey patterned luxury silk-wool plush pile rug (융 질감 + 은은한 먹색 마블링, matching docs/wave zone.png!)
+  // Woven wool and silk catch light differently along the contour-patterned pile.
   const velvetPileNor = texture('velour_velvet_nor', false);
   const rug = new THREE.MeshPhysicalMaterial({
     color: '#c8ccd4',
-    map: plushRugMaps.diff,
+    map: pile,
     normalMap: velvetPileNor,
     normalScale: new THREE.Vector2(1.25, 1.25),
-    roughnessMap: plushRugMaps.rough,
+    roughnessMap: velvetArm,
     roughness: .92,
     metalness: .02,
     sheen: 1.0,
-    sheenColor: new THREE.Color('#c2c8d4'),
+    sheenColor: new THREE.Color('#778b91'),
     sheenRoughness: .46,
     envMapIntensity: .42,
   });
@@ -645,7 +552,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     if (result !== g) g.dispose();
   }
   function box(m: Material, p: Vec, size: Vec, radius = 0, rot: Vec = [0, 0, 0], uv: [number, number] = [1, 1]) {
-    const geo = radius ? new RoundedBoxGeometry(...size, 4, radius) : new THREE.BoxGeometry(...size);
+    const geo = radius ? new RoundedBoxGeometry(...size, radius < .025 ? 1 : 3, radius) : new THREE.BoxGeometry(...size);
     add(m, geo, p, rot, uv);
   }
   function cylinder(m: Material, p: Vec, top: number, base: number, h: number, sides = 32, rot: Vec = [0, 0, 0]) {
@@ -682,6 +589,16 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       uv.setXY(i, offset + ((row + col) % 2 ? 1 - u : u) * .55, .31 + v * .46 + offset * .53);
     }
     add(floor, slab, [x, -.008, z]);
+  }
+
+  // Flush brass and vein-cut stone inlay frame the polished field of floor slabs.
+  for (const x of [-9.22, 9.22]) {
+    box(honedStone, [x, .0035, 0], [.13, .004, 10.82], 0, [0, 0, 0], [.18, 5]);
+    box(bronze, [x - Math.sign(x) * .081, .0035, 0], [.012, .004, 10.69]);
+  }
+  for (const z of [-5.35, 5.35]) {
+    box(honedStone, [0, .0035, z], [18.31, .004, .12], 0, [0, 0, 0], [7, .18]);
+    box(bronze, [0, .0035, z - Math.sign(z) * .077], [18.27, .004, .012]);
   }
 
   // Recessed linear architectural HVAC slot diffuser along the panoramic glass perimeter
@@ -744,6 +661,24 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   add(glass, new THREE.PlaneGeometry(19.94, top - .08), [0, top / 2, -6.009]);
   add(glass, new THREE.PlaneGeometry(12, top - .08), [-10, top / 2, 0], [0, Math.PI / 2, 0]);
 
+  const drapery = cloth.clone();
+  drapery.color.set('#e6dece');
+  drapery.side = THREE.DoubleSide;
+  shadowReceivers.add(drapery);
+  shadowCasters.add(drapery);
+  shadowReceivers.add(honedStone);
+  const leafMap = textureLoader.load(leafUrl);
+  leafMap.colorSpace = THREE.SRGBColorSpace;
+  const blade = new THREE.MeshStandardMaterial({
+    map: leafMap, alphaTest: .42, side: THREE.DoubleSide, roughness: .57, envMapIntensity: .52,
+  });
+  const stem = mat('#5f6c43', .72);
+  shadowCasters.add(blade);
+  shadowReceivers.add(blade);
+  plantLounge({ add, cylinder, groundShadow }, blade, stem, honedStone, darkCeramic);
+  buildWindowDrapes({ add, box }, drapery, darkBronze);
+  buildGalleryArcade({ add, box }, honedStone, veneer);
+
   // Shadow-gap backing behind individually bookmatched vertical smoked-walnut wall panels
   box(black, [10.09, top / 2, 0], [.18, top + .04, 12.18]);
   box(black, [0, top / 2, 6.09], [20.18, top + .04, .18]);
@@ -772,10 +707,10 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   // Bookmatched dark veined marble frieze band above the walnut wainscot
   for (let i = 0; i < 5; i++) {
-    box(marble, [9.97, 4.36, -4.8 + i * 2.4], [.11, 2.12, 2.384], .006, [0, (i % 2) * Math.PI, 0], [.55 + .07 * i, .72 + .08 * i]);
+    box(honedStone, [9.97, 4.36, -4.8 + i * 2.4], [.11, 2.12, 2.384], .006, [0, (i % 2) * Math.PI, 0], [.55 + .07 * i, .72 + .08 * i]);
   }
   for (let i = 0; i < 7; i++) {
-    box(marble, [-8.57 + i * 2.856, 4.36, 5.94], [2.838, 2.12, .11], .006, [0, (i % 2) * Math.PI, 0], [.83 + i * .04, .73 + i * .05]);
+    box(honedStone, [-8.57 + i * 2.856, 4.36, 5.94], [2.838, 2.12, .11], .006, [0, (i % 2) * Math.PI, 0], [.83 + i * .04, .73 + i * .05]);
   }
 
   // Board-formed / architectural concrete upper gallery panels with vertical bronze structural pilasters
@@ -796,7 +731,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   box(concrete, [0, 6.44, 4.80], [20.14, .23, 2.45], .012, [0, 0, 0], [6, 1.2]);
   box(darkBronze, [0, 6.33, 3.58], [20.10, .024, .03], .004);
   box(concrete, [8.65, 3.66, .95], [2.64, .33, 9.68], .018, [0, 0, 0], [1.6, 4.2]);
-  box(marble, [7.33, 3.89, .95], [.072, .45, 9.69], .012, [0, 0, 0], [1.2, 2.4]);
+  box(honedStone, [7.33, 3.89, .95], [.072, .45, 9.69], .012, [0, 0, 0], [1.2, 2.4]);
   box(darkBronze, [7.29, 3.665, .95], [.022, .03, 9.68], .004);
 
   // Soft warm architectural cove light wash gradients
@@ -847,6 +782,14 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     box(concrete, [px, top - .025, pz], [3.535, .059, 2.378], .005, [0, 0, 0], [1.8, 1.2]);
     for (const dx of [-1.34, 1.34]) for (const dz of [-.86, .86]) {
       cylinder(tieHole, [px + dx, top - .057, pz + dz], .017, .017, .006, 12);
+    }
+  }
+
+  // Oak-toned acoustic blades sit inside each ceiling coffer.
+  for (let bay = 0; bay < 5; bay++) {
+    for (let rib = 0; rib < 12; rib++) {
+      const x = -7.1 + bay * 3.55 + (rib - 5.5) * .27;
+      box(veneer, [x, top - .13, 0], [.085, .14, 9.36], 0, [0, 0, 0], [.12, 6]);
     }
   }
 
@@ -976,7 +919,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   // ================= LOUNGE SEATING ZONE =================
   buildingSeating = true;
 
-  // Hand-tufted dark-grey patterned luxury silk-wool plush pile rug (safe bevel radius + 1:1 non-tiled abstract pattern!)
+  // Bind the edges of the lounge rug with a narrow darker welt.
   box(rug, [3.51, .024, .75], [7.84, .042, 4.78], .014, [0, 0, 0], [1, 1]);
   for (const x of [-.38, 7.40]) box(boundEdge, [x, .034, .75], [.056, .018, 4.78], .006, [0, 0, 0], [1, 5.2]);
   for (const z of [-1.62, 3.12]) box(boundEdge, [3.51, .034, z], [7.84, .018, .056], .006, [0, 0, 0], [7.5, 1]);
@@ -1017,9 +960,23 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       leatherArm,
       velvetNor: velvetPileNor,
       velvetArm,
+      travertine,
+      slabColor: stoneColor,
+      slabRoughness: stoneRoughness,
     },
   });
   const { candleFlame, candleLight } = luxurySuite;
+
+  // Bronze-framed console along the back of the sectional, seen from the entrance.
+  box(veneer, [4.01, .65, 3.18], [3.98, .082, .38], .034, [0, 0, 0], [2.8, .46]);
+  for (const x of [2.27, 5.75]) {
+    box(darkBronze, [x, .34, 3.18], [.065, .60, .31], .014);
+    box(bronze, [x, .045, 3.18], [.23, .036, .34], .012);
+  }
+  box(bookCoverB, [3.09, .72, 3.19], [.59, .057, .31], .006, [0, -.07, 0]);
+  box(bookCoverA, [3.08, .774, 3.17], [.52, .051, .32], .006, [0, .05, 0]);
+  const bowlProfile = [[.065, 0], [.13, .015], [.20, .085], [.22, .125], [.212, .13], [.17, .088], [.07, .045], [0, .045]];
+  add(stoneware, new THREE.LatheGeometry(bowlProfile.map(([r, y]) => new THREE.Vector2(r, y)), 40), [5.12, .692, 3.16]);
 
   // Fluted bronze & marble side table with iconic glowing frosted-glass orb lamp (concept art signature!)
   const orbGlass = new THREE.MeshPhysicalMaterial({
@@ -1102,19 +1059,20 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   buildingSeating = false;
 
-  const saltStone = stoneware.clone();
-  saltStone.color.set('#eddfc7');
+  const saltStone = honedStone;
   const seaVelvet = velvetSlate.clone();
-  seaVelvet.color.set('#367c77');
+  seaVelvet.color.set('#32615b');
   const silk = frostedDiffuser.clone();
   silk.emissive.set('#ffb872');
-  silk.emissiveIntensity = .49;
+  silk.map = travertine;
+  silk.emissiveMap = travertine;
+  silk.emissiveIntensity = .85;
   for (const finish of [saltStone, seaVelvet]) {
     shadowCasters.add(finish);
     shadowReceivers.add(finish);
   }
   buildDiningRoom({ add, box, cylinder, groundShadow }, {
-    walnut: veneer, bronze: darkBronze, stone: saltStone, upholstery: seaVelvet,
+    walnut: veneer, bronze: darkBronze, stone: saltStone, upholstery: seaVelvet, linen: cloth,
     opal: silk, ceramic: stoneware, foliage: seaVelvet, rug, binding: boundEdge, amber,
   });
 
@@ -1124,7 +1082,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   // Floating warm toe-kick accent LED strip beneath the walnut credenza & rear console
   box(amber, [8.995, .075, 2.2], [.014, .010, 4.42]);
   add(wash, new THREE.PlaneGeometry(4.65, .72), [8.64, .009, 2.2], [-Math.PI / 2, 0, -Math.PI / 2]);
-  box(marble, [9.39, .919, 2.2], [1.01, .095, 4.79], .020, [0, 0, 0], [1.1, 3.2]);
+  box(honedStone, [9.39, .919, 2.2], [1.01, .095, 4.79], .020, [0, 0, 0], [1.1, 3.2]);
   for (let i = 0; i < 4; i++) box(bronze, [8.973, .64, .54 + i * 1.12], [.026, .022, .31], .005);
 
   // Parametric bronze acoustic wave relief sculpture along the walnut wall
@@ -1254,7 +1212,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   // dramatically improves chiaroscuro luxury depth AND cuts per-pixel PBR light evaluation overhead!
 
   // 1. Hero Chandelier Down-Spot: warm 2700K pool sculpted onto marble coffee table, leather sofa & wool rug
-  const chandelierSpot = new THREE.SpotLight(0xffca8e, 82, 24, 0.94, 0.78, 1.55);
+  const chandelierSpot = new THREE.SpotLight(0xffd4aa, 65, 24, 0.94, 0.78, 1.55);
   chandelierSpot.position.set(pendantOriginX * floorScale, 8.2 * heightScale, pendantOriginZ * floorScale);
   chandelierSpot.target.position.copy(seatPoint(3.9, 0.45, 0.65));
   scene.add(chandelierSpot, chandelierSpot.target);
@@ -1267,7 +1225,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   // 3. Intimate Frosted Glass Orb Reading Lamp (static-cached 1024px soft shadow)
   const readingLampPos = seatPoint(7.38, 0.94, 1.45);
-  const readingLight = new THREE.PointLight(0xffb46a, 20, 13, 2);
+  const readingLight = new THREE.PointLight(0xffb46a, 11, 11, 2);
   readingLight.position.copy(readingLampPos);
   readingLight.castShadow = true;
   readingLight.shadow.mapSize.set(1024, 1024);
@@ -1369,8 +1327,6 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       controller.abort();
       brushedRough.dispose();
       stonewareDiff.dispose();
-      plushRugMaps.diff.dispose();
-      plushRugMaps.rough.dispose();
       pageTex.dispose();
       beamMat.dispose();
       luxurySuite.dispose();

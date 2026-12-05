@@ -18,7 +18,7 @@
  *      * Understated curated styling: architectural art books, satin dark-bronze centerpiece bowl,
  *        warm alabaster scented candle (animated flame), cut-crystal whisky decanter & rocks glass.
  *
- * 100% procedural fast-hash PBR maps (<35ms init), 0 extra CDN bandwidth, batched for 60 FPS!
+ * The suite shares the room?s stone finishes and batches static geometry by material.
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -82,6 +82,9 @@ export interface LuxurySuiteContext {
     leatherArm: THREE.Texture;
     velvetNor: THREE.Texture;
     velvetArm: THREE.Texture;
+    travertine: THREE.Texture;
+    slabColor: THREE.Texture;
+    slabRoughness: THREE.Texture;
   };
 }
 
@@ -104,23 +107,6 @@ function hash2(x: number, y: number) {
   let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function vnoise(x: number, y: number) {
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = x - ix, fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-  const a = hash2(ix, iy), b = hash2(ix + 1, iy);
-  const c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-}
-function fbm(x: number, y: number, oct = 3) {
-  let v = 0, amp = 0.5, freq = 1;
-  for (let i = 0; i < oct; i++) {
-    v += amp * vnoise(x * freq, y * freq);
-    freq *= 2.04;
-    amp *= 0.5;
-  }
-  return v;
 }
 function pnoise(x: number, y: number, period: number) {
   const ix = Math.floor(x), iy = Math.floor(y);
@@ -209,114 +195,6 @@ function buildItalianBoucleWeaveMaps() {
   return { diff: mk(diffCanvas, true), bump: mk(bumpCanvas, false) };
 }
 
-/**
- * 512x512 Refined Nero-Calacatta Dark Veined Italian Marble PBR maps
- * (Deep charcoal-obsidian marble with natural understated ivory & soft champagne mineral veins).
- */
-function buildNeroCalacattaMarbleMaps() {
-  const S = 512;
-  const diffCanvas = document.createElement('canvas');
-  diffCanvas.width = S;
-  diffCanvas.height = S;
-  const dCtx = diffCanvas.getContext('2d')!;
-  const dImg = dCtx.createImageData(S, S);
-
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = S;
-  roughCanvas.height = S;
-  const rCtx = roughCanvas.getContext('2d')!;
-  const rImg = rCtx.createImageData(S, S);
-
-  const dData = dImg.data, rData = rImg.data;
-  for (let y = 0; y < S; y++) {
-    const ny = y / S;
-    for (let x = 0; x < S; x++) {
-      const nx = x / S;
-      const w1 = fbm(nx * 3.2 + 1.2, ny * 3.2 + 0.8, 3);
-      const w2 = fbm(nx * 6.4 + w1 * 2.0, ny * 6.4 - w1 * 1.8, 3);
-      const cloud = fbm(nx * 4.2 + w2 * 1.0, ny * 4.2 + w1 * 1.2, 2);
-
-      const diagA = nx * 2.2 + ny * 1.45 + w1 * 1.8 + w2 * 0.40;
-      const sA = 1 - Math.abs(Math.sin(diagA * Math.PI));
-      const veinPrimary = sA > 0 ? Math.pow(sA, 22) : 0;
-
-      const diagB = nx * 3.8 - ny * 2.0 + w2 * 2.1;
-      const sB = 1 - Math.abs(Math.sin(diagB * Math.PI));
-      const veinWarm = sB > 0 ? Math.pow(sB, 28) : 0;
-
-      const sC = 1 - Math.abs(Math.sin((nx * 8.5 + ny * 6.5 + w2 * 3.8) * Math.PI));
-      const micro = sC > 0 ? Math.pow(sC, 40) : 0;
-
-      // Deep quiet-luxury Nero-Graphite stone
-      let r = 28 + cloud * 22;
-      let g = 26 + cloud * 20;
-      let b = 26 + cloud * 19;
-
-      const mist = sA > 0 ? Math.pow(sA, 4.0) : 0;
-      r += mist * 22;
-      g += mist * 20;
-      b += mist * 18;
-
-      // Refined natural alabaster-ivory & soft warm champagne quartz veins (not garish!)
-      r += veinPrimary * 145 + veinWarm * 112 + micro * 75;
-      g += veinPrimary * 136 + veinWarm * 92 + micro * 70;
-      b += veinPrimary * 124 + veinWarm * 64 + micro * 64;
-
-      const i = (y * S + x) * 4;
-      dData[i] = Math.min(255, r);
-      dData[i + 1] = Math.min(255, g);
-      dData[i + 2] = Math.min(255, b);
-      dData[i + 3] = 255;
-
-      const rv = Math.min(255, Math.max(24, 38 + cloud * 22 + (veinPrimary + veinWarm) * 44));
-      rData[i] = rData[i + 1] = rData[i + 2] = rv;
-      rData[i + 3] = 255;
-    }
-  }
-  dCtx.putImageData(dImg, 0, 0);
-  rCtx.putImageData(rImg, 0, 0);
-
-  const mk = (c: HTMLCanvasElement, srgb: boolean) => {
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  return { diff: mk(diffCanvas, true), rough: mk(roughCanvas, false) };
-}
-
-/** 256x256 Warm Smoked Silver-Bronze Roman Travertine PBR map. */
-function buildTravertineMap() {
-  const S = 256;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const ctx = c.getContext('2d')!;
-  const img = ctx.createImageData(S, S);
-  const d = img.data;
-  for (let y = 0; y < S; y++) {
-    const ny = y / S;
-    for (let x = 0; x < S; x++) {
-      const nx = x / S;
-      const band = fbm(nx * 2.2, ny * 16.0 + fbm(nx * 3, ny * 3, 2) * 1.3, 3);
-      const pore = Math.pow(vnoise(nx * 28, ny * 90), 6.0);
-      const i = (y * S + x) * 4;
-      d[i] = Math.min(255, Math.max(0, 122 + band * 42 - pore * 55));
-      d[i + 1] = Math.min(255, Math.max(0, 110 + band * 36 - pore * 50));
-      d[i + 2] = Math.min(255, Math.max(0, 96 + band * 30 - pore * 44));
-      d[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(1.8, 1.6);
-  t.anisotropy = 8;
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 /** Clean metric Box/Triplanar UV projection -> ZERO polar pinching anywhere! */
 function applyBoxTriplanarUVs(geo: THREE.BufferGeometry, tileMeters = 0.55) {
   const pos = geo.getAttribute('position');
@@ -383,13 +261,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   const disposableMaterials: THREE.Material[] = [];
 
   const boucleMaps = buildItalianBoucleWeaveMaps();
-  const neroMarbleMaps = buildNeroCalacattaMarbleMaps();
-  const travertineMap = buildTravertineMap();
-  disposableTextures.push(
-    boucleMaps.diff, boucleMaps.bump,
-    neroMarbleMaps.diff, neroMarbleMaps.rough,
-    travertineMap,
-  );
+  disposableTextures.push(boucleMaps.diff, boucleMaps.bump);
 
   // 1. Flagship Warm Stone-Ivory / Cashmere-Greige Italian Bouclé-Linen Upholstery (ZERO plastic glare!)
   const stoneBoucle = new THREE.MeshPhysicalMaterial({
@@ -443,7 +315,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   });
 
   const warmTaupeVelvet = new THREE.MeshPhysicalMaterial({
-    color: '#78685c',
+    color: '#426968',
     normalMap: materials.velvetNor,
     normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap: materials.velvetArm,
@@ -455,7 +327,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   });
 
   const darkThrowCashmere = new THREE.MeshPhysicalMaterial({
-    color: '#5a534c',
+    color: '#304544',
     map: boucleMaps.diff,
     bumpMap: boucleMaps.bump,
     bumpScale: 0.010,
@@ -470,9 +342,9 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   // 4. Book-Matched Nero-Calacatta Dark Veined Italian Marble
   const neroCalacattaMarble = new THREE.MeshPhysicalMaterial({
     color: '#ffffff',
-    map: neroMarbleMaps.diff,
-    roughnessMap: neroMarbleMaps.rough,
-    bumpMap: neroMarbleMaps.rough,
+    map: materials.slabColor,
+    roughnessMap: materials.slabRoughness,
+    bumpMap: materials.slabRoughness,
     bumpScale: 0.002,
     roughness: 0.20,
     metalness: 0.03,
@@ -484,8 +356,8 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   // 5. Smoked Silver-Bronze Roman Travertine
   const romanTravertine = new THREE.MeshStandardMaterial({
     color: '#bab0a2',
-    map: travertineMap,
-    bumpMap: travertineMap,
+    map: materials.travertine,
+    bumpMap: materials.travertine,
     bumpScale: 0.008,
     roughness: 0.74,
     metalness: 0.03,
