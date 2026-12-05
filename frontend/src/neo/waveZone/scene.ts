@@ -13,7 +13,6 @@ import { roomHalfDepth, roomHalfWidth, seaDrop, seaPush, seaScale, windowFace } 
 import { floorReflection } from "./floorReflection";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
-import { buildRockSurge } from "./rockSurge";
 import { buildCoastalGarden } from "./coastalGarden";
 import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
@@ -48,7 +47,7 @@ export function enterRoom(
   onLoadProgress?: (info: WaveLoadProgress) => void,
 ) {
   const mobile = matchMedia("(pointer:coarse)").matches;
-  const maxDpr = mobile ? 1.5 : 1.75;
+  const maxDpr = mobile ? 1.6 : 2.0;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -68,10 +67,6 @@ export function enterRoom(
   // Enter from the rear gallery with the dining lanterns and coast in the same sightline.
   camera.position.set(3.8, STAND_EYE, 6.35);
   camera.lookAt(-3.1, 1.53, -.40);
-  if (import.meta.env.DEV && new URLSearchParams(location.search).get("view") === "reef") {
-    camera.position.set(-11, 4, -9.5);
-    camera.lookAt(-37, 5, -43);
-  }
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
@@ -158,8 +153,6 @@ export function enterRoom(
   emitLoad(0.10, "init");
 
   const ocean = buildOcean(scene, renderer, mobile, loadingManager);
-  const surge = buildRockSurge(scene, ocean.resources, mobile);
-  (window as unknown as { __waveZoneSurge?: typeof surge }).__waveZoneSurge = surge;
   // Ocean-side shaders place vertices in world space themselves; they read the drop as a define.
   scene.traverse((object) => {
     const material = (object as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
@@ -432,7 +425,6 @@ export function enterRoom(
     ocean(elapsed);
     headlandClock.value = elapsed;
     interior.update(elapsed);
-    surge.update(elapsed, dt);
 
     if (useComposer && composer) {
       renderer.toneMapping = THREE.NoToneMapping;
@@ -624,8 +616,6 @@ export function enterRoom(
       removeVisibilityListener();
       resize.disconnect();
       windows.dispose();
-      surge.dispose();
-      delete (window as unknown as { __waveZoneSurge?: typeof surge }).__waveZoneSurge;
       disposeReflection();
       interior.dispose();
       stopGarden();

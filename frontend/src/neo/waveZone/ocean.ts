@@ -12,15 +12,16 @@ function randomSequence() {
 }
 
 /**
- * Compact 256x256 GPU-cache-friendly tileable ocean field (fast init + 60fps sampling):
+ * High-resolution GPU-cache-friendly tileable ocean field (512x512 desktop / 256x256 mobile):
  *  R, G: filtered multi-octave capillary ripple normal slopes
  *  B:    multi-octave FBM turbulence / cloud density
- *  A:    crisp dual-scale Voronoi lacy foam webbing (thin spiderweb foam tendrils)
+ *  A:    crisp 3-scale warped frothy bubble-lace webbing (delicate spiderweb foam tendrils)
  */
-function oceanField(random: () => number) {
-  const size = 256;
+function oceanField(random: () => number, size: number, maxAniso: number) {
   const pixels = new Uint8Array(size * size * 4);
-  const noise = Float32Array.from({ length: 128 * 128 }, random);
+  const noiseSize = 256;
+  const noiseMask = noiseSize - 1;
+  const noise = Float32Array.from({ length: noiseSize * noiseSize }, random);
 
   function sample(x: number, y: number, period: number) {
     x *= period;
@@ -29,38 +30,47 @@ function oceanField(random: () => number) {
     const a = x - i, b = y - j;
     const u = a * a * a * (a * (a * 6 - 15) + 10);
     const v = b * b * b * (b * (b * 6 - 15) + 10);
-    const n00 = noise[(j & m) * 128 + (i & m)];
-    const n10 = noise[(j & m) * 128 + ((i + 1) & m)];
-    const n01 = noise[((j + 1) & m) * 128 + (i & m)];
-    const n11 = noise[((j + 1) & m) * 128 + ((i + 1) & m)];
+    const i0 = (i & m) & noiseMask, i1 = ((i + 1) & m) & noiseMask;
+    const j0 = (j & m) & noiseMask, j1 = ((j + 1) & m) & noiseMask;
+    const n00 = noise[j0 * noiseSize + i0];
+    const n10 = noise[j0 * noiseSize + i1];
+    const n01 = noise[j1 * noiseSize + i0];
+    const n11 = noise[j1 * noiseSize + i1];
     return (n00 + (n10 - n00) * u) * (1 - v) + (n01 + (n11 - n01) * u) * v;
   }
 
   const heights = new Float32Array(size * size);
-  for (let j = 0; j < size; j++) {
-    for (let i = 0; i < size; i++) {
-      const x = i / size, y = j / size, index = j * size + i;
-      let h = 0;
-      for (let k = 0; k < 6; k++) h += sample(x, y, 4 << k) * Math.pow(0.54, k);
-      heights[index] = h;
-      pixels[index * 4 + 2] = Math.min(255, Math.round(h * 124));
+  const mask = size - 1;
+  const invSize = 1 / size;
+  const octaves = size >= 512 ? 7 : 6;
+  const slopeGain = size >= 512 ? 1680 : 1020;
 
-      // Organic, heavily warped bubble-froth lace (breaks up any geometric Voronoi honeycomb look!)
-      const warpX = sample(x + 0.13, y + 0.37, 8) * 0.75 + sample(x, y, 24) * 0.36;
-      const warpY = sample(y + 0.29, x + 0.71, 8) * 0.75 + sample(y, x, 24) * 0.36;
-      const microErode = sample(x + 0.41, y + 0.19, 32) * 0.65 + sample(x, y, 64) * 0.35;
+  for (let j = 0; j < size; j++) {
+    const y = j * invSize;
+    for (let i = 0; i < size; i++) {
+      const x = i * invSize, index = j * size + i;
+      let h = 0;
+      for (let k = 0; k < octaves; k++) h += sample(x, y, 4 << k) * Math.pow(0.54, k);
+      heights[index] = h;
+      pixels[index * 4 + 2] = Math.min(255, Math.round(h * 116));
+
+      // Ultra-crisp, organically warped 3-scale bubble-froth lace (delicate realistic sea-foam strands & micro-bubbles)
+      const warpX = sample(x + 0.13, y + 0.37, 8) * 0.72 + sample(x, y, 24) * 0.34;
+      const warpY = sample(y + 0.29, x + 0.71, 8) * 0.72 + sample(y, x, 24) * 0.34;
+      const microErode = sample(x + 0.41, y + 0.19, 32) * 0.60 + sample(x, y, 64) * 0.40;
       let lace = 0;
-      for (let scaleIdx = 0; scaleIdx < 2; scaleIdx++) {
-        const freq = scaleIdx === 0 ? 9 : 19;
-        const px = x * freq + warpX * (scaleIdx === 0 ? 1.85 : 2.6);
-        const py = y * freq + warpY * (scaleIdx === 0 ? 1.85 : 2.6);
+      for (let scaleIdx = 0; scaleIdx < 3; scaleIdx++) {
+        const freq = scaleIdx === 0 ? 10 : scaleIdx === 1 ? 21 : 38;
+        const warpAmt = scaleIdx === 0 ? 1.85 : scaleIdx === 1 ? 2.55 : 3.2;
+        const px = x * freq + warpX * warpAmt;
+        const py = y * freq + warpY * warpAmt;
         const ix = Math.floor(px), iy = Math.floor(py);
         let first = 20, second = 20;
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
             const cx = ((ix + dx) % freq + freq) % freq;
             const cy = ((iy + dy) % freq + freq) % freq;
-            const id = ((cy * freq + cx) * 2 + scaleIdx * 541) & 16381;
+            const id = ((cy * freq + cx) * 2 + scaleIdx * 541) & 65534;
             const sx = ix + dx + noise[id] - px;
             const sy = iy + dy + noise[id + 1] - py;
             const d = sx * sx + sy * sy;
@@ -68,22 +78,23 @@ function oceanField(random: () => number) {
             else if (d < second) second = d;
           }
         }
-        // Softer, irregular bubble-eroded filaments instead of sharp mathematical polygon lines
-        const edge = Math.exp(-(scaleIdx === 0 ? 7.2 : 10.5) * (Math.sqrt(second) - Math.sqrt(first)));
-        lace += edge * (scaleIdx === 0 ? 0.62 : 0.48);
+        const sharp = scaleIdx === 0 ? 7.8 : scaleIdx === 1 ? 11.4 : 14.2;
+        const weight = scaleIdx === 0 ? 0.56 : scaleIdx === 1 ? 0.42 : 0.26;
+        const edge = Math.exp(-sharp * (Math.sqrt(second) - Math.sqrt(first)));
+        lace += edge * weight;
       }
-      const frothyLace = lace * (0.35 + 0.95 * microErode) * (0.45 + 0.75 * h);
+      const frothyLace = lace * (0.34 + 0.96 * microErode) * (0.46 + 0.72 * h);
       pixels[index * 4 + 3] = Math.min(255, Math.round(frothyLace * 255));
     }
   }
 
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
-      const dx = heights[j * size + ((i + 1) & 255)] - heights[j * size + ((i + 255) & 255)];
-      const dy = heights[((j + 1) & 255) * size + i] - heights[((j + 255) & 255) * size + i];
+      const dx = heights[j * size + ((i + 1) & mask)] - heights[j * size + ((i + mask) & mask)];
+      const dy = heights[((j + 1) & mask) * size + i] - heights[((j + mask) & mask) * size + i];
       const index = (j * size + i) * 4;
-      pixels[index] = THREE.MathUtils.clamp(Math.round(128 + dx * 1020), 0, 255);
-      pixels[index + 1] = THREE.MathUtils.clamp(Math.round(128 + dy * 1020), 0, 255);
+      pixels[index] = THREE.MathUtils.clamp(Math.round(128 + dx * slopeGain), 0, 255);
+      pixels[index + 1] = THREE.MathUtils.clamp(Math.round(128 + dy * slopeGain), 0, 255);
     }
   }
 
@@ -92,30 +103,31 @@ function oceanField(random: () => number) {
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.anisotropy = 4;
+  texture.anisotropy = maxAniso;
   texture.needsUpdate = true;
   return texture;
 }
 
 /**
- * Tidewater-inspired 256x256 seamless 44-wave directional spectrum LEAN slope tile:
+ * High-resolution Tidewater-inspired seamless 60-wave directional spectrum LEAN slope tile (512x512 desktop):
  *  R, G: linear-encoded wave slope (gx, gy) in [-3, +3]
  *  B, A: linear-encoded squared slopes (gx^2, gy^2) in [0, 12]
  * Hardware mipmaps linearly average both s and s^2, giving exact unresolved slope variance
- * E[s^2] - E[s]^2 (LEAN mapping) at any distance for silky, alias-free moonlight GGX glints!
+ * E[s^2] - E[s]^2 (LEAN mapping) at any distance for razor-crisp liquid facets & alias-free moonlight GGX glints!
  */
-function tidewaterSlopeTile() {
-  const size = 256;
+function tidewaterSlopeTile(size: number, maxAniso: number) {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const raw: [number, number, number, number][] = [];
-  for (let i = 0; i < 44; i++) {
-    const k = 2 + Math.floor(Math.pow(rnd(), 1.6) * 26);
-    const spread = (rnd() - 0.5) * (rnd() < 0.8 ? 1.3 : 3.0);
+  const waveCount = size >= 512 ? 60 : 44;
+  const maxK = size >= 512 ? 44 : 26;
+  for (let i = 0; i < waveCount; i++) {
+    const k = 2 + Math.floor(Math.pow(rnd(), 1.55) * maxK);
+    const spread = (rnd() - 0.5) * (rnd() < 0.78 ? 1.25 : 3.0);
     const nx = Math.round(Math.cos(spread) * k);
     const ny = Math.round(Math.sin(spread) * k);
     if (!nx && !ny) continue;
-    raw.push([nx, ny, Math.pow(Math.hypot(nx, ny), -0.35) * (0.6 + rnd() * 0.8), rnd() * Math.PI * 2]);
+    raw.push([nx, ny, Math.pow(Math.hypot(nx, ny), -0.34) * (0.58 + rnd() * 0.84), rnd() * Math.PI * 2]);
   }
   const ms = raw.reduce((s, [, , a]) => s + a * a * 0.5, 0);
   const invRms = 1 / Math.sqrt(ms);
@@ -124,7 +136,7 @@ function tidewaterSlopeTile() {
   const gy = new Float32Array(size * size);
   const twoPiOverN = (Math.PI * 2) / size;
 
-  // Fast angle-addition recurrence (zero Math.sin inside the inner pixel loop: ~3 ms total)
+  // Fast angle-addition recurrence (zero Math.sin inside the inner pixel loop)
   for (let w = 0; w < raw.length; w++) {
     const [nx, ny, amp0, ph] = raw[w];
     const amp = amp0 * invRms;
@@ -164,7 +176,7 @@ function tidewaterSlopeTile() {
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.anisotropy = 8;
+  texture.anisotropy = maxAniso;
   texture.needsUpdate = true;
   return texture;
 }
@@ -357,11 +369,12 @@ const foamCoordinates = `
 `;
 
 /**
- * 60fps-optimized ping-pong surface foam & swash wetness transport (384x192 @ 24Hz).
- * Supports multi-row surf zone advection (up to 20m offshore) + receding wet-sand memory.
+ * High-resolution ping-pong surface foam & swash wetness transport (640x320 desktop / 384x192 mobile @ 30Hz).
+ * Captures crisp multi-row surf advection, curling eddy filaments, and scalloped backwash drainage streaks.
  */
-function foamTransport(renderer: THREE.WebGLRenderer, field: THREE.Texture, clock: { value: number }) {
-  const target = () => new THREE.WebGLRenderTarget(384, 192, {
+function foamTransport(renderer: THREE.WebGLRenderer, field: THREE.Texture, clock: { value: number }, mobile: boolean) {
+  const fw = mobile ? 384 : 640, fh = mobile ? 192 : 320;
+  const target = () => new THREE.WebGLRenderTarget(fw, fh, {
     depthBuffer: false, stencilBuffer: false,
     minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter,
   });
@@ -392,19 +405,20 @@ function foamTransport(renderer: THREE.WebGLRenderer, field: THREE.Texture, cloc
         float packetA = .62 + .30 * sin(clock * .35 - p.x * .155) + .24 * sin(p.x * .39 + clock * .45);
         float packetB = .58 + .32 * cos(clock * .30 + p.x * .185) + .22 * sin(p.x * .51 - clock * .40);
 
-        vec4 turb = texture2D(field, p * vec2(.15, .28) + clock * vec2(.014, -.011));
-        vec2 swirl = (turb.rg - .5) * 1.35;
+        vec4 turb = texture2D(field, p * vec2(.16, .30) + clock * vec2(.018, -.014));
+        vec4 fineTurb = texture2D(field, p * vec2(.42, .56) - clock * vec2(.024, .019));
+        vec2 swirl = (turb.rg - .5) * 1.48 + (fineTurb.rg - .5) * .68;
 
-        // Bidirectional swash run-up & strong backwash drainage velocity (drains seaward in irregular cusps!)
+        // Bidirectional swash run-up & strong backwash drainage velocity (drains seaward in organic cusps!)
         float swashRunup = cos(phaseA - .65) + .46 * cos(phaseB - .30);
-        float cuspFlow = (fbm2(p * vec2(.24, .18) + vec2(clock * .05, 0.)) - .5) * 1.25;
+        float cuspFlow = (fbm2(p * vec2(.24, .18) + vec2(clock * .06, 0.)) - .5) * 1.38;
         vec2 drift = vec2(
-          .62 * sin(.21 * p.x + clock * .42) + swirl.x + cuspFlow * .75,
-          .86 + 1.05 * cos(phaseA) + .44 * cos(phaseB) + swirl.y * .80
+          .74 * sin(.21 * p.x + clock * .46) + swirl.x + cuspFlow * .82,
+          .92 + 1.15 * cos(phaseA) + .50 * cos(phaseB) + swirl.y * .88
         );
         // Strong seaward backwash drainage streaks when wave recedes off the wet sand slope
-        float backwashMask = (1. - smoothstep(.05, 4.2, distance)) * smoothstep(-.15, .75, -swashRunup);
-        drift.y -= 2.25 * backwashMask * (.75 + .55 * turb.b);
+        float backwashMask = (1. - smoothstep(.05, 4.4, distance)) * smoothstep(-.15, .75, -swashRunup);
+        drift.y -= 2.45 * backwashMask * (.75 + .58 * turb.b);
 
         vec2 from = foamCoord(p - drift * dt);
         vec2 prev = texture2D(history, clamp(from, .002, .998)).rg * hasHistory;
@@ -440,8 +454,8 @@ function foamTransport(renderer: THREE.WebGLRenderer, field: THREE.Texture, cloc
   return {
     density,
     tick(time: number) {
-      if (previous >= 0 && time - previous < .040) return; // 25Hz simulation — silky & ultra-light
-      uniforms.dt.value = previous < 0 ? .040 : Math.min(.065, time - previous);
+      if (previous >= 0 && time - previous < .033) return; // 30Hz crisp advection simulation
+      uniforms.dt.value = previous < 0 ? .033 : Math.min(.055, time - previous);
       previous = time;
       const saved = renderer.getRenderTarget();
       renderer.setRenderTarget(write);
@@ -489,16 +503,17 @@ void main() {
                         + .14 * sin(p.x * .28 - p.y * .21 + clock * .17);
   float farFalloff = 1. - smoothstep(48., 250., length(p));
 
-  // 6-component energetic directional ocean swell & chop with Jacobian crest compression
-  // The open sea lies almost flat; swell gathers height only as it nears the shore.
-  float nearShoreV = 1. - smoothstep(20., 46., distance);
-  float swellAmp = (.10 + .62 * nearShoreV) * setEnergy;
-  gerstner(p, normalize(vec2(.22,  .97)), .34, .245 * swellAmp, .96, .48, .55 * sin(.09 * p.x), waves, slope, jComp);
-  gerstner(p, normalize(vec2(-.38, .92)), .52, .155 * swellAmp, 1.18, .44, 1.8, waves, slope, jComp);
-  gerstner(p, normalize(vec2(.52,  .85)), .88, .088 * shallowDamp, 1.66, .38, .36 * sin(p.y * .22), waves, slope, jComp);
-  gerstner(p, normalize(vec2(-.70, .71)), 1.52, .030 * shallowDamp, 2.20, .34, 3.9, waves, slope, jComp);
-  gerstner(p, normalize(vec2(.66,  .75)), 2.45, .014 * shallowDamp, 2.98, .28, .65 * sin(p.x * .35 + p.y * .39), waves, slope, jComp);
-  gerstner(p, normalize(vec2(-.30, .95)), 3.85, .007 * shallowDamp, 4.05, .24, 1.2, waves, slope, jComp);
+  // 7-component rich directional ocean swell & chop with Jacobian crest compression
+  // Open bay carries fluid rhythmic swells; waves steepen organically as they shoal toward the shore.
+  float nearShoreV = 1. - smoothstep(20., 48., distance);
+  float swellAmp = (.13 + .64 * nearShoreV) * setEnergy;
+  gerstner(p, normalize(vec2(.22,  .97)), .34, .255 * swellAmp, .98, .50, .55 * sin(.09 * p.x), waves, slope, jComp);
+  gerstner(p, normalize(vec2(-.38, .92)), .52, .165 * swellAmp, 1.20, .46, 1.8, waves, slope, jComp);
+  gerstner(p, normalize(vec2(.52,  .85)), .88, .092 * shallowDamp, 1.68, .40, .36 * sin(p.y * .22), waves, slope, jComp);
+  gerstner(p, normalize(vec2(-.70, .71)), 1.52, .034 * shallowDamp, 2.24, .36, 3.9, waves, slope, jComp);
+  gerstner(p, normalize(vec2(.66,  .75)), 2.45, .016 * shallowDamp, 3.02, .30, .65 * sin(p.x * .35 + p.y * .39), waves, slope, jComp);
+  gerstner(p, normalize(vec2(-.30, .95)), 3.85, .0085 * shallowDamp, 4.10, .25, 1.2, waves, slope, jComp);
+  gerstner(p, normalize(vec2(.84,  .54)), 5.40, .0045 * shallowDamp, 4.95, .22, 2.7, waves, slope, jComp);
 
   // MULTI-ROW PASSIONATE ASYMMETRIC FOLDING SURF (powerful surging swell, dramatic concave pitching front!)
   float surfEnvA = smoothstep(-.95, 1.45, distance) * (1. - smoothstep(30.0, 46.0, distance));
@@ -591,7 +606,6 @@ void main() {
 }`;
 
 const seaFragment = `
-uniform vec4 reefImpacts[2];
 uniform sampler2D field;
 uniform sampler2D waterNormal;
 uniform sampler2D waveTile;
@@ -608,45 +622,6 @@ varying vec4 crestDetail;
 ${coastProfile}
 ${nightPhoto}
 ${foamCoordinates}
-
-// Foam from a single contact follows the displaced surface. The front splits around the
-// shoulders, then the ebb draws the remaining bubbles into two seaward streaks.
-float reefWhitewater(vec2 p, vec4 hit, float grain, vec2 drift) {
-  vec2 q = p - hit.xy;
-  float age = clock - hit.z;
-  if (age < 0. || age > 5.8 || dot(q,q) > 64.) return 0.;
-  q += drift * 1.2;
-  float bend = .35 * sin(q.y * 1.5 + hit.x);
-  float radius = length(vec2((q.x + bend) * .76, q.y));
-  float front = .8 + 4.1 * (1. - exp(-age * 1.45));
-  float folded = radius + (grain - .36) * .90;
-  float rim = 1. - smoothstep(.12,.87,abs(folded-front));
-  float surge = rim * smoothstep(.0,.15,age) * (1. - smoothstep(.55,2.3,age));
-  float ebb = max(0.,age-.85);
-  float channels = abs(abs(q.x+bend) - (1.45 + .15 * q.y));
-  float streak = (1. - smoothstep(.22,1.02,channels))
-               * (1. - smoothstep(.65,2.70,abs(q.y + .87 * ebb - .40)));
-  float backwash = streak * smoothstep(0.,.65,ebb) * (1. - smoothstep(1.5,4.9,ebb));
-  return clamp(hit.w * (surge * .78 + backwash * .57),0.,1.);
-}
-
-// Delayed spray fallout disturbs the reflected sky between the foam patches.
-vec2 falloutSlope(vec2 p, vec4 hit, float footprint) {
-  vec2 delta = p - hit.xy;
-  float age = clock - hit.z;
-  if (age < .8 || age > 5.4 || dot(delta,delta) > 40.) return vec2(0.);
-  vec2 tile = delta * 1.35;
-  vec2 id = floor(tile);
-  vec3 jitter = fract(sin(vec3(dot(id,vec2(12.7,31.1)),dot(id,vec2(27.3,16.7)),
-                               dot(id,vec2(57.7,21.3))) + hit.z) * 4375.3);
-  vec2 d = fract(tile) - (.36 + jitter.xy * .28);
-  float r = length(d);
-  float t = age - (.95 + 1.8 * jitter.z + .20 * length(delta));
-  float phase = r - t * .63;
-  float packet = exp(-160. * phase * phase) * smoothstep(0.,.10,t) * (1.-smoothstep(.26,.55,t));
-  float fade = (1.-smoothstep(3.,6.3,length(delta))) * (1.-smoothstep(.025,.11,footprint));
-  return d / max(r,.01) * sin(phase*42.) * packet * fade * hit.w * .28;
-}
 
 // Exact dielectric air-water Fresnel (Tidewater WaterMaterial.js, eta = 1.333)
 float waterFresnel(float cosI, float eta) {
@@ -699,56 +674,60 @@ void main() {
   vec4 currents = texture2D(field, p * vec2(.046, .064) + clock * vec2(.003, -.011));
   vec2 eddy = (currents.rg - .5) * .20;
 
-  // Coherent coast-frame coordinates for the 3 drifting, rotated wave-spectrum cascades
-  // + drifting glassy/breeze "cat's paws" wind patches for tactile wet liquid-silk texture!
-  vec2 q = p * .42 + eddy * 1.4;
-  float wt = clock * 1.18;
+  // 4-cascade high-resolution Tidewater wave-spectrum + LEAN variance + drifting wind patches ("cat's paws")
+  vec2 q = p * .42 + eddy * 1.45;
+  float wt = clock * 1.24;
   float footprint = max(length(fwidth(q)), 1e-4);
   float near3 = smoothstep(.14, .026, footprint);
+  float near4 = smoothstep(.055, .012, footprint);
 
-  float gustN = sin(p.x * .085 - clock * .28 + sin(p.y * .072 + clock * .16) * 1.6)
-              * sin(p.y * .092 + clock * .22 + cos(p.x * .064 - clock * .14) * 1.3);
-  float gust = .58 + .60 * smoothstep(-.45, .55, gustN);
+  float gustN = sin(p.x * .085 - clock * .30 + sin(p.y * .072 + clock * .18) * 1.6)
+              * sin(p.y * .092 + clock * .24 + cos(p.x * .064 - clock * .16) * 1.3);
+  float gust = .56 + .64 * smoothstep(-.45, .55, gustN);
 
-  vec4 w1 = sampleLeanSlope((q + vec2(wt * .16, wt * .72)) / 12.2);
-  vec4 w2 = sampleLeanSlope((rot1 * q + vec2(wt * .48, wt * .18)) / 5.0);
-  vec4 w3 = sampleLeanSlope((rot2 * q + vec2(-wt * .28, wt * .24)) / 1.8);
+  vec4 w1 = sampleLeanSlope((q + vec2(wt * .18, wt * .76)) / 13.0);
+  vec4 w2 = sampleLeanSlope((rot1 * q + vec2(wt * .50, wt * .20)) / 5.2);
+  vec4 w3 = sampleLeanSlope((rot2 * q + vec2(-wt * .30, wt * .26)) / 1.95);
+  vec4 w4 = sampleLeanSlope((rot1 * (rot2 * q) + vec2(wt * .22, -wt * .34)) / .78);
 
-  // Rotate cascade 2 & 3 gradients back into coast frame
+  // Rotate cascade 2, 3 & 4 gradients back into coast frame
   vec2 g2 = vec2(.8253 * w2.x + .5646 * w2.y, -.5646 * w2.x + .8253 * w2.y);
   vec2 g3 = vec2(.4536 * w3.x - .8912 * w3.y,  .8912 * w3.x + .4536 * w3.y);
+  vec2 g4 = vec2(-.1287 * w4.x - .9917 * w4.y, .9917 * w4.x - .1287 * w4.y);
 
   // Crisp, tactile open-bay ripples & gleaming swell shoulders; swash edge calms smoothly over thin sand
   float swashCalm = smoothstep(.02, .26, depth);
-  float farCalm = smoothstep(26., 115., range);
-  float slopeK = .148 * gust * (.48 + .52 * swashCalm) * (1. - .18 * farCalm);
+  float farCalm = smoothstep(28., 120., range);
+  float slopeK = .158 * gust * (.48 + .52 * swashCalm) * (1. - .16 * farCalm);
   float a1 = slopeK;
   float a2 = slopeK * .82;
   float a3 = slopeK * .68;
+  float a4 = slopeK * .46;
 
-  vec2 ripplesG = w1.xy * a1 + g2 * a2 + g3 * (a3 * near3);
-  // Dual-layer high-res wet capillary micro-texture for gleaming liquid-glass realism up close & mid-bay
-  vec4 ripples = texture2D(field, (rot1 * p) * vec2(.36, .28) + clock * vec2(-.038, .026) + eddy * .75);
-  vec4 capillary = texture2D(field, (rot2 * p) * vec2(1.22, 1.56) + ripples.rg * .32 - clock * vec2(.028, .082));
-  vec4 capFine = texture2D(field, p * vec2(2.35, 1.95) + capillary.rg * .24 + clock * vec2(.042, -.054));
-  vec2 nA = texture2D(waterNormal, (rot1 * p) * vec2(.125, .185) + eddy + clock * vec2(-.014, -.042)).xy - .5;
-  vec2 gW = ripplesG + (nA * .19 * (1. - .46 * farCalm)
-          + ((capillary.rg - .5) * .15 + (capFine.rg - .5) * .085) * nearDetail) * antiAlias;
-
-  gW += falloutSlope(p, reefImpacts[0], footprint) + falloutSlope(p, reefImpacts[1], footprint);
+  vec2 ripplesG = w1.xy * a1 + g2 * a2 + g3 * (a3 * near3) + g4 * (a4 * near4);
+  // Dual-layer high-res 512px wet capillary micro-texture for gleaming liquid-glass realism up close & mid-bay
+  vec4 ripples = texture2D(field, (rot1 * p) * vec2(.36, .28) + clock * vec2(-.042, .028) + eddy * .80);
+  vec4 capillary = texture2D(field, (rot2 * p) * vec2(1.24, 1.58) + ripples.rg * .34 - clock * vec2(.032, .088));
+  vec4 capFine = texture2D(field, p * vec2(2.65, 2.25) + capillary.rg * .26 + clock * vec2(.048, -.062));
+  vec2 nA = texture2D(waterNormal, (rot1 * p) * vec2(.135, .195) + eddy + clock * vec2(-.016, -.048)).xy - .5;
+  vec2 gW = ripplesG + (nA * .20 * (1. - .44 * farCalm)
+          + ((capillary.rg - .5) * .16 + (capFine.rg - .5) * .10) * nearDetail) * antiAlias;
 
   // Unresolved slope variance from LEAN mips + screen-space derivative AA (Kaplanyan & Hoffman)
   vec2 v1 = max(w1.zw - w1.xy * w1.xy, vec2(0.));
   vec2 v2 = max(w2.zw - w2.xy * w2.xy, vec2(0.));
   vec2 v3 = max(w3.zw - w3.xy * w3.xy, vec2(0.));
-  float variance = (v1.x + v1.y) * a1 * a1 + (v2.x + v2.y) * a2 * a2 + ((v3.x + v3.y) * near3 + (1. - near3)) * a3 * a3;
+  vec2 v4 = max(w4.zw - w4.xy * w4.xy, vec2(0.));
+  float variance = (v1.x + v1.y) * a1 * a1 + (v2.x + v2.y) * a2 * a2
+                 + ((v3.x + v3.y) * near3 + (1. - near3)) * a3 * a3
+                 + ((v4.x + v4.y) * near4 + (1. - near4)) * a4 * a4;
   vec2 dG = fwidth(gW);
-  float aa = min(dot(dG, dG), .075);
-  float varAll = variance + aa * .44;
-  vec2 gR = gW / (1. + aa * 88.);
+  float aa = min(dot(dG, dG), .072);
+  float varAll = variance + aa * .42;
+  vec2 gR = gW / (1. + aa * 82.);
 
   vec3 N = normalize(vec3(-slope.x + gR.x, 1., -slope.y + gR.y));
-  float alpha2 = .00085 + varAll * 1.92;
+  float alpha2 = .00078 + varAll * 1.88;
 
   float ndv = max(dot(N, V), 1e-4);
   float fresnel = waterFresnel(ndv, 1.333);
@@ -853,13 +832,14 @@ void main() {
   float specBroad = waterDGGX(ndh, .020 + varAll * 1.75) * waterVSmith(ndl, ndv, .020 + varAll * 1.75) * ndl * .10;
   float broadPath = pow(max(dot(normalize(vec2(refl.x, refl.z)), normalize(vec2(moon.x, moon.z))), 0.), 18.);
   float liquidShoulder = smoothstep(.22, .76, crestDetail.x) * (1. - smoothstep(.78, .98, crestDetail.x)) * fresnel * (.48 + .52 * ndl);
-  // Subtle sky-driven liquid diamond glints across the entire bay (wet gleaming ripple texture everywhere!)
+  // Subtle sky & starlight-driven liquid diamond glints across the entire bay (wet gleaming ripple texture everywhere!)
   vec3 Hsky = normalize(normalize(vec3(0., .55, -.84)) + V);
-  float bayGlitter = waterDGGX(max(dot(N, Hsky), 0.), alpha2 * 1.15) * .014 * fresnel * gust * (1. - .40 * farCalm);
-  col += vec3(.78, 1.06, 1.24) * min(specMicro * .076 + specBroad, 2.20);
-  col += vec3(.34, .82, 1.04) * liquidShoulder * .42;
-  col += vec3(.22, .68, .88) * broadPath * fresnel * (.072 + .058 * currents.b) * smoothstep(.0, .18, ndv) * (1. - .42 * farCalm);
-  col += vec3(.44, .96, 1.18) * min(bayGlitter, .55);
+  float bayGlitter = waterDGGX(max(dot(N, Hsky), 0.), alpha2 * 1.05) * .017 * fresnel * gust * (1. - .38 * farCalm);
+  float starSparkle = pow(max(dot(N, normalize(vec3(-.28, .66, -.70) + V)), 0.), 260.) * fresnel * gust * (1. - .45 * farCalm);
+  col += vec3(.80, 1.08, 1.26) * min(specMicro * .084 + specBroad, 2.30);
+  col += vec3(.34, .84, 1.08) * liquidShoulder * .46;
+  col += vec3(.22, .70, .92) * broadPath * fresnel * (.076 + .062 * currents.b) * smoothstep(.0, .18, ndv) * (1. - .40 * farCalm);
+  col += vec3(.46, .98, 1.22) * min(bayGlitter, .62) + vec3(.74, 1.04, 1.32) * starSparkle * .55;
 
   // Subtle warm architectural spill light from our panoramic glass lounge onto the nearest wet swash!
   float loungeDist = max(0., -p.y - 7.5);
@@ -867,82 +847,79 @@ void main() {
   float warmSpill = exp(-loungeDist * .36) * loungeX * (1. - smoothstep(.0, 1.4, depth));
   col += vec3(.24, .14, .068) * warmSpill * (.18 + .58 * fresnel);
 
-  // ================= FOAM: live wave state decides HOW MUCH, the baked flow field decides WHAT IT LOOKS LIKE =================
+  // ================= HIGH-RES LIVING SURFACE FOAM: 3-layer shearing advection + bubbly relief =================
   float cycle = atan(sin(crestDetail.z), cos(crestDetail.z));
   float swashVel = crestDetail.w;
   float runupState = smoothstep(-.15, .65, swashVel);
   float backwashState = smoothstep(-.10, .75, -swashVel) * (1. - smoothstep(1.2, 7.5, shoreRange));
 
-  // Foam rides the broken wave: since the crest passed (cycle > 0) the bore has pushed it
-  // shoreward, fast at first then slowing; near the end of the cycle it is drawn back seaward
-  // (backwash), and the shift returns to zero before the next crest, so it never jumps.
+  // Foam rides the broken wave: surges shoreward on bore impact, curls along cusp eddies, and stretches
+  // seaward into delicate lacy spiderweb strands during backwash without ever jumping on phase wrap.
   float age = max(cycle, 0.) / .96;
-  float carry = 1.75 * (1. - exp(-age / 1.05)) * (1. - smoothstep(2.25, 3.10, cycle));
-  vec2 flowP = p - vec2(.10 * sin(p.y * .21), carry) + eddy * 3.0;
-  vec2 flowB = mat2(.80, -.60, .60, .80) * (p - vec2(0., carry * .8)) + eddy.yx * 2.4;
+  float carry = 1.95 * (1. - exp(-age / 1.02)) * (1. - smoothstep(2.20, 3.10, cycle));
+  float shearX = .18 * sin(p.y * .24 + clock * .55) + .10 * cos(p.x * .31 - clock * .42);
+  vec2 flowP = p - vec2(shearX, carry) + eddy * 3.4;
+  vec2 flowB = mat2(.80, -.60, .60, .80) * (p - vec2(-shearX * .65, carry * .76)) + eddy.yx * 2.7 + vec2(clock * .06, -clock * .04);
+  vec2 flowC = mat2(.54, .84, -.84, .54) * (p - vec2(shearX * .4, carry * .52)) + vec2(-clock * .09, clock * .07);
 
-  // Foam structure: two scales of the baked field (or the procedural lace until it plays).
-  float hA = texture2D(foamLoop, flowP / 15.7).r;
-  float hB = texture2D(foamLoop, flowB / 26.3 + vec2(.37, .11)).r;
-  float bakedH = hA * .68 + hB * .32;
-  float cellWall = texture2D(field, flowP * vec2(.21, .31)).a;
-  float microWall = texture2D(field, flowB * .83).a;
-  float procH = cellWall * .62 + microWall * .38;
-  float foamH = mix(procH, bakedH, foamReady);
-  // Broad patches of thicker and thinner foam; the last term cuts each breaker into sections.
-  float macro = currents.b * .40 + bloom * .30 + texture2D(field, p * vec2(.085, .05) + vec2(clock * .004, 0.)).b * .30;
+  // Multi-scale crisp foam structure (512px frothy lace + baked FFT loop + counter-drifting micro-bubble fizz!)
+  float hA = texture2D(foamLoop, flowP / 14.8).r;
+  float hB = texture2D(foamLoop, flowB / 24.5 + vec2(.37, .11)).r;
+  float bakedH = hA * .66 + hB * .34;
+  float cellWall = texture2D(field, flowP * vec2(.24, .34)).a;
+  float microWall = texture2D(field, flowB * .92).a;
+  float ultraWall = texture2D(field, flowC * 2.15).a;
+  float procH = cellWall * .54 + microWall * .32 + ultraWall * .14;
+  float foamH = mix(procH, bakedH * .82 + (cellWall * .60 + ultraWall * .40) * .18, foamReady);
+  // Broad patches of thicker and thinner foam; dynamic churning sections along each breaker.
+  float macro = currents.b * .38 + bloom * .30 + texture2D(field, p * vec2(.090, .055) + vec2(clock * .009, -clock * .005)).b * .32;
 
   // How much foam each place should carry right now.
-  float crestRow = smoothstep(.40, .90, crestDetail.x) * smoothstep(.15, .55, crestDetail.y);
-  float tailRow = smoothstep(.0, .45, cycle) * (1. - smoothstep(1.3, 3.05, cycle)) * crestDetail.y;
-  float wake = smoothstep(.06, .50, cycle) * (1. - smoothstep(1.05, 2.45, cycle)) * crestDetail.y;
-  float foldLine = smoothstep(.56, .94, crestDetail.x) * smoothstep(.18, .60, crestDetail.y);
+  float crestRow = smoothstep(.38, .88, crestDetail.x) * smoothstep(.14, .54, crestDetail.y);
+  float tailRow = smoothstep(.0, .44, cycle) * (1. - smoothstep(1.35, 3.05, cycle)) * crestDetail.y;
+  float wake = smoothstep(.05, .48, cycle) * (1. - smoothstep(1.08, 2.50, cycle)) * crestDetail.y;
+  float foldLine = smoothstep(.54, .92, crestDetail.x) * smoothstep(.18, .58, crestDetail.y);
   vec2 densityUV = foamCoord(p);
   float inBounds = smoothstep(0., .04, densityUV.x) * smoothstep(0., .05, densityUV.y)
                  * (1. - smoothstep(.94, 1., max(densityUV.x, densityUV.y)));
   float carried = texture2D(density, densityUV).r * inBounds;
-  float swashBand = (1. - smoothstep(.02, .50, depth)) * (1. - smoothstep(1.5, 6.0, shoreRange));
+  float swashBand = (1. - smoothstep(.02, .52, depth)) * (1. - smoothstep(1.5, 6.2, shoreRange));
   float surfEnvelope = smoothstep(-.6, 1.2, shoreRange) * (1. - smoothstep(32., 48., shoreRange));
-  // Residual: between breakers the surf zone keeps a torn lace of old foam.
-  float residual = .50 * (1. - smoothstep(16., 42., shoreRange));
-  float amount = crestRow * .80 + foldLine * .30 + tailRow * .78 + smoothstep(.08, .85, carried) * .55
-               + residual + swashBand * (.45 + .35 * runupState) + backwashState * .30;
-  amount *= smoothstep(.12, .62, macro) * 1.25 * (.35 + .65 * nearShore) * surfEnvelope;
+  // Residual: between breakers the surf zone keeps a living torn lace of draining foam strands.
+  float residual = .52 * (1. - smoothstep(16., 44., shoreRange));
+  float amount = crestRow * .82 + foldLine * .32 + tailRow * .80 + smoothstep(.08, .84, carried) * .58
+               + residual + swashBand * (.46 + .36 * runupState) + backwashState * .32;
+  amount *= smoothstep(.12, .62, macro) * 1.26 * (.35 + .65 * nearShore) * surfEnvelope;
   // Even the thickest breaker keeps open holes: foam never lies as a flat sheet.
-  amount = .56 * (1. - exp(-2.2 * max(amount, 0.)));  // 12-02: 30% less foam on the water
-
-  float reefWash = max(reefWhitewater(p, reefImpacts[0], foamH, eddy),
-                       reefWhitewater(p, reefImpacts[1], foamH, eddy));
-  amount = mix(amount, .89, reefWash);
+  amount = .58 * (1. - exp(-2.25 * max(amount, 0.)));
 
   // On the sand the wash is only a thin film: the foam it carries spreads out
   // into a lace of strands and loose bubbles. As the backwash drains, the
   // films between bubbles pop, the holes widen and the lace disappears.
-  float sandSheet = (1. - smoothstep(.02, .38, depth)) * (1. - smoothstep(2.5, 8.0, shoreRange)) * (1. - reefWash);
+  float sandSheet = (1. - smoothstep(.02, .38, depth)) * (1. - smoothstep(2.5, 8.0, shoreRange));
   float drain = backwashState * smoothstep(.10, .90, 1. - runupState);
-  float sandLace = .30 * (.55 + .45 * runupState) * (1. - .85 * drain);
+  float sandLace = .32 * (.55 + .45 * runupState) * (1. - .84 * drain);
   amount = mix(amount, sandLace, sandSheet);
-  float popping = smoothstep(.30, .85, capillary.b + .55 * drain);
+  float popping = smoothstep(.28, .84, capillary.b * .65 + ultraWall * .35 + .55 * drain);
 
   // Packed bubbles scatter light at a breaking crest. As the crest passes,
-  // thin films drain first in the cell interiors, leaving connected strands.
-  float fresh = clamp(foldLine + reefWash + swashBand * runupState * .55, 0., 1.);
-  float drained = (1. - fresh) * smoothstep(.16, .88, max(tailRow, carried) + residual);
-  foamH += nearDetail * (.10 * fresh * (microWall - .30)
-                       + drained * .29 * (cellWall - .45));
-  // Strands along the bubble walls, broken where films have popped.
-  float laceH = cellWall * .62 + microWall * .38 - .30 * popping * drain;
+  // thin films drain first in the cell interiors, leaving crisp connected strands.
+  float fresh = clamp(foldLine + swashBand * runupState * .58, 0., 1.);
+  float drained = (1. - fresh) * smoothstep(.15, .86, max(tailRow, carried) + residual);
+  foamH += nearDetail * (.12 * fresh * (microWall * .65 + ultraWall * .35 - .28)
+                       + drained * .32 * (cellWall * .74 + ultraWall * .26 - .44));
+  // Strands along the bubble walls, broken organically where films have popped.
+  float laceH = cellWall * .54 + microWall * .30 + ultraWall * .16 - .30 * popping * drain;
   foamH = mix(foamH, laceH, sandSheet * nearDetail);
 
-  // Threshold the structure: lots of foam -> a sheet with holes; little -> torn threads and specks.
-  float edgeSoft = .03 + .08 * (1. - antiAlias) + .05 * (1. - nearDetail);
+  // Threshold the structure: lots of foam -> a sheet with holes; little -> crisp torn threads and specks.
+  float edgeSoft = .024 + .075 * (1. - antiAlias) + .045 * (1. - nearDetail);
   // Threshold at the structure's quantile so 'amount' is the share of surface covered
-  // (the baked field has median ~.31; 95th percentile ~.75).
   float level = .78 * pow(1. - amount, 1.3);
   float cover = smoothstep(level - edgeSoft, level + edgeSoft, foamH) * smoothstep(.02, .12, amount);
-  float thick = clamp((foamH - level) * 3.0, 0., 1.) * cover * (1. - .80 * sandSheet);
+  float thick = clamp((foamH - level) * 3.1, 0., 1.) * cover * (1. - .78 * sandSheet);
   // Wet halo: water just outside the foam is darkened (bubbles under the surface, soaked film).
-  float halo = smoothstep(level - edgeSoft * 3.5, level - edgeSoft, foamH) * (1. - cover) * smoothstep(.05, .3, amount);
+  float halo = smoothstep(level - edgeSoft * 3.4, level - edgeSoft, foamH) * (1. - cover) * smoothstep(.05, .3, amount);
 
   // Under-surface glow: plankton light in the turbulent water beneath breaking foam.
   float submergedPlume = clamp(wake * .60 + smoothstep(.10, .72, carried) * .62 + foldLine * .50 + crestDetail.x * .30 * bioBand, 0., 1.)
@@ -967,8 +944,8 @@ void main() {
   float swashShadow = smoothstep(.002, .034, depth) * (1. - smoothstep(.034, .125, depth)) * clamp(swashEdge, 0., 1.) * .44;
   col *= (1. - swashShadow);
 
-  // Foam surface: a raised, matte, bubbly layer. Its relief comes from the structure itself.
-  float relief = .075 * thick + .022 * cellWall;
+  // Foam surface: a raised, bubbly, effervescent layer with ultra-crisp micro-bubble relief.
+  float relief = .082 * thick + .026 * cellWall + .014 * ultraWall;
   // Reconstruct the height gradient in the surface tangent plane, so the
   // same bubble edge stays moonlit as the viewer turns or changes zoom.
   vec3 dx = dFdx(point), dy = dFdy(point);
@@ -1200,7 +1177,7 @@ function rollingSurf(
   freqZ: number,
   shoreImpactMode = false,
 ) {
-  const geometry = new THREE.PlaneGeometry(42, 1, 144, 14);
+  const geometry = new THREE.PlaneGeometry(42, 1, 192, 18);
   const material = new THREE.ShaderMaterial({
     uniforms: {
       clock,
@@ -1451,47 +1428,84 @@ function coastalMist(random: () => number, clock: { value: number }, field: THRE
   return mist;
 }
 
-function stars(random: () => number) {
-  const count = 2000;
+/**
+ * Luminous HDR nocturnal starfield with real postprocessing bloom, organic twinkling scintillation,
+ * soft radial optical haloes, and delicate 4-point diffraction starlight crosses on first-magnitude hero stars.
+ */
+function stars(random: () => number, dpr: number) {
+  const count = 2800;
   const vectors = new Float32Array(count * 3);
   const flux = new Float32Array(count);
   const temp = new Float32Array(count);
+  const phase = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const angle = random() * Math.PI * 2;
-    const h = random();
-    const r = Math.sqrt(1 - h * h);
+    const h = Math.pow(random(), 0.85);
+    const r = Math.sqrt(Math.max(0, 1 - h * h));
     vectors.set([r * Math.cos(angle), h, r * Math.sin(angle)], i * 3);
-    flux[i] = .14 + .86 * Math.pow(random(), 4.6);
+    // Natural astronomical magnitude curve: dense pinpoint stardust + rare radiant first-magnitude stars
+    flux[i] = .10 + .90 * Math.pow(random(), 5.6);
     temp[i] = random();
+    phase[i] = random() * Math.PI * 2;
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(vectors, 3));
   geometry.setAttribute('flux', new THREE.BufferAttribute(flux, 1));
   geometry.setAttribute('temp', new THREE.BufferAttribute(temp, 1));
+  geometry.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
   const material = new THREE.ShaderMaterial({
-    uniforms: { moon: { value: moonDirection }, clock: { value: 0 } },
+    uniforms: { moon: { value: moonDirection }, clock: { value: 0 }, uDpr: { value: dpr } },
     vertexShader: `
-      attribute float flux, temp;
+      attribute float flux, temp, aPhase;
       uniform vec3 moon;
-      uniform float clock;
-      varying float brightness, vTemp;
+      uniform float clock, uDpr;
+      varying float vFlux, vBright, vTemp;
       void main(){
         gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.);
         gl_Position.z = gl_Position.w * .99998;
-        float twinkle = .85 + .15 * sin(clock * (1.2 + 3.0 * temp) + flux * 62.);
-        gl_PointSize = 1.0 + 1.85 * flux;
-        brightness = flux * twinkle * smoothstep(.015, .20, position.y) * smoothstep(.055, .26, length(position - moon));
+        float hero = smoothstep(.74, .99, flux);
+        float twinkle = .78 + .22 * sin(clock * (1.4 + 3.6 * temp) + aPhase)
+                            + .10 * sin(clock * (4.1 + 2.8 * flux) + aPhase * 2.1);
+        float baseSize = mix(1.3 + 1.9 * flux, 4.6 + 5.6 * hero, hero);
+        gl_PointSize = clamp(baseSize * uDpr, 1.3, 14.5);
+        float skyMask = smoothstep(.052, .19, position.y) * smoothstep(.060, .25, length(position - moon));
+        vFlux = flux;
+        vBright = flux * twinkle * skyMask;
         vTemp = temp;
       }`,
     fragmentShader: `
-      varying float brightness, vTemp;
+      varying float vFlux, vBright, vTemp;
       void main(){
-        float star = 1. - smoothstep(.04, .5, length(gl_PointCoord - .5));
-        vec3 starCol = mix(vec3(.68, .82, 1.05), vec3(1.04, .92, .76), smoothstep(.45, .95, vTemp));
-        gl_FragColor = vec4(starCol, brightness * star * .92);
+        vec2 c = gl_PointCoord - .5;
+        float r = length(c);
+        if (r > .5) discard;
+        float hero = smoothstep(.74, .99, vFlux);
+        // Razor-sharp pinpoint core + whisper-soft optical glow halo + hairline 4-point diffraction cross on hero stars
+        float core = exp(-r * mix(24.0, 42.0, hero));
+        float halo = exp(-r * mix(9.0, 7.6, hero)) * (.14 + .22 * hero);
+        float crossX = exp(-abs(c.y) * 74.0) * exp(-abs(c.x) * 9.5);
+        float crossY = exp(-abs(c.x) * 74.0) * exp(-abs(c.y) * 9.5);
+        float spikes = (crossX + crossY) * hero * .34;
+        float shape = core + halo + spikes;
+
+        // Spectral star palette harmonized with Neon nocturnal sky: ice-cyan, diamond-white, warm champagne-gold
+        vec3 cyanStar = vec3(.58, .94, 1.38);
+        vec3 whiteStar = vec3(1.06, 1.14, 1.28);
+        vec3 goldStar = vec3(1.32, 1.04, .74);
+        vec3 starCol = vTemp < .52
+          ? mix(cyanStar, whiteStar, smoothstep(.08, .52, vTemp))
+          : mix(whiteStar, goldStar, smoothstep(.52, .96, vTemp));
+
+        // Luminous pinpoint cores above Bloom threshold (0.96) create crisp, delicate real HDR starlight bloom!
+        float hdrGain = mix(.92, 3.35, hero) * (.72 + .55 * vFlux);
+        vec3 outCol = starCol * shape * vBright * hdrGain;
+        if (max(outCol.r, max(outCol.g, outCol.b)) < .004) discard;
+        gl_FragColor = vec4(outCol, 1.0);
         ${finishColor}
       }`,
-    transparent: true, depthWrite: false,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
   const points = new THREE.Points(geometry, material);
   points.frustumCulled = false;
@@ -1502,7 +1516,6 @@ function stars(random: () => number) {
 export type OceanHandle = {
   (timeSeconds: number): void;
   resources: {
-    reefImpacts: THREE.Vector4[];
     field: THREE.DataTexture;
     shoreFoam: THREE.Texture;
     whitewater: THREE.Texture;
@@ -1513,8 +1526,9 @@ export type OceanHandle = {
 
 export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mobile: boolean, manager?: THREE.LoadingManager): OceanHandle {
   const random = randomSequence();
-  const field = oceanField(random);
-  const waveTile = tidewaterSlopeTile();
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const field = oceanField(random, mobile ? 256 : 512, maxAniso);
+  const waveTile = tidewaterSlopeTile(mobile ? 256 : 512, maxAniso);
   const loader = new THREE.TextureLoader(manager).setCrossOrigin('anonymous');
 
   const lunarDisc = loader.load(cdn('/3d/moon.webp'));
@@ -1537,7 +1551,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
 
   for (const map of [waterNormal, shoreFoam, sandColor, sandNormal, sandArm]) {
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
-    map.anisotropy = 8;
+    map.anisotropy = maxAniso;
   }
 
   // Baked looping foam structure (scripts/wave-zone/fft_bake.py). Muted inline video so mobile browsers autoplay it; until it
@@ -1570,7 +1584,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   foamLoop.generateMipmaps = false;
 
   const clock = { value: 0 };
-  const carried = foamTransport(renderer, field, clock);
+  const carried = foamTransport(renderer, field, clock, mobile);
   const shared = { clock, field: { value: field }, moon: { value: moonDirection }, panorama: { value: panorama } };
 
   const skyMaterial = new THREE.ShaderMaterial({
@@ -1594,19 +1608,17 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 18), skyMaterial);
   dome.frustumCulled = false;
   dome.renderOrder = 10;
-  const starField = stars(random);
+  const starField = stars(random, renderer.getPixelRatio());
   scene.add(dome, starField.points);
 
-  const reefImpacts = [new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0)];
   const sea = new THREE.Mesh(
-    waterGrid(mobile ? 136 : 176),
+    waterGrid(mobile ? 160 : 224),
     new THREE.ShaderMaterial({
       uniforms: {
         ...shared,
         waterNormal: { value: waterNormal },
         waveTile: { value: waveTile },
         sandColor: { value: sandColor },
-        reefImpacts: { value: reefImpacts },
         density: carried.density,
         foamLoop: { value: foamLoop },
         foamReady,
@@ -1634,7 +1646,6 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
     carried.tick(seconds);
   }) as OceanHandle;
   update.resources = {
-    reefImpacts,
     field,
     shoreFoam,
     whitewater,
