@@ -156,3 +156,10 @@ def test_tistory_titles_rotate_then_follow_visits(monkeypatch):
     picks = [te.title_variant(te.Slot(DAY + dt.timedelta(days=i), "movers_close", "16:15", "급등", "c"))
              for i in range(40)]
     assert picks.count("B-tight") >= 24
+
+
+def test_weekly_scoreboards_speak_of_the_week():
+    weekly = "12/05 17:00 세계 증시 성적표\n이번 주 코스피 +6.63% 폭등! 세계 1등\n주간 1위 코스피 +6.63%, 꼴찌 항셍 -1.86%."
+    assert sl.facts(weekly)[0] == ("코스피", 6.63)
+    assert sl.hook_line(weekly, "number") == "+6.63%. 이번 주 코스피"
+    assert sl.hook_line(weekly, "contrast") == "항셍 -1.86% 빠진 주, 코스피 +6.63%. 같은 주 정반대"

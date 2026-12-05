@@ -56,7 +56,7 @@ _HASHTAG = re.compile(r"(?<!\S)#[^\s#]+")
 # "코어위브 -12.23%", "▲ 영국 FTSE100 +0.46%", "나스닥100 26,895.39 (-2.59%)"
 _FACT = re.compile(r"([A-Za-z가-힣][A-Za-z0-9가-힣&.\- ]{0,24}?)(?:\s+[\d,]+(?:\.\d+)?)?\s*\(?([+\-−]\d+(?:\.\d+)?)%")
 # Words that rank or count rather than name ("1위 영국 FTSE100", "꼴찌 코스닥", "상승 1위 FTNT").
-_NOT_NAME = re.compile(r"^(?:(?:상승|하락|보합|꼴찌|\d+위|\d+곳|\d+종목|중|곳)\s*)+")
+_NOT_NAME = re.compile(r"^(?:(?:상승|하락|보합|꼴찌|\d+위|\d+곳|\d+종목|중|곳|이번 ?주|이번 ?달|주간|월간|오늘|올해)\s*)+")
 _DATE_HEAD = re.compile(r"^\d{1,2}/\d{1,2}\b")
 
 
@@ -140,9 +140,15 @@ def _fmt(p):
     return f"{p:+.2f}%".replace("+-", "-")
 
 
+def _period(text):
+    """'이번 주' on weekly scoreboards (Saturday/Sunday editions), else '오늘'."""
+    return "이번 주" if re.search(r"이번 ?주|주간", text) else "오늘"
+
+
 def hook_line(text, hook):
     """The new first line, or None when this caption has no fact to build it from."""
     found = facts(text)
+    when = _period(text)
     if hook == "plain" or not found:
         return None
     lead_name, lead = found[0]
@@ -153,14 +159,15 @@ def hook_line(text, hook):
                 else f"{lead_name} {_fmt(lead)}, 어디까지 빠질까요?")
     if hook == "contrast":
         if up[1] > 0 > down[1] and up[0] != down[0]:
-            return f"{down[0]} {_fmt(down[1])} 빠진 날, {up[0]} {_fmt(up[1])}. 같은 날 정반대"
+            span = "주" if when == "이번 주" else "날"
+            return f"{down[0]} {_fmt(down[1])} 빠진 {span}, {up[0]} {_fmt(up[1])}. 같은 {span} 정반대"
         return f"{lead_name} {_fmt(lead)}, 다들 같은 방향이었을까요?"
     if hook == "stake":
-        return f"{lead_name} {_fmt(lead)}. 들고 있다면 오늘 꼭 볼 내용"
+        return f"{lead_name} {_fmt(lead)}. 들고 있다면 {when} 꼭 볼 내용"
     if hook == "number":
-        return f"{_fmt(lead)}. 오늘 {lead_name}"
+        return f"{_fmt(lead)}. {when} {lead_name}"
     if hook == "story":
-        return f"직접 만든 시장 지도로 오늘을 봤더니, {lead_name} {_fmt(lead)}"
+        return f"직접 만든 시장 지도로 {when}을 봤더니, {lead_name} {_fmt(lead)}"
     return None
 
 
