@@ -141,3 +141,7 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
   .stock-map-pan { height:65dvh; }
 }
 
+/* AdSense auto ads force `height:auto !important` on the shell and page wrappers
+   when they place an ad (12-05: the map collapsed to 0 px in production). The map
+   must not depend on its ancestors' height: it keeps a screen-based minimum. */
+.stock-map-pan { min-height:max(420px, calc(100dvh - 330px)) !important; }
