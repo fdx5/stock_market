@@ -88,18 +88,18 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
 @media(min-width:900px) {
   html[data-design="neo"] .ng-stock-map-shell {
     display:grid; grid-template-columns:var(--ng-rail) minmax(0,1fr);
-    grid-template-rows:auto auto minmax(0,1fr); height:100dvh; min-height:600px;
+    grid-template-rows:auto auto auto minmax(0,1fr); height:100dvh; min-height:600px;
   }
   .ng-stock-map-shell > .ng-header, .ng-stock-map-shell > .ng-map-ad-top { grid-column:1 / -1; }
   .ng-stock-map-shell > .ng-map-ad-top { grid-row:1; }
   .ng-stock-map-shell > .ng-header { grid-row:2; }
   .ng-stock-map-shell .ng-map-ad-top > .ad-zone { margin:0 auto; padding-block:2px; gap:1px; border:0; }
   .ng-stock-map-shell > .ng-sidebar {
-    display:block; position:static; grid-column:1; grid-row:3; width:100%; min-height:0;
+    display:block; position:static; grid-column:1; grid-row:4; width:100%; min-height:0;
   }
   .ng-stock-map-shell .ng-context { display:none; }
   html[data-design="neo"] .ng-stock-map-shell > .ng-workspace {
-    grid-column:2; grid-row:3; width:100%; margin:0; padding:0; min-height:0;
+    grid-column:2; grid-row:4; width:100%; margin:0; padding:0; min-height:0;
   }
   html[data-design="neo"] .ng-stock-map-shell .ng-content {
     display:flex; flex-direction:column; width:100%; max-width:none; height:100%; min-height:0; padding:0; margin:0;
@@ -185,28 +185,10 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
   html[data-design="neo"] .ng-content .mm .kospi-map-view-toggle { flex-wrap:wrap; justify-content:flex-end; row-gap:8px; }
   .ng-map-quotes { flex-wrap:nowrap; justify-content:flex-end; gap:6px; }
 }
-.ng-header-ticker { display:flex; flex:1 1 360px; min-width:0; max-width:620px; }
-.ng-header-ticker .ng-hot-ticker { flex:1 1 auto; height:34px; }
-.ng-header-ticker .ng-hot-ticker.is-empty { margin-left:0; }
-@media(min-width:900px) and (max-width:1199px) { .ng-stock-map-shell .ng-header-ticker { display:none; } }
-@media(min-width:1200px) and (max-width:1699px) {
-  /* room for the ticker: the search box becomes its icon (⌘K still opens it), tighter gaps */
-  .ng-stock-map-shell > .ng-header { gap:12px; }
-  .ng-stock-map-shell .ng-primary-nav { gap:10px; }
-  .ng-stock-map-shell .ng-search-trigger { width:44px; min-width:44px; margin-left:0; justify-content:center; padding-inline:0; }
-  .ng-stock-map-shell .ng-search-trigger :is(span,kbd) { display:none; }
-  .ng-stock-map-shell .ng-header-ticker { min-width:300px; margin-left:auto; }
-  .ng-stock-map-shell .ng-header-ticker .ng-hot-ticker-tag > small { display:none; }
-  .ng-stock-map-shell .ng-header-clock:nth-child(n+2) { display:none; }
-}
-@media(min-width:1700px) {
-  .ng-stock-map-shell .ng-search-trigger { width:240px; min-width:200px; margin-left:0; }
-  .ng-stock-map-shell .ng-header-ticker { margin-left:auto; }
-}
-@media(min-width:1200px) and (max-width:1379px) {
-  .ng-stock-map-shell .ng-header-clocks { display:none; }
-  .ng-stock-map-shell .ng-header-ticker { min-width:200px; }
-}
+.ng-header-ticker { display:flex; flex:0 1 420px; min-width:220px; }
+.ng-header-ticker .ng-hot-ticker { flex:1 1 auto; height:28px; }
+.ng-header-ticker .ng-hot-ticker.is-empty { margin-left:0; flex:0 0 auto; }
+@media(max-width:899px) { .ng-header-ticker { display:none; } }
 html[data-map-zooming] :is(.kospi-sector-layer, .kospi-map-tooltip) { visibility:hidden; }
 @media(min-width:900px) {
   html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > div:first-child { flex:0 1 auto; min-width:0; }
@@ -244,3 +226,30 @@ html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label
   .ng-map-index, .ng-map-quotes .ng-night-quote, .ng-map-quotes .ng-treasury-quote { padding-inline:5px; gap:3px; }
   .ng-map-quotes .ng-treasury-quote { gap:6px; }
 }
+/* Market pulse belt under the header (as on the command home). */
+.ng-map-pulse { display:none; }
+@media(min-width:900px) {
+  .ng-stock-map-shell > .ng-map-pulse { display:block; grid-column:1 / -1; grid-row:3; min-width:0; }
+  .ng-stock-map-shell > .ng-map-pulse > .ng-pulse { position:static; }
+}
+@media(min-width:900px) {
+  /* Hot-issues ticker + view buttons stay on one line; the ticker gives up width first. */
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-view-toggle { flex-wrap:nowrap; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-view-toggle > :not(.ng-header-ticker) { flex:none; }
+  .ng-header-ticker { flex:1 1 420px; min-width:180px; max-width:520px; }
+}
+@media(min-width:1200px) and (max-width:1379px) { .ng-stock-map-shell .ng-header-clock:nth-child(n+2) { display:none; } }
+@media(min-width:900px) {
+  .ng-header-ticker .ng-hot-ticker-tag > small { display:none; }
+}
+@media(min-width:900px) and (max-width:1599px) {
+  /* the live badge keeps its dot; its sentence is in the tooltip */
+  html[data-design="neo"] .ng-stock-map-shell .kospi-map-live-badge { font-size:0; gap:0; }
+}
+@media(min-width:900px) {
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-view-actions > .kospi-map-view-toggle { align-self:stretch; width:100%; max-width:none; justify-content:flex-end; }
+}
+/* Stock logo before the name in tiles large enough to hold both (all map pages). */
+.kospi-map-tile .kospi-map-tile-name { display:inline-flex; align-items:center; justify-content:center; gap:.28em; max-width:100%; }
+.kospi-map-tile .kospi-map-tile-logo { flex:none; width:1.05em; height:1.05em; border-radius:22%; object-fit:contain; background:#fff; box-shadow:0 0 0 1px #0003; }
+.kospi-map-tile .kospi-map-tile-logo.stock-logo--mono { display:inline-grid; place-items:center; background:#ffffff26; color:inherit; font-size:.45em; width:2.3em; height:2.3em; font-weight:800; }

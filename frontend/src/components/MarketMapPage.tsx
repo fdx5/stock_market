@@ -42,6 +42,8 @@ import KospiNightBadge from "../neo/KospiNightBadge";
 import NasdaqFuturesBadges from "../neo/NasdaqFuturesBadges";
 import TreasuryHeaderBadge from "../neo/TreasuryHeaderBadge";
 import MapIndexBadges from "../neo/MapIndexBadges";
+import HotIssueTicker from "../neo/HotIssueTicker";
+import StockLogo from "./StockLogo";
 import "../neo/treasuryHeader.css";
 
 interface SectorZone {
@@ -796,7 +798,7 @@ export default function MarketMapPage({
           <div>
             <div className="app-title-row">
               <h1 className="app-title">{section ? (lang === "ko" ? section.ko : section.en) : pageTitle}</h1>
-              <span className="kospi-map-live-badge">
+              <span className="kospi-map-live-badge" title={liveBadgeText}>
                 <span className="kospi-map-live-dot" />
                 {liveBadgeText}
               </span>
@@ -813,6 +815,7 @@ export default function MarketMapPage({
           </div>
           <div className="kospi-map-view-actions">
             <div className="kospi-map-view-toggle">
+              <div className="ng-header-ticker"><HotIssueTicker path={window.location.pathname} /></div>
               <button type="button" className={view === "map" ? "active" : ""} onClick={() => setView("map")}>
                 {t("맵 보기")}
               </button>
@@ -995,7 +998,10 @@ export default function MarketMapPage({
                           if (!mapZooming() && !enhancedSectorView) setHovered(null);
                         }}
                       >
-                        {label.showName && <span className="kospi-map-tile-name" style={{ fontSize: label.nameSize }}>{name}</span>}
+                        {label.showName && <span className="kospi-map-tile-name" style={{ fontSize: label.nameSize }}>
+                          {label.nameSize >= 10 && tile.w >= label.nameSize * (name.length * 0.95 + 2.6) && <StockLogo code={tile.item.code} name={name} className="kospi-map-tile-logo" />}
+                          {name}
+                        </span>}
                         {label.showPct && <span className="kospi-map-tile-pct" style={{ fontSize: label.pctSize }}>{change}</span>}
                       </button>
                     );
