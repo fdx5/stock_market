@@ -150,7 +150,41 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
    hot-issues ticker in the header before the search box (same components, same rules). */
 .ng-map-quotes { display:flex; align-items:center; gap:8px; min-width:0; margin-right:4px; }
 .ng-map-quotes:empty { display:none; }
-.ng-map-quotes .ng-night-quote { flex:0 1 230px; height:40px; margin:0; }
+.ng-map-quotes .ng-night-quote {
+  flex:0 0 auto; display:flex; align-items:center; gap:6px; height:30px; margin:0; padding:0 8px; box-shadow:none;
+}
+.ng-map-quotes .ng-night-quote .ng-night-time { display:none; }
+.ng-map-quotes .ng-night-label { font-size:10px; line-height:1; }
+.ng-map-quotes .ng-night-values { gap:5px; }
+.ng-map-quotes .ng-night-values strong { font-size:13px; line-height:1; }
+.ng-map-quotes .ng-night-values b { font-size:11px; line-height:1; }
+.ng-map-quotes .ng-night-state { font-size:9px; line-height:1; }
+.ng-map-quotes .ng-treasury-quote {
+  flex:0 0 auto; display:flex; align-items:center; gap:12px; width:max-content; height:30px; padding:0 8px;
+}
+.ng-map-quotes .ng-treasury-row { display:flex; align-items:baseline; gap:5px; line-height:1; }
+.ng-map-quotes .ng-treasury-row > span { font-size:10px; line-height:1; }
+.ng-map-quotes .ng-treasury-row strong { font-size:12px; line-height:1; }
+.ng-map-quotes .ng-treasury-row b { font-size:10px; line-height:1; }
+.ng-map-index {
+  display:flex; align-items:baseline; gap:5px; flex:0 0 auto; box-sizing:border-box; height:30px; padding:0 8px;
+  line-height:28px; border:1px solid var(--line-active); border-left:3px solid var(--workspace-accent,var(--accent-neon));
+  border-radius:var(--radius-md); background:var(--bg-panel); color:var(--text-primary); text-decoration:none;
+  font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+.ng-map-index:hover { border-color:var(--accent-neon); }
+.ng-map-index > span { font:700 10px/28px var(--f-sans); color:var(--workspace-accent,var(--accent-neon)); letter-spacing:.02em; }
+.ng-map-index > strong { font:750 13px/28px var(--f-num); letter-spacing:-.02em; }
+.ng-map-index > b { font:700 11px/28px var(--f-num); color:var(--market-flat); }
+.ng-map-index.is-up > b { color:var(--market-up); }
+.ng-map-index.is-down > b { color:var(--market-down); }
+.stock-map-zoom button:nth-child(2) { white-space:nowrap; min-width:54px; }
+/* Phones and tablets already show the futures and Treasury quotes in the context bar. */
+@media(max-width:899px) { .ng-map-quotes { display:none; } }
+@media(min-width:900px) {
+  html[data-design="neo"] .ng-content .mm .kospi-map-view-toggle { flex-wrap:wrap; justify-content:flex-end; row-gap:8px; }
+  .ng-map-quotes { flex-wrap:nowrap; justify-content:flex-end; gap:6px; }
+}
 .ng-header-ticker { display:flex; flex:1 1 360px; min-width:0; max-width:620px; }
 .ng-header-ticker .ng-hot-ticker { flex:1 1 auto; height:34px; }
 .ng-header-ticker .ng-hot-ticker.is-empty { margin-left:0; }
@@ -172,4 +206,41 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
 @media(min-width:1200px) and (max-width:1379px) {
   .ng-stock-map-shell .ng-header-clocks { display:none; }
   .ng-stock-map-shell .ng-header-ticker { min-width:200px; }
+}
+html[data-map-zooming] :is(.kospi-sector-layer, .kospi-map-tooltip) { visibility:hidden; }
+@media(min-width:900px) {
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > div:first-child { flex:0 1 auto; min-width:0; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-view-actions { flex:1 1 0; min-width:0; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-view-toggle { flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:6px; }
+  .ng-map-quotes { flex:0 0 auto; margin-right:2px; }
+}
+.ng-map-quotes { gap:4px; }
+.ng-map-index, .ng-map-quotes .ng-night-quote, .ng-map-quotes .ng-treasury-quote { padding-inline:6px; gap:4px; border-left-width:2px; }
+.ng-map-quotes .ng-treasury-quote { gap:8px; }
+.ng-map-quotes .ng-night-quote:not(.is-live) .ng-night-state { display:none; }
+.ng-map-quotes .ng-night-values b { white-space:nowrap; }
+@media(min-width:900px) {
+  /* Title | buttons on the first line, the quote strip on one line under them. */
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > div:first-child { flex:0 0 auto; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > .ng-map-quotes {
+    order:3; flex:1 0 100%; justify-content:flex-end; overflow-x:auto; scrollbar-width:none;
+  }
+}
+.ng-map-quote-kr { display:contents; }
+@media(min-width:900px) {
+  /* Start-aligned so an overflowing strip scrolls from KOSPI; the first chip pushes the row right. */
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > .ng-map-quotes { justify-content:flex-start; }
+  .ng-map-quotes > :first-child { margin-left:auto; }
+}
+html[data-design="neo"] .ng-map-quotes .ng-map-index > strong,
+html[data-design="neo"] .ng-map-quotes .ng-night-values strong,
+html[data-design="neo"] .ng-map-quotes .ng-treasury-row strong { font-size:12.5px; }
+html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label, .ng-treasury-row > span, .ng-map-index > b, .ng-night-values b, .ng-treasury-row b) { font-size:10.5px; }
+@media(min-width:900px) and (max-width:1365px) {
+  html[data-design="neo"] .ng-map-quotes .ng-map-index > strong,
+  html[data-design="neo"] .ng-map-quotes .ng-night-values strong,
+  html[data-design="neo"] .ng-map-quotes .ng-treasury-row strong { font-size:11.5px; }
+  html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label, .ng-treasury-row > span, .ng-map-index > b, .ng-night-values b, .ng-treasury-row b) { font-size:9.5px; }
+  .ng-map-index, .ng-map-quotes .ng-night-quote, .ng-map-quotes .ng-treasury-quote { padding-inline:5px; gap:3px; }
+  .ng-map-quotes .ng-treasury-quote { gap:6px; }
 }

@@ -84,6 +84,8 @@ const StockMapViewport = forwardRef<StockMapViewportHandle, {
     if (!st.frame && !st.settle) st.current = scaleRef.current;
     st.target = next;
     st.anchor = anchor;
+    // Hover cards stay put while the map moves under them: hide them for the gesture.
+    document.documentElement.dataset.mapZooming = "";
     if (!st.frame) st.frame = requestAnimationFrame(animate);
     window.clearTimeout(st.settle);
     st.settle = window.setTimeout(commit, SETTLE_MS);
@@ -101,6 +103,7 @@ const StockMapViewport = forwardRef<StockMapViewportHandle, {
     }
     pendingAnchor.current = null;
     live.current.anchor = null;
+    delete document.documentElement.dataset.mapZooming;
     live.current.current = live.current.target = scaleRef.current;
   };
   useLayoutEffect(reflow, [scale]);

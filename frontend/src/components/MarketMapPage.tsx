@@ -1,7 +1,10 @@
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+
+/** While the map is being zoomed, tiles slide under the cursor: hover events would re-render all of them. */
+const mapZooming = () => document.documentElement.hasAttribute("data-map-zooming");
 import { useTone } from "../neo/settings";
 import CommunityShortcut from "../neo/CommunityShortcut";
-import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, MarketMapItem, MarketMapResponse, MarketReturns, MarketSession, MarketSparkline } from "../api/client";
 import { wonSuffix } from "../i18n/format";
 import { Lang, useLanguage, useT } from "../i18n/LanguageContext";
@@ -37,6 +40,9 @@ import StockMapViewport, { MAP_MAX_SCALE, MAP_MIN_SCALE, type StockMapViewportHa
 import "../neo/stockMap.css";
 import KospiNightBadge from "../neo/KospiNightBadge";
 import NasdaqFuturesBadges from "../neo/NasdaqFuturesBadges";
+import TreasuryHeaderBadge from "../neo/TreasuryHeaderBadge";
+import MapIndexBadges from "../neo/MapIndexBadges";
+import "../neo/treasuryHeader.css";
 
 interface SectorZone {
   sector: string;
@@ -247,6 +253,13 @@ export default function MarketMapPage({
 
   const [zoomScale, setZoomScale] = useState(MAP_MIN_SCALE);
   const zoomRef = useRef<StockMapViewportHandle>(null);
+  // The zoom commit re-lays out the tiles once; drop the hover card in that same render.
+  const commitZoom = useCallback((next: number) => {
+    setZoomScale(next);
+    setHovered(null);
+    setHoveredSector(null);
+    setHoveredSectorRect(null);
+  }, []);
   const [items, setItems] = useState<MarketMapItem[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   // Which US session the whole snapshot came from — the KR maps never send it, so it
@@ -453,7 +466,10 @@ export default function MarketMapPage({
       setSize(previous => previous.w === w && previous.h === h ? previous : { w, h });
     };
     update();
-    const ro = new ResizeObserver(update);
+    // Lay the tiles out in the same frame the canvas changed size (resize observer
+    // callbacks run before paint). Otherwise a zoom commit paints one frame of the
+    // old, smaller tiles in the corner of the enlarged canvas: a visible flash.
+    const ro = new ResizeObserver(() => flushSync(update));
     ro.observe(el);
     return () => ro.disconnect();
     // The canvas div now mounts immediately (see render below) instead of only after
@@ -787,27 +803,16 @@ export default function MarketMapPage({
               {/* Outside regular hours tiles are colored by the live pre/after print
                   (2026-12-04); the tooltip/table show the regular close beside it. */}
               <SessionBadge session={session} />
-              {isExtendedSession && (
-                <span className="kospi-map-session-note">{t("가격·등락률은 시간외 실시간(전일 종가 대비) · 정규장 종가는 별도 표시")}</span>
-              )}
             </div>
-            <p className="app-subtitle">
-              {section ? (lang === "ko" ? section.taglineKo : section.taglineEn) : `${t(subtitlePrefix)} ${t("종목 MAP")}`}
-              {generatedAt && (
-                <span className="kospi-map-updated">
-                  {lang === "en"
-                    ? ` · fetched ${generatedAt.replace("T", " ")}`
-                    : ` · 조회 ${generatedAt.replace("T", " ")}`}
-                </span>
-              )}
-            </p>
+          </div>
+          <div className="ng-map-quotes" aria-label={t("지수·선물·금리 시세")}>
+            <MapIndexBadges usFirst={market === "us"} />
+            <span className="ng-map-quote-kr" data-quote="kr"><KospiNightBadge /></span>
+            <NasdaqFuturesBadges openOnly />
+            <TreasuryHeaderBadge compact />
           </div>
           <div className="kospi-map-view-actions">
             <div className="kospi-map-view-toggle">
-              <div className="ng-map-quotes" aria-label={t("선물 시세")}>
-                <KospiNightBadge />
-                <NasdaqFuturesBadges openOnly />
-              </div>
               <button type="button" className={view === "map" ? "active" : ""} onClick={() => setView("map")}>
                 {t("맵 보기")}
               </button>
@@ -909,7 +914,7 @@ export default function MarketMapPage({
             </div>
 
           {(view === "map" || mapExpanded) && (
-            <StockMapViewport ref={zoomRef} scale={zoomScale} setScale={setZoomScale} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>
+            <StockMapViewport ref={zoomRef} scale={zoomScale} setScale={commitZoom} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>
             <div className="card kospi-map-canvas map-canvas-night" ref={containerRef} data-scroll-start="map" data-scroll-ready={!loading}>
               {loading &&
                 skeletonRects.map((rect, i) => (
@@ -925,6 +930,7 @@ export default function MarketMapPage({
                   className="kospi-map-sector"
                   style={{ left: zone.rect.x, top: zone.rect.y, width: zone.rect.w, height: zone.rect.h }}
                   onMouseEnter={(event) => {
+                    if (mapZooming()) return;
                     if (enhancedSectorView && desktopHoverEnabled) {
                       const rect = event.currentTarget.getBoundingClientRect();
                       setHoveredSector(zone.sector);
@@ -933,10 +939,10 @@ export default function MarketMapPage({
                     }
                   }}
                   onMouseMove={(event) => {
-                    if (enhancedSectorView && desktopHoverEnabled) setHoverPos({ x: event.clientX, y: event.clientY });
+                    if (!mapZooming() && enhancedSectorView && desktopHoverEnabled) setHoverPos({ x: event.clientX, y: event.clientY });
                   }}
                   onMouseLeave={() => {
-                    if (enhancedSectorView && desktopHoverEnabled) {
+                    if (!mapZooming() && enhancedSectorView && desktopHoverEnabled) {
                       setHoveredSector(null);
                       setHoveredSectorRect(null);
                     }
@@ -980,12 +986,13 @@ export default function MarketMapPage({
                         }}
                         onClick={() => handleTileClick(tile.item.code)}
                         onMouseEnter={(e) => {
+                          if (mapZooming()) return;
                           if (!enhancedSectorView) setHovered(tile.item);
                           setHoverPos({ x: e.clientX, y: e.clientY });
                         }}
-                        onMouseMove={(e) => setHoverPos({ x: e.clientX, y: e.clientY })}
+                        onMouseMove={(e) => { if (!mapZooming()) setHoverPos({ x: e.clientX, y: e.clientY }); }}
                         onMouseLeave={() => {
-                          if (!enhancedSectorView) setHovered(null);
+                          if (!mapZooming() && !enhancedSectorView) setHovered(null);
                         }}
                       >
                         {label.showName && <span className="kospi-map-tile-name" style={{ fontSize: label.nameSize }}>{name}</span>}
