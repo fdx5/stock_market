@@ -2,6 +2,16 @@ import { createPortal, flushSync } from "react-dom";
 
 /** While the map is being zoomed, tiles slide under the cursor: hover events would re-render all of them. */
 const mapZooming = () => document.documentElement.hasAttribute("data-map-zooming");
+
+/** Font size that fits a logo (1.05em + gap) before the name in a tile, or null when the
+ *  name would have to shrink by more than a fifth or below 9px: those tiles keep the name only. */
+function tileLogoSize(name: string, nameSize: number, width: number): number | null {
+  let em = 0;
+  for (const ch of name) em += /[ㄱ-힝]/.test(ch) ? 1 : /[A-Z0-9]/.test(ch) ? 0.66 : 0.55;
+  const fit = (width - 8) / (em + 1.4);
+  const size = Math.min(nameSize, fit);
+  return size >= 9 && size >= nameSize * 0.8 ? size : null;
+}
 import { useTone } from "../neo/settings";
 import CommunityShortcut from "../neo/CommunityShortcut";
 import { CSSProperties, ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -998,10 +1008,13 @@ export default function MarketMapPage({
                           if (!mapZooming() && !enhancedSectorView) setHovered(null);
                         }}
                       >
-                        {label.showName && <span className="kospi-map-tile-name" style={{ fontSize: label.nameSize }}>
-                          {label.nameSize >= 10 && tile.w >= label.nameSize * (name.length * 0.95 + 2.6) && <StockLogo code={tile.item.code} name={name} className="kospi-map-tile-logo" />}
-                          {name}
-                        </span>}
+                        {label.showName && (() => {
+                          const logo = tileLogoSize(name, label.nameSize, tile.w);
+                          return <span className="kospi-map-tile-name" style={{ fontSize: logo ?? label.nameSize }}>
+                            {logo != null && <StockLogo code={tile.item.code} name={name} className="kospi-map-tile-logo" />}
+                            {name}
+                          </span>;
+                        })()}
                         {label.showPct && <span className="kospi-map-tile-pct" style={{ fontSize: label.pctSize }}>{change}</span>}
                       </button>
                     );
