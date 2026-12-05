@@ -145,3 +145,31 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
    when they place an ad (12-05: the map collapsed to 0 px in production). The map
    must not depend on its ancestors' height: it keeps a screen-based minimum. */
 .stock-map-pan { min-height:max(420px, calc(100dvh - 330px)) !important; }
+
+/* Map pages: the command home's futures quotes beside the view buttons, and the
+   hot-issues ticker in the header before the search box (same components, same rules). */
+.ng-map-quotes { display:flex; align-items:center; gap:8px; min-width:0; margin-right:4px; }
+.ng-map-quotes:empty { display:none; }
+.ng-map-quotes .ng-night-quote { flex:0 1 230px; height:40px; margin:0; }
+.ng-header-ticker { display:flex; flex:1 1 360px; min-width:0; max-width:620px; }
+.ng-header-ticker .ng-hot-ticker { flex:1 1 auto; height:34px; }
+.ng-header-ticker .ng-hot-ticker.is-empty { margin-left:0; }
+@media(min-width:900px) and (max-width:1199px) { .ng-stock-map-shell .ng-header-ticker { display:none; } }
+@media(min-width:1200px) and (max-width:1699px) {
+  /* room for the ticker: the search box becomes its icon (⌘K still opens it), tighter gaps */
+  .ng-stock-map-shell > .ng-header { gap:12px; }
+  .ng-stock-map-shell .ng-primary-nav { gap:10px; }
+  .ng-stock-map-shell .ng-search-trigger { width:44px; min-width:44px; margin-left:0; justify-content:center; padding-inline:0; }
+  .ng-stock-map-shell .ng-search-trigger :is(span,kbd) { display:none; }
+  .ng-stock-map-shell .ng-header-ticker { min-width:300px; margin-left:auto; }
+  .ng-stock-map-shell .ng-header-ticker .ng-hot-ticker-tag > small { display:none; }
+  .ng-stock-map-shell .ng-header-clock:nth-child(n+2) { display:none; }
+}
+@media(min-width:1700px) {
+  .ng-stock-map-shell .ng-search-trigger { width:240px; min-width:200px; margin-left:0; }
+  .ng-stock-map-shell .ng-header-ticker { margin-left:auto; }
+}
+@media(min-width:1200px) and (max-width:1379px) {
+  .ng-stock-map-shell .ng-header-clocks { display:none; }
+  .ng-stock-map-shell .ng-header-ticker { min-width:200px; }
+}

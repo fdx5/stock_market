@@ -33,8 +33,10 @@ import {
   useMapExport,
 } from "./mapExport";
 import "../neo/mapExpanded.css";
-import StockMapViewport, { MAP_FIT, MAP_ZOOM } from "./StockMapViewport";
+import StockMapViewport, { MAP_MAX_SCALE, MAP_MIN_SCALE, type StockMapViewportHandle } from "./StockMapViewport";
 import "../neo/stockMap.css";
+import KospiNightBadge from "../neo/KospiNightBadge";
+import NasdaqFuturesBadges from "../neo/NasdaqFuturesBadges";
 
 interface SectorZone {
   sector: string;
@@ -243,7 +245,8 @@ export default function MarketMapPage({
     return () => document.documentElement.classList.remove("is-mm");
   }, []);
 
-  const [zoomLevel, setZoomLevel] = useState(MAP_FIT);
+  const [zoomScale, setZoomScale] = useState(MAP_MIN_SCALE);
+  const zoomRef = useRef<StockMapViewportHandle>(null);
   const [items, setItems] = useState<MarketMapItem[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   // Which US session the whole snapshot came from — the KR maps never send it, so it
@@ -801,6 +804,10 @@ export default function MarketMapPage({
           </div>
           <div className="kospi-map-view-actions">
             <div className="kospi-map-view-toggle">
+              <div className="ng-map-quotes" aria-label={t("선물 시세")}>
+                <KospiNightBadge />
+                <NasdaqFuturesBadges openOnly />
+              </div>
               <button type="button" className={view === "map" ? "active" : ""} onClick={() => setView("map")}>
                 {t("맵 보기")}
               </button>
@@ -857,9 +864,9 @@ export default function MarketMapPage({
             </div>
             <div className="ng-map-actions">
               {(view === "map" || mapExpanded) && <div className="stock-map-zoom" role="group" aria-label={t("지도 배율")}>
-                <button type="button" aria-label={t("지도 축소")} disabled={zoomLevel === 0} onClick={() => setZoomLevel(v => Math.max(0, v - 1))}>−</button>
-                <button type="button" aria-label={t("지도 배율 100%로 맞춤")} title={t("100% 맞춤")} onClick={() => setZoomLevel(MAP_FIT)}>{Math.round(MAP_ZOOM[zoomLevel] * 100)}%</button>
-                <button type="button" aria-label={t("지도 확대")} disabled={zoomLevel === MAP_ZOOM.length - 1} onClick={() => setZoomLevel(v => Math.min(MAP_ZOOM.length - 1, v + 1))}>+</button>
+                <button type="button" aria-label={t("지도 축소")} disabled={zoomScale <= MAP_MIN_SCALE} onClick={() => zoomRef.current?.zoomBy(1 / 1.5)}>−</button>
+                <button type="button" aria-label={t("지도 배율 100%로 맞춤")} title={t("100% 맞춤")} onClick={() => zoomRef.current?.reset()}>{Math.round(zoomScale * 100)}%</button>
+                <button type="button" aria-label={t("지도 확대")} disabled={zoomScale >= MAP_MAX_SCALE} onClick={() => zoomRef.current?.zoomBy(1.5)}>+</button>
               </div>}
               <button
                 ref={expandButtonRef}
@@ -902,7 +909,7 @@ export default function MarketMapPage({
             </div>
 
           {(view === "map" || mapExpanded) && (
-            <StockMapViewport level={zoomLevel} setLevel={setZoomLevel} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>
+            <StockMapViewport ref={zoomRef} scale={zoomScale} setScale={setZoomScale} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>
             <div className="card kospi-map-canvas map-canvas-night" ref={containerRef} data-scroll-start="map" data-scroll-ready={!loading}>
               {loading &&
                 skeletonRects.map((rect, i) => (

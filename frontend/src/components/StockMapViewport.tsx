@@ -1,52 +1,162 @@
-import { ReactNode, useLayoutEffect, useRef } from "react";
+import { forwardRef, ReactNode, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 
-export const MAP_ZOOM = [0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16] as const;
-export const MAP_FIT = MAP_ZOOM.indexOf(1);
-type ZoomAnchor = { x: number; y: number; u: number; v: number };
+/** Fit (100%) is the smallest view, as on finviz: the whole market is already on screen. */
+export const MAP_MIN_SCALE = 1;
+export const MAP_MAX_SCALE = 12;
+const clamp = (s: number) => Math.min(MAP_MAX_SCALE, Math.max(MAP_MIN_SCALE, s));
+/** Wheel: one notch (deltaY ≈ 100) zooms about 18%; trackpads send small deltas and zoom finely. */
+const WHEEL_RATE = 0.0017;
+/** Wait this long after the last wheel/button input before laying the tiles out again. */
+const SETTLE_MS = 140;
 
-/** Use the same base rectangle at every scale so the stock under the pointer stays put. */
-export default function StockMapViewport({ level, setLevel, children, label }: {
-  level: number; setLevel: (next: number) => void; children: ReactNode; label: string;
-}) {
+export type StockMapViewportHandle = { zoomBy: (factor: number) => void; reset: () => void };
+
+type Anchor = { sx: number; sy: number; u: number; v: number };
+
+/**
+ * Smooth zoom for the stock maps.
+ *
+ * While the wheel turns, the map already drawn is only scaled and moved on the GPU
+ * (CSS transform), easing toward the target scale every frame, so nothing is laid out
+ * again and the motion stays continuous. When the input stops, the committed `scale`
+ * is set once: the surface takes that real size, the tiles are laid out at it (labels
+ * appear in tiles that became large enough, text is sharp again) and the transform is
+ * removed, with the scroll chosen so the point under the cursor does not move.
+ */
+const StockMapViewport = forwardRef<StockMapViewportHandle, {
+  scale: number; setScale: (next: number) => void; children: ReactNode; label: string;
+}>(function StockMapViewport({ scale, setScale, children, label }, ref) {
   const pan = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
-  const anchor = useRef<ZoomAnchor | null>(null);
-  const previous = useRef(level);
-  const lastWheel = useRef(-Infinity);
+  const live = useRef({ current: scale, target: scale, anchor: null as Anchor | null, frame: 0, settle: 0 });
+  const pendingAnchor = useRef<Anchor | null>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
-  useLayoutEffect(() => {
+  const scaleRef = useRef(scale);
+  scaleRef.current = scale;
+
+  /** Anchor at a point of the pan box (client coordinates), in fractions of the laid-out surface. */
+  const anchorAt = (clientX: number, clientY: number): Anchor => {
     const el = pan.current!, map = surface.current!;
-    const from = MAP_ZOOM[previous.current];
-    if (previous.current !== level) {
-      const p = anchor.current;
-      const ratio = MAP_ZOOM[level] / from;
-      el.scrollLeft = p ? map.offsetLeft + p.u * map.offsetWidth - p.x : (el.scrollLeft + el.clientWidth / 2) * ratio - el.clientWidth / 2;
-      el.scrollTop = p ? map.offsetTop + p.v * map.offsetHeight - p.y : (el.scrollTop + el.clientHeight / 2) * ratio - el.clientHeight / 2;
+    const outer = el.getBoundingClientRect();
+    const sx = clientX - outer.left, sy = clientY - outer.top;
+    return { sx, sy, u: (el.scrollLeft + sx - map.offsetLeft) / map.offsetWidth,
+      v: (el.scrollTop + sy - map.offsetTop) / map.offsetHeight };
+  };
+
+  const paint = () => {
+    const st = live.current, el = pan.current, map = surface.current;
+    if (!el || !map || !st.anchor) return;
+    const k = st.current / scaleRef.current;
+    const { sx, sy, u, v } = st.anchor;
+    // Keep the anchored map point under (sx, sy): screen = offset + t + k * local - scroll.
+    const tx = sx + el.scrollLeft - map.offsetLeft - k * u * map.offsetWidth;
+    const ty = sy + el.scrollTop - map.offsetTop - k * v * map.offsetHeight;
+    map.style.transformOrigin = "0 0";
+    map.style.willChange = "transform";
+    map.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${k})`;
+  };
+
+  const commit = () => {
+    const st = live.current;
+    st.settle = 0;
+    if (Math.abs(st.current - st.target) > 1e-3) { st.settle = window.setTimeout(commit, 40); return; }
+    pendingAnchor.current = st.anchor;
+    if (Math.abs(st.target - scaleRef.current) < 1e-3) { reflow(); return; }
+    setScale(st.target);
+  };
+
+  const animate = () => {
+    const st = live.current;
+    st.frame = 0;
+    // Ease a fixed share of the remaining distance per frame (in log space, so zooming
+    // in and out feel alike), finishing exactly on the target.
+    const gap = Math.log(st.target / st.current);
+    st.current = Math.abs(gap) < 0.002 ? st.target : st.current * Math.exp(gap * 0.28);
+    paint();
+    if (st.current !== st.target) st.frame = requestAnimationFrame(animate);
+  };
+
+  const zoomTo = (target: number, anchor: Anchor) => {
+    const st = live.current;
+    const next = clamp(target);
+    if (next === st.target && !st.frame) return;
+    if (!st.frame && !st.settle) st.current = scaleRef.current;
+    st.target = next;
+    st.anchor = anchor;
+    if (!st.frame) st.frame = requestAnimationFrame(animate);
+    window.clearTimeout(st.settle);
+    st.settle = window.setTimeout(commit, SETTLE_MS);
+  };
+
+  /** After the real layout at the committed scale: drop the transform, keep the anchor still. */
+  const reflow = () => {
+    const el = pan.current, map = surface.current, a = pendingAnchor.current;
+    if (!el || !map) return;
+    map.style.transform = "";
+    map.style.willChange = "";
+    if (a) {
+      el.scrollLeft = map.offsetLeft + a.u * map.offsetWidth - a.sx;
+      el.scrollTop = map.offsetTop + a.v * map.offsetHeight - a.sy;
     }
-    anchor.current = null;
-    previous.current = level;
+    pendingAnchor.current = null;
+    live.current.anchor = null;
+    live.current.current = live.current.target = scaleRef.current;
+  };
+  useLayoutEffect(reflow, [scale]);
+
+  const centre = (): Anchor => {
+    const r = pan.current!.getBoundingClientRect();
+    return anchorAt(r.left + r.width / 2, r.top + r.height / 2);
+  };
+  useImperativeHandle(ref, () => ({
+    zoomBy: factor => zoomTo((live.current.frame || live.current.settle ? live.current.target : scaleRef.current) * factor,
+      live.current.anchor ?? centre()),
+    reset: () => zoomTo(MAP_MIN_SCALE, centre()),
+  }));
+
+  useEffect(() => {
+    const el = pan.current!;
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey || !event.deltaY) return;
-      const next = Math.max(0, Math.min(MAP_ZOOM.length - 1, level - Math.sign(event.deltaY)));
-      if (next === level) return;
+      const st = live.current;
+      const base = st.frame || st.settle ? st.target : scaleRef.current;
+      const dy = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
+      const target = clamp(base * Math.exp(-dy * WHEEL_RATE));
+      // At the limits the page scrolls as usual instead of swallowing the wheel.
+      if (target === base && !st.frame) return;
       event.preventDefault();
-      if (event.timeStamp - lastWheel.current < 70) return;
-      lastWheel.current = event.timeStamp;
-      const outer = el.getBoundingClientRect(), inner = map.getBoundingClientRect();
-      anchor.current = { x: event.clientX - outer.left, y: event.clientY - outer.top,
-        u: (event.clientX - inner.left) / inner.width, v: (event.clientY - inner.top) / inner.height };
-      setLevel(next);
+      // A gesture keeps the point it started on; a new gesture takes the cursor's point.
+      const anchor = st.anchor && (st.frame || st.settle)
+        ? (() => { const a = anchorAt(event.clientX, event.clientY); return refit(a); })()
+        : anchorAt(event.clientX, event.clientY);
+      zoomTo(target, anchor);
+    };
+    /** Mid-gesture the surface is transformed: map the cursor through the current transform. */
+    const refit = (a: Anchor): Anchor => {
+      const st = live.current, map = surface.current!, el = pan.current!;
+      const k = st.current / scaleRef.current;
+      const old = st.anchor!;
+      const tx = old.sx + el.scrollLeft - map.offsetLeft - k * old.u * map.offsetWidth;
+      const ty = old.sy + el.scrollTop - map.offsetTop - k * old.v * map.offsetHeight;
+      return { sx: a.sx, sy: a.sy,
+        u: (a.sx + el.scrollLeft - map.offsetLeft - tx) / (k * map.offsetWidth),
+        v: (a.sy + el.scrollTop - map.offsetTop - ty) / (k * map.offsetHeight) };
     };
     el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
-  }, [level, setLevel]);
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      cancelAnimationFrame(live.current.frame);
+      window.clearTimeout(live.current.settle);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return <div ref={pan} className="stock-map-pan" role="region" tabIndex={0} aria-label={label}
-    data-zoomed={level > MAP_FIT || undefined}
+    data-zoomed={scale > MAP_MIN_SCALE || undefined}
     onPointerDown={e => {
       suppressClick.current = false;
-      if (level <= MAP_FIT || e.pointerType !== "mouse" || e.button !== 0) return;
+      if (scale <= MAP_MIN_SCALE || e.pointerType !== "mouse" || e.button !== 0) return;
       drag.current = { x: e.clientX, y: e.clientY, left: e.currentTarget.scrollLeft, top: e.currentTarget.scrollTop, moved: false };
     }}
     onPointerMove={e => {
@@ -61,6 +171,8 @@ export default function StockMapViewport({ level, setLevel, children, label }: {
     onPointerUp={() => { suppressClick.current = !!drag.current?.moved; drag.current = null; }}
     onPointerCancel={() => { drag.current = null; }}
     onClickCapture={e => { if (suppressClick.current) { e.stopPropagation(); suppressClick.current = false; } }}>
-    <div ref={surface} className="stock-map-surface" style={{ width: `${MAP_ZOOM[level] * 100}%`, height: `${MAP_ZOOM[level] * 100}%` }}>{children}</div>
+    <div ref={surface} className="stock-map-surface" style={{ width: `${scale * 100}%`, height: `${scale * 100}%` }}>{children}</div>
   </div>;
-}
+});
+
+export default StockMapViewport;
