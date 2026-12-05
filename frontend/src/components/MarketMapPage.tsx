@@ -1199,6 +1199,9 @@ export default function MarketMapPage({
               </table>
             </div>
             )}
+            {/* A horizontal banner under the map (11-21 zones): the width picks 970×90,
+                728×90 or 468×60 on wide screens and 320×100 / 300×50 on phones. */}
+            {!mapExpanded && <AdZone kind="break" withRail ready={!loading} className="kospi-map-ad-banner" />}
           </div>
         </div>
       )}

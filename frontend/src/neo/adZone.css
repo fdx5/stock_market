@@ -62,3 +62,5 @@ html[data-tone="light"] .ad-multiplex{background:var(--bg-elevated)}
 .ng-home-rail>.ad-multiplex{margin-top:14px}
 .ng-home-rail>.ad-multiplex .ad-fluid-dummy{height:900px}
 .ad-multiplex>.ad-zone-label{padding-bottom:2px}
+/* Banner under a market map: centred in the map column, clear of the treemap above. */
+.ad-zone.kospi-map-ad-banner{margin:14px auto 4px}

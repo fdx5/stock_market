@@ -85,12 +85,14 @@ function useMedia(query: string) {
 
 export function useMediaQuery(query: string) { return useMedia(query); }
 
-/** `ready`: a page's ad waits for its content, so no ad is ever shown on an empty screen. */
-export default function AdZone({ kind, className = "", ready = true, lazy = false, onState }: { kind: AdZoneKind; className?: string; ready?: boolean; lazy?: boolean; onState?: (state: AdState) => void }) {
+/** `ready`: a page's ad waits for its content, so no ad is ever shown on an empty screen.
+ *  `withRail`: a break that stays even while the shell's sticky rail shows (the banner
+ *  under a market map, which sits below the fold of the full-height map). */
+export default function AdZone({ kind, className = "", ready = true, lazy = false, onState, withRail = false }: { kind: AdZoneKind; className?: string; ready?: boolean; lazy?: boolean; onState?: (state: AdState) => void; withRail?: boolean }) {
   const show = useMedia(AD_MEDIA[kind]);
   const railShowing = useContext(AdRailContext);
   const dry = preview();
-  if (!show || !ready || (railShowing && kind.startsWith("break")) || (!import.meta.env.PROD && !dry)) return null;
+  if (!show || !ready || (railShowing && kind.startsWith("break") && !withRail) || (!import.meta.env.PROD && !dry)) return null;
   return <AdBox key={kind} kind={kind} dry={dry} lazy={lazy} className={className} onState={onState} />;
 }
 
