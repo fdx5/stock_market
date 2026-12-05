@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import coastalNightUrl from './finishes/coastal-night.webp';
 import { cdn } from '../../staticCdn';
+import { beaconSeaGlsl, beaconUniforms } from './lighthouse';
 
 const moonDirection = new THREE.Vector3(.18, .25, -1).normalize();
 
@@ -592,6 +593,7 @@ varying vec4 crestDetail;
 ${coastProfile}
 ${nightPhoto}
 ${foamCoordinates}
+${beaconSeaGlsl}
 
 // Exact dielectric air-water Fresnel (Tidewater WaterMaterial.js, eta = 1.333)
 float waterFresnel(float cosI, float eta) {
@@ -816,6 +818,9 @@ void main() {
   float loungeX = exp(-pow(p.x / 10.5, 2.));
   float warmSpill = exp(-loungeDist * .36) * loungeX * (1. - smoothstep(.0, 1.4, depth));
   col += vec3(.24, .14, .068) * warmSpill * (.18 + .58 * fresnel);
+
+  // The headland lighthouse's turning beam sweeping a warm glitter path across the bay.
+  col += beaconOnSea(point * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), N, V, fresnel);
 
   // ================= HIGH-RES LIVING SURFACE FOAM: 3-layer shearing advection + bubbly relief =================
   float cycle = atan(sin(crestDetail.z), cos(crestDetail.z));
@@ -1596,6 +1601,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
         density: carried.density,
         foamLoop: { value: foamLoop },
         foamReady,
+        ...beaconUniforms,
       },
       vertexShader: waveVertex,
       fragmentShader: seaFragment,

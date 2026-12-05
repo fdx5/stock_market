@@ -1,6 +1,7 @@
 import canopyUrl from "./finishes/headland-canopy.webp";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
+import { buildBeacon } from "./lighthouse";
 
 /**
  * Forested headland closing the bay on the left: a long dark ridge that runs down into the
@@ -140,7 +141,10 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
     station.add(new THREE.Mesh(merged, finish));
   }
   scene.add(station);
+  // The lantern room's lamp turns: soft beams sweep the bay (see lighthouse.ts).
+  const stopBeacon = buildBeacon(scene, station.position.clone().add(new THREE.Vector3(0, 12.8, 0)), clock);
   return () => {
+    stopBeacon();
     scene.remove(mesh, station);
     for (const child of station.children) (child as THREE.Mesh).geometry.dispose();
     for (const finish of [masonry, metal, beacon, material]) finish.dispose();
