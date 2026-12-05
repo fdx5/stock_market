@@ -60,13 +60,30 @@ def blog_inflow_by_day(since_iso: str) -> list[dict]:
     return [{"day": d, "views": int(v or 0), "sessions": int(s or 0)} for d, v, s in page_view_store._with_connection(read)]
 
 
+def _owner_cookie() -> str | None:
+    """The blog owner's session, if stored: the post list shows view counts (readCount)
+    only to the owner (anonymous answers carry none)."""
+    try:
+        from app.services import naver_session_store
+        session = naver_session_store.get() or {}
+    except Exception:
+        return None
+    jar = "; ".join(f"{c['name']}={c['value']}" for c in session.get("cookies") or []
+                    if "naver.com" in (c.get("domain") or ""))
+    return jar or None
+
+
 def blog_items(categories=(6, 7, 8, 9, 10), pages: int = 2) -> dict[str, dict]:
     out = {}
+    cookie = _owner_cookie()
     for cat in categories:
         for page in range(1, pages + 1):
             url = f"https://m.blog.naver.com/api/blogs/{BLOG_ID}/post-list?categoryNo={cat}&itemCount=30&page={page}"
             try:
-                req = Request(url, headers={"User-Agent": UA, "Referer": f"https://m.blog.naver.com/{BLOG_ID}"})
+                headers = {"User-Agent": UA, "Referer": f"https://m.blog.naver.com/{BLOG_ID}"}
+                if cookie:
+                    headers["Cookie"] = cookie
+                req = Request(url, headers=headers)
                 with urlopen(req, timeout=15) as resp:
                     items = (json.loads(resp.read()).get("result") or {}).get("items") or []
             except Exception:

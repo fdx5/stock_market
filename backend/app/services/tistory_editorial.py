@@ -177,6 +177,9 @@ def _ready_connection():
     columns = {row[1] for row in connection.execute("PRAGMA table_info(tistory_editorial_drafts)").fetchall()}
     if "tags" not in columns:
         connection.execute("ALTER TABLE tistory_editorial_drafts ADD COLUMN tags TEXT")
+    # Added 2026-12-06 (additive only): which learned title shape the draft used.
+    if "variant" not in columns:
+        connection.execute("ALTER TABLE tistory_editorial_drafts ADD COLUMN variant TEXT")
     connection.commit()
     return connection
 
@@ -239,13 +242,13 @@ def mark_published(key: str, url: str) -> None:
         (url, _now(), key)), db.commit()))
 
 
-def _save(slot: Slot, title: str, html: str, tag_list: list[str] | None = None) -> None:
+def _save(slot: Slot, title: str, html: str, tag_list: list[str] | None = None, variant: str | None = None) -> None:
     def insert(db):
         db.execute(
-            "INSERT INTO tistory_editorial_drafts (draft_key, source_day, edition, campaign, category, title, html, prepared_at, tags) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(draft_key) DO NOTHING",
+            "INSERT INTO tistory_editorial_drafts (draft_key, source_day, edition, campaign, category, title, html, prepared_at, tags, variant) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(draft_key) DO NOTHING",
             (slot.key, str(slot.day), slot.edition, slot.campaign, slot.category, title, html, _now(),
-             ",".join(tag_list or []) or None))
+             ",".join(tag_list or []) or None, variant))
         db.commit()
     _db(insert)
 
@@ -366,9 +369,83 @@ def _archive_article(slot: Slot) -> tuple[str, str, str]:
     return title, f"{header}\n{charts}\n<p>{escape(content.DISCLAIMER)}</p>", path
 
 
+# ---------------------------------------------------------------- learned titles
+# Hot-issue and movers posts can be titled in the three shapes the Naver twins use
+# (naver_social_content.TITLE_ARMS). Which one brings readers on Tistory is learned the
+# way naver_social_tuning learns it, from this blog's own results:
+#     reward(post) = log(1 + site visits through the post's links)   (utm_source=tistory)
+# Tistory shows view counts only in the owner's session, which the server does not keep.
+# Shapes with fewer than TITLE_MIN_SAMPLES measured posts are tried first, then the best
+# is used and another one TITLE_EXPLORE of the time.
+TITLE_MIN_SAMPLES = 2
+TITLE_EXPLORE = 0.25
+TITLE_WINDOW_DAYS = 28
+TITLE_MEASURE_AFTER_DAYS = 2
+_title_cache: tuple[float, dict] | None = None
+
+
+def _title_stats() -> dict[str, dict]:
+    """{shape: {"n", "mean"}} for published drafts old enough to be measured (6 h cache)."""
+    global _title_cache
+    if _title_cache and time.time() - _title_cache[0] < 6 * 3600:
+        return _title_cache[1]
+    import math
+    from app.services import page_view_store
+
+    today = dt.datetime.now(KST).date()
+    since = today - dt.timedelta(days=TITLE_WINDOW_DAYS)
+    until = today - dt.timedelta(days=TITLE_MEASURE_AFTER_DAYS)
+    drafts = _db(lambda db: db.execute(
+        "SELECT campaign, variant FROM tistory_editorial_drafts WHERE variant IS NOT NULL AND published_url IS NOT NULL "
+        "AND source_day >= ? AND source_day <= ?", (str(since), str(until))).fetchall())
+    stats: dict[str, dict] = {}
+    if drafts:
+        visits = dict(page_view_store._with_connection(lambda conn: conn.execute(
+            "SELECT utm_campaign, COUNT(*) FROM page_views WHERE created_at >= ? "
+            f"AND {page_view_store.HUMAN} AND event_type = 'page_view' AND utm_source = 'tistory' "
+            "AND utm_campaign IS NOT NULL GROUP BY utm_campaign", (since.isoformat(),)).fetchall()))
+        for campaign, variant in drafts:
+            s = stats.setdefault(variant[0], {"n": 0, "total": 0.0})
+            s["n"] += 1
+            s["total"] += math.log1p(int(visits.get(campaign) or 0))
+    stats = {k: {"n": v["n"], "mean": round(v["total"] / v["n"], 4)} for k, v in stats.items()}
+    _title_cache = (time.time(), stats)
+    return stats
+
+
+def title_variant(slot: Slot) -> str:
+    import hashlib
+
+    arms = list(content.TITLE_ARMS)
+    try:
+        stats = _title_stats()
+    except Exception:
+        log.exception("Tistory title stats unavailable; rotating shapes")
+        stats = {}
+    fresh = [a for a in arms if stats.get(a, {}).get("n", 0) < TITLE_MIN_SAMPLES]
+    if fresh:
+        arm = fresh[(slot.day.toordinal() + sum(map(ord, slot.edition))) % len(fresh)]
+    else:
+        ranked = sorted(arms, key=lambda a: stats[a]["mean"], reverse=True)
+        roll = int(hashlib.sha256(slot.key.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+        arm = ranked[1 + int(roll * 1000) % (len(ranked) - 1)] if roll < TITLE_EXPLORE else ranked[0]
+    return f"{arm}-tight"
+
+
+_chosen: dict[str, str] = {}  # slot key -> title shape of the draft compose() just built
+
+
 def compose(slot: Slot) -> tuple[str, str, list[str]]:
+    title, html, tag_list, variant = compose_with_variant(slot)
+    if variant:
+        _chosen[slot.key] = variant
+    return title, html, tag_list
+
+
+def compose_with_variant(slot: Slot) -> tuple[str, str, list[str], str | None]:
     edition, day = slot.edition, slot.day
     extra: list[str] = []
+    variant = None
     if edition == "intro":
         title, html, path = INTRO_TITLE, _intro(slot), "/"
     elif edition in BRIEFS:
@@ -383,13 +460,15 @@ def compose(slot: Slot) -> tuple[str, str, list[str]]:
     elif edition in ARCHIVES:
         title, html, path = _archive_article(slot)
     elif content.EDITIONS[edition][4] == "hot":
-        post = content.build_hot(day, edition, "A-tight", include_image=False)
+        variant = title_variant(slot)
+        post = content.build_hot(day, edition, variant, include_image=False)
         clock = "0700" if edition == "morning" else "2200"
         path = f"/hot-issues/{day}/{clock}"
         title, html = post.title, _components(post.body, slot, {"cover": f"{content.SITE}/hot-issues/og/{day}/{clock}.png"})
         extra = post.tags
     else:
-        post = content.build_movers(day, edition, "A-tight", include_image=False)
+        variant = title_variant(slot)
+        post = content.build_movers(day, edition, variant, include_image=False)
         import movers_social
 
         clock = movers_social.EDITIONS[edition]
@@ -400,7 +479,7 @@ def compose(slot: Slot) -> tuple[str, str, list[str]]:
             figure = None
         title, html = post.title, _components(post.body, slot, {"movers": figure} if figure else None)
         extra = post.tags
-    return title, f'{html}\n<p>{_anchor("KOSPIMAP에서 보기", content.SITE + path, slot)}</p>', _tags(slot, extra)
+    return title, f'{html}\n<p>{_anchor("KOSPIMAP에서 보기", content.SITE + path, slot)}</p>', _tags(slot, extra), variant
 
 
 def _feed_links(data: bytes) -> dict[str, str]:
@@ -448,7 +527,7 @@ def tick(now: dt.datetime | None = None) -> bool:
                 continue
             try:
                 title, html, tag_list = compose(slot)
-                _save(slot, title, html, tag_list)
+                _save(slot, title, html, tag_list, _chosen.pop(slot.key, None))
             except content.NotReady:
                 continue
             except Exception as exc:

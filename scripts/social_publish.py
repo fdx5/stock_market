@@ -21,11 +21,13 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 try:
     import global_mcap_social as gmcap
     import movers_social as movers
+    import social_learning as learning
     import weekly_market_social as weekly
     import world_indices_social as world
 except ModuleNotFoundError:  # Imported as scripts.social_publish by the test suite.
     from scripts import global_mcap_social as gmcap
     from scripts import movers_social as movers
+    from scripts import social_learning as learning
     from scripts import weekly_market_social as weekly
     from scripts import world_indices_social as world
 
@@ -542,20 +544,26 @@ def connected_profiles():
     return profiles
 
 
-def post_status(channel, headline, marker=None):
+def post_status(channel, headline, marker=None, signature=None):
     """The post already carrying this headline, or this edition's campaign tag (a movers post's
-    first line names that day's stock, so it can differ between two tries of one edition)."""
+    first line names that day's stock, so it can differ between two tries of one edition).
+    A learned hook line (social_learning) can sit above the headline, and a Threads post keeps
+    its link in the reply, so the headline or the caption's own first line (`signature`) is
+    looked for in the first three lines."""
     posts = buffer(f'''{{ posts(first: 30, input: {{organizationId: "{ORG}",
         filter: {{channelIds: [ {json.dumps(channel)} ], status: [scheduled, sending, sent, error]}}
     }}) {{ edges {{ node {{ id text status externalLink }} }} }} }}''')
+    def head(node):
+        return [line.strip() for line in (node["text"] or "").splitlines()[:3]]
     matching = [edge["node"] for edge in posts["posts"]["edges"]
-                if (edge["node"]["text"] or "").splitlines()[:1] == [headline]
+                if headline in head(edge["node"]) or (signature and signature in head(edge["node"]))
                 or (marker and re.search(re.escape(marker) + r"(?!\d)", edge["node"]["text"] or ""))]
     return next((post for post in matching if post["status"] == "sent"), None) or next(iter(matching), None)
 
 
-def publish(channel, text, assets):
-    if untagged_links(text):
+def publish(channel, text, assets, reply=None):
+    """One post; with `reply`, a two-post Threads thread whose second post carries the link."""
+    if untagged_links(text) or (reply and untagged_links(reply)):
         raise RuntimeError("Site link is missing a complete UTM tag; post was not sent")
     query = """mutation($input: CreatePostInput!) {
       createPost(input: $input) {
@@ -563,9 +571,11 @@ def publish(channel, text, assets):
         ... on PostActionSuccess { post { id status } }
       }
     }"""
-    reply = buffer(query, {"input": {"text": text, "channelId": channel, "schedulingType": "automatic",
-                                     "mode": "shareNow", "assets": assets}})["createPost"]
-    if reply["__typename"] != "PostActionSuccess":
+    post = {"text": text, "channelId": channel, "schedulingType": "automatic", "mode": "shareNow", "assets": assets}
+    if reply:
+        post["metadata"] = {"threads": {"thread": [{"text": text, "assets": assets}, {"text": reply, "assets": []}]}}
+    answer = buffer(query, {"input": post})["createPost"]
+    if answer["__typename"] != "PostActionSuccess":
         raise RuntimeError("Buffer rejected the post")
 
 
@@ -594,14 +604,17 @@ def deliver(day, edition, prepared=None, receipt=None):
         headline = f"{day:%m/%d} 오늘의 핫이슈 | {slot[:2]}:{slot[2:]}판"
     marker = f"utm_campaign={edition}-{day:%Y%m%d}" if edition in movers.EDITIONS else None
     existing = {service: post_status(channel, headline, marker) for service, channel in profiles.items()}
+    shapes = {}
     pending = {service: channel for service, channel in profiles.items() if not existing[service]}
     if pending:
         text, media = prepared if prepared is not None else prepare(day, edition, preview=False)
         assets = [{"image": {"url": url or upload_map(day, name, png), "metadata": {"altText": alt}}}
                   for name, png, alt, url in media]
+        model = learning.fetch_model()
         for service, channel in pending.items():
             try:
-                if not post_status(channel, headline, marker):
+                first = (text[service] if isinstance(text, dict) else text).strip().split("\n", 1)[0].strip()
+                if not post_status(channel, headline, marker, first):
                     if isinstance(text, dict):  # Per-network captions already carry their links.
                         caption = text[service]
                         if not caption_fits(service, caption):
@@ -615,13 +628,23 @@ def deliver(day, edition, prepared=None, receipt=None):
                     tagged = tag_links(caption, service, f"{edition}-{day:%Y%m%d}")
                     if caption_fits(service, tagged) and (service != "twitter" or weighted_length(tagged) <= 280):
                         caption = tagged
-                    if service == "threads":
-                        caption = threads_topic(caption)
-                    publish(channel, caption, assets)
+                    variant = learning.choose(service, edition, day, model)
+                    root, reply, variant = learning.shape(caption, service, variant, caption_fits, headline)
+                    if root is None:  # nothing shorter fits: the old form
+                        root, reply, variant = (threads_topic(caption) if service == "threads" else caption), None, {"legacy": 1}
+                    shapes[service] = variant
+                    try:
+                        publish(channel, root, assets, reply)
+                    except RuntimeError:
+                        if not reply:
+                            raise
+                        # Buffer refused the thread: one post, link inline, rather than none.
+                        shapes[service] = dict(variant, thread="refused")
+                        publish(channel, threads_topic(caption), assets)
             except (OSError, RuntimeError) as error:
                 print(f"::warning::{service} delivery request needs verification ({type(error).__name__})")
         time.sleep(12)
-    incomplete = []
+    incomplete, posts = [], {}
     for service in PROFILES:
         post = post_status(profiles[service], headline, marker) if service in profiles else None
         # Publishing can continue asynchronously after Buffer accepts the request.
@@ -632,12 +655,15 @@ def deliver(day, edition, prepared=None, receipt=None):
             post = post_status(profiles[service], headline, marker)
         if post and post["status"] == "sent":
             print(f"{service}: published {post.get('externalLink') or post['id']}")
+            posts[service] = {"link": post.get("externalLink"), "id": post["id"],
+                              "head": "\n".join((post.get("text") or "").splitlines()[:2])[:200],
+                              "variant": shapes.get(service)}
         else:
             status = post["status"] if post else ("missing" if service in profiles else "disconnected")
             incomplete.append(f"{service}: {status}")
     if incomplete:
         raise RuntimeError("Unconfirmed delivery: " + ", ".join(incomplete))
-    record_delivery(day, receipt)
+    record_delivery(day, receipt, posts)
 
 
 # ---------------------------------------------------------------- promo queue
@@ -764,13 +790,16 @@ def completed_delivery(day, edition):
     return receipt.get("date") == str(day) and receipt.get("edition") == edition and receipt.get("published") is True
 
 
-def record_delivery(day, edition):
+def record_delivery(day, edition, posts=None):
     # The append-only receipt is written only after Buffer confirms all channels.
     # Later scheduler checks use it without consuming Buffer's monthly API quota.
     repo = os.environ["GITHUB_REPOSITORY"]
     path = receipt_path(day, edition)
-    content = json.dumps({"date": str(day), "edition": edition, "published": True,
-                          "verified_at": dt.datetime.now(KST).isoformat()}).encode()
+    record = {"date": str(day), "edition": edition, "published": True,
+              "verified_at": dt.datetime.now(KST).isoformat()}
+    if posts:  # which post on each network, in which learned shape (social_learning)
+        record["posts"] = posts
+    content = json.dumps(record, ensure_ascii=False).encode()
     request(f"https://api.github.com/repos/{repo}/contents/{path}",
             token=os.environ["GITHUB_TOKEN"], method="PUT",
             data={"message": f"Confirm {day} {edition} social publication",

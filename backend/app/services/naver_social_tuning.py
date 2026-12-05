@@ -5,8 +5,13 @@ one of two tag strategies (tight = 10 tags, wide = 15). Which combination brings
 readers to the site differs by edition, and it changes as the blog gains search trust,
 so it is learned rather than fixed:
 
-    reward(post) = site visits from the post's links (utm_campaign) in its first days
-                   + 3 if Naver blog search showed the post in the top 10 for its title words
+    reward(post) = log(1 + blog views)                       (owner-only readCount, 12-06)
+                   + log(1 + site visits from the post's links) (utm_campaign)
+                   + 1 if Naver blog search showed the post in the top 10 for its title words
+
+Views are what the owner asked to grow (12-05); visits stay in so a title that draws
+readers who then click through still wins. Logs keep one viral post from deciding
+everything. Before 12-06 no views were stored, so those posts count by visits only.
 
 Arms with fewer than MIN_SAMPLES measured posts are tried first (in a fixed rotation),
 then the best arm is used most of the time and another one EXPLORE of the time, so a
@@ -18,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import math
 import logging
 from collections import defaultdict
 
@@ -36,8 +42,9 @@ def _roll(seed: str) -> float:
 
 def reward(perf_rows: list[dict]) -> float:
     visits = max((r.get("visits") or 0) for r in perf_rows) if perf_rows else 0
+    views = max((r.get("read_count") or 0) for r in perf_rows) if perf_rows else 0
     ranks = [r["search_rank"] for r in perf_rows if r.get("search_rank")]
-    return visits + (3 if ranks and min(ranks) <= 10 else 0)
+    return round(math.log1p(views) + math.log1p(visits) + (1 if ranks and min(ranks) <= 10 else 0), 4)
 
 
 def arm_stats(kind: str | None = None) -> dict[str, dict]:

@@ -192,6 +192,23 @@ def tick(verbose: bool = False) -> int:
         except Exception:
             log.exception("perf collection failed")
 
+    # SNS learning (services/social_learning): every 3 hours read each post's reach —
+    # Threads views come only from this PC's logged-in upload profile — and rebuild the
+    # model the publisher samples its post shapes from. Site visits (a page_views scan)
+    # are counted once a day only, to keep database reads low.
+    if time.time() - state.get("learning_at", 0) >= 3 * 3600:
+        state["learning_at"] = time.time()
+        _save_state(state)
+        try:
+            from app.services import social_learning
+            visits = time.time() - state.get("learning_visits_at", 0) >= 20 * 3600
+            result = social_learning.collect(visits=visits)
+            if visits:
+                state["learning_visits_at"] = time.time()
+            log.info("learning: %s", json.dumps(result, ensure_ascii=False, default=str))
+        except Exception:
+            log.exception("social learning pass failed")
+
     # Each tick is a fresh process, so pulling at the end of one is safe; the next tick
     # runs the new code. (Waiting for "nothing due" never happened on trading days —
     # the windows overlap from 06:50 to 23:00 — and the PC ran day-old code.)

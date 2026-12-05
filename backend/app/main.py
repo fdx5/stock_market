@@ -36,6 +36,7 @@ from app.routers import (
     admin_comments,
     support_analytics,
     support_payments,
+    social_learning,
     system_atlas,
     admin_db,
     battle,
@@ -262,6 +263,7 @@ app.include_router(global_top100.router, prefix="/api/global-top100")
 app.include_router(realestate.router, prefix="/api/realestate")
 app.include_router(support.router, prefix="/api/support")
 app.include_router(support_payments.router, prefix="/api/support")
+app.include_router(social_learning.router, prefix="/api/social/learning")
 
 
 @app.on_event("startup")
