@@ -163,3 +163,8 @@ def test_weekly_scoreboards_speak_of_the_week():
     assert sl.facts(weekly)[0] == ("코스피", 6.63)
     assert sl.hook_line(weekly, "number") == "+6.63%. 이번 주 코스피"
     assert sl.hook_line(weekly, "contrast") == "항셍 -1.86% 빠진 주, 코스피 +6.63%. 같은 주 정반대"
+
+
+def test_threads_always_posts_to_the_investing_community():
+    for i in range(30):
+        assert sl.choose("threads", "world_evening", DAY + dt.timedelta(days=i), {})["topic"] == "Investing"

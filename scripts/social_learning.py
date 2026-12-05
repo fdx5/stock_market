@@ -14,7 +14,7 @@ small learner. A shape is a combination of independent factors:
             "story" speaks as the maker of the site: the account's best posts so far
             (400-1,300 views) were first-person "I built ..." posts, its market posts 1-30.
     ask     "none", or a closing question that invites a reply
-    topic   (Threads) the one topic tag: a community that may carry the post further
+    topic   (Threads) always "Investing", the stock community (owner's decision 12-05)
     tags    (X, Bluesky) "one" hashtag or the caption's own "few"
 
 On Threads the link never sits in the post itself: it goes in the first reply of the
@@ -42,7 +42,8 @@ MIN_TRIES = 3
 FACTORS = {
     "threads": {"hook": ["question", "contrast", "stake", "number", "story"],
                 "ask": ["none", "ask"],
-                "topic": ["Investing", "주식", "재테크"]},
+                # Fixed (owner, 12-05): Investing is the Threads community; the others are plain tags.
+                "topic": ["Investing"]},
     "twitter": {"hook": ["plain", "question", "contrast", "stake", "number", "story"],
                 "ask": ["none", "ask"],
                 "tags": ["few", "one"]},
