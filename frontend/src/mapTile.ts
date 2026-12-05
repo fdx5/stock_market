@@ -61,6 +61,18 @@ export function tileDisplayInfo(w: number, h: number, name: string) {
   return { showName, showPctOnly, fontSizes, showIcon, iconSize, iconGap: ICON_GAP };
 }
 
+/** Label sizes for the full stock maps. Both lines must fit the actual rectangle. */
+export function stockMapLabel(w: number, h: number, name: string, change: string) {
+  const room = Math.max(0, w - 4);
+  const target = Math.sqrt(w * h);
+  const nameSize = Math.floor(Math.min(36, target * 0.15, h * 0.43,
+    room / Math.max(0.1, measureTextWidth(name, 1))));
+  const pctSize = Math.floor(Math.min(23, target * 0.105, h * 0.32,
+    room / Math.max(0.1, measureTextWidth(change, 1, 600))));
+  return { nameSize, pctSize, showName: nameSize >= 8, showPct: pctSize >= 7 };
+}
+
 export function pct(value: number): string {
+  if (!Number.isFinite(value)) return "—";
   return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
 }

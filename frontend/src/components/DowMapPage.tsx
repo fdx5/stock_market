@@ -24,6 +24,7 @@ export default function DowMapPage() {
       tier1Limit={30}
       tier2Limit={30}
       fullLimit={30}
+      enhancedSectorView
       market="us"
       marcapLabel="지수 내 가격 비중"
       navLinks={[

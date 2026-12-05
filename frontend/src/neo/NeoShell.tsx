@@ -161,6 +161,8 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const bgm = useDeskBgm();
   useEffect(() => solar ? attachDeskBgm() : undefined, [solar]);
   const family = neoRouteFamily(path);
+  const stockMap = MAP_DESTINATIONS.some(([to]) => to === path && to !== "/realestate-map");
+  const mapDesktop = useMediaQuery("(min-width: 900px)") && stockMap;
   const waveZone = path === "/wave-zone" || path === "/wave-zone/";
   const exchange = path === "/exchange" || path === "/exchange/";
   const shellRef = useRef<HTMLDivElement>(null);
@@ -196,7 +198,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   }, [family, path]);
   const scorecard = path === "/ai-prediction/grading";
   const currentTone = neoHeaderCurrentTone(path, window.location.search);
-  const showCurrent = family !== "immersive" && frameLight && fx !== "minimal";
+  const showCurrent = !mapDesktop && family !== "immersive" && frameLight && fx !== "minimal";
   const current = (to: string) => to.split("?")[0] === path || ((to === "/themes" || to === "/movers") && path.startsWith(`${to}/`));
   /* Wide screens: one sticky ad column beside every content page (not the
      home, which lays out its own, nor maps and full-screen scenes). While it
@@ -211,7 +213,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
     const service = serviceForPath(link[0]), params = new URLSearchParams(window.location.search);
     const code = path.match(/^\/stock\/([A-Za-z0-9.-]+)/)?.[1] ?? params.get("code") ?? undefined;
     const market = params.get("market") ?? (code && /^[A-Za-z]/.test(code) ? "nasdaq" : "kospi");
-    const to = service ? serviceLink(link[0], {code, market, region: params.get("region") ?? undefined}) : link[0];
+    const to = link[0] === "/" ? "/?command" : service ? serviceLink(link[0], {code, market, region: params.get("region") ?? undefined}) : link[0];
     return <Link key={link[0]} to={to} className={NEO_FEATURED.has(link[0]) ? "ng-gold-link" : undefined} aria-current={current(link[0]) ? "page" : undefined} onClick={link[0] === "/hot-issues" ? () => reportHotIssue("entry:menu", "메뉴") : link[0] === "/exchange" ? () => reportExchange("entry:menu", "메뉴") : undefined}><span>{link[lang === "ko" ? 1 : 2]}{NEO_EMBLEM.has(link[0]) && <RainbowStar />}{(link[0] === "/wave-zone" || link[0] === "/exchange") && <b className="ng-new-badge" aria-label={L("새 메뉴", "New")}>N</b>}</span><NeoIcon name="chevron" /></Link>;
   };
   if (solar) return <div className="ng-shell ng-shell--solar">
@@ -220,22 +222,23 @@ export default function NeoShell({ path, children }: { path: string; children: R
     {bgm.on && <div className="d2 d2-bgm-float ng-solar-bgm"><DeskBgm variant="strip" /></div>}
     {finder && <Suspense fallback={null}><div className="d2 ng-finder-host"><Finder open={finder} onClose={close} /></div></Suspense>}
   </div>;
-  return <div ref={shellRef} className={`ng-shell ng-family-${family}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
-    {!exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
+  return <div ref={shellRef} className={`ng-shell ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
+    {!mapDesktop && !exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
     <GoldCursor />
     <a className="ng-skip" href="#neo-content">{L("본문 바로가기", "Skip to content")}</a>
+    {mapDesktop && <div className="ng-map-ad-top"><AdZone kind="break" /></div>}
     <header className="ng-header" data-current-tone={currentTone}>
       <button type="button" className="ng-phone-menu-toggle" onClick={event => open("menu", event.currentTarget)} aria-label={L("메뉴 열기", "Open menu")} aria-expanded={panel === "menu"} aria-controls="neo-navigation-menu" aria-haspopup="dialog"><NeoIcon name="menu" /></button>
-      <Link to="/" className="ng-brand" aria-label="K Stock Hub home"><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>
+      <Link to="/map" className="ng-brand" aria-label={L("코스피 지도", "KOSPI map")}><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>
       <nav className="ng-primary-nav" aria-label={L("주요 메뉴", "Primary navigation")}>
-        {[["/desk", "마켓", "Markets"], ["/map", "맵", "Maps"], ["/etf/kr", "ETF", "ETF"], ["/market-brief", "인텔리전스", "Intelligence"]].map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to || to === "/etf/kr" && path.startsWith("/etf/") ? "page" : undefined}>{L(ko, en)}</Link>)}
+        {(mapDesktop ? MAP_DESTINATIONS.filter(([to]) => to !== "/realestate-map") : [["/desk", "마켓", "Markets"], ["/map", "맵", "Maps"], ["/etf/kr", "ETF", "ETF"], ["/market-brief", "인텔리전스", "Intelligence"]]).map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to || to === "/etf/kr" && path.startsWith("/etf/") ? "page" : undefined}>{L(ko, en)}</Link>)}
       </nav>
       <button type="button" className="ng-search-trigger" onClick={event => open("search", event.currentTarget)} aria-label={L("종목 및 페이지 검색", "Search stocks and pages")}><NeoIcon name="search" /><span>{L("종목 · 코드 · 페이지 검색", "Search stocks, symbols, pages")}</span><kbd>⌘ K</kbd></button>
       <div className="ng-header-tools"><div className="ng-tone" role="group" aria-label={L("화면 테마", "Colour theme")} data-tone={tone}><i className="ng-tone-thumb" aria-hidden="true" /><button type="button" aria-pressed={tone === "light"} onClick={() => setTone("light")} aria-label={L("화이트 테마", "Light theme")} title={L("화이트 테마", "Light theme")}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.55 1.55M17.15 17.15l1.55 1.55M5.3 18.7l1.55-1.55M17.15 6.85l1.55-1.55" /></svg></button><button type="button" aria-pressed={tone === "dark"} onClick={() => setTone("dark")} aria-label={L("블랙 테마", "Dark theme")} title={L("블랙 테마", "Dark theme")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.6A8.4 8.4 0 0 1 9.4 3.8a8.4 8.4 0 1 0 10.8 10.8Z" /></svg></button></div><button type="button" className="ng-language" onClick={() => setLang(lang === "ko" ? "en" : "ko")} aria-label={L("영어로 전환", "Switch to Korean")}>{lang === "ko" ? "EN" : "KO"}</button><button type="button" className="ng-display-settings-trigger" onClick={event => open("settings", event.currentTarget)} aria-label={L("화면 설정", "Display settings")}><NeoIcon name="settings" /></button><button type="button" className="ng-menu-trigger" onClick={event => open("menu", event.currentTarget)} aria-label={L("전체 메뉴", "All destinations")}><NeoIcon name="menu" /></button></div>
       <NeoHeaderClocks />
       {showCurrent && <NeoHeaderCurrent tone={currentTone} />}
     </header>
-    <div className="ng-top-rail"><NeoPulse /><div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link><DeskBgm variant="header" /></div>{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>
+    {!mapDesktop && <div className="ng-top-rail"><NeoPulse /><div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link><DeskBgm variant="header" /></div>{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>}
     <aside className="ng-sidebar" aria-label={L("워크스페이스 탐색", "Workspace navigation")}>
       <div className="ng-sidebar-cap"><span>WORKSPACE</span><b>01 / KOSPIMAP</b></div>
       {NEO_GROUPS.map(group => {
@@ -264,7 +267,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
         <button type="button" onClick={event => open("menu", event.currentTarget)} aria-label={L("다른 워크스페이스", "Change workspace")}><NeoIcon name="layers" /></button>
       </div>
       <div ref={contentRef} className={`ng-content${path === "/" ? " ng-content--atlas" : ""}${rail ? " ng-content--ad-rail" : ""}`} id="neo-content" tabIndex={-1}>
-        {family === "map" && <nav className="ng-map-switcher" aria-label={L("시장 지도 전환", "Switch market map")}>
+        {family === "map" && !mapDesktop && <nav className="ng-map-switcher" aria-label={L("시장 지도 전환", "Switch market map")}>
           <div><span>{L("시장 지도", "MARKET MAPS")}</span><small>{L("다른 시장으로 바로 이동", "Go directly to another market")}</small></div>
           <div>{MAP_DESTINATIONS.map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{L(ko, en)}</Link>)}</div>
         </nav>}

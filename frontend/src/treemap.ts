@@ -143,6 +143,7 @@ export const US_FULL_SATURATION_PCT = 3;
 export function changeToRgb(changePct: number, mode: "dark" | "light" = "dark", convention: "kr" | "us" = "kr"): Rgb {
   const us = convention === "us";
   const { neg, mid, pos } = us ? (mode === "light" ? US_LIGHT_POLES : US_DARK_POLES) : mode === "light" ? LIGHT_POLES : DARK_POLES;
+  if (!Number.isFinite(changePct)) return mid;
   const t = Math.max(-1, Math.min(1, changePct / (us ? US_FULL_SATURATION_PCT : FULL_SATURATION_PCT)));
   const [from, to, localT] = t >= 0 ? [mid, pos, t] : [neg, mid, t + 1];
   return {

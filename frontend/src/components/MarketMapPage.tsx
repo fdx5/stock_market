@@ -1,6 +1,4 @@
 import { createPortal } from "react-dom";
-import MoversEntry from "../neo/MoversEntry";
-import AdZone from "../neo/AdZone";
 import { useTone } from "../neo/settings";
 import CommunityShortcut from "../neo/CommunityShortcut";
 import { CSSProperties, ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -8,41 +6,35 @@ import { api, MarketMapItem, MarketMapResponse, MarketReturns, MarketSession, Ma
 import { wonSuffix } from "../i18n/format";
 import { Lang, useLanguage, useT } from "../i18n/LanguageContext";
 import { useTranslatedTexts } from "../i18n/useTranslatedTexts";
-import { TILE_FONT_FAMILY, pct, tileDisplayInfo } from "../mapTile";
+import { TILE_FONT_FAMILY, pct, stockMapLabel } from "../mapTile";
 import { startVisibilityAwareInterval } from "../pollVisibility";
 import { mergeMapSnapshot } from "../marketMapSnapshot";
-import { Link, navigate } from "../router";
+import { navigate, navigationSnapshot } from "../router";
 import { useBrowsingChoice } from "../browsingMemory";
-import { loadStockIconUrl } from "../stockIcon";
 import { TreemapRect, changeToRgb, rgbToCss, squarify, textColorForRgb } from "../treemap";
-import MapSurgeFx, { SURGE_THRESHOLD } from "./MapSurgeFx";
 import { useDocumentTitle } from "../useDocumentTitle";
-import { usCompanyLogoProxyUrl } from "../usLogo";
 import Colophon from "../desk2/Colophon";
 import Finder from "../desk2/Finder";
 import type { MastSection } from "../desk2/Masthead";
 import { useBroadsheet, useFinderHotkey } from "../desk2/shell";
 import "../desk2/maps.css";
 import Tape from "../desk2/Tape";
-import RankIcon from "./RankIcon";
 import SessionBadge from "./SessionBadge";
 import SessionSplit, { extendedLabel } from "./SessionSplit";
 import FloatingTip from "./FloatingTip";
-import StockIcon from "./StockIcon";
 import {
   MapExportButtons,
   MapPreviewModal,
   MAP_EXPORT_FOOTER_HEIGHT,
   TILE_NIGHT_MODE,
-  drawContained,
   drawMapExportFooter,
-  loadImage,
   resolveCssColor,
   truncateToWidth,
   useMapExport,
 } from "./mapExport";
-import UsStockIcon from "./UsStockIcon";
 import "../neo/mapExpanded.css";
+import StockMapViewport, { MAP_FIT, MAP_ZOOM } from "./StockMapViewport";
+import "../neo/stockMap.css";
 
 interface SectorZone {
   sector: string;
@@ -182,46 +174,11 @@ function sectorLayerPosition(
   return { left: clampX(left), top: clampY(cursor.y - 36), width };
 }
 
-// The TOP 100 card boards, offered beside the live badge on every map. Labels are
-// left untranslated on purpose: they are the boards' own page titles ("KOSPI TOP
-// 100"), which read identically in both languages.
-const BOARD_LINKS = [
-  { to: "/kospi-100", label: "KOSPI TOP 100" },
-  { to: "/kosdaq-100", label: "KOSDAQ TOP 100" },
-  { to: "/nasdaq-100", label: "NASDAQ TOP 100" },
-];
-
 // Arbitrary relative sizes for the loading skeleton's placeholder blocks - not real
 // data, just enough variation for squarify to produce a plausible-looking treemap
 // silhouette (one dominant block, a few mid-size ones, several small ones).
 const SKELETON_SECTOR_WEIGHTS = [30, 22, 16, 12, 10, 6, 4];
 const SKELETON_TABLE_ROWS = Array.from({ length: 12 }, (_, i) => i);
-
-// Everything the export draws has to reach the canvas without tainting it, or the
-// toBlob() at the end throws SecurityError and the download produces nothing. Each
-// market gets there differently:
-//
-// - KR reuses the on-screen icon cache (../stockIcon.ts), so the export never re-fetches
-//   a logo the map already loaded. crossOrigin="anonymous" covers the direct-URL
-//   fallback (Cache Storage unavailable) and is a no-op for the common case, where
-//   loadStockIconUrl already resolved to a same-origin blob: URL.
-// - US can't reuse its on-screen URL at all: that host sends no CORS header, so the
-//   image would either refuse to load (with crossOrigin set) or taint the canvas
-//   (without). It goes through our own backend instead — see ../usLogo's
-//   usCompanyLogoProxyUrl, which is only ever called from here.
-const iconImageCache = new Map<string, Promise<HTMLImageElement | null>>();
-
-function loadIconImage(code: string, market: "kr" | "us"): Promise<HTMLImageElement | null> {
-  // Keyed by market as well as code: the two resolve through different hosts, and a
-  // 6-digit KR code and a US ticker sharing this map would otherwise be one entry.
-  const key = `${market}:${code}`;
-  let cached = iconImageCache.get(key);
-  if (!cached) {
-    cached = market === "us" ? loadImage(usCompanyLogoProxyUrl(code)) : loadStockIconUrl(code).then(loadImage);
-    iconImageCache.set(key, cached);
-  }
-  return cached;
-}
 
 export interface MarketMapPageProps {
   pageTitle: string;
@@ -249,7 +206,7 @@ export interface MarketMapPageProps {
   /** Label for the marcap column/tooltip row/legend — e.g. "지수 내 비중" for US maps,
    * which show index weight rather than an absolute market cap. Defaults to "시가총액". */
   marcapLabel?: string;
-  /** KOSPI-only Finviz-style period rail and sector hover intelligence layer. */
+  /** Show the period selector and sector detail on hover. */
   enhancedSectorView?: boolean;
 }
 
@@ -275,7 +232,7 @@ export default function MarketMapPage({
   // On screen the tiles follow the site tone; exported images keep the night palette.
   const tileMode = useTone() === "light" ? "light" : TILE_NIGHT_MODE;
   const t = useT();
-  useDocumentTitle("K-Stock Hub");
+  useDocumentTitle(section ? (lang === "ko" ? section.ko : section.en) : pageTitle);
   // The maps sit on the broadsheet: its type, its masthead and colophon, and its
   // palette, which maps.css feeds into the variables this page's own rules read.
   useBroadsheet();
@@ -286,6 +243,7 @@ export default function MarketMapPage({
     return () => document.documentElement.classList.remove("is-mm");
   }, []);
 
+  const [zoomLevel, setZoomLevel] = useState(MAP_FIT);
   const [items, setItems] = useState<MarketMapItem[]>([]);
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   // Which US session the whole snapshot came from — the KR maps never send it, so it
@@ -293,7 +251,7 @@ export default function MarketMapPage({
   const [session, setSession] = useState<MarketSession | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useBrowsingChoice<"map" | "table">("view", "map", (v): v is "map" | "table" => v === "map" || v === "table");
+  const [view, setView] = useBrowsingChoice<"map" | "table">(`view:${navigationSnapshot().entry}`, "map", (v): v is "map" | "table" => v === "map" || v === "table");
   const [selectedSector, setSelectedSector] = useBrowsingChoice<string>("sector", ALL_SECTORS, (v): v is string => typeof v === "string" && v.length < 100);
   const [period, setPeriod] = useBrowsingChoice<MapPeriod>("period", "d1", (v): v is MapPeriod => MAP_PERIODS.some((p) => p.key === v));
   const [selectedCode, setSelectedCode] = useBrowsingChoice<string>("stock", "", (v): v is string => typeof v === "string" && /^[A-Za-z0-9.-]{0,16}$/.test(v));
@@ -518,12 +476,13 @@ export default function MarketMapPage({
   const codesKey = useMemo(() => items.map((item) => item.code).join(","), [items]);
 
   useEffect(() => {
+    setPeriodError(null);
+    setPeriodLoading(false);
     if (!enhancedSectorView || period === "d1" || !codesKey) return;
     const codes = codesKey.split(",").filter((code) => periodReturns[code]?.[period] === undefined);
     if (codes.length === 0) return;
     let cancelled = false;
     setPeriodLoading(true);
-    setPeriodError(null);
     (async () => {
       try {
         // Sequential 100-code waves keep the upstream concurrency bounded at the
@@ -545,7 +504,7 @@ export default function MarketMapPage({
   const periodItems = useMemo(() => items.map((item) => {
     if (period === "d1") return item;
     const value = periodReturns[item.code]?.[period];
-    return value === null || value === undefined ? item : { ...item, change_pct: value };
+    return { ...item, change_pct: value ?? NaN };
   }), [items, period, periodReturns]);
 
   const visibleItems = useMemo(
@@ -613,12 +572,14 @@ export default function MarketMapPage({
         Math.max(rect.h - headerH - pad, 0)
       );
       const byCode = new Map(group.stocks.map((s) => [s.code, s]));
-      const weightedChange = group.stocks.reduce((sum, s) => sum + s.change_pct * s.marcap, 0);
+      const known = group.stocks.filter(s => Number.isFinite(s.change_pct));
+      const knownCap = known.reduce((sum, s) => sum + s.marcap, 0);
+      const weightedChange = known.reduce((sum, s) => sum + s.change_pct * s.marcap, 0);
       return {
         sector: rect.id,
         rect,
         headerH,
-        avgChangePct: group.totalMarcap > 0 ? weightedChange / group.totalMarcap : 0,
+        avgChangePct: knownCap > 0 ? weightedChange / knownCap : NaN,
         tiles: innerRects.map((t) => ({ ...t, item: byCode.get(t.id)! })),
       };
     });
@@ -678,45 +639,37 @@ export default function MarketMapPage({
     // Resolved inside the canvas, which keeps the 야간판 palette in both editions.
     const host = containerRef.current ?? document.body;
     const cardBg = resolveCssColor("var(--surface-1)", host);
-    const gapColor = resolveCssColor("var(--map-gap)", host);
+    const gapColor = "#08090b";
     const headerBg = resolveCssColor("color-mix(in srgb, var(--baseline) 35%, var(--surface-1))", host);
     const headerBorder = resolveCssColor("var(--gridline)", host);
     const textPrimary = resolveCssColor("var(--text-primary)", host);
     const upColor = resolveCssColor("var(--up-color)", host);
     const downColor = resolveCssColor("var(--down-color)", host);
-    const sectorBorderW = 2;
+    const sectorBorderW = 1;
 
-    // Preload every tile's logo up front (same eligibility rule as the on-screen
-    // render) so the draw pass below can stay synchronous once it starts.
-    const iconByCode = new Map<string, HTMLImageElement>();
-    const [, skhyFlagImg] = await Promise.all([
-      Promise.all(
-        sectorZones.flatMap((zone) =>
-          zone.tiles.map(async (tile) => {
-            const name = tileLabel(tile.item.code, tile.item.name);
-            const { showIcon } = tileDisplayInfo(tile.w, tile.h, name);
-            if (!showIcon) return;
-            const img = await loadIconImage(tile.item.code, market);
-            if (img) iconByCode.set(tile.item.code, img);
-          })
-        )
-      ),
-      // Same one flag SVG regardless of how many tiles need it (just SKHY, today) —
-      // loaded once here rather than through iconByCode's per-ticker cache, since it
-      // isn't keyed by ticker/market the way a company logo is.
-      loadImage("/img/flag/kr.svg"),
-    ]);
+    const viewport = containerRef.current?.closest<HTMLElement>(".stock-map-pan");
+    const canvasRect = containerRef.current?.getBoundingClientRect();
+    const viewRect = viewport?.getBoundingClientRect();
+    const width = viewport?.clientWidth ?? size.w;
+    const height = viewport?.clientHeight ?? size.h;
+    const offsetX = canvasRect && viewRect ? canvasRect.left - viewRect.left : 0;
+    const offsetY = canvasRect && viewRect ? canvasRect.top - viewRect.top : 0;
 
     const scale = Math.min(window.devicePixelRatio || 1, 2);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(size.w * scale);
-    canvas.height = Math.round((size.h + MAP_EXPORT_FOOTER_HEIGHT) * scale);
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round((height + MAP_EXPORT_FOOTER_HEIGHT) * scale);
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     ctx.scale(scale, scale);
 
     ctx.fillStyle = cardBg;
-    ctx.fillRect(0, 0, size.w, size.h);
+    ctx.fillRect(0, 0, width, height);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, height);
+    ctx.clip();
+    ctx.translate(offsetX, offsetY);
 
     for (const zone of sectorZones) {
       if (zone.headerH > 0) {
@@ -751,63 +704,25 @@ export default function MarketMapPage({
         ctx.fillRect(tile.x, tile.y, tile.w, tile.h);
         ctx.strokeStyle = gapColor;
         ctx.lineWidth = 1;
-        ctx.strokeRect(tile.x + 0.5, tile.y + 0.5, Math.max(tile.w - 1, 0), Math.max(tile.h - 1, 0));
+        ctx.fillStyle = gapColor;
+        ctx.fillRect(tile.x, tile.y, 1, tile.h);
+        ctx.fillRect(tile.x, tile.y, tile.w, 1);
 
         const name = tileLabel(tile.item.code, tile.item.name);
-        const { showName, showPctOnly, fontSizes, showIcon, iconSize, iconGap } = tileDisplayInfo(
-          tile.w,
-          tile.h,
-          name
-        );
-        if (!showName && !showPctOnly) continue;
-
-        const pctText = pct(tile.item.change_pct);
-        const padX = 5;
-        const tileTextColor = textColorForRgb(rgb, TILE_NIGHT_MODE);
-        ctx.fillStyle = tileTextColor;
-
-        if (showName) {
-          const icon = showIcon ? iconByCode.get(tile.item.code) : undefined;
-          let textX = tile.x + padX;
-          if (icon) {
-            if (market === "us") {
-              // The white plate .kospi-map-tile-icon--us gives these logos on screen,
-              // for the same reason: they are mostly dark glyphs on transparency, and a
-              // treemap tile is a saturated red or green underneath them.
-              ctx.fillStyle = "#fff";
-              ctx.fillRect(tile.x + padX, tile.y + 2, iconSize, iconSize);
-              ctx.fillStyle = tileTextColor;
-            }
-            drawContained(ctx, icon, tile.x + padX, tile.y + 2, iconSize);
-            textX += iconSize + iconGap;
-          }
-
-          ctx.font = `700 ${fontSizes.name}px ${TILE_FONT_FAMILY}`;
-          ctx.textBaseline = "top";
-          const shownName = truncateToWidth(ctx, name, tile.x + tile.w - padX - textX);
-          ctx.fillText(shownName, textX, tile.y + 2);
-
-          // The same actual flag image the on-screen tile shows next to SKHY's label
-          // (see the img next to .kospi-map-tile-name in the DOM render below) rather
-          // than a flag emoji baked into the name string — most Windows browsers have
-          // no colour flag glyphs at all and would draw bare "KR" letters instead.
-          if (skhyFlagImg && tile.item.code === "SKHY") {
-            const flagH = fontSizes.name * 0.62;
-            const flagW = flagH * (skhyFlagImg.width / skhyFlagImg.height || 1.5);
-            const flagX = textX + ctx.measureText(shownName).width + 4;
-            if (flagX + flagW <= tile.x + tile.w - padX) {
-              ctx.drawImage(skhyFlagImg, flagX, tile.y + 2 + (fontSizes.name - flagH) / 2, flagW, flagH);
-            }
-          }
-
-          ctx.font = `600 ${fontSizes.pct}px ${TILE_FONT_FAMILY}`;
-          ctx.globalAlpha = 0.92;
-          ctx.fillText(pctText, tile.x + padX, tile.y + 2 + fontSizes.name * 1.2 + 1);
-          ctx.globalAlpha = 1;
-        } else {
-          ctx.font = `600 ${fontSizes.pct}px ${TILE_FONT_FAMILY}`;
-          ctx.textBaseline = "middle";
-          ctx.fillText(pctText, tile.x + padX, tile.y + tile.h / 2);
+        const change = pct(tile.item.change_pct);
+        const label = stockMapLabel(tile.w, tile.h, name, change);
+        const x = tile.x + tile.w / 2, y = tile.y + tile.h / 2;
+        const blockH = (label.showName ? label.nameSize * 1.1 : 0) + (label.showPct ? label.pctSize * 1.1 : 0);
+        ctx.fillStyle = textColorForRgb(rgb, TILE_NIGHT_MODE);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (label.showName) {
+          ctx.font = `700 ${label.nameSize}px ${TILE_FONT_FAMILY}`;
+          ctx.fillText(name, x, y - blockH / 2 + label.nameSize * .55);
+        }
+        if (label.showPct) {
+          ctx.font = `600 ${label.pctSize}px ${TILE_FONT_FAMILY}`;
+          ctx.fillText(change, x, y + blockH / 2 - label.pctSize * .55);
         }
       }
 
@@ -821,7 +736,8 @@ export default function MarketMapPage({
       );
     }
 
-    drawMapExportFooter(ctx, size.w, size.h, cardBg, textPrimary, TILE_FONT_FAMILY);
+    ctx.restore();
+    drawMapExportFooter(ctx, width, height, cardBg, textPrimary, TILE_FONT_FAMILY);
     // Blob (rather than a data: URL) is required for the mobile save path below:
     // iOS Safari and in-app browsers (KakaoTalk, Naver, etc.) silently ignore
     // <a download> on data: URLs, so the "download" never actually saves a file there.
@@ -855,7 +771,7 @@ export default function MarketMapPage({
       <Tape />
 
       <main className="d2-main mm-main">
-      <MoversEntry place="map" market={market === "us" ? "us" : "kr"} />
+
       <header className="app-header-trailing ng-map-heading">
         <div className="kospi-map-titlebar">
           <div>
@@ -871,21 +787,6 @@ export default function MarketMapPage({
               {isExtendedSession && (
                 <span className="kospi-map-session-note">{t("가격·등락률은 시간외 실시간(전일 종가 대비) · 정규장 종가는 별도 표시")}</span>
               )}
-              {/* The three card boards, right where a reader has just been told this
-                  map is live — the map answers "what is the whole market doing", the
-                  boards answer "what is each name doing", so this is the point in the
-                  page where the second question is most likely to occur. Shown on all
-                  four maps, this one included: the set of boards doesn't depend on
-                  which map you're standing on, and leaving one map out would make the
-                  boards look like they belong to the others. */}
-              <span className="kospi-map-board-links">
-                {BOARD_LINKS.map((board) => (
-                  <Link key={board.to} to={board.to} className="kospi-map-board-link">
-                    <RankIcon className="kospi-map-board-icon" />
-                    {board.label}
-                  </Link>
-                ))}
-              </span>
             </div>
             <p className="app-subtitle">
               {section ? (lang === "ko" ? section.taglineKo : section.taglineEn) : `${t(subtitlePrefix)} ${t("종목 MAP")}`}
@@ -925,11 +826,7 @@ export default function MarketMapPage({
         <div className="kospi-map-workspace" ref={workspaceRef} role={mapExpanded ? "dialog" : undefined} aria-modal={mapExpanded ? true : undefined} aria-label={mapExpanded ? `${pageTitle} ${lang === "ko" ? "확대 보기" : "expanded view"}` : undefined}>
           {enhancedSectorView && (
             <aside className="kospi-map-period-rail" aria-label="조회 기간">
-              <div className="kospi-map-period-head">
-                <small>PERFORMANCE</small>
-                <strong>조회 기간</strong>
-                <p>기간별 변동률을 조회합니다.</p>
-              </div>
+              <strong className="stock-map-period-title">{lang === "ko" ? "조회기간" : "Period"}</strong>
               <div className="kospi-map-period-options">
                 {MAP_PERIODS.map((option) => (
                   <label key={option.key} className={period === option.key ? "active" : ""}>
@@ -940,15 +837,14 @@ export default function MarketMapPage({
                       checked={period === option.key}
                       onChange={() => setPeriod(option.key)}
                     />
-                    <span><b>{option.label}</b><small>{option.detail}</small></span>
+                    <span title={option.detail}>{lang === "ko" ? option.label : ({d1:"Today",w1:"1W",d20:"1M",d60:"3M",d120:"6M",d240:"1Y"})[option.key]}</span>
                   </label>
                 ))}
               </div>
               <div className="kospi-map-period-status" aria-live="polite">
                 {periodLoading ? "기간 수익률 계산 중…" : periodError || `${items.length.toLocaleString()}개 종목`}
               </div>
-              <p className="kospi-map-period-note">기간별 변동률을 조회합니다.</p>
-              {!mapExpanded && <AdZone kind="tower" />}
+
             </aside>
           )}
           <div className="kospi-map-workspace-main">
@@ -960,6 +856,11 @@ export default function MarketMapPage({
               <span className="kospi-map-legend-scale">{market === "us" ? t("-3% ~ +3% 기준 포화 · 미국식 상승 녹색") : t("-5% ~ +5% 기준 포화")}</span>
             </div>
             <div className="ng-map-actions">
+              {(view === "map" || mapExpanded) && <div className="stock-map-zoom" role="group" aria-label={t("지도 배율")}>
+                <button type="button" aria-label={t("지도 축소")} disabled={zoomLevel === 0} onClick={() => setZoomLevel(v => Math.max(0, v - 1))}>−</button>
+                <button type="button" aria-label={t("지도 배율 100%로 맞춤")} title={t("100% 맞춤")} onClick={() => setZoomLevel(MAP_FIT)}>{Math.round(MAP_ZOOM[zoomLevel] * 100)}%</button>
+                <button type="button" aria-label={t("지도 확대")} disabled={zoomLevel === MAP_ZOOM.length - 1} onClick={() => setZoomLevel(v => Math.min(MAP_ZOOM.length - 1, v + 1))}>+</button>
+              </div>}
               <button
                 ref={expandButtonRef}
                 type="button"
@@ -1001,6 +902,7 @@ export default function MarketMapPage({
             </div>
 
           {(view === "map" || mapExpanded) && (
+            <StockMapViewport level={zoomLevel} setLevel={setZoomLevel} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>
             <div className="card kospi-map-canvas map-canvas-night" ref={containerRef} data-scroll-start="map" data-scroll-ready={!loading}>
               {loading &&
                 skeletonRects.map((rect, i) => (
@@ -1051,20 +953,15 @@ export default function MarketMapPage({
                     const localX = tile.x - zone.rect.x;
                     const localY = tile.y - zone.rect.y;
                     const name = tileLabel(tile.item.code, tile.item.name);
-                    const { showName, showPctOnly, fontSizes, showIcon, iconSize } = tileDisplayInfo(
-                      tile.w,
-                      tile.h,
-                      name
-                    );
-                    // Both markets have a logo source now — Naver's icon host for KR
-                    // codes, companiesmarketcap for US tickers (see ../usLogo).
+                    const change = pct(tile.item.change_pct);
+                    const label = stockMapLabel(tile.w, tile.h, name, change);
                     return (
                       <button
                         key={tile.id}
                         type="button"
                         className={`kospi-map-tile${selectedCode === tile.item.code ? " is-last-selected" : ""}`}
-                        data-surge={tile.item.change_pct >= SURGE_THRESHOLD && (showName || showPctOnly) ? "" : undefined}
-                        aria-label={`${tile.item.name} ${tile.item.code}${selectedCode === tile.item.code ? " · 최근 선택" : ""}`}
+                        title={`${tile.item.name} · ${change}`}
+                        aria-label={`${tile.item.name} ${tile.item.code} ${change}${selectedCode === tile.item.code ? " · 최근 선택" : ""}`}
                         style={{
                           left: localX,
                           top: localY,
@@ -1084,73 +981,15 @@ export default function MarketMapPage({
                           if (!enhancedSectorView) setHovered(null);
                         }}
                       >
-                        {showName && (
-                          <>
-                            <span className="kospi-map-tile-name-row">
-                              {tile.item.change_pct >= SURGE_THRESHOLD && (
-                                <svg
-                                  className="kospi-map-tile-crown"
-                                  viewBox="0 0 24 18"
-                                  aria-hidden="true"
-                                  style={{ width: fontSizes.name * 1.25, height: fontSizes.name * 0.95 }}
-                                >
-                                  <path d="M2 15 L1 4 L7.5 9 L12 1.5 L16.5 9 L23 4 L22 15 Z" />
-                                  <rect x="2" y="15.2" width="20" height="2.3" rx="0.6" />
-                                  <circle cx="12" cy="1.8" r="1.6" />
-                                  <circle cx="1.2" cy="4" r="1.3" />
-                                  <circle cx="22.8" cy="4" r="1.3" />
-                                </svg>
-                              )}
-                              {showIcon &&
-                                (market === "us" ? (
-                                  <UsStockIcon
-                                    className="kospi-map-tile-icon kospi-map-tile-icon--us"
-                                    style={{ width: iconSize, height: iconSize }}
-                                    code={tile.item.code}
-                                  />
-                                ) : (
-                                  <StockIcon
-                                    className="kospi-map-tile-icon"
-                                    style={{ width: iconSize, height: iconSize }}
-                                    code={tile.item.code}
-                                  />
-                                ))}
-                              <span className="kospi-map-tile-name" style={{ fontSize: fontSizes.name }}>
-                                {name}
-                              </span>
-                              {tile.item.code === "SKHY" && (
-                                <img
-                                  className="kospi-map-tile-flag"
-                                  src="/img/flag/kr.svg"
-                                  alt=""
-                                  loading="lazy"
-                                  style={{ height: fontSizes.name * 0.62 }}
-                                />
-                              )}
-                            </span>
-                            <span className="kospi-map-tile-pct" style={{ fontSize: fontSizes.pct }}>
-                              {pct(tile.item.change_pct)}
-                            </span>
-                          </>
-                        )}
-                        {showPctOnly && (
-                          <span className="kospi-map-tile-pct" style={{ fontSize: fontSizes.pct }}>
-                            {pct(tile.item.change_pct)}
-                          </span>
-                        )}
+                        {label.showName && <span className="kospi-map-tile-name" style={{ fontSize: label.nameSize }}>{name}</span>}
+                        {label.showPct && <span className="kospi-map-tile-pct" style={{ fontSize: label.pctSize }}>{change}</span>}
                       </button>
                     );
                   })}
                 </div>
               ))}
-              {!loading && (
-                <MapSurgeFx
-                  containerRef={containerRef}
-                  layoutKey={sectorZones.map((zone) => zone.tiles.filter((tile) => tile.item.change_pct >= SURGE_THRESHOLD)
-                    .map((tile) => `${tile.item.code}@${Math.round(tile.x)},${Math.round(tile.y)},${Math.round(tile.w)}`).join(";")).join("|")}
-                />
-              )}
             </div>
+            </StockMapViewport>
           )}
 
           {view === "table" && !mapExpanded && (
@@ -1199,9 +1038,6 @@ export default function MarketMapPage({
               </table>
             </div>
             )}
-            {/* A horizontal banner under the map (11-21 zones): the width picks 970×90,
-                728×90 or 468×60 on wide screens and 320×100 / 300×50 on phones. */}
-            {!mapExpanded && <AdZone kind="break" withRail ready={!loading} className="kospi-map-ad-banner" />}
           </div>
         </div>
       )}

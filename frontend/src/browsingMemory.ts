@@ -72,7 +72,9 @@ export function useReadingRestoration(url: string, entry: string, returning: boo
     const position = saved && Number.isFinite(saved.y) && saved.y >= 0 && Number.isFinite(saved.offset) ? saved : null;
     let hash = returning && position ? "" : window.location.hash.slice(1);
     try { hash = decodeURIComponent(hash); } catch { /* Malformed fragment is simply unmatched. */ }
-    const mapStart = !hash && !position && MAPS.has(url.split(/[?#]/)[0]);
+    const mapPath = url.split(/[?#]/)[0];
+    const mapStart = !hash && !position && MAPS.has(mapPath) &&
+      (mapPath === "/realestate-map" || !window.matchMedia("(min-width: 900px)").matches);
     if (!hash && !position && !mapStart) { window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior }); return; }
     let stopped = false;
     let frame = 0;
