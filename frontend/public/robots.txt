@@ -33,10 +33,10 @@ Allow: /api/market/dram-price/history?
 # canonical; crawling thousands of them spends the budget the real pages need.
 Disallow: /markets
 Disallow: /market-inside
-Disallow: /stock-tradeoffs?
+Disallow: /stock-tradeoffs
 Disallow: /recovery-lab?
 Disallow: /market-radar?
-Disallow: /stock-screener?
+Disallow: /stock-screener
 Disallow: /stock-compare?
 Disallow: /sector-strength?
 Disallow: /event-impact?
@@ -49,12 +49,12 @@ Disallow: /currency-lens
 Disallow: /rate-paths
 Disallow: /commodity-impact
 Disallow: /event-collision?
-Disallow: /earnings-gap?
-Disallow: /signal-crosscheck?
+Disallow: /earnings-gap
+Disallow: /signal-crosscheck
 Disallow: /news-evidence?
-Disallow: /theme-evidence?
+Disallow: /theme-evidence
 Disallow: /gap-context?
-Disallow: /fundamental-gap?
+Disallow: /fundamental-gap
 Disallow: /macro-context
 Disallow: /yield-curve-lab
 Disallow: /bond-tradeoffs
@@ -65,7 +65,7 @@ Disallow: /global-peers?
 Disallow: /sector-replay?
 Disallow: /session-planner?
 Disallow: /change-digest?
-Disallow: /decision-brief?
+Disallow: /decision-brief
 Disallow: /data-confidence?
 
 Sitemap: https://kospimap.com/sitemap.xml
@@ -106,10 +106,10 @@ Allow: /api/market/dram-price/history?
 # canonical; crawling thousands of them spends the budget the real pages need.
 Disallow: /markets
 Disallow: /market-inside
-Disallow: /stock-tradeoffs?
+Disallow: /stock-tradeoffs
 Disallow: /recovery-lab?
 Disallow: /market-radar?
-Disallow: /stock-screener?
+Disallow: /stock-screener
 Disallow: /stock-compare?
 Disallow: /sector-strength?
 Disallow: /event-impact?
@@ -122,12 +122,12 @@ Disallow: /currency-lens
 Disallow: /rate-paths
 Disallow: /commodity-impact
 Disallow: /event-collision?
-Disallow: /earnings-gap?
-Disallow: /signal-crosscheck?
+Disallow: /earnings-gap
+Disallow: /signal-crosscheck
 Disallow: /news-evidence?
-Disallow: /theme-evidence?
+Disallow: /theme-evidence
 Disallow: /gap-context?
-Disallow: /fundamental-gap?
+Disallow: /fundamental-gap
 Disallow: /macro-context
 Disallow: /yield-curve-lab
 Disallow: /bond-tradeoffs
@@ -138,5 +138,5 @@ Disallow: /global-peers?
 Disallow: /sector-replay?
 Disallow: /session-planner?
 Disallow: /change-digest?
-Disallow: /decision-brief?
+Disallow: /decision-brief
 Disallow: /data-confidence?
