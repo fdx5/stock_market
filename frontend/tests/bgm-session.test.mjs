@@ -39,10 +39,16 @@ test('every lap plays each song once, and the next lap is shuffled without repea
     previous = next;
   }
 });
-test('any song can open, and a fresh page never opens with the one last heard', () => {
+test('a new visit always opens with DARK SIGNAL; a reload in the same tab never repeats the last song first', () => {
+  for (let i = 0; i < 200; i++) assert.equal(playlist.createBgmSession(memoryStorage()).track.id, 'bcmTHIqefMk');
+  const fresh = playlist.createBgmSession(memoryStorage(), () => .35);
+  assert.deepEqual(lap(fresh).slice(1).sort(), ids.filter(id => id !== 'bcmTHIqefMk').sort());
   const openers = new Set();
-  for (let i = 0; i < 2000; i++) openers.add(playlist.createBgmSession().track.id);
-  assert.equal(openers.size, ids.length);
+  for (let i = 0; i < 2000; i++) {
+    const storage = memoryStorage(); storage.setItem(playlist.BGM_SESSION_KEY, 'bcmTHIqefMk');
+    openers.add(playlist.createBgmSession(storage).track.id);
+  }
+  assert.equal(openers.size, ids.length - 1);
   const storage = memoryStorage();
   let last = null;
   for (let i = 0; i < 300; i++) {

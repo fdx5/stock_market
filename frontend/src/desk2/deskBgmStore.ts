@@ -13,8 +13,8 @@ import { BGM_TRACKS, BgmTrack, bgmSession } from "../bgmPlaylist";
 
    First visits attempt autoplay; the reader's saved ON/OFF choice controls
    subsequent visits. Browser-blocked playback retries on a trusted gesture.
-   Every song is drawn at random, the first one included, in one order shared
-   with the entrance; each lap is shuffled again.
+   A new visit opens with DARK SIGNAL; every other song follows at random in one
+   order shared with the entrance, and each lap is shuffled again.
 
    The player is YouTube's own IFrame player, off-screen, as on the entrance
    page. Both controls drive this single iframe.

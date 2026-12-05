@@ -35,12 +35,14 @@ export const BGM_TRACKS: readonly BgmTrack[] = [
 ];
 
 export const BGM_SESSION_KEY = "kospimap.bgm.session.v3";
+/** The opener of every new visit: DARK SIGNAL · SoundFlow Lab (owner's request, 12-04/12-05). */
+export const BGM_OPENER_ID = "bcmTHIqefMk";
 type StorageAccess = Pick<Storage, "getItem" | "setItem">;
 
-/** Every song is drawn at random, the first one included: a page load shuffles the whole
- * catalogue, and each finished lap is shuffled again. Route changes keep the current song.
- * Storage holds only the public ID of the song last heard in this tab, so that a new
- * shuffle never opens by repeating it. */
+/** A new visit always opens with DARK SIGNAL (BGM_OPENER_ID); every other song follows in
+ * random order, and each finished lap is shuffled again. Route changes keep the current song.
+ * Storage holds only the public ID of the song last heard in this tab: a reload in the same
+ * tab is not a new visit, so it shuffles freely and never opens by repeating that song. */
 export function createBgmSession(storage?: StorageAccess, random: () => number = Math.random) {
   const order = BGM_TRACKS.map(track => track.id);
   let cursor = 0;
@@ -61,6 +63,10 @@ export function createBgmSession(storage?: StorageAccess, random: () => number =
   let last: string | null = null;
   try { last = storage?.getItem(BGM_SESSION_KEY) ?? null; } catch { /* Blocked storage. */ }
   shuffle(last);
+  if (last === null) {
+    const opener = order.indexOf(BGM_OPENER_ID);
+    if (opener > 0) [order[0], order[opener]] = [order[opener], order[0]];
+  }
   persist();
   return {
     get track(): BgmTrack { return BGM_TRACKS.find(track => track.id === order[cursor])!; },
