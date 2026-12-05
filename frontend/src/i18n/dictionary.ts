@@ -319,6 +319,7 @@ export const DICTIONARY: Record<string, string> = {
   "하락": "Down",
   "상승": "Up",
   "-5% ~ +5% 기준 포화": "Saturated at -5% ~ +5%",
+  "-3% ~ +3% 기준 포화 · 미국식 상승 녹색": "Saturated at -3% ~ +3% · US colors (green up)",
   "종목명": "Name",
   "업종": "Sector",
   "시가총액": "Market Cap",

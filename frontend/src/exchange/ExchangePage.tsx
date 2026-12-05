@@ -140,15 +140,16 @@ function OverviewDetails({ data, lang }: { data: FloorSnapshot; lang: Language }
   const flows = data.market === "sp500" ? null : data.investorTotals;
   const flowMax = flows ? Math.max(1, Math.abs(flows.individual_amount), Math.abs(flows.foreign_amount), Math.abs(flows.institution_amount)) : 1;
   const ten = data.extras.rates.find(r => r.tenor === "10");
-  const related: [string, string, number | null | undefined][] = [
-    ...(Object.keys(MARKETS) as ExchangeMarket[]).filter(k => k !== data.market).map(k => [MARKETS[k].label, displayValue(data.indices[k]?.close), data.indices[k]?.change] as [string, string, number | null | undefined]),
-    ["USD/KRW", displayValue(data.tickers["KRW=X"]?.price), data.tickers["KRW=X"]?.change_pct],
-    [t(lang, "미 10년물", "US 10Y"), ten?.yield_pct == null ? "—" : ten.yield_pct.toFixed(3) + "%", ten?.change_bp == null ? null : ten.change_bp / 100],
-    [t(lang, "코스피200 야간", "KOSPI200 night"), displayValue(data.extras.kospiNight?.close), data.extras.kospiNight?.change_pct],
-    [t(lang, "나스닥100 선물", "Nasdaq 100 fut."), displayValue(data.tickers["NQ=F"]?.price), data.tickers["NQ=F"]?.change_pct],
+  // The fourth field: a US gauge, painted in the American colours (green up, red down).
+  const related: [string, string, number | null | undefined, boolean][] = [
+    ...(Object.keys(MARKETS) as ExchangeMarket[]).filter(k => k !== data.market).map(k => [MARKETS[k].label, displayValue(data.indices[k]?.close), data.indices[k]?.change, k === "sp500"] as [string, string, number | null | undefined, boolean]),
+    ["USD/KRW", displayValue(data.tickers["KRW=X"]?.price), data.tickers["KRW=X"]?.change_pct, false],
+    [t(lang, "미 10년물", "US 10Y"), ten?.yield_pct == null ? "—" : ten.yield_pct.toFixed(3) + "%", ten?.change_bp == null ? null : ten.change_bp / 100, true],
+    [t(lang, "코스피200 야간", "KOSPI200 night"), displayValue(data.extras.kospiNight?.close), data.extras.kospiNight?.change_pct, false],
+    [t(lang, "나스닥100 선물", "Nasdaq 100 fut."), displayValue(data.tickers["NQ=F"]?.price), data.tickers["NQ=F"]?.change_pct, true],
   ];
   const rowName = (r: MarketMapItem) => data.market === "sp500" ? r.code : r.name;
-  return <div className="exchange-ov">
+  return <div className="exchange-ov" data-quote={data.market === "sp500" ? "us" : undefined}>
     <section><h3>{t(lang, "기간 수익률", "Period returns")}</h3>
       <dl className="exchange-ov-stats">
         {([[t(lang, "5거래일", "5D"), ret(5)], [t(lang, "20거래일", "20D"), ret(20)], [t(lang, "60거래일", "60D"), ret(60)],
@@ -176,7 +177,7 @@ function OverviewDetails({ data, lang }: { data: FloorSnapshot; lang: Language }
       <div><h3>{t(lang, "약한 업종", "Weakest sectors")}</h3>
       <ol>{sectors.slice(-3).reverse().map(x => <li key={x.name}><span>{x.name}</span><b data-tone={changeTone(x.change)}>{changeText(x.change)}</b><small>{x.count}</small></li>)}</ol></div></section>
     <section><h3>{t(lang, "연관 지표", "Related gauges")}</h3>
-      <ul className="exchange-ov-related">{related.map(([k, v, c]) => <li key={k}><span>{k}</span><strong>{v}</strong><b data-tone={changeTone(c)}>{changeText(c)}</b></li>)}</ul></section>
+      <ul className="exchange-ov-related">{related.map(([k, v, c, us]) => <li key={k} data-quote={us ? "us" : "kr"}><span>{k}</span><strong>{v}</strong><b data-tone={changeTone(c)}>{changeText(c)}</b></li>)}</ul></section>
     <p className="exchange-fine">{t(lang, "지수 영향은 표본 내 시가총액 비중 × 등락률로 추정한 값(퍼센트포인트)이며, 업종은 시가총액 가중 평균입니다.",
       "Index impact is estimated as cap weight within the sample × change (percentage points); sectors are cap-weighted.")}</p>
   </div>;
@@ -591,7 +592,7 @@ export default function ExchangePage() {
   };
   const sampleStatus = data.failed ? t(lang, "표본 갱신 지연", "Sample delayed") : t(lang, "표본 갱신", "Sample updated");
 
-  return <main ref={pageRef} className="exchange-page" data-market={market} data-phase={phase} data-immersive={immersive || undefined} data-tour={tour || undefined}>
+  return <main ref={pageRef} className="exchange-page" data-market={market} data-quote={market === "sp500" ? "us" : undefined} data-phase={phase} data-immersive={immersive || undefined} data-tour={tour || undefined}>
     <h1 className="exchange-sr-title">{t(lang, "증권 거래소", "Stock exchange")} · {spec.label}</h1>
     {slot && !immersive && createPortal(<MarketSwitch market={market} lang={lang} choose={chooseMarket} />, slot)}
     <div className="exchange-stage">

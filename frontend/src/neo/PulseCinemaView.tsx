@@ -255,6 +255,7 @@ export default function PulseCinemaView({
     <div
       className={`pb-cinema-layer${cleanView ? " is-clean" : ""}${idle ? " is-idle" : ""}${letterbox ? " has-letterbox" : ""}`}
       data-mood={mood}
+      data-quote={market === "nasdaq100" ? "us" : undefined}
       role="dialog"
       aria-modal="false"
       aria-label={L("증시 전광판 시네마뷰", "Pulse Board Cinema View")}
@@ -284,6 +285,7 @@ export default function PulseCinemaView({
                   role="tab"
                   aria-selected={selected}
                   className={`pb-cinema-mkt${selected ? " is-active" : ""}`}
+                  data-quote={m.key === "nasdaq100" ? "us" : "kr"}
                   onClick={() => onSelectMarket(m.key)}
                 >
                   <span className="pb-cinema-mkt-name">{m.label}</span>
@@ -295,7 +297,7 @@ export default function PulseCinemaView({
           </div>
 
           {primaryFuture && (
-            <div className="pb-cinema-future" title={L("코스피200 선물 시세", "KOSPI 200 Futures")}>
+            <div className="pb-cinema-future" data-quote="kr" title={L("코스피200 선물 시세", "KOSPI 200 Futures")}>
               <span>{primaryFuture.session === "day" ? L("선물", "FUT") : L("야간선물", "NIGHT")}</span>
               <strong>{primaryFuture.quote.close.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
               <b className={`is-${toneOf(primaryFuture.quote.change_pct)}`}>{quotePct(primaryFuture.quote.change_pct)}</b>

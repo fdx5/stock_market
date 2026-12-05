@@ -151,13 +151,13 @@ export default function MoversPage({ market = "kr", archiveDay, archiveTime }: {
     <Link to="/movers" aria-current={!us ? "page" : undefined}>국내 코스피·코스닥</Link>
     <Link to="/movers/us" aria-current={us ? "page" : undefined}>미국 나스닥100</Link>
   </nav>;
-  if (!data) return <main className="mv-page">{tabs}{failed ? <NeoEmptyState title="급등·급락 종목을 불러오지 못했습니다" error /> : <NeoSkeleton rows={8} />}</main>;
-  if (!data.stocks.length) return <main className="mv-page">{tabs}<NeoEmptyState title="첫 정리를 준비하고 있습니다">{copy.schedule}에 급등·급락 종목과 이유를 정리합니다.</NeoEmptyState></main>;
+  if (!data) return <main className="mv-page" data-quote={us ? "us" : undefined}>{tabs}{failed ? <NeoEmptyState title="급등·급락 종목을 불러오지 못했습니다" error /> : <NeoSkeleton rows={8} />}</main>;
+  if (!data.stocks.length) return <main className="mv-page" data-quote={us ? "us" : undefined}>{tabs}<NeoEmptyState title="첫 정리를 준비하고 있습니다">{copy.schedule}에 급등·급락 종목과 이유를 정리합니다.</NeoEmptyState></main>;
   const ups = data.stocks.filter(s => s.direction === "up");
   const downs = data.stocks.filter(s => s.direction === "down");
   const shot = new URLSearchParams(window.location.search).get("shot") === "1";
   const spot = [...ups].sort((a, b) => (b.turnover_100m ?? 0) - (a.turnover_100m ?? 0))[0];
-  return <main className={`mv-page${shot ? " is-shot" : ""}`} lang="ko">
+  return <main className={`mv-page${shot ? " is-shot" : ""}`} lang="ko" data-quote={us ? "us" : undefined}>
     {!shot && tabs}
     <div id="mv-capture" className="mv-capture">
       <header className="mv-mast">

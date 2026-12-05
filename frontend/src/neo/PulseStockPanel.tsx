@@ -6,6 +6,7 @@ import { hasReturn, quoteColor } from "./marketQuote";
 import StockLogo from "../components/StockLogo";
 import type { BoardMarket } from "./pulseBoardData";
 import "./pulseStockPanel.css";
+import { isUsQuote } from "../quoteTone";
 
 /** Wide screens only: desktops and unfolded foldables (not phones). */
 export const STOCK_PANEL_QUERY = "(min-width: 680px) and (min-height: 500px)";
@@ -95,7 +96,7 @@ export default function PulseStockPanel({ item, stocks, market, marketLabel, ind
   }, [titles]);
   const known = hasReturn(item);
   const board = market === "nasdaq100" ? L("토스 종목토론", "Toss discussion") : L("네이버 종목토론", "Naver discussion");
-  return <aside className={`pbp is-${toneOf(known ? item.change_pct : undefined)}`} style={{ "--sc-color": quoteColor(item) } as CSSProperties} aria-label={L(`${item.name} 상세`, `${item.name} details`)}>
+  return <aside data-quote={isUsQuote(item.code) ? "us" : undefined} className={`pbp is-${toneOf(known ? item.change_pct : undefined)}`} style={{ "--sc-color": quoteColor(item) } as CSSProperties} aria-label={L(`${item.name} 상세`, `${item.name} details`)}>
     <header className="pbp-head">
       <StockLogo code={item.code} name={item.name} className="pbp-logo" />
       <div className="pbp-id"><strong>{item.name}</strong><small>{item.code} · {marketLabel ?? MARKET_LABEL[market]}{item.sector ? ` · ${item.sector}` : ""}</small></div>

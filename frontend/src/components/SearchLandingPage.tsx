@@ -108,7 +108,7 @@ export default function SearchLandingPage({ kind, code, slug, codes }: { kind: K
     document.querySelector<HTMLMetaElement>('meta[property="og:description"]')?.setAttribute("content", meta[1]);
   }, [meta]);
 
-  return <div className="search-landing">
+  return <div className="search-landing" data-quote={kind === "sp500" || kind === "us-etf" ? "us" : undefined}>
     <header className="sl-header"><Link to="/hub" aria-label="K-Stock Hub 태양계 홈"><Logo className="sl-logo" /></Link><nav><Link to="/">마켓 데스크</Link><Link to="/ranking/trading-value">거래대금</Link><Link to="/sector/semiconductor">반도체</Link><Link to="/ranking/us-etf">미국 ETF</Link></nav></header>
     <main className="sl-main">
       <p className="sl-kicker">K‑STOCK DATA LANDING</p><h1>{meta[0]}</h1><p className="sl-lead">{meta[1]}</p>

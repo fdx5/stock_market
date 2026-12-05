@@ -53,16 +53,16 @@ export default function FloorHeatmap({ market, fallback, lang }: { market: Excha
     });
   }, [rows, size]);
 
-  return <div className="exchange-heatmap">
+  return <div className="exchange-heatmap" data-quote={market === "sp500" ? "us" : undefined}>
     <div className="exchange-heatmap-legend">
       <span>{MARKETS[market].label} · {t("시가총액 상위", "Top by market cap")} {rows.length} · {t("업종별", "by sector")}</span>
-      <i>{[-3, -2, -1, 0, 1, 2, 3].map(v => <b key={v} style={{ background: rgbToCss(changeToRgb(v)) }}>{v > 0 ? "+" + v : v}%</b>)}</i>
+      <i>{[-3, -2, -1, 0, 1, 2, 3].map(v => <b key={v} style={{ background: rgbToCss(changeToRgb(v, "dark", market === "sp500" ? "us" : "kr")) }}>{v > 0 ? "+" + v : v}%</b>)}</i>
     </div>
     <div ref={box} className="exchange-heatmap-box" onMouseLeave={() => setHover(undefined)}>
       {groups.map(group => <section key={group.name} style={{ left: group.x, top: group.y, width: group.w, height: group.h }}>
         <header>{group.w > 60 && <><span>{group.name}</span><b>{pct(group.change)}</b></>}</header>
         {group.tiles.map(tile => {
-          const rgb = changeToRgb(tile.row.change_pct);
+          const rgb = changeToRgb(tile.row.change_pct, "dark", market === "sp500" ? "us" : "kr");
           const name = market === "sp500" ? tile.row.code : tile.row.name;
           const info = tileDisplayInfo(tile.w, tile.h, name);
           return <a key={tile.row.code} className="exchange-heatmap-tile"

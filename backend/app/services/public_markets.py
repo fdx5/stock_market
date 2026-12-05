@@ -355,7 +355,10 @@ def card_png(value: dict) -> bytes:
     draw.text((65, 55), "KOSPIMAP / MARKET SNAPSHOT", font=font(22), fill="#bf85ff")
     draw.text((65, 105), f'{value["name"]} 오늘 시장 한눈에', font=font(44), fill="#f8f6f1")
     draw.text((65, 185), f'표본 {value["count"]}종목 · 등락률 확인 {value["known_count"]}종목', font=font(23), fill="#b6a5c0")
-    for x, label, amount, color in ((65, "상승", value["up"], "#ff6c83"), (420, "하락", value["down"], "#64aaff"), (775, "보합", value["flat"], "#baafc1")):
+    # US markets follow the American colours (green rise, red fall); Korean ones the Korean.
+    us = value.get("currency") == "USD"
+    up_color, down_color = ("#3ddc84", "#ff6c83") if us else ("#ff6c83", "#64aaff")
+    for x, label, amount, color in ((65, "상승", value["up"], up_color), (420, "하락", value["down"], down_color), (775, "보합", value["flat"], "#baafc1")):
         draw.text((x, 245), label, font=font(24), fill="#b6a5c0")
         draw.text((x, 285), str(amount), font=font(72), fill=color)
     leaders = value["gainers"][:3]

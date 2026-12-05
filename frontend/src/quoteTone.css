@@ -1,0 +1,125 @@
+/* tone:manual — US quote colours (rise green, fall red), set by hand for both tones.
+   Anything inside [data-quote="us"] reads the site's shared tone tokens as the US
+   palette. Korean quotes keep the default (rise red, fall blue). See quoteTone.ts. */
+[data-quote="us"], [data-quote="us"] * {
+  --market-up: #3ddc84 !important; --market-down: #ff5a6a !important;
+  --up-color: var(--market-up) !important; --down-color: var(--market-down) !important;
+  --up: var(--market-up) !important; --down: var(--market-down) !important;
+  --up-wash: #3ddc8418 !important; --down-wash: #ff5a6a18 !important;
+  --sc-up-neon: #4ef09a !important; --sc-down-neon: #ff5a6a !important;
+  --ix-up: #3ddc84 !important; --ix-down: #ff5a6a !important;
+  --neo-up: #3ddc84 !important; --neo-down: #ff5a6a !important;
+  --mv-up: #3ddc84 !important; --mv-down: #ff5a6a !important;
+  --ob-up: #3ddc84 !important; --ob-down: #ff5a6a !important;
+  --ci-up: #3ddc84 !important; --ci-down: #ff5a6a !important;
+  --rm3-up: #3ddc84 !important; --rm3-down: #ff5a6a !important;
+  --tb-up: #3ddc84 !important; --tb-down: #ff5a6a !important;
+  --seg-up: #3ddc84 !important;
+  --q-up: #3ddc84; --q-down: #ff5a6a; --q-up-glow: #3ddc8488; --q-down-glow: #ff5a6a88;
+}
+:root[data-tone="light"] [data-quote="us"], :root[data-tone="light"] [data-quote="us"] * {
+  --market-up: #13804b !important; --market-down: #c0283f !important;
+  --up-color: var(--market-up) !important; --down-color: var(--market-down) !important;
+  --up: var(--market-up) !important; --down: var(--market-down) !important;
+  --up-wash: #13804b14 !important; --down-wash: #c0283f14 !important;
+  --sc-up-neon: #13804b !important; --sc-down-neon: #c0283f !important;
+  --ix-up: #13804b !important; --ix-down: #c0283f !important;
+  --neo-up: #13804b !important; --neo-down: #c0283f !important;
+  --mv-up: #13804b !important; --mv-down: #c0283f !important;
+  --ob-up: #13804b !important; --ob-down: #c0283f !important;
+  --ci-up: #13804b !important; --ci-down: #c0283f !important;
+  --rm3-up: #13804b !important; --rm3-down: #c0283f !important;
+  --tb-up: #13804b !important; --tb-down: #c0283f !important;
+  --seg-up: #13804b !important;
+  --q-up: #13804b; --q-down: #c0283f; --q-up-glow: #13804b33; --q-down-glow: #c0283f33;
+}
+/* Generic tone classes used across the site, for elements that hard-code the KR hue. */
+[data-quote="us"] :is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-up,.up,.positive,.pos,.rise,.gain),
+[data-quote="us"]:is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-up,.up,.positive,.pos,.rise,.gain) { color: var(--q-up) !important; }
+[data-quote="us"] :is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-down,.down,.negative,.neg,.fall,.loss),
+[data-quote="us"]:is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-down,.down,.negative,.neg,.fall,.loss) { color: var(--q-down) !important; }
+/* US map legend: the same poles the tiles use (treemap.ts US_*_POLES). */
+[data-quote="us"] .kospi-map-legend-bar { background: linear-gradient(to right, #f63538, #414554, #30cc5a) !important; }
+:root[data-tone="light"] [data-quote="us"] .kospi-map-legend-bar { background: linear-gradient(to right, #d23a44, #66707d, #249a52) !important; }
+/* A Korean quote inside a US surface (a KR row in a mixed list): back to the Korean palette. */
+[data-quote="us"] [data-quote="kr"], [data-quote="us"] [data-quote="kr"] * {
+  --market-up: #ff6c83 !important; --market-down: #64aaff !important;
+  --up-color: var(--market-up) !important; --down-color: var(--market-down) !important;
+  --up: var(--market-up) !important; --down: var(--market-down) !important;
+  --up-wash: #ff556e18 !important; --down-wash: #4598ff19 !important;
+  --sc-up-neon: #ff4f6d !important; --sc-down-neon: #3fa9ff !important;
+  --ix-up: #ff6c83 !important; --ix-down: #64aaff !important;
+  --neo-up: #ff6c83 !important; --neo-down: #64aaff !important;
+  --mv-up: #ff6c83 !important; --mv-down: #64aaff !important;
+  --ob-up: #ff6c83 !important; --ob-down: #64aaff !important;
+  --ci-up: #ff6c83 !important; --ci-down: #64aaff !important;
+  --rm3-up: #ff6c83 !important; --rm3-down: #64aaff !important;
+  --tb-up: #ff6c83 !important; --tb-down: #64aaff !important;
+  --seg-up: #ff6c83 !important;
+  --q-up: #ff6c83; --q-down: #64aaff; --q-up-glow: #ff4f6d88; --q-down-glow: #3fa9ff88;
+}
+:root[data-tone="light"] [data-quote="us"] [data-quote="kr"], :root[data-tone="light"] [data-quote="us"] [data-quote="kr"] * {
+  --market-up: #a42946 !important; --market-down: #21579f !important;
+  --up-color: var(--market-up) !important; --down-color: var(--market-down) !important;
+  --up: var(--market-up) !important; --down: var(--market-down) !important;
+  --up-wash: #a4294614 !important; --down-wash: #21579f14 !important;
+  --sc-up-neon: #a42946 !important; --sc-down-neon: #21579f !important;
+  --ix-up: #a42946 !important; --ix-down: #21579f !important;
+  --neo-up: #a42946 !important; --neo-down: #21579f !important;
+  --mv-up: #a42946 !important; --mv-down: #21579f !important;
+  --ob-up: #a42946 !important; --ob-down: #21579f !important;
+  --ci-up: #a42946 !important; --ci-down: #21579f !important;
+  --rm3-up: #a42946 !important; --rm3-down: #21579f !important;
+  --tb-up: #a42946 !important; --tb-down: #21579f !important;
+  --seg-up: #a42946 !important;
+  --q-up: #a42946; --q-down: #21579f; --q-up-glow: #a4294633; --q-down-glow: #21579f33;
+}
+[data-quote="us"] [data-quote="kr"] :is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-up,.up,.positive,.pos,.rise,.gain),
+[data-quote="us"] [data-quote="kr"]:is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-up,.up,.positive,.pos,.rise,.gain) { color: var(--q-up) !important; }
+[data-quote="us"] [data-quote="kr"] :is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-down,.down,.negative,.neg,.fall,.loss),
+[data-quote="us"] [data-quote="kr"]:is(b,em,strong,span,small,i,td,data,output,mark,s,sup,sub,p):is(.is-down,.down,.negative,.neg,.fall,.loss) { color: var(--q-down) !important; }
+/* Home scanner (marketScannerNeon.css hard-codes the KR glows). */
+[data-quote="us"] .sc-markets b.is-up, [data-quote="us"].sc-scanner .sc-markets b.is-up { text-shadow: 0 0 10px var(--q-up-glow) !important; }
+[data-quote="us"] .sc-markets b.is-down { text-shadow: 0 0 10px var(--q-down-glow) !important; }
+[data-quote="us"] .sc-trend.is-up .sc-trend-head { fill: #e2ffef !important; }
+[data-quote="us"] .sc-trend.is-down .sc-trend-head { fill: #ffe0e4 !important; }
+[data-quote="us"] .sc-up { color: var(--q-up) !important; text-shadow: 0 0 9px var(--q-up-glow) !important; }
+[data-quote="us"] .sc-down { color: var(--q-down) !important; text-shadow: 0 0 9px var(--q-down-glow) !important; }
+[data-quote="us"] .sc-breadth-track > .sc-up { background: var(--q-up) !important; box-shadow: 0 0 10px var(--q-up-glow) !important; }
+[data-quote="us"] .sc-breadth-track > .sc-down { background: var(--q-down) !important; box-shadow: 0 0 10px var(--q-down-glow) !important; }
+[data-quote="us"].sc-markets > button[aria-pressed=true]:has(.sc-trend.is-up), [data-quote="us"] .sc-markets > button[aria-pressed=true]:has(.sc-trend.is-up),
+.sc-markets > button[data-quote="us"][aria-pressed=true]:has(.sc-trend.is-up) { box-shadow: inset 0 2px var(--q-up), inset 0 -1px var(--q-up), inset 0 -14px 22px -14px var(--q-up-glow) !important; }
+.sc-markets > button[data-quote="us"][aria-pressed=true]:has(.sc-trend.is-down) { box-shadow: inset 0 2px var(--q-down), inset 0 -1px var(--q-down), inset 0 -14px 22px -14px var(--q-down-glow) !important; }
+.sc-markets > button[data-quote="us"]:has(.sc-trend.is-up) { --sc-tone-glow: #3ddc8426 !important; }
+.sc-markets > button[data-quote="us"]:has(.sc-trend.is-down) { --sc-tone-glow: #ff5a6a26 !important; }
+/* Orbit (kospiOrbit.css hard-codes the KR hues). */
+[data-quote="us"] .orbit-body-label.up .orbit-body-change { color: var(--q-up) !important; }
+[data-quote="us"] .orbit-body-label.down .orbit-body-change { color: var(--q-down) !important; }
+[data-quote="us"] :is(.orbit-radar-field button,.orbit-radar>small i,.orbit-effect-legend i).up { background: var(--q-up) !important; box-shadow: 0 0 7px var(--q-up) !important; }
+[data-quote="us"] :is(.orbit-radar-field button,.orbit-radar>small i,.orbit-effect-legend i).down { background: var(--q-down) !important; box-shadow: 0 0 7px var(--q-down) !important; }
+[data-quote="us"] button.orbit-list-extreme.extreme-up { border-color: var(--q-up) !important; background: linear-gradient(90deg, #3ddc8420, #3ddc8409) !important; box-shadow: inset 3px 0 var(--q-up) !important; }
+[data-quote="us"] button.orbit-list-extreme.extreme-down { border-color: var(--q-down) !important; background: linear-gradient(90deg, #ff5a6a20, #ff5a6a09) !important; box-shadow: inset 3px 0 var(--q-down) !important; }
+[data-quote="us"] button.orbit-list-extreme.extreme-up mark { color: var(--q-up) !important; }
+[data-quote="us"] button.orbit-list-extreme.extreme-down mark { color: var(--q-down) !important; }
+[data-quote="us"] .orbit-body-label.orbit-extreme-move.down:after { background: radial-gradient(ellipse at center, #ff5a6a48, transparent 70%) !important; }
+@keyframes qUsExtremeUp{0%,100%{border-color:#3ddc84;box-shadow:0 0 8px #3ddc846e,0 0 18px #3ddc8445}50%{border-color:#a5f5c8;box-shadow:0 0 13px #3ddc84d6,0 0 30px #3ddc8486}}
+@keyframes qUsExtremeDown{0%,100%{border-color:#ff5a6a;box-shadow:0 0 8px #ff5a6a73,0 0 18px #ff5a6a45}50%{border-color:#ffa3ad;box-shadow:0 0 13px #ff5a6ad6,0 0 30px #ff5a6a86}}
+[data-quote="us"] .orbit-body-label.orbit-extreme-move { animation-name: qUsExtremeUp !important; }
+[data-quote="us"] .orbit-body-label.orbit-extreme-move.down { animation-name: qUsExtremeDown !important; }
+/* Pulse board / Wave Zone stock panel. */
+[data-quote="us"].pbp.is-up .pbp-quote :is(b,span) { color: var(--q-up) !important; }
+[data-quote="us"].pbp.is-down .pbp-quote :is(b,span) { color: var(--q-down) !important; }
+/* Exchange overlays use data-tone attributes. */
+[data-quote="us"] [data-tone="up"]:not(i,b:empty), [data-quote="us"][data-tone="up"] { color: var(--q-up) !important; }
+[data-quote="us"] [data-tone="down"]:not(i,b:empty), [data-quote="us"][data-tone="down"] { color: var(--q-down) !important; }
+[data-quote="us"] .exchange-ov-breadth i[data-tone="up"], [data-quote="us"] .exchange-ov-flows i b[data-tone="up"] { background: var(--q-up) !important; }
+[data-quote="us"] .exchange-ov-breadth i[data-tone="down"], [data-quote="us"] .exchange-ov-flows i b[data-tone="down"] { background: var(--q-down) !important; }
+/* US movers (/movers/us, also the SNS screenshots). */
+[data-quote="us"] .mv-move.is-up { color: #fff !important; background: linear-gradient(135deg, #2fd07a, #138a4a) !important; box-shadow: 0 4px 14px #3ddc8433 !important; }
+[data-quote="us"] .mv-move.is-down { color: #fff !important; background: linear-gradient(135deg, #ff5a6a, #c8283c) !important; box-shadow: 0 4px 14px #ff5a6a33 !important; }
+[data-quote="us"] .mv-board-bar.is-up { background: linear-gradient(90deg, var(--q-up), #3ddc8422) !important; }
+[data-quote="us"] .mv-board-bar.is-down { background: linear-gradient(90deg, var(--q-down), #ff5a6a22) !important; }
+[data-quote="us"] .mv-chart { --mv-tone: var(--q-up) !important; }
+[data-quote="us"] .mv-chart.is-down { --mv-tone: var(--q-down) !important; }
+[data-quote="us"] .mv-entry-tag { color: #fff !important; background: #1fa85acc !important; }
+[data-quote="us"] .mv-entry.is-down .mv-entry-tag { background: #e0303ccc !important; }

@@ -677,3 +677,5 @@ html.pb-cinema[data-pb-cinema-variant="sea"] .ps-ship {
   .pb-cinema-ticker-track { animation-duration: 140s; }
   .pb-cinema-live-dot { animation: none; }
 }
+.pb-cinema-layer[data-mood="usUp"] { --cm-accent: #3ddc84; }
+.pb-cinema-layer[data-mood="usDown"] { --cm-accent: #ff5a6a; }

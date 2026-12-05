@@ -64,7 +64,7 @@ export default function IndexLandingPage({ index }: { index: Key }) {
   if (!data) return <main className="il-page">{failed ? <NeoEmptyState title={L("지수 데이터를 불러오지 못했습니다", "Index data is unavailable")} error /> : <NeoSkeleton rows={6} />}</main>;
   const live = data.live, s = data.stats, inv = data.investor;
   const table = (title: string, items: IndexLandingStock[]) => <div className="il-movers"><h3>{title}</h3><ol>{items.map(item => <li key={item.code}><Link to={`/stock/${encodeURIComponent(item.code)}`}><span><b>{us ? item.code : en(item.name)}</b><small>{us ? item.name : item.code} · {en(item.sector)}</small></span><span>{num(item.close, us ? 2 : 0)}</span><em className={`is-${toneOf(item.change_pct)}`}>{pct(item.change_pct)}</em></Link></li>)}</ol></div>;
-  return <main className="il-page" lang={lang}>
+  return <main className="il-page" lang={lang} data-quote={us ? "us" : undefined}>
     <nav className="il-switch" aria-label={L("지수 선택", "Choose an index")}>{INDEX_LANDING_ORDER.map(key => <Link key={key} to={INDEX_LANDING_PATH[key]} aria-current={key === index ? "page" : undefined}><span>{L(...names[key])}</span><small>{US.has(key) ? "US" : "KR"}</small></Link>)}</nav>
     <header className="il-hero">
       <span className="ng-kicker">{data.en} / INDEX</span>

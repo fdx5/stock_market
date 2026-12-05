@@ -47,7 +47,9 @@ function useDefaultCells(deep = false) {
   // (the deep-dive board keeps fewer on small screens, so the scene shows under it)
   return phone ? (deep ? 10 : 20) : compact ? (deep ? 20 : 30) : 50;
 }
-const MOOD_NAME: Record<Mood, [string, string]> = { down: ["푸른 펄스 바다", "Blue pulse sea"], calm: ["보라 펄스 바다", "Violet pulse sea"], up: ["레드·골드 펄스 바다", "Red-gold pulse sea"] };
+const MOOD_NAME: Record<Mood, [string, string]> = { down: ["푸른 펄스 바다", "Blue pulse sea"], calm: ["보라 펄스 바다", "Violet pulse sea"], up: ["레드·골드 펄스 바다", "Red-gold pulse sea"], usUp: ["그린 펄스 바다", "Green pulse sea"], usDown: ["레드 펄스 바다", "Red pulse sea"] };
+/** A US market's sea follows the American colours: green rise, red fall. */
+const seaMoodOf = (mood: Mood, us: boolean): Mood => us ? (mood === "up" ? "usUp" : mood === "down" ? "usDown" : mood) : mood;
 /** The sea's colour rule: −1% or lower is blue, +1% or higher is red-gold, violet between. */
 export const moodOf = (change?: number | null): Mood => change == null || !Number.isFinite(change) ? "calm" : change <= -1 ? "down" : change >= 1 ? "up" : "calm";
 const price = (value?: number | null) => value != null && Number.isFinite(value) && value > 0 ? value.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—";
@@ -132,7 +134,7 @@ function KospiFuturesChip({ session, quote, reference }: KospiHeaderQuote) {
   const tone = change == null ? "flat" : change > 0 ? "up" : change < 0 ? "down" : "flat";
   const state = reference ? L("참고", "Reference") : quote.stale ? L("지연", "Delayed") : L("거래중", "Open");
   const stamp = new Date(quote.quote_time * 1000).toLocaleString(lang === "ko" ? "ko-KR" : "en-GB", { timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-  return <div className={`pb-futures${quote.stale ? " is-stale" : ""}${reference ? " is-reference" : ""}`} data-mood={reference || change == null ? "calm" : change >= 1 ? "up" : change <= -1 ? "down" : "calm"} role="group" aria-label={name} title={`${name} · ${stamp} KST · ${state}`}>
+  return <div data-quote="kr" className={`pb-futures${quote.stale ? " is-stale" : ""}${reference ? " is-reference" : ""}`} data-mood={reference || change == null ? "calm" : change >= 1 ? "up" : change <= -1 ? "down" : "calm"} role="group" aria-label={name} title={`${name} · ${stamp} KST · ${state}`}>
     <span className="pb-tab-name">{name}</span>
     <strong>{quote.close.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
     <b className={`is-${tone}`}>{change != null ? `${change > 0 ? "+" : change < 0 ? "−" : ""}${Math.abs(change).toFixed(2)}%` : "—"}</b>
@@ -174,7 +176,8 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
   const known = stocks.filter(hasReturn);
   const up = known.filter(item => item.change_pct > 0).length, down = known.filter(item => item.change_pct < 0).length;
   const basis = focusItem && hasReturn(focusItem) ? focusItem.change_pct : quotes[market].change;
-  const mood = moodOf(basis);
+  const usBoard = market === "nasdaq100";
+  const mood = seaMoodOf(moodOf(basis), usBoard);
   // Wider average moves raise the swell: a quiet session is a calm sea.
   // Capped so the swell stays seaworthy: the container ship rides it, it must never look like a storm.
   const energy = known.length ? .78 + Math.min(1, known.reduce((sum, item) => sum + Math.abs(item.change_pct), 0) / known.length / 2.6) * .42 : .9;
@@ -257,7 +260,7 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
 
   const moodSlot = useMoodSlot();
   const moodHint = L("종목을 누르면 로고가 바다 위에 떠오르고, 바다 색이 그 종목의 등락을 따라갑니다.", "Tap a stock to float it on the sea; the sea then follows its move.");
-  const moodChip = <div className={`pb-mood${moodSlot ? " pb-mood--bar" : ""}`} data-mood={mood} role="status" title={moodHint}>
+  const moodChip = <div className={`pb-mood${moodSlot ? " pb-mood--bar" : ""}`} data-mood={mood} data-quote={usBoard ? "us" : undefined} role="status" title={moodHint}>
     <i className={`pb-mood-swatch is-${mood}`} aria-hidden="true" />
     <span><b>{MOOD_NAME[mood][lang === "ko" ? 0 : 1]}</b><small>{focusItem ? `${focusItem.name} ${hasReturn(focusItem) ? pct(focusItem.change_pct) : "—"}` : `${MARKETS.find(item => item.key === market)!.label} ${quotePct(quotes[market].change)}`} {L("기준", "basis")}</small></span>
     <ol className="pb-mood-legend" aria-label={L("바다 색 기준", "Sea colour rule")}><li className="is-down">≤ −1%</li><li className="is-calm">±1%</li><li className="is-up">≥ +1%</li></ol>
@@ -277,7 +280,7 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
     <PulseShip state={ship} controller={controller} onBoard={focusItem ? () => navigate(`/stock/${encodeURIComponent(focusItem.code)}`) : undefined}
       onCargo={code => { const item = stocks.find(stock => stock.code === code); if (item) focus(item); }} />
     </>}
-    <section className={`sc-scanner pb-board${bare ? " pb-board--bare" : ""}`} aria-labelledby="pb-title" data-mood={mood} data-market={market}>
+    <section className={`sc-scanner pb-board${bare ? " pb-board--bare" : ""}`} aria-labelledby="pb-title" data-mood={mood} data-market={market} data-quote={usBoard ? "us" : undefined}>
       {/* The title is for assistive tech only: the board itself is the page's headline. */}
       <h1 id="pb-title" className="pb-sr">{variant === "deep" ? L("증시 전광판", "Market pulse board") : L("증시 전광판(구)", "Market pulse board (classic)")}</h1>
       {moodSlot ? createPortal(moodChip, moodSlot) : moodChip}
@@ -293,7 +296,7 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
         <div className="pb-market-prompt"><span><span aria-hidden="true">⇄</span> {L("시장 선택", "Select market")}</span><small>{L("눌러서 시장 전환", "Tap to switch markets")}</small></div>
         <div className="pb-tabs" role="tablist" aria-label={L("시장 선택", "Select market")}>{MARKETS.map(config => {
           const quote = quotes[config.key], selected = market === config.key;
-          return <button type="button" role="tab" key={config.key} aria-selected={selected} tabIndex={selected ? 0 : -1} className="pb-tab" data-mood={moodOf(quote.change)}
+          return <button type="button" role="tab" key={config.key} aria-selected={selected} tabIndex={selected ? 0 : -1} className="pb-tab" data-mood={seaMoodOf(moodOf(quote.change), config.region === "US")} data-quote={config.region === "US" ? "us" : undefined}
             title={selected ? L(`${config.label} 선택됨`, `${config.label} selected`) : L(`${config.label} 전광판 보기`, `View ${config.label} board`)}
             onClick={() => setMarket(config.key)}
             onKeyDown={event => {

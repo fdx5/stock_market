@@ -545,7 +545,7 @@ export default function GlobalCapPage() {
                 const isOpen = open === it.symbol;
                 const f = flag(it);
                 return (
-                  <li key={it.symbol} className={isOpen ? "is-open" : ""}>
+                  <li key={it.symbol} className={isOpen ? "is-open" : ""} data-quote={it.country === "USA" ? "us" : undefined}>
                     <button type="button" className="gc-row" onClick={() => setOpen(isOpen ? null : it.symbol)} aria-expanded={isOpen}>
                       <span className="gc-rank">
                         <b>{liveRank.get(it.symbol)}</b>
@@ -609,7 +609,7 @@ export default function GlobalCapPage() {
                 </thead>
                 <tbody>
                   {visible.map((it) => (
-                    <tr key={it.symbol}>
+                    <tr key={it.symbol} data-quote={it.country === "USA" ? "us" : undefined}>
                       <td className="is-rank">{liveRank.get(it.symbol)}</td>
                       <td className="is-name">
                         <button

@@ -82,6 +82,7 @@ export function Link({
   title,
   tabIndex,
   onClick,
+  "data-quote": quote,
 }: {
   to: string;
   className?: string;
@@ -95,6 +96,8 @@ export function Link({
   tabIndex?: number;
   /** Runs before navigation (analytics); it cannot cancel the navigation. */
   onClick?: () => void;
+  /** Quote colour convention for what the link shows (see quoteTone.css). */
+  "data-quote"?: "us" | "kr";
 }) {
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.();
@@ -107,7 +110,7 @@ export function Link({
   const isViewState = to.includes("?") && (serviceForPath(base) || base === "/discussion-explorer"
     || ["/desk", "/global", "/community/kr", "/community/global", "/community/property"].includes(base));
   return (
-    <a href={to} rel={isViewState ? "nofollow" : undefined} className={className} style={style} aria-label={ariaLabel} aria-current={ariaCurrent} title={title} tabIndex={tabIndex} onClick={handleClick}>
+    <a href={to} rel={isViewState ? "nofollow" : undefined} className={className} style={style} aria-label={ariaLabel} aria-current={ariaCurrent} title={title} tabIndex={tabIndex} data-quote={quote} onClick={handleClick}>
       {children}
     </a>
   );

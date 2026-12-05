@@ -299,7 +299,7 @@ export default function MarketBubblePage() {
   const title = MARKETS.find((m) => m.key === market)!;
 
   return (
-    <main className="ob" data-mood={tone(pulse.weighted)}>
+    <main className="ob" data-mood={tone(pulse.weighted)} data-quote={market === "nasdaq" ? "us" : undefined}>
       <div ref={stageRef} className="ob-stage" aria-label={`${title.label} 시가총액 상위 ${COUNT}개 종목 3D 버블`}>
         <canvas ref={canvasRef} className="ob-canvas" />
       </div>

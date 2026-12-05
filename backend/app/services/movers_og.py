@@ -13,6 +13,8 @@ W, H = 1200, 630
 S = 2  # drawn at 2x and downsampled: smooth rounded corners, circles and text edges
 BG, INK, SUB, LINE = (7, 9, 18), (244, 246, 255), (156, 164, 192), (52, 46, 78)
 UP, DOWN, CYAN, GOLD = (255, 72, 102), (72, 152, 255), (0, 230, 255), (255, 209, 102)
+# The US (NASDAQ 100) card is painted the American way: green rise, red fall.
+US_UP, US_DOWN = (48, 214, 120), (255, 72, 92)
 _cache: dict[str, bytes] = {}
 _lock = threading.Lock()
 
@@ -28,15 +30,15 @@ def _glow(img, box, color, radius):
     return ImageChops.add(img, layer)
 
 
-def _background():
+def _background(us: bool = False):
     img = Image.new("RGB", (W * S, H * S), BG)
     d = ImageDraw.Draw(img)
     for x in range(0, W * S, 48 * S):
         d.line((x, 0, x, H * S), fill=(13, 15, 28), width=S)
     for y in range(0, H * S, 48 * S):
         d.line((0, y, W * S, y), fill=(13, 15, 28), width=S)
-    img = _glow(img, (-260 * S, -300 * S, 520 * S, 330 * S), (70, 14, 30), 90 * S)
-    img = _glow(img, (760 * S, 330 * S, 1500 * S, 900 * S), (12, 34, 78), 100 * S)
+    img = _glow(img, (-260 * S, -300 * S, 520 * S, 330 * S), (14, 56, 34) if us else (70, 14, 30), 90 * S)
+    img = _glow(img, (760 * S, 330 * S, 1500 * S, 900 * S), (66, 14, 26) if us else (12, 34, 78), 100 * S)
     return img
 
 
@@ -100,11 +102,12 @@ def render(data: dict | None, market: str = "kr") -> bytes:
         if cache_key in _cache:
             return _cache[cache_key]
     us = market == "us"
-    img = _background()
+    up, down = (US_UP, US_DOWN) if us else (UP, DOWN)
+    img = _background(us)
     d = ImageDraw.Draw(img)
     M = 52 * S
     right = _pill(d, (M, 36 * S), "나스닥100 급등·급락의 이유" if us else "오늘의 급등·급락의 이유",
-                  _font(22 * S, True), (255, 228, 232), _mix(UP, BG, 0.2), _mix(UP, BG, 0.7), dot=UP)
+                  _font(22 * S, True), (232, 255, 240) if us else (255, 228, 232), _mix(up, BG, 0.2), _mix(up, BG, 0.7), dot=up)
     if not data or not data.get("stocks"):
         d.text((M, 250 * S), "왜 올랐고, 왜 떨어졌나", font=_font(64 * S, True), fill=INK, anchor="lm")
         d.text((M, 330 * S), "급등·급락 종목의 이유를 한 장에", font=_font(34 * S, True), fill=SUB, anchor="lm")
@@ -129,8 +132,8 @@ def render(data: dict | None, market: str = "kr") -> bytes:
         gap = 22 * S
         col_w = (W * S - 2 * M - gap) // 2
         bottom = H * S - 74 * S
-        _column(d, (M, top, M + col_w, bottom), "▲ 급등", ups, UP, peak)
-        _column(d, (M + col_w + gap, top, W * S - M, bottom), "▼ 급락", downs, DOWN, peak)
+        _column(d, (M, top, M + col_w, bottom), "▲ 급등", ups, up, peak)
+        _column(d, (M + col_w + gap, top, W * S - M, bottom), "▼ 급락", downs, down, peak)
     foot = H * S - 38 * S
     d.text((M, foot), "KOSPIMAP", font=_font(24 * S, True), fill=INK, anchor="lm")
     d.text((M + d.textlength("KOSPIMAP", font=_font(24 * S, True)) + 16 * S, foot),

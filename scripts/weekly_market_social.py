@@ -286,7 +286,11 @@ def render(week, market):
     text = "#f6f0fe"
     muted = "#bcb0cd"
     gold = "#f1cd76"
-    tone = "#ff828d" if market.weekly >= 0 else "#8dbaff"
+    # The NASDAQ card follows the American colours (green rise, red fall); KOSPI/KOSDAQ the Korean.
+    if market.code == "IXIC":
+        tone = "#4fe08f" if market.weekly >= 0 else "#ff828d"
+    else:
+        tone = "#ff828d" if market.weekly >= 0 else "#8dbaff"
 
     def label(x, y, value, size, color=text, bold=False):
         draw.text((x, y), value, font=_font(size, bold), fill=color, anchor="lt")

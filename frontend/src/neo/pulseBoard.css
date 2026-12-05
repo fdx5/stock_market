@@ -250,3 +250,14 @@ html[data-fx=minimal] .pb-market-picker .pb-tab,html[data-fx=minimal] .pb-tab-ac
 html.pb2-manual .pb-page{touch-action:pan-y}
 html.pb2-dragging,html.pb2-dragging *{user-select:none!important;-webkit-user-select:none!important;cursor:grabbing!important}
 @media (max-width:599px){.pb2-cam-hint{white-space:normal;width:min(92vw,360px);text-align:center;border-radius:12px}.pb2-cam-modes{left:12px}.pb2-cam-modes button{padding:0 10px 0 8px;font-size:11px}}
+/* A US market (NASDAQ 100): the American colours — green rise, red fall. */
+.pb-board[data-mood=usUp]{--pb-glow:#3ddc84;--pb-edge:#3ddc8466}
+.pb-board[data-mood=usDown]{--pb-glow:#ff5a6a;--pb-edge:#ff5a6a66}
+.pb-mood-swatch.is-usUp{background:radial-gradient(circle at 35% 35%,#e6ffef,#2fd07a 50%,#0b5c34);box-shadow:0 0 16px #3ddc8488}
+.pb-mood-swatch.is-usDown{background:radial-gradient(circle at 35% 35%,#ffe3e6,#ff4a5c 50%,#7a0f1c);box-shadow:0 0 16px #ff5a6a88}
+[data-quote=us] .pb-mood-legend .is-up{background:linear-gradient(90deg,#1fa85a4a,#5cf0a04a)}
+[data-quote=us] .pb-mood-legend .is-down{background:#e0303c3a}
+:is(.pb-markets>button,.pb-tab,.pb-futures)[data-mood=usUp] b{text-shadow:0 0 10px #3ddc8480}
+:is(.pb-markets>button,.pb-tab,.pb-futures)[data-mood=usDown] b{text-shadow:0 0 10px #ff5a6a80}
+.pb-mood--bar[data-mood=usUp]{border-color:#3ddc8466}
+.pb-mood--bar[data-mood=usDown]{border-color:#ff5a6a66}

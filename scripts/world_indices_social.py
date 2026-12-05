@@ -321,6 +321,9 @@ def captions(day, edition, quotes, analysis, fits):
 # ---------------------------------------------------------------- thumbnail
 W, H = 1600, 900
 UP, DOWN, FLAT = (255, 64, 96), (64, 150, 255), (170, 178, 196)
+# US indices are painted the American way: green rise, red fall. Others keep the
+# Korean convention the site uses (red rise, blue fall).
+US_UP, US_DOWN = (48, 214, 120), (255, 72, 92)
 CYAN = (0, 234, 255)
 BG = (6, 9, 18)
 
@@ -337,7 +340,9 @@ def _font(size, bold=True):
     raise RuntimeError("No Korean font is available for the thumbnail")
 
 
-def _tone(pct):
+def _tone(pct, us=False):
+    if us:
+        return US_UP if pct > 0 else US_DOWN if pct < 0 else FLAT
     return UP if pct > 0 else DOWN if pct < 0 else FLAT
 
 
@@ -369,7 +374,8 @@ def render(day, edition, quotes, analysis, weekly):
     canvas = Image.new("RGB", (W, H), BG)
     glow = Image.new("RGB", (W, H), BG)
     gd = ImageDraw.Draw(glow)
-    lead = _tone(quotes[-1]["pct"] if abs(quotes[-1]["pct"]) > abs(quotes[0]["pct"]) else quotes[0]["pct"])
+    lead_q = quotes[-1] if abs(quotes[-1]["pct"]) > abs(quotes[0]["pct"]) else quotes[0]
+    lead = _tone(lead_q["pct"], lead_q["flag"] == "us")
     for r in range(520, 0, -20):  # Soft neon wash behind the headline.
         gd.ellipse((W - 380 - r, -260 - r // 2, W - 380 + r, -260 + r), fill=_mix(BG, lead, 0.16 * (1 - r / 520)))
     canvas.paste(glow)
@@ -405,7 +411,7 @@ def render(day, edition, quotes, analysis, weekly):
     for i, q in enumerate(quotes):
         x = left + (i % cols) * (cw + gap)
         y = top + (i // cols) * (ch + gap)
-        tone = _tone(q["pct"])
+        tone = _tone(q["pct"], q["flag"] == "us")
         strength = 0.12 + 0.30 * min(1.0, abs(q["pct"]) / peak)
         korea = q["flag"] == "kr"
         draw.rounded_rectangle((x, y, x + cw, y + ch), radius=16, fill=_mix((14, 19, 34), tone, strength),

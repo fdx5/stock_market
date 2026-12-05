@@ -746,7 +746,7 @@ export default function MarketMapPage({
       }
 
       for (const tile of zone.tiles) {
-        const rgb = changeToRgb(tile.item.change_pct, TILE_NIGHT_MODE);
+        const rgb = changeToRgb(tile.item.change_pct, TILE_NIGHT_MODE, market);
         ctx.fillStyle = rgbToCss(rgb);
         ctx.fillRect(tile.x, tile.y, tile.w, tile.h);
         ctx.strokeStyle = gapColor;
@@ -851,7 +851,7 @@ export default function MarketMapPage({
   });
 
   const page = (
-    <div ref={pageRef} className={`d2 mm app kospi-map-page${enhancedSectorView ? " kospi-map-page--expanded" : ""}${mapExpanded ? " kospi-map-page--viewport" : ""}`} lang={lang}>
+    <div ref={pageRef} data-quote={market === "us" ? "us" : undefined} className={`d2 mm app kospi-map-page${enhancedSectorView ? " kospi-map-page--expanded" : ""}${mapExpanded ? " kospi-map-page--viewport" : ""}`} lang={lang}>
       <Tape />
 
       <main className="d2-main mm-main">
@@ -957,7 +957,7 @@ export default function MarketMapPage({
               <span className="kospi-map-legend-label">{t("하락")}</span>
               <span className="kospi-map-legend-bar" />
               <span className="kospi-map-legend-label">{t("상승")}</span>
-              <span className="kospi-map-legend-scale">{t("-5% ~ +5% 기준 포화")}</span>
+              <span className="kospi-map-legend-scale">{market === "us" ? t("-3% ~ +3% 기준 포화 · 미국식 상승 녹색") : t("-5% ~ +5% 기준 포화")}</span>
             </div>
             <div className="ng-map-actions">
               <button
@@ -1045,7 +1045,7 @@ export default function MarketMapPage({
                     </div>
                   )}
                   {zone.tiles.map((tile) => {
-                    const rgb = changeToRgb(tile.item.change_pct, tileMode);
+                    const rgb = changeToRgb(tile.item.change_pct, tileMode, market);
                     const bg = rgbToCss(rgb);
                     const textColor = textColorForRgb(rgb, tileMode);
                     const localX = tile.x - zone.rect.x;

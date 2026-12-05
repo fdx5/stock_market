@@ -38,6 +38,7 @@ import "./kospiOrbitRefresh.css";
 import "./orbitCompanyArchive.css";
 import { disposeControls } from "../threeCleanup";
 import { cdn } from "../staticCdn";
+import { isUsQuote } from "../quoteTone";
 
 type System = {
   name: string;
@@ -1148,7 +1149,7 @@ uniform float uDetailLevel;`,
       if (movement > 0.18 || isHighlyActive) {
         const radius = Number(body.userData.radius),
           pulseMaterial = new THREE.MeshBasicMaterial({
-            color: stock.change_pct >= 0 ? 0xff536b : 0x4b9dff,
+            color: isUsQuote(stock.code) ? (stock.change_pct >= 0 ? 0x3ddc84 : 0xff5a6a) : stock.change_pct >= 0 ? 0xff536b : 0x4b9dff,
             transparent: true,
             opacity: 0.035 + movement * 0.055,
             side: THREE.BackSide,
@@ -3577,6 +3578,7 @@ export default function KospiOrbitPage({
     : "";
   return (
     <main
+      data-quote={market === "nasdaq100" ? "us" : undefined}
       className={`kospi-orbit orbit-market-${market}${selected ? " has-detail" : ""}`}
     >
       {/* Mounted from the first frame, not after the scene is built: the entry

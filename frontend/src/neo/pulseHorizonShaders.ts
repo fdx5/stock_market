@@ -12,6 +12,9 @@ export const MOODS = {
   down: { up: [.45, .93, 1], down: [.22, .45, 1], flat: [.36, .66, 1], hot: [.78, .96, 1], haze: [.22, .42, .86], band1: [.14, .34, .82], band2: [.3, .74, 1], band3: [.42, .62, 1], fog: [.03, .065, .16], variety: .15 },
   calm: { up: [.94, .56, .62], down: [.52, .68, .94], flat: [.68, .6, .9], hot: [.86, .9, 1], haze: [.55, .42, .8], band1: [.5, .28, .7], band2: [.95, .62, .62], band3: [.95, .7, .55], fog: [.105, .055, .15], variety: .1 },
   up: { up: [1, .84, .3], down: [1, .28, .24], flat: [1, .52, .3], hot: [1, .95, .78], haze: [.92, .38, .2], band1: [.82, .24, .14], band2: [1, .66, .26], band3: [1, .82, .4], fog: [.15, .05, .035], variety: .55 },
+  /* A US market, painted the American way: an emerald sea on a rise, a crimson one on a fall. */
+  usUp: { up: [.55, 1, .7], down: [1, .36, .36], flat: [.36, .9, .58], hot: [.86, 1, .9], haze: [.16, .66, .4], band1: [.08, .5, .28], band2: [.3, .92, .55], band3: [.62, 1, .66], fog: [.025, .12, .06], variety: .5 },
+  usDown: { up: [1, .66, .6], down: [1, .2, .26], flat: [1, .38, .4], hot: [1, .86, .86], haze: [.84, .2, .26], band1: [.68, .1, .16], band2: [1, .4, .42], band3: [1, .56, .52], fog: [.14, .028, .04], variety: .3 },
 } as const;
 export type Mood = keyof typeof MOODS;
 export type Palette = { [K in keyof typeof MOODS.calm]: K extends "variety" ? number : readonly number[] };

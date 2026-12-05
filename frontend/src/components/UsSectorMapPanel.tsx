@@ -112,7 +112,7 @@ export default function UsSectorMapPanel({
   }, [items, size]);
 
   return (
-    <div className="card sector-map-card">
+    <div className="card sector-map-card" data-quote="us">
       <div className="sector-map-head">
         <span className="sector-map-title">
           {t("업종 맵")}
@@ -140,7 +140,7 @@ export default function UsSectorMapPanel({
           <div className="sector-map-status">{t("같은 업종의 종목을 찾지 못했습니다.")}</div>
         )}
         {tiles.map((tile) => {
-          const rgb = changeToRgb(tile.item.change_pct, themeMode);
+          const rgb = changeToRgb(tile.item.change_pct, themeMode, "us");
           const label = tile.item.code;
           const { showName, showPctOnly, fontSizes } = tileDisplayInfo(tile.w, tile.h, label);
           // The stock the page is actually about gets a ring rather than a different

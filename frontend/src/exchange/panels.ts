@@ -5,6 +5,7 @@
  * read as OLED panels: true black, saturated colour, glow only on the figures that matter. */
 import type { MarketMapItem, MarketTickerItem } from "../api/client";
 import { changeToRgb, rgbToCss, textColorForRgb } from "../treemap";
+import { isUsQuote } from "../quoteTone";
 import {
   ASSET_SINGLES, MARKETS, OUTER_TICKER_STOCK_LIMIT, PANEL_LABELS, STOCK_PANELS, assetSymbol, changeText, companyLogo, displayValue, fixedValue,
   isPrice, rowsForPanel, shortTime, stockIndex, type ExchangeMarket, type FloorSnapshot, type Language,
@@ -23,7 +24,19 @@ export const FONT = {
   led: 'Doto, "IBM Plex Mono", monospace',
   disp: '"Big Shoulders Display", "IBM Plex Sans Condensed", sans-serif',
 };
-export const UP = "#ff3d5f", DOWN = "#3b8dff", FLAT = "#8b94a8";
+/* Korean quotes rise red and fall blue; US quotes (the S&P 500 floor, US indices and
+   futures, US stocks) rise green and fall red. Each painter runs under the floor's own
+   convention (see PAINTERS below); per-row US symbols switch with `as()`. */
+const KR_UP = "#ff3d5f", KR_DOWN = "#3b8dff", US_UP = "#2fe07f", US_DOWN = "#ff4a5e";
+export let UP = KR_UP, DOWN = KR_DOWN;
+export const FLAT = "#8b94a8";
+let usBoard = false;
+function useConvention(us: boolean) { usBoard = us; UP = us ? US_UP : KR_UP; DOWN = us ? US_DOWN : KR_DOWN; }
+/** Paint `fn` in the US (or Korean) colours, then restore the floor's own. */
+export function as<T>(us: boolean, fn: () => T): T {
+  const prev = usBoard; useConvention(us);
+  try { return fn(); } finally { useConvention(prev); }
+}
 export const tone = (v: number | null | undefined) => v == null || !Number.isFinite(v) || v === 0 ? FLAT : v > 0 ? UP : DOWN;
 const arrow = (v: number | null | undefined) => v == null || !Number.isFinite(v) || v === 0 ? "■" : v > 0 ? "▲" : "▼";
 
@@ -92,7 +105,7 @@ function hashHue(s: string) {
 /** The site's market-map colour scale (same as /map), so every heat display reads identically. */
 export function heat(v: number | null | undefined, _span = 3) {
   if (v == null || !Number.isFinite(v)) return "#1a1d25";
-  return rgbToCss(changeToRgb(v));
+  return rgbToCss(changeToRgb(v, "dark", usBoard ? "us" : "kr"));
 }
 
 export function pill(g: G, v: number | null | undefined, x: number, y: number, size: number, align: "left" | "right" = "left", label?: string) {
@@ -382,17 +395,17 @@ P.overview = (g, w, h, d, e) => {
   if (pts.length >= 2) areaChart(g, pts, cx, cy, cw, ch, c, { labels: true, base: pts[0], minmax: true, digits: 2, width: 5 });
   else waiting(g, cx, cy, cw, ch, e);
   // Bottom: sister markets + FX.
-  const others: [string, number | null | undefined, number | null | undefined, string, number[]][] = [];
+  const others: [string, number | null | undefined, number | null | undefined, string, number[], boolean?][] = [];
   // The other benchmarks (Dow, S&P 500, NASDAQ, KOSPI, KOSDAQ minus this floor's own) and the won.
   for (const card of BENCHMARK_CARDS.slice(0, 5)) {
     if (card.key === d.market) continue;
     const v = benchmarkQuote(d, card);
-    others.push([card.label, v.close, v.change, card.color, v.points]);
+    others.push([card.label, v.close, v.change, card.color, v.points, !!card.symbol || card.key === "sp500"]);
   }
   const fx = d.tickers["KRW=X"];
   others.push(["USD/KRW", fx?.price, fx?.change_pct, "#4ade80", fx?.points ?? []]);
   const cardW = (cw + 0) / others.length;
-  others.forEach(([label, value, change, col, points], i) => {
+  others.forEach(([label, value, change, col, points, us], i) => as(!!us, () => {
     const x = cx + i * cardW, y = 590;
     rr(g, x + 4, y, cardW - 14, 100, 10);
     g.fillStyle = "#0d1018"; g.fill();
@@ -402,7 +415,7 @@ P.overview = (g, w, h, d, e) => {
     txt(g, displayValue(value), x + 18, y + 80, small ? 30 : 38, "#fff", { w: 700, f: FONT.num, max: cardW * .62 });
     txt(g, changeText(change), x + cardW - 26, y + 34, small ? 19 : 22, tone(change), { w: 700, f: FONT.num, a: "right" });
     spark(g, points.slice(-80), x + cardW * .55, y + 50, cardW * .4, 40, tone(change), 2);
-  });
+  }));
 };
 
 P.treemap = (g, w, h, d, e) => {
@@ -651,7 +664,7 @@ P.tri = (g, w, h, d, e) => {
   const top = header(g, w, d, e, "tri", "#c7d2fe", "DOW · S&P 500 · NASDAQ · KOSPI · KOSDAQ");
   const cols = 3, rowsN = 2;
   const cw = (w - 76) / cols, ch = (h - top - 30) / rowsN;
-  BENCHMARK_CARDS.forEach((card, i) => {
+  BENCHMARK_CARDS.forEach((card, i) => as(!!card.symbol || card.key === "sp500", () => {
     const x = 38 + (i % cols) * cw, y = top + Math.floor(i / cols) * ch, v = benchmarkQuote(d, card), col = card.color;
     rr(g, x + 8, y + 6, cw - 16, ch - 14, 14);
     const grad = g.createLinearGradient(0, y, 0, y + ch);
@@ -664,7 +677,7 @@ P.tri = (g, w, h, d, e) => {
     const big = Math.min(58, cw * .15, ch * .24);
     txt(g, displayValue(v.close), x + 30, y + ch * .52, big, "#fff", { w: 700, f: FONT.num, glow: 12, max: cw - 60 });
     spark(g, v.points.slice(-90), x + 28, y + ch * .6, cw - 72, ch * .28, tone(v.change), 2.6);
-  });
+  }));
 };
 
 function sessionState(tz: string, open: [number, number], close: [number, number], now: Date) {
@@ -941,7 +954,7 @@ P.world = (g, w, h, d, e) => {
   const list = d.extras.world.filter(x => x.unit === "index").slice(0, 9);
   if (!list.length) { waiting(g, 38, top, w - 76, h - top - 40, e); return; }
   const rowH = (h - top - 20) / list.length;
-  list.forEach((x, i) => {
+  list.forEach((x, i) => as(isUsQuote(x.code) || x.flag === "us", () => {
     const y = top + i * rowH;
     if (i % 2 === 0) { g.fillStyle = "#ffffff05"; g.fillRect(38, y, w - 76, rowH); }
     rr(g, 54, y + rowH * .24, 64, rowH * .52, 6);
@@ -951,7 +964,7 @@ P.world = (g, w, h, d, e) => {
     txt(g, displayValue(x.close), w * .5, y + rowH * .64, 32, "#fff", { a: "right", w: 700, f: FONT.num });
     pill(g, x.change_pct, w * .52, y + rowH * .64, 24);
     spark(g, x.points.map(p => p.close).slice(-60), w * .7, y + rowH * .18, w * .26, rowH * .64, tone(x.change_pct), 2.4);
-  });
+  }));
 };
 
 P.globaltop = (g, w, h, d, e) => {
@@ -969,7 +982,7 @@ P.globaltop = (g, w, h, d, e) => {
     txt(g, x.name, x0 + 64 + rowH * .9, y + rowH * .64, 25, "#eef1f7", { w: 600, max: cw * .42 });
     g.fillStyle = alpha(c, .3); g.fillRect(x0 + cw * .6, y + rowH * .4, cw * .2 * x.marcap_usd / max, rowH * .22);
     txt(g, "$" + (x.marcap_usd / 1e12).toFixed(2) + "T", x0 + cw * .6, y + rowH * .66, 24, "#fde68a", { w: 700, f: FONT.num });
-    txt(g, changeText(x.change_pct), x0 + cw - 20, y + rowH * .66, 24, tone(x.change_pct), { a: "right", w: 700, f: FONT.num });
+    as(isUsQuote(x.code), () => txt(g, changeText(x.change_pct), x0 + cw - 20, y + rowH * .66, 24, tone(x.change_pct), { a: "right", w: 700, f: FONT.num }));
   });
 };
 
@@ -979,7 +992,7 @@ function tickerCards(id: string, accent: string, symbols: string[], cols: number
     const top = header(g, w, d, e, id, accent);
     const rowsN = Math.ceil(symbols.length / cols);
     const cw = (w - 76) / cols, ch = (h - top - 30) / rowsN;
-    symbols.forEach((s, i) => {
+    symbols.forEach((s, i) => as(isUsQuote(s), () => {
       const q = d.tickers[s];
       const x = 38 + (i % cols) * cw, y = top + Math.floor(i / cols) * ch;
       rr(g, x + 8, y + 8, cw - 16, ch - 16, 12);
@@ -992,7 +1005,7 @@ function tickerCards(id: string, accent: string, symbols: string[], cols: number
       txt(g, displayValue(q?.price), x + 28, y + ch * .62, Math.min(54, ch * .26), "#fff", { w: 700, f: FONT.num, glow: 10 });
       txt(g, changeText(q?.change_pct), x + cw - 30, y + 50, 28, tone(q?.change_pct), { a: "right", w: 700, f: FONT.num });
       spark(g, (q?.points ?? []).slice(-120), x + 26, y + ch * .68, cw - 62, ch * .22, tone(q?.change_pct), 2.2);
-    });
+    }));
   };
 }
 P.semis = tickerCards("semis", "#22d3ee", ["NVDA", "SKHY", "MU", "AVGO", "AMD", "INTC"], 3);
@@ -1070,7 +1083,7 @@ P.futures = (g, w, h, d, e) => {
     ["NASDAQ 100 E-mini", d.tickers["NQ=F"]?.price, d.tickers["NQ=F"]?.change_pct, d.tickers["NQ=F"]?.points ?? [], "CME"],
   ];
   const cw = (w - 76) / 2, ch = (h - top - 26) / 2;
-  items.forEach(([label, v, chg, pts, state], i) => {
+  items.forEach(([label, v, chg, pts, state], i) => as(state === "CME", () => {
     const x = 38 + (i % 2) * cw, y = top + Math.floor(i / 2) * ch;
     rr(g, x + 8, y + 8, cw - 16, ch - 16, 14); g.fillStyle = "#0a0c12"; g.fill();
     g.strokeStyle = alpha(tone(chg), .5); g.lineWidth = 2; g.stroke();
@@ -1079,7 +1092,7 @@ P.futures = (g, w, h, d, e) => {
     txt(g, displayValue(v), x + 30, y + 132, 62, "#fff", { w: 700, f: FONT.num, glow: 12 });
     txt(g, changeText(chg), x + 30, y + 180, 30, tone(chg), { w: 700, f: FONT.num });
     spark(g, pts.slice(-160), x + cw * .45, y + 80, cw * .5 - 20, ch - 120, tone(chg));
-  });
+  }));
 };
 
 P.rates = (g, w, h, d, e) => {
@@ -1267,6 +1280,11 @@ export function searchedStockPainter(row: MarketMapItem, market: ExchangeMarket,
 }
 for (const symbol of Object.keys(ASSET_SINGLES)) P["a:" + symbol] = assetPainter(symbol);
 
+// Every painter runs in its floor's convention: the S&P 500 floor paints US colours.
+for (const id of Object.keys(P)) {
+  const paint = P[id];
+  P[id] = (g, w, h, d, e) => as(d.market === "sp500", () => paint(g, w, h, d, e));
+}
 export const PAINTERS = P;
 /** How many pages a list panel cycles through (1 = static). */
 export const PAGES: Record<string, (d: FloorSnapshot) => number> = {
@@ -1283,7 +1301,9 @@ export const LIVE_PANELS = new Set(["clocks", "session"]);
 
 // ------------------------------------------------------------------ tickers
 export type TickerStyle = "amber" | "cyan" | "commodity" | "news" | "ring" | "column";
-type Entry = { label: string; value: string; change: number | null | undefined; logo?: string };
+type Entry = { label: string; value: string; change: number | null | undefined; logo?: string; us?: boolean };
+/** An entry's colour in its own convention (US rows green-up, Korean rows red-up). */
+const entryTone = (entry: Entry) => as(!!entry.us, () => tone(entry.change));
 
 /* Company logos on the ticker strips (main thread). Loaded once; when one arrives the strips repaint. */
 const tickerLogos = new Map<string, HTMLImageElement | null>();
@@ -1322,16 +1342,16 @@ function drawLogo(g: G, url: string | undefined, x: number, cy: number, size: nu
 }
 
 export function tickerEntries(style: TickerStyle, d: FloorSnapshot, lang: Language): Entry[] {
-  const idx = BENCHMARK_CARDS.map(card => { const v = benchmarkQuote(d, card); return { label: card.label, value: displayValue(v.close), change: v.change }; });
+  const idx = BENCHMARK_CARDS.map(card => { const v = benchmarkQuote(d, card); return { label: card.label, value: displayValue(v.close), change: v.change, us: !!card.symbol || card.key === "sp500" }; });
   if (style === "amber" || style === "ring") {
     const rows = style === "amber" ? d.outerTickerRows.slice(0, OUTER_TICKER_STOCK_LIMIT) : d.rows.slice(0, 30);
     return [...idx, ...rows.map(r => ({
       label: name(d, r), value: displayValue(r.close, d.market === "sp500" ? 2 : 0),
-      change: r.change_pct, logo: companyLogo(d.market, r.code),
+      change: r.change_pct, logo: companyLogo(d.market, r.code), us: d.market === "sp500",
     }))];
   }
   if (style === "cyan") {
-    const world = d.extras.world.map(x => ({ label: x.label, value: displayValue(x.close), change: x.change_pct }));
+    const world = d.extras.world.map(x => ({ label: x.label, value: displayValue(x.close), change: x.change_pct, us: isUsQuote(x.code) || x.flag === "us" }));
     const fx = ["KRW=X", "JPYKRW=X", "EURKRW=X", "BTC-USD", "ETH-USD", "GC=F", "CL=F"].map(s => d.tickers[s]).filter(Boolean)
       .map(q => ({ label: q.label, value: displayValue(q.price), change: q.change_pct }));
     return [...idx, ...world, ...fx];
@@ -1377,7 +1397,7 @@ export function paintOuterTicker(canvas: HTMLCanvasElement | OffscreenCanvas, en
     let x = logoSpace;
     x += txt(g, entry.label, x, 2, size, "#ffcf6a", { ...middle, glow: 6 }) + 10;
     x += txt(g, entry.value, x, 2, size, "#ffffff", { ...middle, f: FONT.num }) + 10;
-    txt(g, change, x, 2, size * .82, tone(entry.change), { ...middle, w: 700, f: FONT.num, glow: 6 });
+    txt(g, change, x, 2, size * .82, entryTone(entry), { ...middle, w: 700, f: FONT.num, glow: 6 });
     g.restore();
 
     g.fillStyle = "#ffffff22";
@@ -1400,7 +1420,7 @@ export function paintColumn(canvas: HTMLCanvasElement, d: FloorSnapshot, lang: L
   if (!entries.length) return H;
   for (let i = 0, y = 0; y < H; i++, y += CARD) {
     const en = entries[i % entries.length];
-    const col = tone(en.change);
+    const col = entryTone(en);
     g.fillStyle = "#0b1626"; g.fillRect(8, y + 8, W - 16, CARD - 16);
     g.fillStyle = col; g.fillRect(8, y + 8, 4, CARD - 16);
     const chip = drawLogo(g, en.logo, W - 50, y + 38, 34);
@@ -1446,7 +1466,7 @@ export function paintTicker(canvas: HTMLCanvasElement, style: Exclude<TickerStyl
   for (let i = 0; i < count; i++) {
     const en = entries[i];
     g.textBaseline = "middle";
-    const col = tone(en.change);
+    const col = entryTone(en);
     if (style === "news") {
       g.fillStyle = col; g.beginPath(); g.arc(x + 8, H / 2, 12, 0, Math.PI * 2); g.fill();
       x += 26;

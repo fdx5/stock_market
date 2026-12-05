@@ -44,14 +44,14 @@ export function AtlasMiniMapCard({ market, snapshot, quote, lang }: {
   const title = lang === "ko" ? config.title : config.en;
   const price = quote.price != null && Number.isFinite(quote.price) && quote.price > 0
     ? quote.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—";
-  return <div className="ng-mini-map-entry"><Link to={config.to} className="ng-mini-map-card" style={{ "--map-accent": config.accent } as CSSProperties} aria-label={L(`${title} 전체 맵 보기`, `View the full ${title} map`)}>
+  return <div className="ng-mini-map-entry" data-quote={isUsAtlas(market) ? "us" : undefined}><Link to={config.to} className="ng-mini-map-card" style={{ "--map-accent": config.accent } as CSSProperties} aria-label={L(`${title} 전체 맵 보기`, `View the full ${title} map`)}>
     <header><span>{config.region}</span><NeoIcon name="map" /></header>
     <div className="ng-mini-map-heading"><div><h3>{title}</h3><span>{config.en}</span></div><div><CyberQuote value={quote.price}>{price}</CyberQuote><b className={`is-${toneOf(quote.change)}`}>{quotePct(quote.change)}</b></div></div>
     <div ref={stageRef} className="ng-mini-map-stage" style={{height:mapSize.height}} data-state={data.count ? "ready" : snapshot.settled ? "unavailable" : "loading"}>
       {data.count ? <svg viewBox={`0 0 ${mapSize.width} ${mapSize.height}`} role="img" aria-label={L(`${title} 주요 ${data.count}종목의 크기와 등락 미리보기`, `${title}: size and returns of ${data.count} leading stocks`)}>
         {data.tiles.map(tile => {
           const known = hasReturn(tile.item);
-          const rgb = known ? changeToRgb(tile.item.change_pct) : { r: 63, g: 56, b: 69 };
+          const rgb = known ? changeToRgb(tile.item.change_pct, "dark", isUsAtlas(market) ? "us" : "kr") : { r: 63, g: 56, b: 69 };
           const label = isUsAtlas(market) ? tile.item.code : tile.item.name ? en(tile.item.name) : tile.item.code;
           const latin = isUsAtlas(market) || !/[가-힣]/.test(label);
           const showName = tile.w >= 51 && tile.h >= 27;

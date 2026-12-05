@@ -4,6 +4,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { OceanView, PulseHorizonController } from "./pulseHorizonRenderer";
 import type { Mood } from "./pulseHorizonShaders";
+import { isUsQuote } from "../quoteTone";
 
 export interface ShipCargo { code: string; name: string; label: string; change: number | null; logo: string; color: string }
 export interface ShipState { mood: Mood; hullName: string; hullSub: string; hullLogo: string; cargo: ShipCargo[]; focus: boolean }
@@ -16,6 +17,8 @@ const MOOD_LIGHT: Record<Mood, { rim: number; neon: number; sky: number }> = {
   down: { rim: 0x4f9dff, neon: 0x5ab4ff, sky: 0x29407a },
   calm: { rim: 0xb47dff, neon: 0xc08cff, sky: 0x3d2a63 },
   up: { rim: 0xff8a3a, neon: 0xffa23c, sky: 0x5e2a1c },
+  usUp: { rim: 0x3ddc84, neon: 0x5cf0a0, sky: 0x174a32 },
+  usDown: { rim: 0xff5a6a, neon: 0xff7480, sky: 0x5a1a22 },
 };
 /** Mirror of hullWave() in pulseOceanShaders.ts: the hull's own wave height (m) at the plating. */
 function hullWave(a: number, speed: number, L: number) {
@@ -59,7 +62,9 @@ function nameLines(label: string) {
 }
 async function paintPlacard(canvas: HTMLCanvasElement, cargo: ShipCargo) {
   const g = canvas.getContext("2d")!, w = canvas.width, h = canvas.height;
-  const tone = cargo.change == null || cargo.change === 0 ? "#8a8296" : cargo.change > 0 ? "#ff2d55" : "#2f86ff";
+  // A US name is painted the American way: green rise, red fall (quoteTone.ts).
+  const us = isUsQuote(cargo.code);
+  const tone = cargo.change == null || cargo.change === 0 ? "#8a8296" : cargo.change > 0 ? (us ? "#1fbf66" : "#ff2d55") : us ? "#ff2d55" : "#2f86ff";
   // A thick frame in the move's colour around a pure white board: reads against any box colour, at dusk, from afar.
   const frame = Math.round(h * .075);
   g.fillStyle = tone; g.fillRect(0, 0, w, h);

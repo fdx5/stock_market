@@ -198,7 +198,7 @@ export default function WorldPage() {
   const lensPrice = (usdValue: number) => (lens === "krw" && fxRate ? `${Math.round(usdValue * fxRate).toLocaleString()}${lang === "ko" ? "원" : " KRW"}` : usdPrice(usdValue));
 
   return (
-    <div className="d2 wd ed-home" lang={lang}>
+    <div className="d2 wd ed-home" lang={lang} data-quote="us">
       <a className="d2-skip" href="#w-front">
         {L("본문 바로가기", "Skip to content")}
       </a>

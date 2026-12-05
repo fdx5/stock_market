@@ -256,6 +256,7 @@ export default function RecentStocksDock() {
             return (
               <div
                 key={item.code}
+                data-quote={isUs ? "us" : undefined}
                 className={`recent-dock-card-wrap ${compact ? "recent-dock-card-wrap--compact" : ""}`}
                 style={{ animationDelay: `${idx * 45}ms` }}
               >

@@ -143,7 +143,7 @@ function IndexTile({row, period, active, choose}: {row: IndexRow; period: BoardP
   const {id, market, quote, label} = row;
   const value = indexReturn(quote, period);
   const strength = value == null ? 0 : Math.min(32, 6 + Math.abs(value) * (period === 1 ? 8 : 3));
-  return <button type="button" className="wm-card" data-move={tone(value)} style={{"--wm-heat": strength + "%"} as CSSProperties}
+  return <button type="button" className="wm-card" data-quote={market.code === "US" ? "us" : undefined} data-move={tone(value)} style={{"--wm-heat": strength + "%"} as CSSProperties}
     aria-pressed={active} onClick={() => choose(id)} title={quoteStamp(quote)}>
     <span className="wm-card-country"><Flag code={market.code} />{market.name}</span>
     <strong className="wm-card-name">{label}</strong>
@@ -159,7 +159,7 @@ function FocusMarket({rows, choose}: {rows: IndexRow[]; choose: (id: string) => 
   const row = rows.find(item => item.id === focus);
   if (!row) return <NeoSkeleton rows={3}/>;
   const q = row.quote;
-  return <section className="wm-focus" aria-label="주요 지수 모니터">
+  return <section className="wm-focus" aria-label="주요 지수 모니터" data-quote={row.market.code === "US" ? "us" : undefined}>
     <div className="wm-focus-tabs" role="group" aria-label="주요 지수 선택">
       {heroMarkets.map(id => {
         const item = rows.find(r => r.id === id);
@@ -183,7 +183,7 @@ function IndexTable({rows, selected, period, choose}: {rows: IndexRow[]; selecte
     <th scope="col">{periodLabel(period)}</th><th scope="col">시세 기준</th></tr></thead>
     <tbody>{rows.map(row => {
       const move = indexReturn(row.quote, period);
-      return <tr key={row.id} data-selected={row.id === selected || undefined}><th scope="row">
+      return <tr key={row.id} data-quote={row.market.code === "US" ? "us" : undefined} data-selected={row.id === selected || undefined}><th scope="row">
         <button type="button" aria-pressed={row.id === selected} onClick={() => choose(row.id)}><Flag code={row.market.code}/>
           <span>{row.label}<small>{row.market.name}</small></span></button></th>
         <td>{number(row.quote?.close)}</td><td data-tone={tone(move)}>{signed(move)}</td>
@@ -284,7 +284,7 @@ function MarketDetail({row, rows, catalog, choose}: {row: IndexRow; rows: IndexR
   const prices = chartPoints.map(point => point.close);
   const week = tradingReturn(points, 5), month = tradingReturn(points, 20);
   const link = indexLinks[id];
-  return <HoloPanel className="wm-detail" title={label + " 지수 상세"}>
+  return <HoloPanel className="wm-detail" title={label + " 지수 상세"} quote={market.code === "US" ? "us" : undefined}>
     <MarketFlag code={market.code} large />
     <header className="wm-detail-head">
       <span className="ng-kicker">{market.name} · {id.replace("^", "")}</span>

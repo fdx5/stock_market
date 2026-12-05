@@ -61,10 +61,10 @@ function NeoPulse() {
   const values = [
     { name: "KOSPI", price: kospi?.close, change: kospi?.change_pct, to: "/kospi" },
     { name: "KOSDAQ", price: kosdaq?.close, change: kosdaq?.change_pct, to: "/kosdaq" },
-    ...PULSE_US.map(([symbol, name, to]) => ({ name, price: quote(symbol)?.price, change: quote(symbol)?.change_pct, to })),
+    ...PULSE_US.map(([symbol, name, to]) => ({ name, price: quote(symbol)?.price, change: quote(symbol)?.change_pct, to, us: true })),
     ...pulseAssets.map(asset => ({ name: asset.code.replace(/ /g, ""), price: quote(asset.symbol)?.price, change: quote(asset.symbol)?.change_pct, to: marketAssetPath(asset.symbol) ?? "/" })),
   ];
-  const item = (value: typeof values[number], copy: boolean) => <Link key={(copy ? "copy-" : "") + value.name} to={value.to} tabIndex={copy ? -1 : undefined} title={lang === "ko" ? `${value.name} 상세 보기` : `Open ${value.name}`}><span>{value.name}</span><b>{value.price != null && Number.isFinite(value.price) && value.price > 0 ? value.price.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—"}</b><em className={value.change == null ? "" : value.change > 0 ? "is-up" : value.change < 0 ? "is-down" : "is-flat"}>{pct(value.change)}</em></Link>;
+  const item = (value: typeof values[number], copy: boolean) => <Link key={(copy ? "copy-" : "") + value.name} to={value.to} data-quote={"us" in value && value.us ? "us" : undefined} tabIndex={copy ? -1 : undefined} title={lang === "ko" ? `${value.name} 상세 보기` : `Open ${value.name}`}><span>{value.name}</span><b>{value.price != null && Number.isFinite(value.price) && value.price > 0 ? value.price.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "—"}</b><em className={value.change == null ? "" : value.change > 0 ? "is-up" : value.change < 0 ? "is-down" : "is-flat"}>{pct(value.change)}</em></Link>;
   /* The belt scrolls right to left on a loop. It renders the list twice so the loop
      has no seam; the second copy is hidden from assistive tech and the tab order.
      Hover or keyboard focus holds it still, and reduced motion / Minimal FX leave a

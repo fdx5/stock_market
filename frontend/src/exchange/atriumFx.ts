@@ -134,6 +134,8 @@ export type AtriumFX = {
   /** Exterior panoramic window meshes (used for async pipeline precompilation before swapping to 16K). */
   getWindowMeshes: () => Mesh[];
   setIndexChange: (changePct: number | null | undefined) => void;
+  /** The selected index is a US one (S&P 500): its light rises green and falls red. */
+  setConvention: (us: boolean) => void;
   /** Telemetry for >= +3% / >= +4% bull rally celebration pyrotechnics. */
   getCelebrationState: () => { tier: 0 | 1 | 2; activeCeilingSparks: number; rallyBoost: number };
   setEnvironment: (env: Texture) => void;
@@ -165,9 +167,25 @@ const C_DROP_GLASS_A = new Color("#94b8d4");
 const C_DROP_GLASS_B = new Color("#5288c4");
 const C_WARM_CEILING = new Color("#e8be86");
 const C_RALLY_CRIMSON = new Color("#ff1e42");
+// The same calm, understated scale in the American colours: emerald rise, burgundy fall.
+const C_US_RISE_MILD = new Color("#74d49a");
+const C_US_RISE_MID = new Color("#2fb86a");
+const C_US_RISE_DEEP = new Color("#1a944f");
+const C_US_RISE_HI_MILD = new Color("#b8e8cc");
+const C_US_RISE_HI_DEEP = new Color("#6ed898");
+const C_US_RISE_GLASS_A = new Color("#9ac8ac");
+const C_US_RISE_GLASS_B = new Color("#58b880");
+const C_US_DROP_MILD = new Color("#d47482");
+const C_US_DROP_MID = new Color("#c43a4e");
+const C_US_DROP_DEEP = new Color("#a42438");
+const C_US_DROP_HI_MILD = new Color("#e8b8c0");
+const C_US_DROP_HI_DEEP = new Color("#d86e7e");
+const C_US_DROP_GLASS_A = new Color("#c89aa2");
+const C_US_DROP_GLASS_B = new Color("#b85868");
+const C_US_RALLY_EMERALD = new Color("#1eff7a");
 
 /** Compute calm, understated central neon core color & intensity multiplier from index % change. */
-function coreSignalForChange(pct: number, outPrimary: Color, outHighlight: Color, outGlass: Color) {
+function coreSignalForChange(pct: number, outPrimary: Color, outHighlight: Color, outGlass: Color, us = false) {
   const absPct = Math.abs(pct);
   const raw = clampVal(absPct / 3.5, 0, 1);
   const strength = Math.pow(raw, 0.78);
@@ -180,6 +198,20 @@ function coreSignalForChange(pct: number, outPrimary: Color, outHighlight: Color
     return { intensity: 1.0, strength: 0 };
   }
 
+  if (us) {
+    if (pct > 0) {
+      if (strength < 0.5) outPrimary.copy(C_US_RISE_MILD).lerp(C_US_RISE_MID, strength * 2);
+      else outPrimary.copy(C_US_RISE_MID).lerp(C_US_RISE_DEEP, (strength - 0.5) * 2);
+      outHighlight.copy(C_US_RISE_HI_MILD).lerp(C_US_RISE_HI_DEEP, strength);
+      outGlass.copy(C_US_RISE_GLASS_A).lerp(C_US_RISE_GLASS_B, strength * 0.65);
+    } else {
+      if (strength < 0.5) outPrimary.copy(C_US_DROP_MILD).lerp(C_US_DROP_MID, strength * 2);
+      else outPrimary.copy(C_US_DROP_MID).lerp(C_US_DROP_DEEP, (strength - 0.5) * 2);
+      outHighlight.copy(C_US_DROP_HI_MILD).lerp(C_US_DROP_HI_DEEP, strength);
+      outGlass.copy(C_US_DROP_GLASS_A).lerp(C_US_DROP_GLASS_B, strength * 0.65);
+    }
+    return { intensity, strength };
+  }
   if (pct > 0) {
     if (strength < 0.5) outPrimary.copy(C_RISE_MILD).lerp(C_RISE_MID, strength * 2);
     else outPrimary.copy(C_RISE_MID).lerp(C_RISE_DEEP, (strength - 0.5) * 2);
@@ -1258,6 +1290,7 @@ export function createAtriumFX(
   // Smooth Atmosphere Mood & Index-Reactive Central Neon Controller
   let targetMood: AtriumMood = "daylight";
   let targetChangePct = 0;
+  let usConvention = false;
   const targetCorePrimary = new Color("#5ee4ff");
   const targetCoreHighlight = new Color("#d2f8ff");
   const targetCoreGlass = new Color("#94d8ec");
@@ -1293,7 +1326,7 @@ export function createAtriumFX(
   let moodDirty = true;
 
   function refreshTargetSignal() {
-    const res = coreSignalForChange(targetChangePct, targetCorePrimary, targetCoreHighlight, targetCoreGlass);
+    const res = coreSignalForChange(targetChangePct, targetCorePrimary, targetCoreHighlight, targetCoreGlass, usConvention);
     targetCoreIntensity = res.intensity;
     targetCoreStrength = res.strength;
     moodDirty = true;
@@ -1423,11 +1456,11 @@ export function createAtriumFX(
       }
     } else {
       uCeilingColor.value.copy(C_WARM_CEILING).lerp(curCorePrimary, ceilBlend);
-      if (rallyBoost > 0.005) uCeilingColor.value.lerp(C_RALLY_CRIMSON, rallyBoost);
+      if (rallyBoost > 0.005) uCeilingColor.value.lerp(usConvention ? C_US_RALLY_EMERALD : C_RALLY_CRIMSON, rallyBoost);
       uCeilingIntensity.value = 2.1 * curCoveMul * curCoreIntensity * breath * rallyMul;
       if (ceilingLight) {
         ceilingLight.color.copy(curCorePrimary);
-        if (rallyBoost > 0.005) ceilingLight.color.lerp(C_RALLY_CRIMSON, rallyBoost);
+        if (rallyBoost > 0.005) ceilingLight.color.lerp(usConvention ? C_US_RALLY_EMERALD : C_RALLY_CRIMSON, rallyBoost);
         ceilingLight.intensity = (5.5 + curCoreStrength * 11.0) * curHolo * breath * rallyMul;
       }
     }
@@ -1507,6 +1540,12 @@ export function createAtriumFX(
     },
     getWindowMeshes() {
       return windowMeshes;
+    },
+    setConvention(us: boolean) {
+      if (us === usConvention) return;
+      usConvention = us;
+      celebration.setConvention(us);
+      refreshTargetSignal();
     },
     setIndexChange(changePct: number | null | undefined) {
       const next = typeof changePct === "number" && Number.isFinite(changePct) ? changePct : 0;

@@ -1581,6 +1581,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     }
     const tCompileDone = performance.now();
     const update = (snapshot: FloorSnapshot, series: Captions, language: Language) => {
+      fx.setConvention(snapshot.market === "sp500");
       fx.setIndexChange(testChange ?? snapshot.index?.change ?? 0);
       if (measure) {
         const c = fx.getCelebrationState();

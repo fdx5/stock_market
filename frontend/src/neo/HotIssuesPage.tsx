@@ -9,6 +9,7 @@ import { reportHotIssue } from "../useActivityTracking";
 import { useDocumentTitle } from "../useDocumentTitle";
 import { NeoEmptyState, NeoSkeleton } from "./NeoComponents";
 import "./hotIssues.css";
+import { isUsQuote } from "../quoteTone";
 
 const CATEGORY: Record<string, string> = {
   global: "글로벌", korea: "국내", macro: "거시경제", policy: "정책", earnings: "실적", geopolitics: "지정학",
@@ -72,7 +73,7 @@ function Story({ story, lead = false }: { story: HotIssueStory; lead?: boolean }
       </div> : <button type="button" className="hi-more" onClick={() => { setOpen(true); reportHotIssue(`open:${story.id}`, story.title); }}>자세히 읽기 <span aria-hidden="true">↓</span></button>}
       {story.affected.length > 0 && <ul className="hi-affected" aria-label="관련 종목">{story.affected.map(a => {
         const chip = <><i className={`is-${a.direction}`} aria-hidden="true">{a.direction === "up" ? "▲" : a.direction === "down" ? "▼" : "◆"}</i>{a.name}</>;
-        return <li key={a.name}>{a.code ? <Link to={`/stock/${encodeURIComponent(a.code)}`} onClick={() => reportHotIssue(`stock:${a.code}`, a.name)}>{chip}</Link> : <span>{chip}</span>}</li>;
+        return <li key={a.name} data-quote={a.code && isUsQuote(a.code) ? "us" : undefined}>{a.code ? <Link to={`/stock/${encodeURIComponent(a.code)}`} onClick={() => reportHotIssue(`stock:${a.code}`, a.name)}>{chip}</Link> : <span>{chip}</span>}</li>;
       })}</ul>}
       <ul className="hi-sources" aria-label="출처">{story.sources.map(s => <li key={s.url}>
         <a href={s.url} target="_blank" rel="noopener noreferrer" onClick={() => reportHotIssue(`source:${story.id}`, s.publisher)}>

@@ -134,6 +134,8 @@ export interface LabelData {
   cap: string | null;
   /** Name and move only. */
   compact?: boolean;
+  /** A US name: rise green, fall red. */
+  us?: boolean;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -165,7 +167,7 @@ export function drawLabel(canvas: HTMLCanvasElement, d: LabelData): void {
     ctx.fillStyle = "#eef4ff";
     ctx.fillText(name, cx, 78);
     ctx.font = `800 50px ${LABEL_FONT}`;
-    ctx.fillStyle = up ? "#ff6b78" : down ? "#6aa7ff" : "#b3bccb";
+    ctx.fillStyle = d.us ? (up ? "#4ef09a" : down ? "#ff6b78" : "#b3bccb") : up ? "#ff6b78" : down ? "#6aa7ff" : "#b3bccb";
     ctx.fillText(pct, cx, 146);
     return;
   }
@@ -210,7 +212,7 @@ export function drawLabel(canvas: HTMLCanvasElement, d: LabelData): void {
   ctx.shadowBlur = 0;
   const up = d.changePct > 0.04, down = d.changePct < -0.04;
   roundRect(ctx, rowX + priceW + 16, 104, pctW, 50, 25);
-  ctx.fillStyle = up ? "rgba(240,72,86,.94)" : down ? "rgba(56,128,255,.94)" : "rgba(150,160,176,.85)";
+  ctx.fillStyle = d.us ? (up ? "rgba(34,170,92,.94)" : down ? "rgba(240,72,86,.94)" : "rgba(150,160,176,.85)") : up ? "rgba(240,72,86,.94)" : down ? "rgba(56,128,255,.94)" : "rgba(150,160,176,.85)";
   ctx.fill();
   ctx.font = `800 40px ${LABEL_FONT}`;
   ctx.fillStyle = "#fff";

@@ -67,7 +67,11 @@ function constituents(spec: PanelSpec, data: MarketMapResponse) {
   return Array.from(unique.values()).sort((a, b) => b.marcap - a.marcap).slice(0, spec.limit);
 }
 
+/** US boards and benchmarks follow the American colours: green rise, red fall. */
+const isUsBoard = (name: string) => !/^KOS(PI|DAQ)/i.test(name);
+
 function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string, indices: WaveIndexQuote[] = []) {
+  const us = isUsBoard(spec.name);
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
   // Subtle architectural micro-LED dot-matrix perimeter fading softly into clear panoramic glass
@@ -128,11 +132,13 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     // Harmonized architectural nocturnal glass-LED palette (refined rose-crimson up, oceanic sapphire down)
     const tone = !known || pct === 0
       ? "104,142,162"
+      : us ? (pct > 0 ? "40,196,110" : "236,72,88")
       : pct > 0
         ? "236,84,104"
         : "52,154,238";
     const borderTone = !known || pct === 0
       ? "154,196,216"
+      : us ? (pct > 0 ? "120,240,170" : "255,134,146")
       : pct > 0
         ? "255,134,150"
         : "106,196,255";
@@ -197,10 +203,10 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   }
 
   ctx.textAlign = "left";
-  ctx.fillStyle = "rgba(245,104,122,0.82)"; ctx.fillRect(22, HEIGHT - 39, 10, 10);
-  ink("상승", 38, HEIGHT - 27, 20, "rgba(255,184,196,0.90)");
-  ctx.fillStyle = "rgba(72,172,250,0.82)"; ctx.fillRect(94, HEIGHT - 39, 10, 10);
-  ink("하락", 110, HEIGHT - 27, 20, "rgba(168,218,255,0.90)");
+  ctx.fillStyle = us ? "rgba(60,214,124,0.82)" : "rgba(245,104,122,0.82)"; ctx.fillRect(22, HEIGHT - 39, 10, 10);
+  ink("상승", 38, HEIGHT - 27, 20, us ? "rgba(178,250,206,0.90)" : "rgba(255,184,196,0.90)");
+  ctx.fillStyle = us ? "rgba(245,90,106,0.82)" : "rgba(72,172,250,0.82)"; ctx.fillRect(94, HEIGHT - 39, 10, 10);
+  ink("하락", 110, HEIGHT - 27, 20, us ? "rgba(255,184,192,0.90)" : "rgba(168,218,255,0.90)");
   ctx.fillStyle = "rgba(128,162,180,0.72)"; ctx.fillRect(166, HEIGHT - 39, 10, 10);
   ink("보합·미확인", 182, HEIGHT - 27, 20, "rgba(198,220,228,0.82)");
   ctx.textAlign = "right";
@@ -221,7 +227,8 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
       ctx.textAlign = "left";
       ink(q.label, x, HEIGHT - 27, 19, "rgba(176,226,240,0.86)", 600); x += a;
       ink(value, x, HEIGHT - 27, 19, "rgba(244,252,255,0.94)", 600); x += b;
-      ink(pct, x, HEIGHT - 27, 19, up ? "rgba(255,186,198,0.95)" : down ? "rgba(176,222,255,0.95)" : "rgba(214,232,240,0.85)", 600);
+      const usQ = isUsBoard(q.label);
+      ink(pct, x, HEIGHT - 27, 19, up ? (usQ ? "rgba(150,246,190,0.95)" : "rgba(255,186,198,0.95)") : down ? (usQ ? "rgba(255,170,180,0.95)" : "rgba(176,222,255,0.95)") : "rgba(214,232,240,0.85)", 600);
     });
   }
   return rects;

@@ -1,3 +1,4 @@
+import { isUsQuote } from "../quoteTone";
 import type { MarketMapItem, MarketTickerItem } from "../api/client";
 import { pct } from "../desk2/lib";
 
@@ -31,5 +32,7 @@ export function tradingValue(item:MarketMapItem) {
 
 export function quoteColor(item:MarketMapItem) {
   if(!hasReturn(item))return "#a690e5";
+  // US names rise green and fall red (quoteTone.ts); Korean names rise red, fall blue.
+  if(isUsQuote(item.code))return item.change_pct>0?"#4ef09a":item.change_pct<0?"#ff5a6a":"#c9c1dd";
   return item.change_pct>0?"#ff718b":item.change_pct<0?"#51baff":"#c9c1dd";
 }

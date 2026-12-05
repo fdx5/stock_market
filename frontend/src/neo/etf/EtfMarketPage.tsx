@@ -174,7 +174,7 @@ export default function EtfMarketPage({ region }: { region: EtfRegion }) {
     { name: L("상품 유형", "Fund type"), value: e => isGeared(e) ? L("레버리지·인버스", "Leveraged / inverse") : L("일반", "Ungeared") },
   ];
 
-  return <main className="em-market" lang={lang}>
+  return <main className="em-market" lang={lang} data-quote={region === "US" ? "us" : undefined}>
     <header className="em-heading"><div><span className="ng-kicker">ETF TERMINAL / {region === "KR" ? "KOREA" : "UNITED STATES"}</span><h1>{marketName} <span>{L("마켓", "Market")}</span></h1><p>{region === "KR" ? L("국내 상장 ETF의 거래 흐름과 수익률을 한 화면에서 탐색하세요.", "Explore trading activity and returns of Korea-listed ETFs.") : L("미국 상장 ETF의 거래 흐름과 달러 기준 수익률을 비교하세요.", "Compare US-listed ETF activity and returns in dollars.")}</p></div>
       <nav className="em-market-switch" aria-label={L("ETF 시장 선택", "ETF markets")}><Link to="/etf/kr" aria-current={region === "KR" ? "page" : undefined}><img src="/img/flag/kr.svg" alt="" />{L("국내 ETF", "Korea")}</Link><Link to="/etf/us" aria-current={region === "US" ? "page" : undefined}><img src="/img/flag/us.svg" alt="" />{L("해외 ETF", "Overseas")}</Link></nav>
     </header>

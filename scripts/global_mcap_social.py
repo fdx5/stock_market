@@ -311,9 +311,15 @@ def render(day, a):
     for col, (title, rows, color) in enumerate(((f"{a['when']} 많이 오른 기업", a["gainers"], UP),
                                                  (f"{a['when']} 많이 내린 기업", a["losers"], DOWN))):
         x = left + col * (cw + gap)
+        # US companies are painted the American way (green rise, red fall); the rest keep
+        # the Korean colours. The column title follows its rows when they all agree.
+        is_us = [item.get("country") == "USA" for item, _ in rows]
+        if rows and all(is_us):
+            color = tone(1 if col == 0 else -1, True)
         draw.text((x + 4, top), title, font=font(32), fill=mix(color, (255, 255, 255), 0.2))
         rh = 100
         for n, (item, move) in enumerate(rows):
+            color = tone(move, item.get("country") == "USA")
             y = top + 52 + n * (rh + 8)
             draw.rounded_rectangle((x, y, x + cw, y + rh), radius=16,
                                    fill=mix((14, 19, 34), color, 0.10 + 0.25 * (1 - n / 5)),

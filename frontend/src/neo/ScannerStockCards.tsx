@@ -223,7 +223,7 @@ export default function ScannerStockCards({ market, snapshot }: { market: Scanne
     setEditing(false);
   };
 
-  return <section className="sc-pins" aria-labelledby={heading}>
+  return <section className="sc-pins" aria-labelledby={heading} data-quote={US_SCANNER_MARKETS.has(market) ? "us" : undefined}>
     <header className="sc-pins-head">
       <div>
         <h3 id={heading}>{L("종목 카드", "Stock cards")}</h3>

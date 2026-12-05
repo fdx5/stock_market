@@ -5,6 +5,7 @@ import { LanguageProvider } from "./i18n/LanguageContext";
 import { installNavRowScroll } from "./navRowScroll";
 import { installResizeQuiet } from "./resizeQuiet";
 import "./styles.css";
+import "./quoteTone.css";
 
 installResizeQuiet();
 installNavRowScroll();

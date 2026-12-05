@@ -7,6 +7,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { LABEL_H, LABEL_W, LabelData, drawLabel, logoPalette, monogramCanvas, transparentLogo } from "./assets";
 import { FLOOR_FRAG, FLOOR_VERT, HALO_FRAG, HALO_VERT, SKY_FRAG, SKY_VERT, SPHERE_FRAG, SPHERE_VERT, STAR_FRAG, STAR_VERT } from "./shaders";
 import { disposeControls } from "../../threeCleanup";
+import { isUsQuote } from "../../quoteTone";
 
 /* The 증시버블 observatory — one engine, one loop.
  *
@@ -73,16 +74,19 @@ interface Orb {
 const UP = new THREE.Color(1.0, 0.24, 0.3);
 const DOWN = new THREE.Color(0.2, 0.5, 1.0);
 const FLAT = new THREE.Color(0.58, 0.64, 0.74);
+// US names: rise green, fall red (quoteTone.ts).
+const US_UP = new THREE.Color(0.22, 0.88, 0.5);
+const US_DOWN = new THREE.Color(1.0, 0.3, 0.36);
 
-function glowFor(pct: number): [THREE.Color, number] {
-  if (pct > 0.04) return [UP, Math.min(1, 0.18 + pct / 5)];
-  if (pct < -0.04) return [DOWN, Math.min(1, 0.18 - pct / 5)];
+function glowFor(pct: number, us = false): [THREE.Color, number] {
+  if (pct > 0.04) return [us ? US_UP : UP, Math.min(1, 0.18 + pct / 5)];
+  if (pct < -0.04) return [us ? US_DOWN : DOWN, Math.min(1, 0.18 - pct / 5)];
   return [FLAT, 0.08];
 }
 
 /** Captions below the top ten drop to name and move, so a crowded view stays legible. */
 function labelData(d: BubbleDatum): LabelData {
-  return { rank: d.rank, name: d.name, price: d.price, changePct: d.changePct, cap: d.capText, compact: d.rank > 10 };
+  return { rank: d.rank, name: d.name, price: d.price, changePct: d.changePct, cap: d.capText, compact: d.rank > 10, us: isUsQuote(d.code) };
 }
 
 export class BubbleEngine {
@@ -336,14 +340,15 @@ export class BubbleEngine {
           o.labelTex.needsUpdate = true;
         }
         o.datum = d;
-        const [g, a] = glowFor(d.changePct);
+        const [g, a] = glowFor(d.changePct, isUsQuote(d.code));
         o.glowTarget.copy(g);
         o.glowAmtTarget = a;
       });
       this.sizeOrbs();
     }
     const avg = data.length ? data.reduce((s, d) => s + d.changePct, 0) / data.length : 0;
-    this.moodTarget.copy(avg > 0.05 ? new THREE.Color(0.9, 0.3, 0.35) : avg < -0.05 ? new THREE.Color(0.22, 0.46, 1.0) : new THREE.Color(0.4, 0.5, 0.7));
+    const usMood = data.length > 0 && isUsQuote(data[0].code);
+    this.moodTarget.copy(avg > 0.05 ? (usMood ? new THREE.Color(0.2, 0.78, 0.45) : new THREE.Color(0.9, 0.3, 0.35)) : avg < -0.05 ? (usMood ? new THREE.Color(0.9, 0.3, 0.35) : new THREE.Color(0.22, 0.46, 1.0)) : new THREE.Color(0.4, 0.5, 0.7));
   }
 
   private sizeOrbs() {
@@ -373,7 +378,7 @@ export class BubbleEngine {
       this.resetting = 150;
     }
     data.forEach((d, i) => {
-      const [g, a] = glowFor(d.changePct);
+      const [g, a] = glowFor(d.changePct, isUsQuote(d.code));
       const mat = new THREE.ShaderMaterial({
         vertexShader: SPHERE_VERT,
         fragmentShader: SPHERE_FRAG,

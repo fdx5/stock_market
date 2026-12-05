@@ -334,7 +334,7 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
   );
 
   return (
-    <div className="d2 sk" lang={lang}>
+    <div className="d2 sk" lang={lang} data-quote={us ? "us" : undefined}>
       <a className="d2-skip" href="#sk-top">
         {L("본문 바로가기", "Skip to content")}
       </a>

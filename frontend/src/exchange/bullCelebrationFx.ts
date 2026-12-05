@@ -42,6 +42,8 @@ export type BullCelebrationFX = {
   group: Group;
   /** Feed live index % change (triggers >= +3.0% Tier 1, >= +4.0% Tier 2 with exact 2x ceiling neon sparks/powder). */
   setIndexChange: (changePct: number) => void;
+  /** A US index rallies in green (the American convention); a Korean one in crimson. */
+  setConvention: (us: boolean) => void;
   /** Smoothed 0..1 rally factor (0 below +3%, 1 at >= +3%) driving 3x crimson ceiling neon boost. */
   getRallyBoost: () => number;
   /** Current celebration tier: 0 = off, 1 = >= +3%, 2 = >= +4%. */
@@ -199,17 +201,25 @@ function makeFlashTexture(): CanvasTexture {
 }
 
 /** Refined crimson-gold neon halo texture for the central pillar upper ceiling junction collar. */
-function makeCrownHaloTexture(): CanvasTexture {
+function makeCrownHaloTexture(us = false): CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext("2d")!;
   const g = ctx.createRadialGradient(64, 64, 12, 64, 64, 62);
-  g.addColorStop(0.0, "rgba(255,220,175,0.12)");
-  g.addColorStop(0.28, "rgba(255,95,95,0.58)");
-  g.addColorStop(0.46, "rgba(255,26,56,0.78)");
-  g.addColorStop(0.72, "rgba(255,18,46,0.30)");
-  g.addColorStop(1.0, "rgba(255,14,36,0.0)");
+  if (us) {
+    g.addColorStop(0.0, "rgba(220,255,200,0.12)");
+    g.addColorStop(0.28, "rgba(95,240,150,0.58)");
+    g.addColorStop(0.46, "rgba(26,214,110,0.78)");
+    g.addColorStop(0.72, "rgba(18,190,96,0.30)");
+    g.addColorStop(1.0, "rgba(14,170,80,0.0)");
+  } else {
+    g.addColorStop(0.0, "rgba(255,220,175,0.12)");
+    g.addColorStop(0.28, "rgba(255,95,95,0.58)");
+    g.addColorStop(0.46, "rgba(255,26,56,0.78)");
+    g.addColorStop(0.72, "rgba(255,18,46,0.30)");
+    g.addColorStop(1.0, "rgba(255,14,36,0.0)");
+  }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
 
@@ -382,7 +392,8 @@ export function createBullCelebrationFX(
   const leafTex = makeLeafFlakeTexture();
   const flashTex = makeFlashTexture();
   const crownTex = makeCrownHaloTexture();
-  disposables.push(dustTex, starTex, leafTex, flashTex, crownTex);
+  const crownTexUs = makeCrownHaloTexture(true);
+  disposables.push(dustTex, starTex, leafTex, flashTex, crownTex, crownTexUs);
 
   const mkAdditiveMat = (map: CanvasTexture, opacity = 0.88) => {
     const m = new MeshBasicMaterial({
@@ -887,6 +898,12 @@ export function createBullCelebrationFX(
 
   return {
     group,
+    setConvention(us: boolean) {
+      crownMat.map = us ? crownTexUs : crownTex;
+      crownMat.needsUpdate = true;
+      crownCollarMat.color.set(us ? "#1fdc78" : "#ff2244");
+      crownCylMat.color.set(us ? "#28e07e" : "#ff2848");
+    },
     setIndexChange(changePct: number) {
       currentChangePct = Number.isFinite(changePct) ? changePct : 0;
       const nextTier: 0 | 1 | 2 = currentChangePct >= 4.0 ? 2 : currentChangePct >= 3.0 ? 1 : 0;

@@ -125,9 +125,25 @@ export interface Rgb {
   b: number;
 }
 
-export function changeToRgb(changePct: number, mode: "dark" | "light" = "dark"): Rgb {
-  const { neg, mid, pos } = mode === "light" ? LIGHT_POLES : DARK_POLES;
-  const t = Math.max(-1, Math.min(1, changePct / FULL_SATURATION_PCT));
+// US maps follow the American convention and the scale US traders read every day
+// (Finviz's): fall red, flat slate, rise green, fully saturated at ±3% rather than
+// the Korean maps' ±5% — US large caps move less in a day than KOSPI names do.
+const US_DARK_POLES = {
+  neg: { r: 0xf6, g: 0x35, b: 0x38 },
+  mid: { r: 0x41, g: 0x45, b: 0x54 },
+  pos: { r: 0x30, g: 0xcc, b: 0x5a },
+};
+const US_LIGHT_POLES = {
+  neg: { r: 0xd2, g: 0x3a, b: 0x44 },
+  mid: { r: 0x66, g: 0x70, b: 0x7d },
+  pos: { r: 0x24, g: 0x9a, b: 0x52 },
+};
+export const US_FULL_SATURATION_PCT = 3;
+
+export function changeToRgb(changePct: number, mode: "dark" | "light" = "dark", convention: "kr" | "us" = "kr"): Rgb {
+  const us = convention === "us";
+  const { neg, mid, pos } = us ? (mode === "light" ? US_LIGHT_POLES : US_DARK_POLES) : mode === "light" ? LIGHT_POLES : DARK_POLES;
+  const t = Math.max(-1, Math.min(1, changePct / (us ? US_FULL_SATURATION_PCT : FULL_SATURATION_PCT)));
   const [from, to, localT] = t >= 0 ? [mid, pos, t] : [neg, mid, t + 1];
   return {
     r: Math.round(lerp(from.r, to.r, localT)),

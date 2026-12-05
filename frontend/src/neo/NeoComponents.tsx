@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import NeoIcon from "./NeoIcon";
 
-export function HoloPanel({ children, className = "", title }: { children: ReactNode; className?: string; title?: string }) {
-  return <section className={`ng-panel ${className}`} aria-label={title}>{children}</section>;
+export function HoloPanel({ children, className = "", title, quote }: { children: ReactNode; className?: string; title?: string; quote?: "us" }) {
+  return <section className={`ng-panel ${className}`} aria-label={title} data-quote={quote}>{children}</section>;
 }
 export function HUDSectionTitle({ code, title, description, action }: { code: string; title: string; description?: string; action?: ReactNode }) {
   return <div className="ng-section-head"><div><span className="ng-kicker">{code}</span><h2>{title}</h2>{description && <p>{description}</p>}</div>{action}</div>;
