@@ -146,9 +146,35 @@ const StockMapViewport = forwardRef<StockMapViewportHandle, {
         u: (a.sx + el.scrollLeft - map.offsetLeft - tx) / (k * map.offsetWidth),
         v: (a.sy + el.scrollTop - map.offsetTop - ty) / (k * map.offsetHeight) };
     };
+    // Phones: a two-finger pinch on the map zooms the map itself (tiles re-laid out, names
+    // appear), not the page. One finger still scrolls the zoomed map natively.
+    let pinch: { d: number; s: number } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const touchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 2) return;
+      event.preventDefault();
+      const st = live.current;
+      pinch = { d: Math.max(1, dist(event.touches)), s: st.frame || st.settle ? st.target : scaleRef.current };
+    };
+    const touchMove = (event: TouchEvent) => {
+      if (!pinch || event.touches.length !== 2) return;
+      event.preventDefault();
+      const t = event.touches, st = live.current;
+      const a = anchorAt((t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2);
+      zoomTo(pinch.s * dist(t) / pinch.d, st.anchor && (st.frame || st.settle) ? refit(a) : a);
+    };
+    const touchEnd = (event: TouchEvent) => { if (event.touches.length < 2) pinch = null; };
     el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("touchstart", touchStart, { passive: false });
+    el.addEventListener("touchmove", touchMove, { passive: false });
+    el.addEventListener("touchend", touchEnd);
+    el.addEventListener("touchcancel", touchEnd);
     return () => {
       el.removeEventListener("wheel", wheel);
+      el.removeEventListener("touchstart", touchStart);
+      el.removeEventListener("touchmove", touchMove);
+      el.removeEventListener("touchend", touchEnd);
+      el.removeEventListener("touchcancel", touchEnd);
       cancelAnimationFrame(live.current.frame);
       window.clearTimeout(live.current.settle);
     };

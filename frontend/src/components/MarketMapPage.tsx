@@ -6,6 +6,7 @@ const mapZooming = () => document.documentElement.hasAttribute("data-map-zooming
 /** Font size that fits a logo (1.05em + gap) before the name in a tile, or null when the
  *  name would have to shrink by more than a fifth or below 9px: those tiles keep the name only. */
 function tileLogoSize(name: string, nameSize: number, width: number): number | null {
+  if (typeof window !== "undefined" && !window.matchMedia("(min-width: 900px)").matches) return null; // phones: names only
   let em = 0;
   for (const ch of name) em += /[ㄱ-힝]/.test(ch) ? 1 : /[A-Z0-9]/.test(ch) ? 0.66 : 0.55;
   const fit = (width - 8) / (em + 1.4);

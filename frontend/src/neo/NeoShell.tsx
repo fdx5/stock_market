@@ -222,7 +222,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
     {bgm.on && <div className="d2 d2-bgm-float ng-solar-bgm"><DeskBgm variant="strip" /></div>}
     {finder && <Suspense fallback={null}><div className="d2 ng-finder-host"><Finder open={finder} onClose={close} /></div></Suspense>}
   </div>;
-  return <div ref={shellRef} className={`ng-shell ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
+  return <div ref={shellRef} className={`ng-shell ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}${stockMap ? " ng-stock-map" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
     {!mapDesktop && !exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
     <GoldCursor />
     <a className="ng-skip" href="#neo-content">{L("본문 바로가기", "Skip to content")}</a>
@@ -268,6 +268,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
         <button type="button" onClick={event => open("menu", event.currentTarget)} aria-label={L("다른 워크스페이스", "Change workspace")}><NeoIcon name="layers" /></button>
       </div>
       <div ref={contentRef} className={`ng-content${path === "/" ? " ng-content--atlas" : ""}${rail ? " ng-content--ad-rail" : ""}`} id="neo-content" tabIndex={-1}>
+        {stockMap && !mapDesktop && <div className="ng-map-ad-mobile"><AdZone kind="break" /></div>}
         {family === "map" && !mapDesktop && <nav className="ng-map-switcher" aria-label={L("시장 지도 전환", "Switch market map")}>
           <div><span>{L("시장 지도", "MARKET MAPS")}</span><small>{L("다른 시장으로 바로 이동", "Go directly to another market")}</small></div>
           <div>{MAP_DESTINATIONS.map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{L(ko, en)}</Link>)}</div>

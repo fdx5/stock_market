@@ -253,3 +253,73 @@ html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label
 .kospi-map-tile .kospi-map-tile-name { display:inline-flex; align-items:center; justify-content:center; gap:.28em; max-width:100%; }
 .kospi-map-tile .kospi-map-tile-logo { flex:none; width:1.05em; height:1.05em; border-radius:22%; object-fit:contain; background:#fff; box-shadow:0 0 0 1px #0003; }
 .kospi-map-tile .kospi-map-tile-logo.stock-logo--mono { display:inline-grid; place-items:center; background:#ffffff26; color:inherit; font-size:.45em; width:2.3em; height:2.3em; font-weight:800; }
+
+/* ===== Phones & tablets (stock maps): everything above the map on as few lines as possible,
+   the map filling the screen under the header. ===== */
+.stock-map-pan { touch-action:pan-x pan-y; }
+@media(max-width:899px) {
+  .ng-stock-map .ng-map-ad-mobile { display:flex; justify-content:center; margin:6px 0 2px; }
+  .ng-stock-map .ng-map-ad-mobile > .ad-zone { margin:0 auto; padding:2px; gap:1px; border:0; }
+  /* market switcher: one swipeable row */
+  html[data-design="neo"] .ng-stock-map .ng-map-switcher { padding:6px 0; margin:0; border:0; }
+  html[data-design="neo"] .ng-stock-map .ng-map-switcher > div:first-child { display:none; }
+  html[data-design="neo"] .ng-stock-map .ng-map-switcher > div:last-child {
+    display:flex; flex-wrap:nowrap; gap:6px; overflow-x:auto; scrollbar-width:none; overscroll-behavior-x:contain;
+  }
+  html[data-design="neo"] .ng-stock-map .ng-map-switcher > div:last-child::-webkit-scrollbar { display:none; }
+  html[data-design="neo"] .ng-stock-map .ng-map-switcher a {
+    flex:none; min-width:0; min-height:34px; height:34px; padding:0 13px; display:inline-flex; align-items:center;
+    font-size:12.5px; white-space:nowrap;
+  }
+  /* context bar quotes: one swipeable row of compact cards */
+  html[data-design="neo"] .ng-stock-map .ng-context .ng-market-quotes {
+    display:flex !important; flex-wrap:nowrap; gap:6px; overflow-x:auto; scrollbar-width:none;
+  }
+  html[data-design="neo"] .ng-stock-map .ng-context .ng-market-quotes > * { flex:none; grid-column:auto; }
+  html[data-design="neo"] .ng-stock-map .ng-context .ng-market-quotes .ng-night-quote { height:38px; width:auto; min-width:150px; }
+  html[data-design="neo"] .ng-stock-map .ng-context .ng-market-quotes .ng-treasury-quote { height:38px; width:max-content; }
+  /* title + actions */
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-heading { padding:4px 0; margin:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar { gap:6px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .app-title { font-size:18px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-live-badge { font-size:0; gap:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-view-actions { width:100%; gap:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-view-toggle {
+    display:flex; flex-wrap:nowrap; gap:6px; width:100%; max-width:none; overflow-x:auto; scrollbar-width:none; justify-content:flex-start;
+  }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-view-toggle > * { flex:none; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-view-toggle :is(button,.ng-community-shortcut) {
+    flex:none; min-height:34px; height:34px; padding:0 12px; font-size:12px;
+  }
+  /* period: just the options, one row */
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-period-rail { padding:3px; gap:0; flex-wrap:nowrap; min-height:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm :is(.stock-map-period-title, .kospi-map-period-status) { display:none; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-period-options { flex:1; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-period-options button { min-height:32px; padding-block:0; font-size:12.5px; }
+  /* legend + zoom + sector: one row */
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-legend {
+    display:flex; flex-wrap:nowrap; align-items:center; gap:6px; padding:5px 0; min-height:0;
+  }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-legend-info { flex:0 1 auto; min-width:0; gap:4px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm :is(.kospi-map-legend-scale) { display:none; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-legend-bar { width:44px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-legend-label { font-size:10px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-actions { flex:1 1 auto; display:flex; flex-wrap:nowrap; justify-content:flex-end; gap:5px; min-width:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-actions :is(button, select) { min-height:32px; height:32px; font-size:12px; }
+  html[data-design="neo"] .ng-stock-map .stock-map-zoom button:nth-child(2) { width:auto !important; min-width:44px; padding-inline:4px; }
+  /* the map fills the screen between the sticky header and the bottom bar */
+  html[data-design="neo"] .ng-stock-map .stock-map-pan,
+  .ng-stock-map .stock-map-pan {
+    height:calc(100dvh - var(--ng-header, 60px) - var(--ng-bottom, 62px) - 10px);
+    min-height:360px !important;
+  }
+}
+@media(max-width:899px) {
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-legend-label { display:none; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-legend-bar { width:36px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .stock-map-zoom { flex:none; display:inline-flex; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .stock-map-zoom button { min-width:32px; padding-inline:6px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-actions > button { flex:none; padding-inline:8px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-actions > :is(label, div):last-child { flex:1 1 0; min-width:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-actions select { min-width:0; width:100%; }
+}
