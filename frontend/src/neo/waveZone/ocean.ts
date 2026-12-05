@@ -221,6 +221,33 @@ uniform sampler2D coastalNight;
 uniform vec3 moon;
 uniform float clock;
 varying vec3 bearing;
+
+// ---- Living night clouds: a deck that drifts on the wind while its shapes slowly
+// re-form (wisps, puffy banks and clear gaps come and go), silver-rimmed on the side
+// facing the moon and thin enough to veil, never hide, the moon as they pass.
+float cHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float cNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(cHash(i), cHash(i + vec2(1., 0.)), f.x), mix(cHash(i + vec2(0., 1.)), cHash(i + vec2(1., 1.)), f.x), f.y);
+}
+float cFbm(vec2 p) {
+  float sum = 0., amp = .5;
+  mat2 turn = mat2(.8, -.6, .6, .8);
+  for (int i = 0; i < CLOUD_OCTAVES; i++) { sum += amp * cNoise(p); p = turn * p * 2.03 + vec2(1.7, 9.2); amp *= .5; }
+  return sum;
+}
+float cloudDensity(vec2 uv, float t) {
+  vec2 wind = vec2(.016, .006) * t;
+  // A slowly evolving warp: the same patch of sky keeps changing its shape.
+  vec2 q = vec2(cFbm(uv * .8 + wind * .5 + vec2(0., t * .011)),
+                cFbm(uv * .8 - wind * .3 + vec2(5.2, 1.3) - t * .009));
+  float base = cFbm(uv * 1.35 + 1.7 * q + wind);
+  // Coverage wanders across the sky and over time: clear spells, scattered puffs, banks.
+  float cover = .47 + .07 * sin(t * .021 + uv.x * .45) + .12 * (cNoise(uv * .22 + t * .004) - .5);
+  return smoothstep(cover, cover + .24, base);
+}
+
 void main() {
   vec3 d = normalize(bearing);
   float altitude = max(0., d.y);
@@ -251,6 +278,24 @@ void main() {
     float rim = 1. - smoothstep(.0198, .0216, separation);
     vec3 lunarSurface = vec3(1.16, 1.30, 1.48) * (.56 + disc.r * 1.48) * (.74 + .26 * limb);
     col = mix(col, lunarSurface, rim);
+  }
+
+  // Clouds on a flat deck above the bay (perspective: smaller and denser toward the horizon),
+  // kept off the low band where the photographed ridges and coast lights sit.
+  float deck = smoothstep(.07 + .12 * sideBay, .20 + .16 * sideBay, altitude);
+  if (deck > .001) {
+    vec2 cuv = d.xz / (d.y + .06) * .42;
+    float dens = cloudDensity(cuv, clock);
+    if (dens > .002) {
+      vec2 toMoon = normalize(moon.xz / (moon.y + .06) * .42 - cuv);
+      float lit = clamp((dens - cloudDensity(cuv + toMoon * .07, clock)) * 2.6 + .18, 0., 1.);
+      float moonNear = exp(-3.2 * separation);
+      vec3 cloudCol = vec3(.085, .110, .155) * (.70 + .45 * altitude)
+                    + vec3(.34, .42, .54) * lit * (.38 + 1.4 * moonNear)
+                    + vec3(.26, .33, .42) * moonNear * (1. - .6 * dens) * (.55 + .45 * lit);
+      float alpha = dens * .82 * deck * mix(1., .62, exp(-40. * separation));
+      col = mix(col, cloudCol, alpha);
+    }
   }
 
   float farCoast = smoothstep(.40, .75, abs(a));
@@ -1570,6 +1615,8 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
     uniforms: { ...shared, coastalNight: { value: coastalNight }, lunarDisc: { value: lunarDisc } },
     vertexShader: skyVertex,
     fragmentShader: skyFragment,
+    // Phones draw the cloud deck one octave coarser: the finest detail is sub-pixel there anyway.
+    defines: { CLOUD_OCTAVES: mobile ? 4 : 5 },
     side: THREE.BackSide,
     depthWrite: false,
   });
