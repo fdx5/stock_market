@@ -100,3 +100,26 @@ def test_bad_row_does_not_discard_the_rest_of_a_quote_batch(monkeypatch):
     result = fetcher._fetch_quotes_chunk(["BAD", "005930"])
     assert list(result) == ["005930"]
     assert result["005930"]["close"] == 255000
+
+
+def test_overnight_preopen_keeps_previous_nxt_close(monkeypatch):
+    """07:40 KST: NXT block reset to PREOPEN at the KRX close; headline is NXT's 20:00 print."""
+    from app.data import stock_quote_fetcher as f
+    monkeypatch.setattr(f.krx_regular, "regular_closes", lambda day, codes: {"005930": 188800.0})
+    row = {
+        "itemCode": "005930", "stockName": "삼성전자",
+        "closePriceRaw": "190900", "compareToPreviousClosePriceRaw": "-10100",
+        "fluctuationsRatioRaw": "-5.02", "marketValueFullRaw": "1116000000000000",
+        "accumulatedTradingVolumeRaw": "26062392", "marketStatus": "CLOSE",
+        "marketSessionType": "afterMarket", "localTradedAt": "2026-12-04T20:00:00+09:00",
+        "overMarketPriceInfo": {"tradingSessionType": "", "overMarketStatus": "PREOPEN",
+                                "overPrice": "188,800",
+                                "localTradedAt": "2026-12-07T07:40:31+09:00"},
+    }
+    q = f._parse_rows([row])["005930"]
+    assert q["close"] == 190900.0
+    assert q["change_pct"] == -5.02
+    assert q["regular_close"] == 188800.0
+    assert q["extended_venue"] == "NXT"
+    assert q["extended_headline"] is True
+    assert q["volume"] == 26062392

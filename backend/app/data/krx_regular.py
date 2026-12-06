@@ -88,6 +88,11 @@ def regular_closes(day: str, codes: list[str]) -> dict[str, float]:
                             row.get("tradePrice") if row.get("marketStatus") not in ("AFTER_MARKET", "PRE_MARKET") else None)
                         if code and price and str(row.get("date") or "")[:10] == day:
                             remember(day, code, float(price))
+                        elif (code and str(row.get("date") or "")[:10] > day and not row.get("accTradeVolume")
+                              and row.get("prevClosingPrice")):
+                            # From 07:00 Daum rolls to the new day before any KRX trade;
+                            # its previous close is then `day`'s official close.
+                            remember(day, code, float(row["prevClosingPrice"]))
         except Exception as exc:  # noqa: BLE001 - fall back to what Naver showed before 16:00
             _failed_at = time.time()
             log.warning("krx_regular: Daum quotes unavailable (%s)", type(exc).__name__)

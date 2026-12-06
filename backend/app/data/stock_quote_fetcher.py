@@ -112,6 +112,13 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
     # extended sessions; its main market runs beside KRX.
     kind = str((over or {}).get("tradingSessionType") or "").upper()
     in_extended = kind in ("PRE_MARKET", "AFTER_MARKET") or (not kind and data.get("marketStatus") != "OPEN")
+    # Overnight (about 07:00-08:00) NXT's block is reset to PREOPEN with the new day's
+    # base price, which is the KRX close, while the row still carries the previous
+    # evening's last print (NXT 20:00). That base is not a trade: keep the last print
+    # (2026-12-07 owner report: the site showed the KRX close instead of NXT's).
+    row_after_hours = data.get("marketSessionType") == "afterMarket" or str(traded_at or "")[11:16] >= "16:00"
+    if over and row_after_hours and str(over.get("overMarketStatus") or "").upper() == "PREOPEN" and not kind:
+        over = None
     if over and in_extended and _parse_signed(over.get("overPrice") or "0") > 0 and close_price > 0:
         over_price = _parse_signed(over["overPrice"])
         extended = {
@@ -131,7 +138,8 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
             "extended_change": single_price - close_price,
             "extended_change_pct": round((single_price / close_price - 1) * 100, 2),
             "extended_time": _timestamp(traded_at),
-            "extended_venue": "KRX",
+            # KRX's after-hours single price ends at 18:00; a later print is NXT's.
+            "extended_venue": "NXT" if str(traded_at or "")[11:16] >= "18:00" else "KRX",
             "extended_volume": None,
         }
 
@@ -153,7 +161,7 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
             marcap = marcap / close_price * live
         close_price, change = live, live - previous
         change_pct = round((live / previous - 1) * 100, 2) if previous else 0.0
-        if extended["extended_venue"] == "NXT":
+        if extended["extended_venue"] == "NXT" and over:
             volume = extended["extended_volume"] or 0
             turnover = int((over or {}).get("accumulatedTradingValueRaw") or 0)
             traded_at = (over or {}).get("localTradedAt") or traded_at
