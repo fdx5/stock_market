@@ -278,7 +278,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
     {mapDesktop && <div ref={mapAdRef} className="ng-map-ad-top"><AdZone kind="break" /></div>}
     <header className="ng-header" data-current-tone={currentTone}>
       <button type="button" className="ng-phone-menu-toggle" onClick={event => open("menu", event.currentTarget)} aria-label={L("메뉴 열기", "Open menu")} aria-expanded={panel === "menu"} aria-controls="neo-navigation-menu" aria-haspopup="dialog"><NeoIcon name="menu" /></button>
-      <Link to="/map" className="ng-brand" aria-label={L("코스피 지도", "KOSPI map")}><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>
+      <Link to="/?command" className="ng-brand" aria-label={L("관제 홈", "Command home")}><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>
       <nav className="ng-primary-nav" aria-label={L("주요 메뉴", "Primary navigation")}>
         {(mapDesktop ? MAP_DESTINATIONS.filter(([to]) => to !== "/realestate-map") : [["/desk", "마켓", "Markets"], ["/map", "맵", "Maps"], ["/etf/kr", "ETF", "ETF"], ["/market-brief", "인텔리전스", "Intelligence"]]).map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to || to === "/etf/kr" && path.startsWith("/etf/") ? "page" : undefined}>{L(ko, en)}</Link>)}
       </nav>

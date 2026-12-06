@@ -19,6 +19,8 @@ export function pinnedScrollOffset(gap = 12): number {
     const style = window.getComputedStyle(bar);
     const rect = bar.getBoundingClientRect();
     if (!["sticky", "fixed"].includes(style.position) || rect.height === 0) continue;
+    // Phones tuck the ticker rail under the header while scrolled down (data-ng-rail).
+    if (bar.classList.contains("ng-top-rail") && document.documentElement.dataset.ngRail === "hidden") continue;
     const top = Number.parseFloat(style.top);
     if (Number.isFinite(top)) bottom = Math.max(bottom, top + rect.height);
   }

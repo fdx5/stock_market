@@ -87,7 +87,12 @@ export function useReadingRestoration(url: string, entry: string, returning: boo
     const apply = () => {
       if (stopped) return;
       const anchor = mapStart ? document.querySelector<HTMLElement>('[data-scroll-start="map"]') : document.getElementById(hash || position?.anchor || "");
-      const top = Math.max(0, anchor ? window.scrollY + anchor.getBoundingClientRect().top - (hash || mapStart ? pinnedScrollOffset() : position!.offset) : position?.y ?? 0);
+      // Phones: the map is sized to fill header → bottom bar with the ticker rail tucked away
+      // (as it is whenever the page is scrolled down), so land with the rail hidden, just
+      // under the header; the ad above scrolls out of view as on PC.
+      const phoneMap = mapStart && mapPath !== "/realestate-map";
+      if (phoneMap && anchor) document.documentElement.dataset.ngRail = "hidden";
+      const top = Math.max(0, anchor ? window.scrollY + anchor.getBoundingClientRect().top - (hash || mapStart ? pinnedScrollOffset(phoneMap ? 4 : 12) : position!.offset) : position?.y ?? 0);
       if (Math.abs(window.scrollY - top) > 1) {
         window.clearTimeout(settled); settled = 0;
         window.scrollTo({ top, behavior: "instant" as ScrollBehavior });
