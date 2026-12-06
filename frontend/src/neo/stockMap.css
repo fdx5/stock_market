@@ -96,7 +96,7 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
     display:grid; grid-template-columns:var(--ng-rail) minmax(0,1fr);
     grid-template-rows:auto auto auto minmax(0,1fr);
     /* one ad-row taller than the screen: scrolling the ad away leaves header + map at full height */
-    height:calc(100dvh + var(--ng-map-ad-h, 0px)); min-height:600px;
+    height:calc(100dvh + var(--ng-map-ad-h, 0px) - var(--ng-map-anchor-h, 0px)); min-height:600px;
   }
   .ng-stock-map-shell > .ng-header, .ng-stock-map-shell > .ng-map-ad-top { grid-column:1 / -1; }
   .ng-stock-map-shell > .ng-map-ad-top { grid-row:1; }
@@ -318,7 +318,7 @@ html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label
   /* the map fills the screen between the sticky header and the bottom bar */
   html[data-design="neo"] .ng-stock-map .stock-map-pan,
   .ng-stock-map .stock-map-pan {
-    height:calc(100dvh - var(--ng-header, 60px) - var(--ng-bottom, 62px) - 10px);
+    height:calc(100dvh - var(--ng-header, 60px) - max(var(--ng-bottom, 62px), var(--ng-map-anchor-h, 0px)) - 10px);
     min-height:360px !important;
   }
 }
@@ -401,3 +401,9 @@ html[data-design="neo"] .ng-content .mm .ng-map-heading .kospi-map-sector-filter
   html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar > .ng-map-roller { flex:1 1 100%; }
 }
 
+
+/* In-page auto ads are stacked below the map frame (NeoShell), never inside it. */
+.ng-stock-map { position:relative; }
+.ng-stock-map-shell { margin-bottom:var(--ng-map-auto-ads-h, 0px); }
+/* Phones: the map ends above a bottom anchor ad; keep the page that much taller so the map start still lands under the header. */
+@media(max-width:899px) { .ng-stock-map .ng-content::after { content:""; display:block; height:var(--ng-map-anchor-h, 0px); } }

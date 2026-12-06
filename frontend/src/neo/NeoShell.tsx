@@ -233,6 +233,51 @@ export default function NeoShell({ path, children }: { path: string; children: R
     observer.observe(shell, { attributes: true, attributeFilter: ["style"], childList: true, subtree: true });
     return () => observer.disconnect();
   }, [stockMap, path]);
+  // Stock maps fill a fixed-height frame, so an in-page auto ad AdSense slips into the map's
+  // boxes has no room and paints over the bottom of the map (2026-12-07). Each one is lifted
+  // out of the flow and stacked just below the map frame instead; the ad itself stays.
+  // A bottom anchor ad overlays the page, so the frame ends that much higher while it shows.
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    if (!stockMap || !shell) return;
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      let offset = 0;
+      shell.querySelectorAll<HTMLElement>(".google-auto-placed").forEach(ad => {
+        if (ad.closest(".ng-map-ad-top, .ng-map-ad-mobile, .ng-ad-rail")) return;
+        const set = (prop: string, value: string) => { if (ad.style.getPropertyValue(prop) !== value) ad.style.setProperty(prop, value, "important"); };
+        set("position", "absolute"); set("left", "0px"); set("right", "0px"); set("margin", "8px 0 0");
+        set("top", `calc(100% + ${offset}px)`);
+        offset += ad.offsetHeight + 8;
+      });
+      shell.style.setProperty("--ng-map-auto-ads-h", `${offset}px`);
+      let anchor = 0;
+      document.querySelectorAll<HTMLElement>("ins.adsbygoogle[data-anchor-status], ins.adsbygoogle-noablate").forEach(ins => {
+        if (getComputedStyle(ins).position !== "fixed" || ins.getAttribute("data-anchor-status") === "dismissed") return;
+        const r = ins.getBoundingClientRect();
+        if (r.height > 0 && r.bottom >= window.innerHeight - 2 && r.top > window.innerHeight / 2) anchor = Math.max(anchor, Math.ceil(window.innerHeight - r.top));
+      });
+      shell.style.setProperty("--ng-map-anchor-h", `${anchor}px`);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(place); };
+    place();
+    // Only ad nodes matter; map tiles re-render constantly and must not trigger layout reads.
+    const isAd = (node: Node) => node instanceof HTMLElement && (node.matches(".google-auto-placed, ins.adsbygoogle") || node.querySelector(".google-auto-placed") !== null);
+    const observer = new MutationObserver(records => {
+      if (records.some(r => r.type === "attributes" || [...r.addedNodes, ...r.removedNodes].some(isAd))) schedule();
+    });
+    observer.observe(shell, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true });
+    document.querySelectorAll("ins.adsbygoogle-noablate").forEach(ins => observer.observe(ins, { attributes: true, attributeFilter: ["style", "data-anchor-status"] }));
+    const timer = window.setInterval(schedule, 2_000);
+    window.addEventListener("resize", schedule);
+    return () => {
+      observer.disconnect(); window.clearInterval(timer); window.removeEventListener("resize", schedule);
+      if (frame) cancelAnimationFrame(frame);
+      shell.style.removeProperty("--ng-map-auto-ads-h"); shell.style.removeProperty("--ng-map-anchor-h");
+    };
+  }, [stockMap, path]);
   // Desktop stock maps: the page is one ad-row taller than the screen, so scrolling by
   // exactly the ad's height leaves header + map filling the whole screen.
   const mapAdRef = useRef<HTMLDivElement>(null);
