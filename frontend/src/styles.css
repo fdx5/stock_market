@@ -5340,12 +5340,12 @@ thead .weekly-foreign-amount-col {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 11px 14px 7px;
+  padding: 8px 12px 4px;
 }
 .kospi-sector-layer header div { display: grid; gap: 2px; }
 .kospi-sector-layer header small { color: var(--series-blue); font-size: 9px; font-weight: 800; letter-spacing: .14em; }
-.kospi-sector-layer h2 { margin: 0; font-size: 19px; letter-spacing: -.04em; }
-.kospi-sector-layer header > strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.kospi-sector-layer h2 { margin: 0; font-size: 17px; letter-spacing: -.04em; }
+.kospi-sector-layer header > strong { font-size: 18px; font-variant-numeric: tabular-nums; }
 .kospi-sector-layer .up { color: var(--up-color); }
 .kospi-sector-layer .down { color: var(--down-color); }
 
@@ -5353,38 +5353,42 @@ thead .weekly-foreign-amount-col {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 14px 7px;
+  padding: 0 12px 4px;
   color: var(--text-muted);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
 }
 .kospi-sector-layer-summary {
-  margin: 0 14px 8px;
-  padding: 7px 9px;
+  margin: 0 12px 5px;
+  padding: 3px 8px;
   border-left: 2px solid var(--series-blue);
   background: color-mix(in srgb, var(--series-blue) 7%, transparent);
   color: var(--text-secondary);
   font-size: 10px;
-  line-height: 1.5;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .kospi-sector-layer-columns,
 .kospi-sector-layer-row {
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) 70px 88px 56px;
+  grid-template-columns: minmax(140px, 1fr) 56px 80px 54px;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 .kospi-sector-layer-columns {
-  padding: 5px 14px;
+  padding: 3px 12px;
   border-block: 1px solid var(--gridline);
   color: var(--text-muted);
   font-size: 9px;
   text-align: right;
 }
 .kospi-sector-layer-columns span:first-child { text-align: left; }
-.kospi-sector-layer-list { padding: 2px 14px 4px; }
+.kospi-sector-layer-list { padding: 1px 12px 2px; }
 .kospi-sector-layer-row {
-  min-height: 36px;
+  height: 19px;
+  line-height: 18px;
   border-bottom: 1px solid color-mix(in srgb, var(--gridline) 75%, transparent);
   font-size: 11px;
 }
@@ -5392,22 +5396,22 @@ thead .weekly-foreign-amount-col {
 .kospi-sector-layer-name {
   min-width: 0;
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 .kospi-sector-layer-name i { color: var(--text-muted); font-size: 9px; font-style: normal; }
 .kospi-sector-layer-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kospi-sector-layer-name small { color: var(--text-muted); font-size: 9px; }
 .kospi-sector-layer-price,
 .kospi-sector-layer-row > strong { text-align: right; font-variant-numeric: tabular-nums; }
-.kospi-sector-spark { display: block; width: 70px; height: 24px; }
+.kospi-sector-spark { display: block; width: 56px; height: 15px; }
 .kospi-sector-spark path { fill: none; stroke-width: 1.8; vector-effect: non-scaling-stroke; }
 .kospi-sector-spark path.up { stroke: var(--up-color); }
 .kospi-sector-spark path.down { stroke: var(--down-color); }
 .kospi-sector-spark-empty { color: var(--text-muted); text-align: center; }
 .kospi-sector-layer > footer {
-  padding: 7px 14px;
+  padding: 4px 12px;
   border-top: 1px solid var(--gridline);
   color: var(--text-muted);
   font-size: 9px;

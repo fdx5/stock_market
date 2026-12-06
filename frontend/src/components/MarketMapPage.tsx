@@ -151,25 +151,31 @@ const SECTOR_SUMMARIES: Record<string, string> = {
 
 function SectorSparkline({ points, positive }: { points: number[]; positive: boolean }) {
   if (points.length < 2) return <span className="kospi-sector-spark-empty">—</span>;
-  const width = 70, height = 24, min = Math.min(...points), max = Math.max(...points), range = max - min || 1;
+  const width = 56, height = 15, min = Math.min(...points), max = Math.max(...points), range = max - min || 1;
   const path = points.map((point, index) => {
     const x = (index / (points.length - 1)) * width;
-    const y = height - 2 - ((point - min) / range) * (height - 4);
+    const y = height - 1.5 - ((point - min) / range) * (height - 3);
     return `${index ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
   return <svg className="kospi-sector-spark" viewBox={`0 0 ${width} ${height}`} aria-hidden="true"><path d={path} className={positive ? "up" : "down"} /></svg>;
 }
 
+/** Up to 30 stocks of the hovered sector, in rows as short as legibility allows. */
+const SECTOR_LAYER_LIMIT = 30;
+const SECTOR_LAYER_ROW_PX = 19;
+
 function sectorLayerPosition(
   cursor: { x: number; y: number },
-  sectorRect: { left: number; top: number; right: number; bottom: number } | null
+  sectorRect: { left: number; top: number; right: number; bottom: number } | null,
+  rows: number
 ): CSSProperties {
   const viewportW = window.innerWidth;
   const viewportH = window.innerHeight;
   const gap = 14;
   const edge = 10;
-  const width = Math.min(470, viewportW - edge * 2);
-  const estimatedHeight = Math.min(405, viewportH - edge * 2);
+  const width = Math.min(430, viewportW - edge * 2);
+  // Compact rows (see .kospi-sector-layer-row): header, meta, summary and footer ≈ 112px.
+  const estimatedHeight = Math.min(112 + rows * SECTOR_LAYER_ROW_PX, viewportH - edge * 2);
   const clampX = (value: number) => Math.max(edge, Math.min(value, viewportW - width - edge));
   const clampY = (value: number) => Math.max(edge, Math.min(value, viewportH - estimatedHeight - edge));
 
@@ -546,7 +552,7 @@ export default function MarketMapPage({
 
   const hoveredSectorItems = useMemo(
     () => hoveredSector
-      ? periodItems.filter((item) => item.sector === hoveredSector).sort((a, b) => b.marcap - a.marcap).slice(0, 6)
+      ? periodItems.filter((item) => item.sector === hoveredSector).sort((a, b) => b.marcap - a.marcap).slice(0, SECTOR_LAYER_LIMIT)
       : [],
     [hoveredSector, periodItems]
   );
@@ -744,13 +750,13 @@ export default function MarketMapPage({
         const change = pct(tile.item.change_pct);
         const label = stockMapLabel(tile.w, tile.h, name, change);
         const x = tile.x + tile.w / 2, y = tile.y + tile.h / 2;
-        const blockH = (label.showName ? label.nameSize * 1.1 : 0) + (label.showPct ? label.pctSize * 1.1 : 0);
+        const blockH = (label.showName ? label.nameSize * 1.1 * label.nameLines.length : 0) + (label.showPct ? label.pctSize * 1.1 : 0);
         ctx.fillStyle = textColorForRgb(rgb, TILE_NIGHT_MODE);
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         if (label.showName) {
           ctx.font = `700 ${label.nameSize}px ${TILE_FONT_FAMILY}`;
-          ctx.fillText(name, x, y - blockH / 2 + label.nameSize * .55);
+          label.nameLines.forEach((line, i) => ctx.fillText(line, x, y - blockH / 2 + label.nameSize * (.55 + 1.1 * i)));
         }
         if (label.showPct) {
           ctx.font = `600 ${label.pctSize}px ${TILE_FONT_FAMILY}`;
@@ -1009,7 +1015,10 @@ export default function MarketMapPage({
                           if (!mapZooming() && !enhancedSectorView) setHovered(null);
                         }}
                       >
-                        {label.showName && (() => {
+                        {label.showName && label.nameLines.length > 1 && (
+                          <span className="kospi-map-tile-name" style={{ fontSize: label.nameSize }}>{label.nameLines[0]}<br />{label.nameLines[1]}</span>
+                        )}
+                        {label.showName && label.nameLines.length === 1 && (() => {
                           const logo = tileLogoSize(name, label.nameSize, tile.w);
                           return <span className="kospi-map-tile-name" style={{ fontSize: logo ?? label.nameSize }}>
                             {logo != null && <StockLogo code={tile.item.code} name={name} className={`kospi-map-tile-logo ${/[ㄱ-힝]/.test(name) ? "is-ko" : "is-en"}`} />}
@@ -1081,7 +1090,7 @@ export default function MarketMapPage({
           ref={sectorLayerRef}
           className="kospi-sector-layer"
           aria-live="polite"
-          style={sectorLayerPosition(hoverPos, hoveredSectorRect)}
+          style={sectorLayerPosition(hoverPos, hoveredSectorRect, hoveredSectorItems.length)}
         >
           <header>
             <div>
@@ -1114,7 +1123,7 @@ export default function MarketMapPage({
               </div>
             ))}
           </div>
-          <footer>시가총액 상위 6개 · 면적은 시가총액, 색상은 선택 기간 수익률 기준</footer>
+          <footer>시가총액 상위 {hoveredSectorItems.length}개 · 면적은 시가총액, 색상은 선택 기간 수익률 기준</footer>
         </section>
       )}
 

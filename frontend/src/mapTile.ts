@@ -61,15 +61,73 @@ export function tileDisplayInfo(w: number, h: number, name: string) {
   return { showName, showPctOnly, fontSizes, showIcon, iconSize, iconGap: ICON_GAP };
 }
 
-/** Label sizes for the full stock maps. Both lines must fit the actual rectangle. */
-export function stockMapLabel(w: number, h: number, name: string, change: string) {
+const LABEL_LINE = 1.1; // the tiles' CSS line-height
+const MIN_NAME_PX = 8;
+const MIN_PCT_PX = 7;
+
+/** The cut that gives two most nearly equal lines: at a space when the name has one
+ * (US company names), otherwise between any two characters (Korean names). */
+function splitName(name: string): [string, string] | null {
+  const chars = [...name];
+  if (chars.length < 4) return null;
+  const spaces = chars.flatMap((ch, i) => ch === " " && i > 0 && i < chars.length - 1 ? [i] : []);
+  const cuts = spaces.length ? spaces : chars.slice(2, -1).map((_, i) => i + 2);
+  let best: [string, string] | null = null, widest = Infinity;
+  for (const cut of cuts) {
+    const a = chars.slice(0, cut).join("").trim(), b = chars.slice(cut).join("").trim();
+    const w = Math.max(measureTextWidth(a, 1), measureTextWidth(b, 1));
+    if (w < widest) { widest = w; best = [a, b]; }
+  }
+  return best;
+}
+
+export interface StockMapLabel {
+  nameSize: number; pctSize: number; showName: boolean; showPct: boolean;
+  /** One line, or two when the name only fits a narrow tile broken in half. */
+  nameLines: string[];
+}
+
+/** Label sizes for the full stock maps. Every line shown fits the actual rectangle.
+ * Like finviz, a tile says as much as its area allows: name and change; else a name
+ * broken onto two lines; else the name alone; else the change alone. Large tiles still
+ * scale with their area, small ones keep a legible floor instead of vanishing. */
+export function stockMapLabel(w: number, h: number, name: string, change: string): StockMapLabel {
   const room = Math.max(0, w - 4);
+  const height = Math.max(0, h - 2);
   const target = Math.sqrt(w * h);
-  const nameSize = Math.floor(Math.min(36, target * 0.15, h * 0.43,
-    room / Math.max(0.1, measureTextWidth(name, 1))));
-  const pctSize = Math.floor(Math.min(23, target * 0.105, h * 0.32,
-    room / Math.max(0.1, measureTextWidth(change, 1, 600))));
-  return { nameSize, pctSize, showName: nameSize >= 8, showPct: pctSize >= 7 };
+  const namePref = Math.min(36, Math.max(12, target * 0.15));
+  const pctPref = Math.min(23, Math.max(10, target * 0.105));
+  const nameFit = room / Math.max(0.1, measureTextWidth(name, 1));
+  const pctFit = room / Math.max(0.1, measureTextWidth(change, 1, 600));
+  const none: StockMapLabel = { nameSize: 0, pctSize: 0, showName: false, showPct: false, nameLines: [] };
+
+  /** Fit `lines` name lines above the change line, shrinking both together if tall. */
+  const stack = (nameMax: number, lines: number, withPct: boolean) => {
+    let n = Math.min(namePref, nameMax);
+    let p = withPct ? Math.min(pctPref, pctFit, n) : 0;
+    const need = (n * lines + p) * LABEL_LINE;
+    if (need > height) { const k = height / need; n *= k; p *= k; }
+    return { n: Math.floor(n), p: Math.floor(p) };
+  };
+
+  const one = stack(nameFit, 1, true);
+  const split = splitName(name);
+  const halves = split ? room / Math.max(0.1, ...split.map(part => measureTextWidth(part, 1))) : 0;
+  const two = split ? stack(halves, 2, true) : { n: 0, p: 0 };
+  // Two name lines only when they read clearly larger than one squeezed line.
+  if (split && two.n >= MIN_NAME_PX && two.p >= MIN_PCT_PX && two.n >= Math.max(one.n * 1.25, one.n + 2))
+    return { nameSize: two.n, pctSize: two.p, showName: true, showPct: true, nameLines: split };
+  if (one.n >= MIN_NAME_PX && one.p >= MIN_PCT_PX)
+    return { nameSize: one.n, pctSize: one.p, showName: true, showPct: true, nameLines: [name] };
+
+  const alone = stack(nameFit, 1, false);
+  const aloneTwo = split ? stack(halves, 2, false) : { n: 0, p: 0 };
+  if (split && aloneTwo.n >= MIN_NAME_PX && aloneTwo.n >= Math.max(alone.n * 1.25, alone.n + 2))
+    return { ...none, nameSize: aloneTwo.n, showName: true, nameLines: split };
+  if (alone.n >= MIN_NAME_PX) return { ...none, nameSize: alone.n, showName: true, nameLines: [name] };
+
+  const pctAlone = Math.floor(Math.min(pctPref, pctFit, height / LABEL_LINE));
+  return pctAlone >= MIN_PCT_PX ? { ...none, pctSize: pctAlone, showPct: true } : none;
 }
 
 export function pct(value: number): string {
