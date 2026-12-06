@@ -68,11 +68,14 @@ export function resolvedBrowsingUrl(url: string): string {
 /** Runs inside Suspense after the route has committed. Fresh links always start at the top. */
 export function useReadingRestoration(url: string, entry: string, returning: boolean) {
   useLayoutEffect(() => {
-    const saved = returning ? read<Position>(`entry:${entry}`) ?? read<Position>(`entry:${entry}:${url}`) : null;
+    const mapPath = url.split(/[?#]/)[0];
+    // Phones: a stock map visit — new, reload or back — always lands on the map start
+    // (under the header, the ad above scrolled away), never on a remembered position.
+    const phoneStockMap = MAPS.has(mapPath) && mapPath !== "/realestate-map" && !window.matchMedia("(min-width: 900px)").matches;
+    const saved = returning && !phoneStockMap ? read<Position>(`entry:${entry}`) ?? read<Position>(`entry:${entry}:${url}`) : null;
     const position = saved && Number.isFinite(saved.y) && saved.y >= 0 && Number.isFinite(saved.offset) ? saved : null;
     let hash = returning && position ? "" : window.location.hash.slice(1);
     try { hash = decodeURIComponent(hash); } catch { /* Malformed fragment is simply unmatched. */ }
-    const mapPath = url.split(/[?#]/)[0];
     const mapStart = !hash && !position && MAPS.has(mapPath) &&
       (mapPath === "/realestate-map" || !window.matchMedia("(min-width: 900px)").matches);
     if (!hash && !position && !mapStart) { window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior }); return; }
