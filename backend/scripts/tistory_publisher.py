@@ -268,6 +268,15 @@ def editorial_tags(draft: dict) -> list[str]:
     return editorial.tags(draft)
 
 
+def with_hashtags(html: str, tags: list[str]) -> str:
+    """Appends the post's tags to the body as one line of #hashtags (the tag field alone shows them only below the post)."""
+    words = [tag.replace(" ", "") for tag in tags if tag and tag.strip()]
+    if not words:
+        return html
+    line = " ".join(f"#{htmllib.escape(word)}" for word in dict.fromkeys(words))
+    return f"{html}\n<p><br></p>\n<p>{line}</p>"
+
+
 def _fill_tags(page, tags: list[str]) -> None:
     """Types each tag into the editor's tag field (#tagText) and confirms it with Enter.
 
@@ -301,9 +310,10 @@ def _publish(context, draft: dict, dry_run: bool) -> str | None:
         page.goto(EDITOR, wait_until="domcontentloaded", timeout=40000)
         if not page.url.startswith(f"{BLOG}/manage"):
             raise SessionExpired("redirected away from the editor")
-        page.evaluate(FILL_JS, {"title": draft["title"], "html": draft["html"],
+        tags = editorial_tags(draft)
+        page.evaluate(FILL_JS, {"title": draft["title"], "html": with_hashtags(draft["html"], tags),
                                 "category": draft["category"], "images": _images(draft["html"])})
-        _fill_tags(page, editorial_tags(draft))
+        _fill_tags(page, tags)
         page.evaluate(PUBLISH_JS)
         if dry_run:
             log.info("dry-run filled %s", draft["key"])
