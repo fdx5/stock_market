@@ -49,11 +49,8 @@ import {
 import "../neo/mapExpanded.css";
 import StockMapViewport, { MAP_MAX_SCALE, MAP_MIN_SCALE, type StockMapViewportHandle } from "./StockMapViewport";
 import "../neo/stockMap.css";
-import KospiNightBadge from "../neo/KospiNightBadge";
-import NasdaqFuturesBadges from "../neo/NasdaqFuturesBadges";
-import TreasuryHeaderBadge from "../neo/TreasuryHeaderBadge";
-import MapIndexBadges from "../neo/MapIndexBadges";
 import HotIssueTicker from "../neo/HotIssueTicker";
+import MarketQuoteRoller from "../neo/MarketQuoteRoller";
 import StockLogo from "./StockLogo";
 import "../neo/treasuryHeader.css";
 
@@ -319,6 +316,8 @@ export default function MarketMapPage({
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   // The maps open in the page layout; only the Expand button opens the window-filling view.
   const [mapExpanded, setMapExpanded] = useState(false);
+  // The period options open from the header button only; the map gets their row by default.
+  const [periodOpen, setPeriodOpen] = useState(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
 
   useLayoutEffect(() => {
@@ -804,6 +803,66 @@ export default function MarketMapPage({
     shareText: `${t(subtitlePrefix)} ${t("종목 MAP")}`,
   });
 
+  const legendInfo = (
+    <div className="kospi-map-legend-info">
+      <span className="kospi-map-legend-label">{t("하락")}</span>
+      <span className="kospi-map-legend-bar" />
+      <span className="kospi-map-legend-label">{t("상승")}</span>
+      <span className="kospi-map-legend-scale">{market === "us" ? t("-3% ~ +3% 기준 포화 · 미국식 상승 녹색") : t("-5% ~ +5% 기준 포화")}</span>
+      <span className="kospi-map-legend-scale-short" aria-hidden="true">{market === "us" ? "±3%" : "±5%"}</span>
+    </div>
+  );
+  // Zoom, full-window and sector filter: on the quote line in the header (beside the
+  // Treasury chip), or above the map while it fills the window.
+  const mapActions = (
+    <div className="ng-map-actions">
+      {(view === "map" || mapExpanded) && <div className="stock-map-zoom" role="group" aria-label={t("지도 배율")}>
+        <button type="button" aria-label={t("지도 축소")} disabled={zoomScale <= MAP_MIN_SCALE} onClick={() => zoomRef.current?.zoomBy(1 / 1.5)}>−</button>
+        <button type="button" aria-label={t("지도 배율 100%로 맞춤")} title={t("100% 맞춤")} onClick={() => zoomRef.current?.reset()}>{Math.round(zoomScale * 100)}%</button>
+        <button type="button" aria-label={t("지도 확대")} disabled={zoomScale >= MAP_MAX_SCALE} onClick={() => zoomRef.current?.zoomBy(1.5)}>+</button>
+      </div>}
+      <button
+        ref={expandButtonRef}
+        type="button"
+        className="ng-map-expand-button"
+        aria-expanded={mapExpanded}
+        aria-label={lang === "ko" ? (mapExpanded ? "맵 확대 닫기" : "맵 화면 확대") : (mapExpanded ? "Close expanded map" : "Expand map to window")}
+        title={mapExpanded ? (lang === "ko" ? "닫기 (Esc)" : "Close (Esc)") : undefined}
+        onClick={() => {
+          if (!mapExpanded) {
+            expandedFrom.current = {
+              height: pageRef.current?.getBoundingClientRect().height ?? 0,
+              scrollY: window.scrollY,
+            };
+          }
+          setMapExpanded(!mapExpanded);
+        }}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+          <path d={mapExpanded ? "M6 6l12 12M18 6L6 18" : "M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"} />
+        </svg>
+        {lang === "ko" ? (mapExpanded ? "닫기" : "화면 확대") : (mapExpanded ? "Close" : "Expand")}
+      </button>
+    <label className="kospi-map-sector-filter">
+      <span className="kospi-map-sector-filter-label">{t("업종")}</span>
+      <select
+        value={selectedSector}
+        onChange={(e) => setSelectedSector(e.target.value)}
+        aria-label={t("업종")}
+      >
+        <option value={ALL_SECTORS}>{t("전체")}</option>
+        {sectorOptions.map((sector) => (
+          <option key={sector} value={sector}>
+            {t(sector)}
+          </option>
+        ))}
+      </select>
+    </label>
+    </div>
+  );
+  const periodOption = MAP_PERIODS.find((option) => option.key === period);
+  const periodName = (key: string, label: string) => lang === "ko" ? label : ({d1:"Today",w1:"1W",d20:"1M",d60:"3M",d120:"6M",d240:"1Y"} as Record<string, string>)[key];
+
   const page = (
     <div ref={pageRef} data-quote={market === "us" ? "us" : undefined} className={`d2 mm app kospi-map-page${enhancedSectorView ? " kospi-map-page--expanded" : ""}${mapExpanded ? " kospi-map-page--viewport" : ""}`} lang={lang}>
       <Tape />
@@ -824,12 +883,9 @@ export default function MarketMapPage({
               <SessionBadge session={session} />
             </div>
           </div>
-          <div className="ng-map-quotes" aria-label={t("지수·선물·금리 시세")}>
-            <MapIndexBadges usFirst={market === "us"} />
-            <span className="ng-map-quote-kr" data-quote="kr"><KospiNightBadge /></span>
-            <NasdaqFuturesBadges openOnly />
-            <TreasuryHeaderBadge compact />
-          </div>
+          <div className="ng-map-legend-head">{legendInfo}</div>
+          <div className="ng-map-roller"><MarketQuoteRoller usFirst={market === "us"} /></div>
+          {!mapExpanded && mapActions}
           <div className="kospi-map-view-actions">
             <div className="kospi-map-view-toggle">
               <div className="ng-header-ticker"><HotIssueTicker path={window.location.pathname} /></div>
@@ -840,6 +896,13 @@ export default function MarketMapPage({
                 {t("표로 보기")}
               </button>
               <MapExportButtons exp={mapExport} disabled={sectorZones.length === 0} />
+              {enhancedSectorView && (
+                <button type="button" className={`ng-map-period-toggle${periodOpen ? " active" : ""}`} aria-expanded={periodOpen} aria-controls="map-period-rail" onClick={() => setPeriodOpen((open) => !open)}>
+                  {lang === "ko" ? "조회기간" : "Period"}
+                  {periodOption && <b>{periodName(periodOption.key, periodOption.label)}</b>}
+                  <svg viewBox="0 0 12 12" aria-hidden="true"><path d={periodOpen ? "M3 7.5 6 4.5 9 7.5" : "M3 4.5 6 7.5 9 4.5"} /></svg>
+                </button>
+              )}
               <CommunityShortcut board={market === "us" ? "global" : "kr"} />
             </div>
           </div>
@@ -856,8 +919,8 @@ export default function MarketMapPage({
 
       {(!error || mapExpanded) && (
         <div className="kospi-map-workspace" ref={workspaceRef} role={mapExpanded ? "dialog" : undefined} aria-modal={mapExpanded ? true : undefined} aria-label={mapExpanded ? `${pageTitle} ${lang === "ko" ? "확대 보기" : "expanded view"}` : undefined}>
-          {enhancedSectorView && (
-            <aside className="kospi-map-period-rail" aria-label="조회 기간">
+          {enhancedSectorView && (periodOpen || mapExpanded) && (
+            <aside id="map-period-rail" className="kospi-map-period-rail" aria-label="조회 기간">
               <strong className="stock-map-period-title">{lang === "ko" ? "조회기간" : "Period"}</strong>
               <div className="kospi-map-period-options">
                 {MAP_PERIODS.map((option) => (
@@ -869,7 +932,7 @@ export default function MarketMapPage({
                       checked={period === option.key}
                       onChange={() => setPeriod(option.key)}
                     />
-                    <span title={option.detail}>{lang === "ko" ? option.label : ({d1:"Today",w1:"1W",d20:"1M",d60:"3M",d120:"6M",d240:"1Y"})[option.key]}</span>
+                    <span title={option.detail}>{periodName(option.key, option.label)}</span>
                   </label>
                 ))}
               </div>
@@ -880,58 +943,7 @@ export default function MarketMapPage({
             </aside>
           )}
           <div className="kospi-map-workspace-main">
-            <div className="kospi-map-legend">
-            <div className="kospi-map-legend-info">
-              <span className="kospi-map-legend-label">{t("하락")}</span>
-              <span className="kospi-map-legend-bar" />
-              <span className="kospi-map-legend-label">{t("상승")}</span>
-              <span className="kospi-map-legend-scale">{market === "us" ? t("-3% ~ +3% 기준 포화 · 미국식 상승 녹색") : t("-5% ~ +5% 기준 포화")}</span>
-            </div>
-            <div className="ng-map-actions">
-              {(view === "map" || mapExpanded) && <div className="stock-map-zoom" role="group" aria-label={t("지도 배율")}>
-                <button type="button" aria-label={t("지도 축소")} disabled={zoomScale <= MAP_MIN_SCALE} onClick={() => zoomRef.current?.zoomBy(1 / 1.5)}>−</button>
-                <button type="button" aria-label={t("지도 배율 100%로 맞춤")} title={t("100% 맞춤")} onClick={() => zoomRef.current?.reset()}>{Math.round(zoomScale * 100)}%</button>
-                <button type="button" aria-label={t("지도 확대")} disabled={zoomScale >= MAP_MAX_SCALE} onClick={() => zoomRef.current?.zoomBy(1.5)}>+</button>
-              </div>}
-              <button
-                ref={expandButtonRef}
-                type="button"
-                className="ng-map-expand-button"
-                aria-expanded={mapExpanded}
-                aria-label={lang === "ko" ? (mapExpanded ? "맵 확대 닫기" : "맵 화면 확대") : (mapExpanded ? "Close expanded map" : "Expand map to window")}
-                title={mapExpanded ? (lang === "ko" ? "닫기 (Esc)" : "Close (Esc)") : undefined}
-                onClick={() => {
-                  if (!mapExpanded) {
-                    expandedFrom.current = {
-                      height: pageRef.current?.getBoundingClientRect().height ?? 0,
-                      scrollY: window.scrollY,
-                    };
-                  }
-                  setMapExpanded(!mapExpanded);
-                }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-                  <path d={mapExpanded ? "M6 6l12 12M18 6L6 18" : "M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"} />
-                </svg>
-                {lang === "ko" ? (mapExpanded ? "닫기" : "화면 확대") : (mapExpanded ? "Close" : "Expand")}
-              </button>
-            <label className="kospi-map-sector-filter">
-              <span className="kospi-map-sector-filter-label">{t("업종")}</span>
-              <select
-                value={selectedSector}
-                onChange={(e) => setSelectedSector(e.target.value)}
-                aria-label={t("업종")}
-              >
-                <option value={ALL_SECTORS}>{t("전체")}</option>
-                {sectorOptions.map((sector) => (
-                  <option key={sector} value={sector}>
-                    {t(sector)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            </div>
-            </div>
+            {mapExpanded && <div className="kospi-map-legend">{legendInfo}{mapActions}</div>}
 
           {(view === "map" || mapExpanded) && (
             <StockMapViewport ref={zoomRef} scale={zoomScale} setScale={commitZoom} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>

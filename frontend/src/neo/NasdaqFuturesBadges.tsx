@@ -25,9 +25,8 @@ export function nasdaqOpenWindow(nowMs: number): "day" | "night" | null {
  * (a recent quote), which also hides the badge on exchange holidays. */
 const FRESH_SECONDS = 30 * 60;
 
-export default function NasdaqFuturesBadges({ openOnly = false }: { openOnly?: boolean }) {
-  const { lang } = useLanguage();
-  const L = (ko: string, en: string) => lang === "ko" ? ko : en;
+/** NQ quotes polled every 10s; `trading(window)` is true while that window is open and printing. */
+export function useNasdaqFutures() {
   const [quotes, setQuotes] = useState<NasdaqFuturesQuotes>({ day: null, night: null });
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -48,6 +47,13 @@ export default function NasdaqFuturesBadges({ openOnly = false }: { openOnly?: b
   }, []);
   const openWindow = nasdaqOpenWindow(now);
   const trading = (window: "day" | "night") => window === openWindow && quotes[window] != null && now / 1000 - quotes[window]!.quote_time < FRESH_SECONDS;
+  return { quotes, trading };
+}
+
+export default function NasdaqFuturesBadges({ openOnly = false }: { openOnly?: boolean }) {
+  const { lang } = useLanguage();
+  const L = (ko: string, en: string) => lang === "ko" ? ko : en;
+  const { quotes, trading } = useNasdaqFutures();
   const windows = (["day", "night"] as const).filter(window => !openOnly || trading(window));
   return <>{windows.map(window => {
     const quote = quotes[window];

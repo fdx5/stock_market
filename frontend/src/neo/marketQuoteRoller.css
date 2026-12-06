@@ -1,0 +1,87 @@
+/* Map header quote card: one market at a time, sliding up. Neon terminal palette. */
+.ng-roller {
+  --roll-accent: var(--accent-neon);
+  position: relative; display: flex; align-items: stretch; box-sizing: border-box;
+  width: clamp(300px, 25vw, 400px); height: 42px; min-width: 0;
+  border: 1px solid color-mix(in srgb, var(--accent-neon) 42%, transparent); border-radius: 10px; overflow: hidden;
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent-neon) 16%, transparent), transparent 55%),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg-panel) 92%, #fff 3%), var(--bg-elevated));
+  box-shadow: inset 0 1px 0 #ffffff0d, 0 6px 22px -14px color-mix(in srgb, var(--accent-neon) 80%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+.ng-roller-viewport { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.ng-roller-slide {
+  position: absolute; inset: 0; transform: translateY(105%); opacity: 0; pointer-events: none;
+}
+.ng-roller-slide[data-roll="on"] { transform: none; opacity: 1; pointer-events: auto; transition: transform .55s cubic-bezier(.2,.75,.2,1), opacity .35s ease; }
+.ng-roller-slide[data-roll="off"] { transform: translateY(-105%); opacity: 0; transition: transform .55s cubic-bezier(.2,.75,.2,1), opacity .3s ease; }
+.ng-roller-slide.is-up { --tone: var(--market-up); }
+.ng-roller-slide.is-down { --tone: var(--market-down); }
+.ng-roller-slide.is-flat { --tone: var(--market-flat); }
+.ng-roller-hit {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 10px;
+  height: 100%; padding: 0 10px 0 14px; color: var(--text-primary); text-decoration: none;
+}
+.ng-roller-hit:has(.ng-roller-state) { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+/* tone bar on the left edge */
+.ng-roller-hit::before {
+  content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--tone); box-shadow: 0 0 10px var(--tone);
+}
+a.ng-roller-hit:hover .ng-roller-value { color: #fff; text-shadow: 0 0 12px color-mix(in srgb, var(--tone) 60%, transparent); }
+a.ng-roller-hit:focus-visible { outline: 2px solid var(--accent-neon); outline-offset: -2px; }
+.ng-roller-label { display: grid; gap: 1px; min-width: 0; line-height: 1.1; }
+.ng-roller-label > b { font: 800 11px/1.1 var(--f-num, ui-monospace, monospace); letter-spacing: .08em; color: var(--roll-accent); white-space: nowrap; }
+.ng-roller-label > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10.5px/1.2 var(--f-sans); color: var(--text-secondary); }
+.ng-roller-value { font: 800 18px/1 var(--f-num, ui-monospace, monospace); letter-spacing: -.02em; color: var(--text-primary); white-space: nowrap; }
+.ng-roller-change {
+  padding: 4px 8px; border-radius: 999px; white-space: nowrap;
+  font: 750 12.5px/1 var(--f-num, ui-monospace, monospace); color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 16%, transparent); border: 1px solid color-mix(in srgb, var(--tone) 38%, transparent);
+}
+.ng-roller-state { display: inline-flex; align-items: center; gap: 4px; font: 600 10px/1 var(--f-sans); color: var(--text-muted); white-space: nowrap; }
+.ng-roller-state > i { width: 6px; height: 6px; border-radius: 50%; background: var(--live, #35e6ad); box-shadow: 0 0 6px var(--live, #35e6ad); animation: ng-roller-led 1.6s ease-in-out infinite; }
+@keyframes ng-roller-led { 50% { opacity: .35; } }
+/* time left on this slide */
+.ng-roller-progress {
+  position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; transform-origin: left; transform: scaleX(0);
+  background: linear-gradient(90deg, transparent, var(--accent-neon)); opacity: .8;
+  animation: ng-roller-progress var(--roll-ms, 3600ms) linear forwards;
+}
+.ng-roller.is-paused .ng-roller-progress { animation: none; transform: scaleX(1); opacity: .35; }
+@keyframes ng-roller-progress { to { transform: scaleX(1); } }
+.ng-roller-nav {
+  flex: none; display: grid; grid-template-rows: 1fr auto 1fr; align-items: center; justify-items: center;
+  width: 30px; border-left: 1px solid color-mix(in srgb, var(--accent-neon) 22%, transparent);
+  background: color-mix(in srgb, var(--accent-neon) 6%, transparent);
+}
+html[data-design="neo"] .ng-content .mm .ng-roller-nav > button,
+.ng-roller-nav > button {
+  display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.ng-roller-nav > button:hover { color: var(--accent-neon); background: color-mix(in srgb, var(--accent-neon) 12%, transparent); }
+.ng-roller-nav svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.ng-roller-count { font: 700 8.5px/1 var(--f-num, ui-monospace, monospace); color: var(--text-muted); }
+.ng-roller-count > i { font-style: normal; opacity: .6; margin: 0 1px; }
+@media (prefers-reduced-motion: reduce) {
+  .ng-roller-slide:is([data-roll="on"], [data-roll="off"]) { transition: opacity .2s; }
+  .ng-roller-slide[data-roll="off"] { transform: none; }
+  .ng-roller-progress { display: none; }
+}
+/* Phones: the card takes the rest of the title line; a touch taller, arrows wider. */
+@media (max-width: 899px) {
+  .ng-roller { width: auto; height: 44px; }
+  .ng-roller-hit { column-gap: 8px; padding: 0 8px 0 12px; }
+  .ng-roller-value { font-size: 17px; }
+  .ng-roller-change { padding: 4px 6px; font-size: 12px; }
+  .ng-roller-state { display: none; }
+  .ng-roller-hit:has(.ng-roller-state) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .ng-roller-nav { width: 34px; }
+}
+@media (max-width: 380px) {
+  .ng-roller-label > small { display: none; }
+  .ng-roller-value { font-size: 15.5px; }
+  .ng-roller-change { font-size: 11px; }
+}

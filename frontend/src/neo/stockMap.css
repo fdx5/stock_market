@@ -1,4 +1,10 @@
 /* Shared equity-map layout. Property maps keep their own controls and typography. */
+/* The period row is closed by default (opened from the header's 조회기간 button): the map row takes it all. */
+html[data-design="neo"] .ng-content .mm:has(.ng-map-period-toggle) .kospi-map-workspace {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+}
 html[data-design="neo"] .ng-content .mm:has(.stock-map-period-title) .kospi-map-workspace {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
@@ -329,3 +335,67 @@ html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label
 .kospi-map-tile img.kospi-map-tile-logo { align-self:baseline; position:relative; }
 .kospi-map-tile img.kospi-map-tile-logo.is-ko { width:.94em; height:.94em; top:.08em; }
 .kospi-map-tile img.kospi-map-tile-logo.is-en { width:.72em; height:.72em; top:0; border-radius:18%; }
+
+/* ===== 12-06: the map gets the height. Legend, zoom, full-window and sector filter share the
+   quote line under the title; period options open from a header button; the hot-issues
+   ticker fills the header from the live badge to the view buttons. ===== */
+html[data-design="neo"] .ng-stock-map-shell .mm .kospi-map-workspace-main { grid-template-rows:minmax(0,1fr); }
+html[data-design="neo"] .ng-stock-map-shell .mm .kospi-map-workspace-main:has(> .kospi-map-legend) { grid-template-rows:auto minmax(0,1fr); }
+.ng-map-legend-head { display:flex; align-items:center; min-width:0; }
+.ng-map-legend-head .kospi-map-legend-info { display:flex; align-items:center; gap:5px; flex-wrap:nowrap; min-width:0; margin:0; white-space:nowrap; }
+html[data-design="neo"] .ng-content .mm .ng-map-legend-head :is(.kospi-map-legend-label,.kospi-map-legend-scale) { display:inline; font-size:11px; margin:0; }
+html[data-design="neo"] .ng-content .mm .ng-map-legend-head .kospi-map-legend-bar { width:56px; height:8px; }
+.ng-map-period-toggle { display:inline-flex; align-items:center; gap:6px; }
+.ng-map-period-toggle > b { color:var(--accent-neon); font-weight:700; }
+.ng-map-period-toggle > svg { width:11px; height:11px; fill:none; stroke:currentColor; stroke-width:1.6; }
+html[data-design="neo"] .ng-content .mm .kospi-map-view-toggle > .ng-map-period-toggle.active { border-color:var(--accent-neon); color:var(--accent-neon); }
+html[data-design="neo"] .ng-content .mm .ng-map-heading .ng-map-actions { gap:6px; flex-wrap:nowrap; }
+html[data-design="neo"] .ng-content .mm .ng-map-heading .ng-map-actions :is(button,select) { height:30px; min-height:30px; }
+html[data-design="neo"] .ng-content .mm .ng-map-heading .ng-map-expand-button { padding:0 10px; font-size:12px; }
+html[data-design="neo"] .ng-content .mm .ng-map-heading .kospi-map-sector-filter { height:30px; padding:0 0 0 8px; gap:6px; font-size:12px; }
+@media(min-width:900px) {
+  /* Line 2: legend | quote chips (scroll when narrow) | zoom · expand · sector. */
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar { flex-wrap:wrap; row-gap:2px; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > .kospi-map-view-actions { order:1; flex:1 1 0; min-width:0; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar::after { content:""; order:2; flex:0 0 100%; height:0; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > .ng-map-legend-head { order:3; flex:0 0 auto; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > .ng-map-roller { order:4; flex:0 0 auto; margin-left:auto; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-titlebar > .ng-map-actions { order:5; flex:0 0 auto; }
+  /* Line 1: the ticker starts after the title and live badge and grows with the screen up to 맵 보기. */
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .kospi-map-view-toggle { justify-content:flex-start; }
+  .ng-header-ticker { flex:1 1 auto; min-width:180px; max-width:none; }
+}
+@media(min-width:900px) and (max-width:1599px) {
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .ng-map-heading .ng-map-expand-button { font-size:0; gap:0; padding:0 8px; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .ng-map-heading .kospi-map-sector-filter-label { display:none; }
+  html[data-design="neo"] .ng-stock-map-shell .ng-content .mm .ng-map-legend-head .kospi-map-legend-scale { font-size:10px; }
+}
+.kospi-map-legend-scale-short { display:none; }
+@media(max-width:899px) {
+  /* Phones: [title · quote card] / [legend · zoom · expand · sector] / [view buttons, swipeable].
+     The card replaces the futures/Treasury cards of the context bar on these pages. */
+  html[data-design="neo"] .ng-stock-map .ng-context .ng-market-quotes { display:none !important; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-heading { text-align:left; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar { display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:6px 8px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar > div:first-child { order:1; flex:0 0 auto; width:auto; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .app-title-row { justify-content:flex-start; flex-wrap:nowrap; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar > .ng-map-roller { order:2; flex:1 1 0; min-width:0; display:flex; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-roller > .ng-roller { flex:1 1 auto; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar::after { content:""; order:3; flex:0 0 100%; height:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar > .ng-map-legend-head { order:4; flex:0 0 auto; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar > .ng-map-actions { order:5; flex:1 1 0; min-width:0; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar > .kospi-map-view-actions { order:6; flex:1 1 100%; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-legend-head .kospi-map-legend-bar { width:36px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-legend-head :is(.kospi-map-legend-label,.kospi-map-legend-scale) { display:none; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-legend-head .kospi-map-legend-scale-short { display:inline; font:700 11px var(--f-num); color:var(--text-secondary); }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-heading .ng-map-actions { justify-content:flex-end; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-heading .ng-map-actions :is(button,select) { height:34px; min-height:34px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-heading .ng-map-expand-button { font-size:0; gap:0; padding:0 9px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-heading .kospi-map-sector-filter { height:34px; flex:1 1 0; min-width:0; max-width:170px; }
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .ng-map-heading .kospi-map-sector-filter-label { display:none; }
+}
+@media(max-width:380px) {
+  /* Narrow phones: the card gets a line of its own. */
+  html[data-design="neo"] .ng-stock-map .ng-content .mm .kospi-map-titlebar > .ng-map-roller { flex:1 1 100%; }
+}
+
