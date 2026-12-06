@@ -14,7 +14,6 @@ import { isPulseBoardPath, navigate, navigationSnapshot, useRoute } from "./rout
 import { isBrowsingPage, ReadingRestoration } from "./browsingMemory";
 import ReadingTools from "./components/ReadingTools";
 import "./components/marketBriefPrint.css";
-import { useMediaQuery } from "./neo/AdZone";
 import NeoShell from "./neo/NeoShell";
 import { SERVICES, serviceForPath } from "./markets/catalog";
 const MarketDiscoveryPage = lazy(() => import("./markets/MarketDiscoveryPage"));
@@ -323,8 +322,10 @@ export default function App() {
   const design = useDesignMode();
   const path = useRoute();
   const location = navigationSnapshot();
-  const desktop = useMediaQuery("(min-width: 900px)");
-  const mapHome = path === "/" && desktop && !new URLSearchParams(window.location.search).has("command");
+  // kospimap.com/ opens the KOSPI map on every device; the command home stays at /?command.
+  const mapHome = path === "/" && !new URLSearchParams(window.location.search).has("command");
+  // Restore/scroll as /map so phones land on the map's start, as a /map visit does.
+  const restorationUrl = mapHome ? location.url.replace(/^\/(?=[?#]|$)/, "/map") : location.url;
   const facilityFrame = window.self !== window.top && (window.name === "facility-browser" || new URLSearchParams(window.location.search).get("inframe") === "1");
   useEffect(() => {
     if (facilityFrame) window.parent.postMessage({ type: "facility-navigation", url: window.location.href }, "*");
@@ -625,7 +626,7 @@ export default function App() {
   return (
     <>
       {/* Keep the explorer's warp alive while its keyed 3D destination rebuilds. */}
-      <NeoShell path={mapHome ? "/map" : path}><Suspense key={path==='/drone-explore'||path==='/drone-explore/'?'/drone-explore':path === '/map' || mapHome ? location.entry : location.url} fallback={<LoadingState />}>{path === "/admin" || path.startsWith("/admin/") ? <AdminWorkspace path={path}>{page}</AdminWorkspace> : page}<ReadingRestoration key={location.entry} {...location} /></Suspense></NeoShell>
+      <NeoShell path={mapHome ? "/map" : path}><Suspense key={path==='/drone-explore'||path==='/drone-explore/'?'/drone-explore':path === '/map' || mapHome ? location.entry : location.url} fallback={<LoadingState />}>{path === "/admin" || path.startsWith("/admin/") ? <AdminWorkspace path={path}>{page}</AdminWorkspace> : page}<ReadingRestoration key={location.entry} {...location} url={restorationUrl} /></Suspense></NeoShell>
       {(showRecentDock || isBrowsingPage(path) || stockMatch || stockReportMatch || path === "/stocks") && <ReadingTools route={location.url} />}
       <VoltarisIngressLink path={path} />
       <HeaderVisitorBadge path={path} />
