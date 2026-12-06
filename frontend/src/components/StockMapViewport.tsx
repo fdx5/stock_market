@@ -200,7 +200,7 @@ const StockMapViewport = forwardRef<StockMapViewportHandle, {
     onPointerUp={() => { suppressClick.current = !!drag.current?.moved; drag.current = null; }}
     onPointerCancel={() => { drag.current = null; }}
     onClickCapture={e => { if (suppressClick.current) { e.stopPropagation(); suppressClick.current = false; } }}>
-    <div ref={surface} className="stock-map-surface" style={{ width: `${scale * 100}%`, height: `${scale * 100}%` }}>{children}</div>
+    <div ref={surface} className="stock-map-surface" data-size={`${scale * 100}%`} style={{ width: `${scale * 100}%`, height: `${scale * 100}%` }}>{children}</div>
   </div>;
 });
 

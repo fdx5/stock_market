@@ -196,6 +196,55 @@ export default function NeoShell({ path, children }: { path: string; children: R
     }
     return () => observer.disconnect();
   }, [family, path]);
+  // Stock maps: AdSense also stamps `height:auto / min-height:0 !important` on the containers around an ad
+  // it places. When that reaches the map's own boxes (pan → surface → canvas, or the desktop shell rows) the
+  // map collapses to 0 px. Only the map chain is restored; ads and their wrappers keep their styles.
+  useLayoutEffect(() => {
+    const shell = shellRef.current;
+    if (!stockMap || !shell) return;
+    let windowStart = 0, count = 0;
+    const clean = () => {
+      const now = performance.now();
+      if (now - windowStart > 5_000) { windowStart = now; count = 0; }
+      if (count > 40) return; // never fight a script that keeps re-stamping
+      const pan = shell.querySelector<HTMLElement>(".stock-map-pan");
+      const boxes = new Set<HTMLElement>([shell]);
+      for (const el of [workspaceRef.current, contentRef.current]) if (el) boxes.add(el);
+      for (let el = pan; el && el !== shell; el = el.parentElement) boxes.add(el);
+      const canvas = pan?.querySelector<HTMLElement>(".stock-map-surface > .kospi-map-canvas");
+      if (canvas) boxes.add(canvas);
+      for (const el of boxes) for (const prop of ["height", "min-height", "max-height"]) {
+        if (el.style.getPropertyPriority(prop) === "important") { el.style.removeProperty(prop); count++; }
+      }
+      const surface = pan?.querySelector<HTMLElement>(".stock-map-surface");
+      const size = surface?.dataset.size;
+      if (surface && size) for (const prop of ["width", "height", "min-height", "max-height"]) {
+        if (surface.style.getPropertyPriority(prop) === "important") {
+          surface.style.removeProperty(prop); count++;
+          if (prop === "width" || prop === "height") surface.style.setProperty(prop, size);
+        }
+      }
+    };
+    clean();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(records => {
+      if (records.some(r => r.type === "childList" || (r.target as HTMLElement).getAttribute("style")?.includes("!important"))) clean();
+    });
+    observer.observe(shell, { attributes: true, attributeFilter: ["style"], childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [stockMap, path]);
+  // Desktop stock maps: the page is one ad-row taller than the screen, so scrolling by
+  // exactly the ad's height leaves header + map filling the whole screen.
+  const mapAdRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const shell = shellRef.current, ad = mapAdRef.current;
+    if (!mapDesktop || !shell || !ad) return;
+    const update = () => shell.style.setProperty("--ng-map-ad-h", `${Math.ceil(ad.getBoundingClientRect().height)}px`);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(ad);
+    return () => { ro.disconnect(); shell.style.removeProperty("--ng-map-ad-h"); };
+  }, [mapDesktop, path]);
   const scorecard = path === "/ai-prediction/grading";
   const currentTone = neoHeaderCurrentTone(path, window.location.search);
   const showCurrent = !mapDesktop && family !== "immersive" && frameLight && fx !== "minimal";
@@ -226,7 +275,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
     {!mapDesktop && !exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
     <GoldCursor />
     <a className="ng-skip" href="#neo-content">{L("본문 바로가기", "Skip to content")}</a>
-    {mapDesktop && <div className="ng-map-ad-top"><AdZone kind="break" /></div>}
+    {mapDesktop && <div ref={mapAdRef} className="ng-map-ad-top"><AdZone kind="break" /></div>}
     <header className="ng-header" data-current-tone={currentTone}>
       <button type="button" className="ng-phone-menu-toggle" onClick={event => open("menu", event.currentTarget)} aria-label={L("메뉴 열기", "Open menu")} aria-expanded={panel === "menu"} aria-controls="neo-navigation-menu" aria-haspopup="dialog"><NeoIcon name="menu" /></button>
       <Link to="/map" className="ng-brand" aria-label={L("코스피 지도", "KOSPI map")}><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>

@@ -76,6 +76,9 @@ export function useReadingRestoration(url: string, entry: string, returning: boo
     const mapStart = !hash && !position && MAPS.has(mapPath) &&
       (mapPath === "/realestate-map" || !window.matchMedia("(min-width: 900px)").matches);
     if (!hash && !position && !mapStart) { window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior }); return; }
+    // The tap/click that navigated here is still bubbling when this effect runs on a
+    // cached route; only input that starts after the restoration may cancel it.
+    const startedAt = performance.now();
     let stopped = false;
     let frame = 0;
     let settled = 0;
@@ -91,7 +94,9 @@ export function useReadingRestoration(url: string, entry: string, returning: boo
       }
       // Stop after a short quiet layout, rather than following live DOM updates for ten seconds.
       const ready = (!hash && !mapStart || anchor) && anchor?.getAttribute("data-scroll-ready") !== "false" && document.fonts?.status !== "loading";
-      if (ready && Math.abs(window.scrollY - top) <= 1) {
+      // The map start keeps following late layout (the ad above it, quote rows) until
+      // the visitor touches the page or the time limit ends.
+      if (ready && !mapStart && Math.abs(window.scrollY - top) <= 1) {
         if (!settled) settled = window.setTimeout(stop, 350);
       } else if (settled) { window.clearTimeout(settled); settled = 0; }
     };
@@ -109,13 +114,14 @@ export function useReadingRestoration(url: string, entry: string, returning: boo
     mutation.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-scroll-ready"] });
     void document.fonts?.ready.then(schedule);
     const cancel = (event: Event) => {
+      if (event.timeStamp > 0 && event.timeStamp < startedAt) return;
       if (event instanceof KeyboardEvent && !["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " ", "Tab"].includes(event.key)) return;
       stop();
     };
     release = ownScrollRestoration(stop);
     for (const type of ["wheel", "touchstart", "pointerdown", "keydown", "click"]) window.addEventListener(type, cancel, { passive: true });
     apply();
-    timeout = window.setTimeout(stop, mapStart ? 8_000 : 4_000);
+    timeout = window.setTimeout(stop, mapStart ? 12_000 : 4_000);
     return stop;
   }, [url, entry, returning]);
 }

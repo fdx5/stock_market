@@ -94,7 +94,9 @@ html[data-design="neo"] .ng-content .kospi-map-page--viewport .stock-map-pan { h
 @media(min-width:900px) {
   html[data-design="neo"] .ng-stock-map-shell {
     display:grid; grid-template-columns:var(--ng-rail) minmax(0,1fr);
-    grid-template-rows:auto auto auto minmax(0,1fr); height:100dvh; min-height:600px;
+    grid-template-rows:auto auto auto minmax(0,1fr);
+    /* one ad-row taller than the screen: scrolling the ad away leaves header + map at full height */
+    height:calc(100dvh + var(--ng-map-ad-h, 0px)); min-height:600px;
   }
   .ng-stock-map-shell > .ng-header, .ng-stock-map-shell > .ng-map-ad-top { grid-column:1 / -1; }
   .ng-stock-map-shell > .ng-map-ad-top { grid-row:1; }
