@@ -284,8 +284,11 @@ export default function MarketMapPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useBrowsingChoice<"map" | "table">(`view:${navigationSnapshot().entry}`, "map", (v): v is "map" | "table" => v === "map" || v === "table");
-  const [selectedSector, setSelectedSector] = useBrowsingChoice<string>("sector", ALL_SECTORS, (v): v is string => typeof v === "string" && v.length < 100);
-  const [period, setPeriod] = useBrowsingChoice<MapPeriod>("period", "d1", (v): v is MapPeriod => MAP_PERIODS.some((p) => p.key === v));
+  // The map always opens on today's change: the period is never stored or restored (a stored
+  // 1-week return looked like today's change: 삼성전자 +5.42% on a −5% day). The sector filter
+  // belongs to one visit (this history entry); a new visit opens the whole market.
+  const [selectedSector, setSelectedSector] = useBrowsingChoice<string>(`sector:${navigationSnapshot().entry}`, ALL_SECTORS, (v): v is string => typeof v === "string" && v.length < 100);
+  const [period, setPeriod] = useState<MapPeriod>("d1");
   const [selectedCode, setSelectedCode] = useBrowsingChoice<string>("stock", "", (v): v is string => typeof v === "string" && /^[A-Za-z0-9.-]{0,16}$/.test(v));
   const [periodReturns, setPeriodReturns] = useState<Record<string, MarketReturns>>({});
   const [periodLoading, setPeriodLoading] = useState(false);
