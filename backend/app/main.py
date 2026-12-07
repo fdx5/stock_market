@@ -203,6 +203,14 @@ app.include_router(community.router, prefix="/api/community")
 
 
 @app.on_event("startup")
+def _meter_outbound_bytes() -> None:
+    # Render bills service-initiated traffic as one total; this names the hosts.
+    from app.services import egress_meter
+
+    egress_meter.install()
+
+
+@app.on_event("startup")
 def _start_editorial_editions():
     editorial_service.start_scheduler()
 
