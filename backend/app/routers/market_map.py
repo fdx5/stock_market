@@ -10,7 +10,6 @@ from fastapi.responses import Response
 from app.data.futures_fetcher import TTL_FUTURES_SECONDS, get_futures
 from app.data.market_ticker_fetcher import TTL_TICKER_SECONDS, get_market_ticker
 from app.data.price_fetcher import get_history
-from app.data.us_index_fetcher import TTL_CONSTITUENTS_SECONDS as US_SECTOR_TTL_SECONDS
 from app.data.us_index_fetcher import market_session as us_market_session
 from app.data.us_index_fetcher import map_with_premarket
 from app.data.us_logo_fetcher import get_us_logo
@@ -44,6 +43,10 @@ from app.services.us_market_map import (
     get_us_sector_name,
 )
 from app.utils import dataframe_to_records
+
+# How long a browser may keep /us-sector-map. Fixed here: the roster cache behind it
+# was lengthened to 600s (12-07) but the prices on it still move every few seconds.
+US_SECTOR_TTL_SECONDS = 15
 
 router = APIRouter()
 
@@ -312,7 +315,7 @@ def us_sector_map(
 
     See /sector-map's docstring for why this is safe to let the browser cache: its
     `generated_at` is likewise never rendered, and the underlying S&P constituents
-    snapshot itself never refreshes faster than US_SECTOR_TTL_SECONDS.
+    browser keeps it no longer than US_SECTOR_TTL_SECONDS, so prices stay as fresh as before.
     """
     response.headers["Cache-Control"] = f"public, max-age={US_SECTOR_TTL_SECONDS}"
     result = get_us_sector_map(code, limit)

@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import requests.adapters
 
@@ -32,6 +32,18 @@ def _note(host: str, sent: int, received: int) -> None:
         entry[0] += 1
         entry[1] += sent
         entry[2] += received
+
+
+def _key(url: str) -> str:
+    """Host plus the first three path segments, and range/interval when given, so a
+    host's calls split by endpoint (Yahoo's chart vs quote, 1d vs 1y) without one
+    key per symbol."""
+    parts = urlsplit(url)
+    segments = [s for s in parts.path.split("/") if s][:3]
+    key = (parts.hostname or "?") + ("/" + "/".join(segments) if segments else "")
+    query = parse_qs(parts.query)
+    extra = ",".join(f"{k}={query[k][0]}" for k in ("range", "interval", "perPage") if k in query)
+    return key + (f"?{extra}" if extra else "")
 
 
 def _body_len(body) -> int:
@@ -52,7 +64,7 @@ def install() -> None:
     def send(self, request, stream=False, **kwargs):
         response = original(self, request, stream=stream, **kwargs)
         try:
-            host = urlsplit(request.url).hostname or "?"
+            host = _key(request.url)
             sent = _body_len(request.body) + len(request.url) + 300
             received = 0
             if stream:
@@ -92,7 +104,7 @@ def _report_loop() -> None:
     while True:
         time.sleep(REPORT_SECONDS)
         try:
-            snap = snapshot(15)
+            snap = snapshot(25)
             # print, not the logger: the app's own loggers are not shown in Render's log view.
             print("egress_meter", snap["since_hours"], "h", snap["total_mb"], "MB:",
                   "; ".join(f"{r['host']} {r['calls']}x out {r['out_mb']} in {r['in_mb']} MB"

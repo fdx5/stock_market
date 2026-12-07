@@ -18,9 +18,10 @@ SLICKCHARTS_URLS = {
 # One request returns every constituent, with weights and a delayed regular-hours
 # price/change — unlike the KRX maps, which need a paginated Naver scrape just for the
 # roster. The prices here are only a fallback now (see _constituents); the roster itself
-# is what this key exists for, and a short TTL keeps a mid-session index change from
-# taking minutes to appear.
-TTL_CONSTITUENTS_SECONDS = 15
+# is what this key exists for. Rosters change a few times a year; at 15s this ~280KB
+# page was re-scraped several times a minute per index (measured 12-07), so a change
+# now takes up to ten minutes to appear instead.
+TTL_CONSTITUENTS_SECONDS = 600
 # The extended-hours overlay expires before the next five-second poll: three Yahoo requests
 # for the S&P, one for the Nasdaq-100. Separate from the roster above because the two
 # have nothing to do with each other — the roster's composition and weights change a few

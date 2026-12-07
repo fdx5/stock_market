@@ -26,6 +26,7 @@ import datetime as dt
 import logging
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
@@ -101,9 +102,21 @@ def regular_closes(day: str, codes: list[str]) -> dict[str, float]:
     return {c: known[c] for c in codes if c in known}
 
 
-def daily_history(code: str, years: int) -> pd.DataFrame:
-    """KRX-only daily bars (date/open/high/low/close/volume), oldest first."""
-    need = int(years * 250) + 20
+# Past daily bars do not change, so a code's history is fetched in full once and
+# then topped up with only its newest rows. Daum's day table is verbose (~0.5KB a
+# row): a full year was ~140KB per call, and the boards, maps and charts asked for
+# hundreds of codes every 15 minutes — the largest share of this server's outbound
+# traffic. A top-up is TAIL_ROWS rows (~5KB). The stored frame is raw (unadjusted),
+# so back-adjustment still runs over the merged series exactly as before.
+TAIL_ROWS = 10
+HISTORY_FULL_REFRESH_SECONDS = 24 * 3600
+HISTORY_CACHE_MAX = 1000
+_history: "OrderedDict[str, tuple[int, float, pd.DataFrame]]" = OrderedDict()  # code -> (rows covered, fetched at, raw frame)
+_history_lock = threading.Lock()
+
+
+def _fetch_raw(code: str, need: int) -> pd.DataFrame:
+    """The newest `need` raw daily rows (date/open/high/low/close/volume/base), oldest first."""
     per_page = min(need, HISTORY_PAGE)
     pages = max(1, -(-need // per_page))
     rows: list[dict] = []
@@ -128,9 +141,46 @@ def daily_history(code: str, years: int) -> pd.DataFrame:
         for r in rows if r.get("tradePrice")
     ])
     if frame.empty:
+        return frame
+    return frame.drop_duplicates("date").sort_values("date").reset_index(drop=True)
+
+
+def _raw_history(code: str, need: int) -> pd.DataFrame:
+    now = time.time()
+    with _history_lock:
+        entry = _history.get(code)
+    if entry is not None and entry[0] >= need and now - entry[1] < HISTORY_FULL_REFRESH_SECONDS:
+        covered, fetched_at, cached = entry
+        tail = _fetch_raw(code, TAIL_ROWS)
+        # Merge only when the top-up overlaps what is stored; a longer gap than
+        # TAIL_ROWS sessions falls through to a full fetch.
+        if not tail.empty and not cached.empty and tail["date"].iloc[0] <= cached["date"].iloc[-1]:
+            merged = pd.concat([cached[cached["date"] < tail["date"].iloc[0]], tail], ignore_index=True)
+            merged = merged.tail(covered).reset_index(drop=True)
+            with _history_lock:
+                _history[code] = (covered, fetched_at, merged)
+                _history.move_to_end(code)
+            return merged
+    covered = max(need, entry[0] if entry is not None else 0)
+    frame = _fetch_raw(code, covered)
+    if not frame.empty:
+        with _history_lock:
+            _history[code] = (covered, now, frame)
+            _history.move_to_end(code)
+            while len(_history) > HISTORY_CACHE_MAX:
+                _history.popitem(last=False)
+    return frame
+
+
+def daily_history(code: str, years: int) -> pd.DataFrame:
+    """KRX-only daily bars (date/open/high/low/close/volume), oldest first."""
+    need = int(years * 250) + 20
+    frame = _raw_history(code, need)
+    if frame.empty:
         raise ValueError(f"no KRX daily rows for {code}")
-    frame = frame.drop_duplicates("date").sort_values("date").reset_index(drop=True)
-    frame = _adjusted(frame)
+    # Back-adjusting the longer stored series and then cutting it is the same as
+    # adjusting the cut: a bar's factor depends only on the bars after it.
+    frame = _adjusted(frame).tail(need).reset_index(drop=True)
     today = dt.datetime.now(KST).date().isoformat()
     # The newest row is today's live session while KRX is open; the chart wants it.
     with _lock:

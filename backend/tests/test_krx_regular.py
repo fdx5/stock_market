@@ -34,3 +34,30 @@ def test_a_daum_outage_backs_off_and_returns_only_confirmed_closes(monkeypatch):
     assert krx_regular.regular_closes("2026-12-03", ["005930"]) == {}
     assert krx_regular.regular_closes("2026-12-03", ["005930"]) == {}
     assert len(calls) == 1
+
+
+def test_history_is_topped_up_with_recent_rows_only(monkeypatch):
+    import pandas as pd
+
+    def bars(dates, close):
+        return pd.DataFrame([{"date": d, "open": close, "high": close, "low": close, "close": close,
+                              "volume": 1, "base": close} for d in dates])
+
+    days = [f"2026-11-{d:02d}" for d in range(1, 29)]
+    asked = []
+
+    def fake_fetch(code, need):
+        asked.append(need)
+        if need == krx_regular.TAIL_ROWS:
+            return bars(days[-3:] + ["2026-11-29"], 110.0)
+        return bars(days, 100.0)
+
+    monkeypatch.setattr(krx_regular, "_history", krx_regular.OrderedDict())
+    monkeypatch.setattr(krx_regular, "_fetch_raw", fake_fetch)
+    first = krx_regular.daily_history("005930", 0.01)
+    second = krx_regular.daily_history("005930", 0.01)
+    assert asked == [22, krx_regular.TAIL_ROWS]
+    assert len(first) == len(second) == 22
+    assert second["date"].iloc[-1] == "2026-11-29"
+    assert second["close"].iloc[-1] == 110.0
+    assert second["date"].is_unique
