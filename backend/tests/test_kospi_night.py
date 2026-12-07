@@ -187,9 +187,9 @@ def test_ticker_reads_minute_bars_and_pre_session_baseline(monkeypatch):
     monkeypatch.setattr(ticker, "_fetch_closes", lambda *args: [100] * 12)
     result = ticker._fetch_one({"symbol": "SOXL", "label": "SOXL"})
     assert params[0]["interval"] == "1m" and params[0]["includePrePost"] == "true"
-    # Headline = the pre-market print against the last regular close (2026-12-04).
-    assert result["price"] == 110 and result["change_pct"] == 10 and result["session"] == "pre"
-    assert result["regular_close"] == 100 and result["regular_change_pct"] == 11.11 and result["extended_headline"]
+    # Headline = the regular session (2026-12-07); the pre-market print rides apart.
+    assert result["price"] == 100 and result["change_pct"] == 11.11 and result["session"] == "pre"
+    assert result["regular_close"] == 100 and result["regular_change_pct"] == 11.11 and not result["extended_headline"]
     assert result["extended_price"] == 110 and result["extended_change_pct"] == 10
 
 

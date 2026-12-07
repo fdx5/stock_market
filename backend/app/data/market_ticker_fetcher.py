@@ -118,12 +118,9 @@ def _fetch_one(entry: dict) -> dict | None:
             except Exception:
                 pass
 
+        # US equities on the belt keep the regular session (2026-12-07, owner's call);
+        # pre/after-hours prints are shown only on the detail pages.
         regular_price, extended_headline = price, False
-        if quote.get("extended_price") and quote["session"] in ("pre", "post"):
-            # Outside US regular hours the belt shows the price trading now (2026-12-04):
-            # only its move since the last regular close, pre-market and after hours alike.
-            prev_close = price
-            price, extended_headline = quote["extended_price"] * scale, True
         change = float(price) - float(prev_close)
         change_pct = (change / prev_close * 100) if prev_close else 0.0
         return {

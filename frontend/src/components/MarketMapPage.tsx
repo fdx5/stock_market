@@ -881,8 +881,8 @@ export default function MarketMapPage({
                 <span className="kospi-map-live-dot" />
                 {liveBadgeText}
               </span>
-              {/* Outside regular hours tiles are colored by the live pre/after print
-                  (2026-12-04); the tooltip/table show the regular close beside it. */}
+              {/* US tiles stay on the regular close (2026-12-07); the pre/after print
+                  rides apart in the tooltip/table and on the stock page. */}
               <SessionBadge session={session} />
             </div>
           </div>

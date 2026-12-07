@@ -18,11 +18,12 @@ export default function SessionBadge({
   if (session !== "pre" && session !== "post") return null;
 
   const label = session === "pre" ? t("프리마켓 진행 중") : t("애프터마켓 진행 중");
-  // Outside regular hours prices are the live pre/after-market prints (2026-12-04).
+  // US prices stay on the regular close (2026-12-07); pre/after-market prints are shown
+  // apart, on their own labelled line.
   return (
-    <span className={`session-badge is-${session} ${compact ? "is-compact" : ""}`} title={t("가격·등락률은 시간외 실시간 시세이며, 정규장 종가는 따로 표시합니다.")}>
+    <span className={`session-badge is-${session} ${compact ? "is-compact" : ""}`} title={t("가격·등락률은 정규장 종가 기준이며, 시간외 시세는 따로 표시합니다.")}>
       <span className="session-badge-dot" aria-hidden="true" />
-      {compact ? (session === "pre" ? "PRE" : "AFT") : `${label} · ${t("실시간 시세")}`}
+      {compact ? (session === "pre" ? "PRE" : "AFT") : `${label} · ${t("정규장 종가 기준")}`}
     </span>
   );
 }

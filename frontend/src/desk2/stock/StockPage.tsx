@@ -313,8 +313,8 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
   // The headline is always the regular session; an extended print (NXT / KRX
   // after-hours single price / US pre-post) gets its own labelled line below it.
   const extended = quote && quote.extended_price != null && quote.extended_change_pct != null ? quote : null;
-  // Outside regular hours (2026-12-04) the headline is that extended print and the
-  // labelled line below carries the regular close instead.
+  // Korean NXT/KRX after-hours quotes put that print in the headline (2026-12-04) and the
+  // labelled line below carries the regular close instead; US quotes never do (2026-12-07).
   const liveHeadline = !!extended?.extended_headline && extended.regular_close != null;
   const sessionLabel = liveHeadline ? L(extendedLabel(extended!), extendedLabel(extended!).replace("시간외 단일가", "KRX after-hours").replace("NXT 애프터마켓", "NXT after-market").replace("NXT 프리마켓", "NXT pre-market").replace("애프터마켓", "After-hours").replace("프리마켓", "Pre-market")) : extended ? L("정규장 종가", "Regular close") : null;
   const others = recents.filter((r) => r.code.toUpperCase() !== code).slice(0, 8);

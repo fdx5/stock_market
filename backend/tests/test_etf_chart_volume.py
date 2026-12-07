@@ -23,9 +23,9 @@ def read_quote(meta_volume, bars):
 def test_premarket_zero_bars_keep_the_real_regular_session_volume():
     quote = read_quote(31_454_797, [0, None, 0])
     assert quote['volume'] == 31_454_797
-    # Pre-market: the headline is the pre-market print against the last regular close.
-    assert quote['close'] == 102.01 and quote['change_pct'] == 1.0 and quote['session'] == 'pre'
-    assert quote['regular_close'] == 101 and quote['extended_headline'] is True
+    # Pre-market: the headline stays the regular session; the pre-market print rides apart.
+    assert quote['close'] == 101 and quote['change_pct'] == 1.0 and quote['session'] == 'pre'
+    assert quote['regular_close'] == 101 and quote['extended_headline'] is False
     assert quote['extended_price'] == 102.01 and quote['extended_change_pct'] == 1.0
 
 

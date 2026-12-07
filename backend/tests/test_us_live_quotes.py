@@ -35,13 +35,11 @@ def test_chart_and_batch_agree_on_regular_headline_and_extended_leg(session, ext
     for key in ("close", "change", "change_pct", "session", "regular_close", "regular_change_pct",
                 "extended_price", "extended_change", "extended_change_pct", "extended_time", "quote_time"):
         assert parsed[key] == quoted[key]
-    # Headline: the price trading now, only its move since the last regular close
-    # in pre-market and after hours alike (2026-12-07). Regular kept apart.
-    expected = (10, 10.0)
-    assert quoted["close"] == 110 and (quoted["change"], quoted["change_pct"]) == expected
-    assert quoted["regular_close"] == 100 and quoted["regular_change_pct"] == 11.11 and quoted["extended_headline"]
+    # Headline: the regular session (2026-12-07); the pre/post print rides apart.
+    assert quoted["close"] == 100 and (quoted["change"], quoted["change_pct"]) == (10, 11.11)
+    assert quoted["regular_close"] == 100 and quoted["regular_change_pct"] == 11.11 and not quoted["extended_headline"]
     assert quoted["session"] == session and quoted["extended_price"] == 110
-    assert quoted["extended_change_pct"] == extended_pct and quoted["quote_time"] == 200
+    assert quoted["extended_change_pct"] == extended_pct and quoted["extended_time"] == 200
 
 
 @pytest.mark.parametrize("state,extra", [("PRE", {}), ("PREPRE", {"preMarketPrice": 105, "preMarketTime": 80}), ("CLOSED", {})])
@@ -71,7 +69,7 @@ def test_detail_and_overlapping_maps_keep_newest_trade_and_last_good_on_failure(
     assert index.get_sp500_constituents(fresh=True)[0]["close"] == 90
     assert recovered == ["AAPL"]
     detail = index.get_us_stock_quote("AAPL", "Apple")
-    assert (detail["close"], detail["regular_close"], detail["extended_price"]) == (110, 100, 110)
+    assert (detail["close"], detail["regular_close"], detail["extended_price"]) == (100, 100, 110)
     assert index.get_nasdaq100_constituents(fresh=True)[0]["extended_price"] == 110
     # An old v7 response and then an empty one cannot overwrite the newer chart trade.
     monkeypatch.setattr(batch, "get_quotes", lambda codes: {"AAPL": {"close": 101, "quote_time": 150}})
@@ -89,7 +87,7 @@ def test_chart_recovery_is_single_flight_cached_and_normalizes_share_classes(mon
     monkeypatch.setattr(live, "_fetch_live_quote", fetch)
     with ThreadPoolExecutor(max_workers=12) as pool:
         rows = list(pool.map(live.chart_quote, ["BRK.B"] * 24))
-    assert all(row["close"] == 110 and row["regular_close"] == 100 and row["extended_price"] == 110 for row in rows)
+    assert all(row["close"] == 100 and row["regular_close"] == 100 and row["extended_price"] == 110 for row in rows)
     assert called == ["BRK-B"]
 
 
@@ -133,12 +131,12 @@ def test_background_queue_updates_all_rows_and_caps_upstream_concurrency(monkeyp
     assert 1 < maximum <= 8 and not live._running
 
 
-def test_global_top100_uses_extended_print_on_both_quote_paths(monkeypatch):
+def test_global_top100_keeps_regular_headline_and_extended_print_on_both_quote_paths(monkeypatch):
     from app.data import global_top100_batch_quote as top
     monkeypatch.setattr(top, "fetch_rows", lambda codes: [{"symbol": "AAPL", "regularMarketPrice": 100,
         "regularMarketPreviousClose": 90, "regularMarketTime": 100, "marketState": "POST", "postMarketPrice": 110, "postMarketTime": 200}])
     batch_row = top._fetch_chunk(["AAPL"])["AAPL"]
-    assert batch_row["price"] == 110 and batch_row["extended_price"] == 110
+    assert batch_row["price"] == 100 and batch_row["extended_price"] == 110
     class Response:
         def raise_for_status(self): pass
         def json(self): return {"chart": {"result": [payload()]}}
@@ -146,7 +144,7 @@ def test_global_top100_uses_extended_print_on_both_quote_paths(monkeypatch):
     def get(*args, **kwargs): params.append(kwargs["params"]); return Response()
     monkeypatch.setattr(top.requests, "get", get)
     result = top._chart_quote("AAPL")
-    assert result["price"] == 110 and result["session"] == "post" and result["extended_price"] == 110
+    assert result["price"] == 100 and result["session"] == "post" and result["extended_price"] == 110
     assert result["extended_time"] == 200
     assert params[0]["includePrePost"] == "true" and params[0]["interval"] == "1m"
 
