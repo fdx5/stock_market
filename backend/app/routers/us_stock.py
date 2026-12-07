@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query, Response
 
-from app.data import naver_news_search_fetcher, price_fetcher, us_company_korean_names
+from app.data import naver_news_search_fetcher, naver_world_quote, price_fetcher, us_company_korean_names
 from app.data.us_index_fetcher import get_us_stock_quote
 from app.data.us_universe import get_korean_names_ready, get_us_stock_item
 from app.services import fight_comment_store
@@ -48,9 +48,19 @@ def quote(code: str):
     global stock detail view — same role as stock.py's /quote, backed by Yahoo Finance
     with a slickcharts-snapshot fallback (see get_us_stock_quote)."""
     item = _resolve_item(code)
-    return cache.get_or_set(
-        f"us_stock_quote:{code}", TTL_QUOTE_SECONDS, lambda: get_us_stock_quote(code, item["name"], snapshot=item), allow_stale=False
-    )
+    return cache.get_or_set(f"us_stock_quote:{code}", TTL_QUOTE_SECONDS, lambda: _detail_quote(code, item), allow_stale=False)
+
+
+def _detail_quote(code: str, item: dict) -> dict:
+    """The regular-session quote with the newest pre/after/overnight print beside it.
+
+    Naver carries the overnight session Yahoo lacks and is real time; when it has no
+    newer print the Yahoo leg (if any) stays (2026-12-07)."""
+    quote = get_us_stock_quote(code, item["name"], snapshot=item)
+    live = naver_world_quote.extended(code, quote.get("regular_close") or quote.get("close"))
+    if live:
+        quote = {**quote, **live}
+    return quote
 
 
 @router.get("/{code}/valuation")

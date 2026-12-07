@@ -1,7 +1,7 @@
 import type { IndicatorPoint, MarketMapItem, SectorMap, UsSectorMap, StockValuation } from "../../api/client";
 import { dailyPoints, finite, periodReturns } from "./stockReturns";
 
-export interface BriefQuote { close: number; change?: number; change_pct?: number; name?: string; session?: "pre" | "regular" | "post" }
+export interface BriefQuote { close: number; change?: number; change_pct?: number; name?: string; session?: "pre" | "regular" | "post" | "overnight" }
 export interface PeerComparison { sector: string; count: number; own: number; average: number; relative: number; session: string; asOf: string | null; names: { code: string; name: string; change: number }[] }
 export function peerComparison(code: string, map: Pick<SectorMap | UsSectorMap, "sector" | "items"> & { generated_at?: string }): PeerComparison | null {
   const target = map.items.find((p) => p.code.toUpperCase() === code.toUpperCase());

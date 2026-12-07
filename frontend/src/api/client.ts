@@ -101,7 +101,8 @@ export interface CompanyOverview {
 
 /** Which US trading session a quote came from. Anything without a pre/post session
  * of its own — FX, futures, crypto, indices — is always "regular". */
-export type MarketSession = "pre" | "regular" | "post";
+/** "overnight": the US 20:00-04:00 ET session (Blue Ocean ATS), detail-page quotes only. */
+export type MarketSession = "pre" | "regular" | "post" | "overnight";
 
 export interface MarketTickerItem {
   quote_time?: number | null;

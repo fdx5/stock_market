@@ -41,7 +41,7 @@ export interface AssetQuoteSnapshot {
   marcap?: number | null;
   volume?: number | null;
   turnover?: number | null;
-  session?: "pre" | "regular" | "post";
+  session?: "pre" | "regular" | "post" | "overnight";
   benchmark?: string | null;
   category?: string | null;
   week52_high?: number | null;

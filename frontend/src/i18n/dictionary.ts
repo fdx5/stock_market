@@ -135,6 +135,7 @@ export const DICTIONARY: Record<string, string> = {
   "정규장": "Regular",
   "프리마켓": "Pre-market",
   "애프터마켓": "After-hours",
+  "야간거래": "Overnight",
   "NXT 프리마켓": "NXT pre-market",
   "NXT 애프터마켓": "NXT after-market",
   "시간외 단일가": "KRX after-hours",

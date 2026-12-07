@@ -347,7 +347,7 @@ export default function StockBriefCard({
               <span className="dr-code">{code}</span>
               {quote?.session && quote.session !== "regular" && (
                 <span className="dr-session-pill">
-                  {quote.session === "pre" ? "프리마켓" : "애프터마켓"}
+                  {quote.session === "pre" ? "프리마켓" : quote.session === "overnight" ? "야간거래" : "애프터마켓"}
                 </span>
               )}
               {sourceLabel && <span className="dr-source-tag">{sourceLabel}</span>}

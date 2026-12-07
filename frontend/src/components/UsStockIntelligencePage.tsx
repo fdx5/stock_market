@@ -103,7 +103,7 @@ export default function UsStockIntelligencePage({ code, isEtf = false }: { code:
     {quote && <main>
       <section className="si-hero">
         <div className="si-identity">{enrichment?.logo_url ? <img className="si-logo si-global-logo" src={enrichment.logo_url} alt="" /> : <span className="si-ticker-logo">{ticker.slice(0, 2)}</span>}<div><span className="si-market">US {isEtf ? "ETF" : "MARKET"} · {latest?.date ?? "LATEST"}</span><h1>{quote.name}</h1><p>{ticker}</p></div></div>
-        <div className="si-quote"><strong>{money(quote.close)}</strong><span className={tone(quote.change)}>{quote.change >= 0 ? "+" : ""}{money(Math.abs(quote.change))} · {pct(quote.change_pct)}</span><small className="si-session-label">{quote.session === "pre" ? "프리마켓" : quote.session === "post" ? "애프터마켓" : "정규장"}</small></div>
+        <div className="si-quote"><strong>{money(quote.close)}</strong><span className={tone(quote.change)}>{quote.change >= 0 ? "+" : ""}{money(Math.abs(quote.change))} · {pct(quote.change_pct)}</span><small className="si-session-label">{quote.session === "pre" ? "프리마켓" : quote.session === "post" ? "애프터마켓" : quote.session === "overnight" ? "야간거래" : "정규장"}</small></div>
         <div className="si-hero-action"><button onClick={() => document.getElementById("si-chart")?.scrollIntoView({ behavior: "smooth" })}>종합 분석 보기 ↓</button><Link to={`/discussion-explorer?code=${ticker}&name=${encodeURIComponent(quote.name)}&market=US&asset=${isEtf ? "ETF" : "STOCK"}`}>토론 바로가기</Link><MarketBubbleStockLink code={ticker} market="nasdaq" /></div>
       </section>
       <div className="si-talk-ticker"><DiscussionHeadlineTicker code={ticker} market="US" limit={30} asset={isEtf ? "ETF" : "STOCK"} /></div>

@@ -5,7 +5,7 @@ import { pct } from "../mapTile";
 /** Korean label of an extended-hours print: which venue and which window. */
 export function extendedLabel(quote: ExtendedHours): string {
   if (quote.extended_venue === "KRX") return "시간외 단일가";
-  const window = quote.session === "pre" ? "프리마켓" : "애프터마켓";
+  const window = quote.session === "pre" ? "프리마켓" : quote.session === "overnight" ? "야간거래" : "애프터마켓";
   return quote.extended_venue === "NXT" ? `NXT ${window}` : window;
 }
 

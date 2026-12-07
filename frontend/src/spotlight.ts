@@ -174,7 +174,7 @@ export function isBeforeKrPreMarket(now: Date = new Date()): boolean {
  * same hourly windows the KR board gets.
  */
 export function usSessionBucket(
-  session: "pre" | "regular" | "post" | null | undefined,
+  session: "pre" | "regular" | "post" | "overnight" | null | undefined,
   now: Date = new Date()
 ): Bucket {
   const date = new Intl.DateTimeFormat("en-CA", {
