@@ -34,6 +34,15 @@ LOCAL_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "store" / "pre
 _gate = libsql_gate.Gate("prediction_store")
 _conn = None
 
+# Page reads get their own connection and gate. The batch and the grader write a
+# session's ~94 rows one statement at a time, and a dropped Turso stream adds
+# reconnect pauses on top — seconds with the writer's lock held. Readers queued on
+# that same lock ran past its 4s bound and the AI 예측 page answered
+# `503 prediction_store: busy for over 4.0s`. On their own connection the page's
+# reads only ever wait behind other reads, which are single round trips.
+_read_gate = libsql_gate.Gate("prediction_store_read")
+_read_conn = None
+
 # The columns the spec asks for are collect_date/predict_date/stock_code/stock_name/
 # predict_result/predict_price/change_rate/detail/created_at/updated_at. Four more are
 # carried alongside them because the page can't be built without them: `market` (the
@@ -264,41 +273,69 @@ _RECONNECT_DELAY_SECONDS = 1.0
 
 
 def _with_connection(fn):
-    """One lazily-created process-wide connection serialized behind `_lock`, reconnecting
-    on a fresh connection (up to `_RECONNECT_ATTEMPTS` times) if the existing one turns
+    """The writer's connection: one lazily-created process-wide connection serialized
+    behind `_gate`. See `_run_on` for the reconnect behaviour."""
+    return _run_on("write", _gate, fn)
+
+
+def _with_read_connection(fn):
+    """Same as `_with_connection` for statements that only read, on the page's own
+    connection and gate so a long write never holds a reader up (see `_read_gate`)."""
+    return _run_on("read", _read_gate, fn)
+
+
+def _get_conn(slot: str):
+    return _conn if slot == "write" else _read_conn
+
+
+def _set_conn(slot: str, conn) -> None:
+    global _conn, _read_conn
+    if slot == "write":
+        _conn = conn
+    else:
+        _read_conn = conn
+
+
+def _run_on(slot: str, gate, fn):
+    """Runs `fn` on the slot's connection under `gate`, reconnecting on a fresh
+    connection (up to `_RECONNECT_ATTEMPTS` times) if the existing one turns
     out to be dead — an idle keep-alive socket can be dropped by the far end at any
     time, which this recovers from rather than failing the caller over a connection
     issue that a fresh connect() resolves."""
-    global _conn
-    with _gate.hold():
-        if _conn is None:
-            _conn = _new_ready_connection()
+    with gate.hold():
+        if _get_conn(slot) is None:
+            _set_conn(slot, _new_ready_connection())
         try:
-            return fn(_conn)
+            return fn(_get_conn(slot))
         except Exception as first_exc:
             if not turso.should_retry(first_exc):
                 raise
             try:
-                _conn.close()
+                _get_conn(slot).close()
             except Exception:
                 pass
+            _set_conn(slot, None)
             last_exc = first_exc
             for attempt in range(_RECONNECT_ATTEMPTS):
                 if attempt:
                     time.sleep(_RECONNECT_DELAY_SECONDS)
                 try:
-                    _conn = _new_ready_connection()
-                    return fn(_conn)
+                    _set_conn(slot, _new_ready_connection())
+                    return fn(_get_conn(slot))
                 except Exception as exc:
                     logger.warning(
-                        "prediction_store: reconnect attempt %d/%d failed (%s)",
+                        "prediction_store: %s reconnect attempt %d/%d failed (%s)",
+                        slot,
                         attempt + 1,
                         _RECONNECT_ATTEMPTS,
                         exc,
                     )
                     last_exc = exc
+                    conn = _get_conn(slot)
+                    _set_conn(slot, None)
                     try:
-                        _conn.close()
+                        if conn is not None:
+                            conn.close()
                     except Exception:
                         pass
             raise last_exc
@@ -449,7 +486,7 @@ def list_by_predict_date(predict_date: str, market: str | None = None) -> list[d
             (predict_date,),
         ).fetchall()
 
-    return [_row_to_prediction(row) for row in _with_connection(_run)]
+    return [_row_to_prediction(row) for row in _with_read_connection(_run)]
 
 
 def premarket_cards(sessions: dict[str, str], limit: int = 8) -> dict[str, list[dict]]:
@@ -483,7 +520,7 @@ def premarket_cards(sessions: dict[str, str], limit: int = 8) -> dict[str, list[
 
     groups: dict[str, list[dict]] = {}
     keys = [key for _, key in fields]
-    for row in _with_connection(_run):
+    for row in _with_read_connection(_run):
         item = dict(zip(keys, row))
         market = item.pop("market")
         groups.setdefault(market, []).append(item)
@@ -502,7 +539,7 @@ def list_predict_dates(limit: int = 30) -> list[str]:
             (limit,),
         ).fetchall()
 
-    return [row[0] for row in _with_connection(_run)]
+    return [row[0] for row in _with_read_connection(_run)]
 
 
 def predict_date_markets(limit: int = 30) -> dict[str, list[str]]:
@@ -522,7 +559,7 @@ def predict_date_markets(limit: int = 30) -> dict[str, list[str]]:
         ).fetchall()
 
     out: dict[str, list[str]] = {}
-    for predict_date, market in _with_connection(_run):
+    for predict_date, market in _with_read_connection(_run):
         if predict_date not in out and len(out) >= limit:
             continue
         out.setdefault(predict_date, []).append(market)
@@ -544,7 +581,7 @@ def list_by_code(code: str, limit: int = 30) -> list[dict]:
             (code, limit),
         ).fetchall()
 
-    return [_row_to_prediction(row) for row in _with_connection(_run)]
+    return [_row_to_prediction(row) for row in _with_read_connection(_run)]
 
 
 def session_prediction(code: str, market: str, date: str) -> dict | None:
@@ -556,7 +593,7 @@ def session_prediction(code: str, market: str, date: str) -> dict | None:
             (code, market, date),
         ).fetchone()
 
-    row = _with_connection(_run)
+    row = _with_read_connection(_run)
     return _row_to_prediction(row) if row else None
 
 
@@ -739,7 +776,7 @@ def graded_history(codes: tuple[str, ...] | None = None, limit: int = 12_000) ->
             (limit,),
         ).fetchall()
 
-    return _with_connection(_run)
+    return _with_read_connection(_run)
 
 
 def session_scoreboard(limit: int = 20) -> list[dict]:
@@ -764,7 +801,7 @@ def session_scoreboard(limit: int = 20) -> list[dict]:
             "hit": int(hits or 0),
             "rate": round((hits or 0) / total * 100) if total else None,
         }
-        for predict_date, total, hits in _with_connection(_run)
+        for predict_date, total, hits in _with_read_connection(_run)
     ]
 
 
@@ -786,7 +823,7 @@ def session_scoreboard_by_market(limit: int = 20) -> dict[str, list[dict]]:
         ).fetchall()
 
     by_market: dict[str, list[dict]] = {}
-    for market, predict_date, total, hits in _with_connection(_run):
+    for market, predict_date, total, hits in _with_read_connection(_run):
         rows = by_market.setdefault(market, [])
         if len(rows) >= limit:
             continue
@@ -841,7 +878,7 @@ def grading_matrix(markets: tuple[str, ...] | None, limit_dates: int = 20) -> di
         actual_change_rate,
         hit,
         market_cap,
-    ) in _with_connection(_rows):
+    ) in _with_read_connection(_rows):
         if not dates or dates[-1] != predict_date:
             dates.append(predict_date)
         # The first row seen for a stock carries its newest market-cap snapshot.
@@ -883,7 +920,7 @@ def has_run(collect_date: str, market: str) -> bool:
             (collect_date, market),
         ).fetchone()
 
-    return _with_connection(_run) is not None
+    return _with_read_connection(_run) is not None
 
 
 def latest_run_by_market() -> dict[str, dict]:
@@ -921,7 +958,7 @@ def latest_run_by_market() -> dict[str, dict]:
         ).fetchall()
 
     result: dict[str, dict] = {}
-    for market, collect_date, predict_date, row_count, last_updated in _with_connection(_run):
+    for market, collect_date, predict_date, row_count, last_updated in _with_read_connection(_run):
         result[market] = {
             "collect_date": collect_date,
             "predict_date": predict_date,

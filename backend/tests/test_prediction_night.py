@@ -40,6 +40,7 @@ def db(monkeypatch):
     conn.execute(prediction_store._NIGHT_SCHEMA)
     prediction_store._migrate(conn)
     monkeypatch.setattr(prediction_store, "_with_connection", lambda run: run(conn))
+    monkeypatch.setattr(prediction_store, "_with_read_connection", lambda run: run(conn))
     yield conn
     conn.close()
 

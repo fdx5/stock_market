@@ -37,6 +37,7 @@ def test_grading_matrix_reads_one_session_window(monkeypatch, markets, expected_
         statements = []
         conn.set_trace_callback(statements.append)
         monkeypatch.setattr(prediction_store, "_with_connection", lambda run: run(conn))
+        monkeypatch.setattr(prediction_store, "_with_read_connection", lambda run: run(conn))
 
         matrix = prediction_store.grading_matrix(markets, limit_dates=2)
 
