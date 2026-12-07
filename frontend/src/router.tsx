@@ -2,6 +2,7 @@ import { CSSProperties, MouseEvent, ReactNode, useEffect, useState } from "react
 import { readingUrl, resolvedBrowsingUrl, saveReadingPosition } from "./browsingMemory";
 import { stopScrollRestoration } from "./scrollNavigation";
 import { serviceForPath } from "./markets/catalog";
+import { moversForContext, rememberMarket } from "./marketContext";
 
 const makeEntry = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 let activeUrl = readingUrl();
@@ -20,7 +21,9 @@ export function isPulseBoardPath(path: string) {
 const boardDocument = isPulseBoardPath(window.location.pathname);
 const needsDocument = (path: string) => isPulseBoardPath(path) !== boardDocument;
 
+rememberMarket(window.location.href);
 window.addEventListener("popstate", () => {
+  rememberMarket(window.location.href);
   if (pushing) return;
   stopScrollRestoration();
   saveReadingPosition(activeUrl, activeEntry);
@@ -43,7 +46,7 @@ export function navigate(path: string): void {
   window.scrollTo({ top: window.scrollY, left: window.scrollX, behavior: "instant" as ScrollBehavior });
   activeUrl = readingUrl();
   saveReadingPosition(activeUrl, activeEntry);
-  path = resolvedBrowsingUrl(path);
+  path = resolvedBrowsingUrl(moversForContext(path, window.location.pathname));
   if (needsDocument(new URL(path, window.location.href).pathname)) {
     window.location.assign(path);
     return;
