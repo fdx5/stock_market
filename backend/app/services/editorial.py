@@ -119,10 +119,26 @@ def _collect_investors(previous: dict | None) -> dict:
             "items": [by_id[p["id"]] for p in source.INVESTORS if p["id"] in by_id], "sources_refreshed": healthy}
 
 
+# The archive the PC collector publishes is still checked every minute (one small
+# request). The server's own YouTube collection, which a cloud IP mostly gets refused
+# and which cost ~350MB a run, was also retried every minute while the edition stayed
+# short of 20 videos; it now runs at most once per PUBLIC_RETRY_SECONDS per kind.
+PUBLIC_RETRY_SECONDS = 30 * 60
+_public_attempted: dict[str, float] = {}
+
+
 def _refresh(kind: str) -> None:
     try:
         with _lock: previous = _snapshots.get(kind)
-        payload = _collect_investors(previous) if kind == "investors" else source.fetch_videos(kind.split("-")[1])
+        if kind == "investors":
+            payload = _collect_investors(previous)
+        else:
+            now = time.monotonic()
+            with _lock:
+                public = now - _public_attempted.get(kind, -PUBLIC_RETRY_SECONDS) >= PUBLIC_RETRY_SECONDS
+                if public:
+                    _public_attempted[kind] = now
+            payload = source.fetch_videos(kind.split("-")[1], public=public)
         if kind != "investors": payload = _merge_video_edition(previous or {}, payload)
         _save(kind, payload)
         with _lock:

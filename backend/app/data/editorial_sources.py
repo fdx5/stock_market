@@ -298,10 +298,23 @@ def _archived_video_file(market: str, start: dt.datetime, cutoff: dt.datetime, p
         return None
 
 
-def fetch_videos(market: str, now: dt.datetime | None = None, *, use_archive: bool = True) -> dict:
+class ArchiveOnly(RuntimeError):
+    """The public collection was skipped this round and no archive was found."""
+
+
+def fetch_videos(market: str, now: dt.datetime | None = None, *, use_archive: bool = True,
+                 public: bool = True) -> dict:
+    """`public=False` reads only the collector's archive (one small request). The
+    public collection below is the expensive path — results pages, channel feeds
+    and up to 120 watch pages, ~350MB a run — and from a cloud IP YouTube refuses
+    most of it, so the caller runs it at a much slower cadence than the archive check."""
     archived = archived_videos(market, now) if use_archive else None
     if archived and len(archived["items"]) >= VIDEO_TARGET:
         return archived
+    if not public:
+        if archived:
+            return archived
+        raise ArchiveOnly("collector archive not published yet")
     start, cutoff = video_edition_window(now)
     source = "youtube_public"
     rows = list((archived or {}).get("items", []))

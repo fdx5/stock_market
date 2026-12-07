@@ -131,7 +131,7 @@ def test_failed_refresh_keeps_previous_saved_and_memory_edition(monkeypatch):
     previous = {"edition": "2026-10-19", "items": [video()]}
     service._snapshots["videos-us"] = previous
     service._running.add("videos-us")
-    monkeypatch.setattr(source, "fetch_videos", lambda _: (_ for _ in ()).throw(RuntimeError("fixture failure")))
+    monkeypatch.setattr(source, "fetch_videos", lambda _, **_kw: (_ for _ in ()).throw(RuntimeError("fixture failure")))
     service._refresh("videos-us")
     assert service._snapshots["videos-us"] == previous
     assert "videos-us" not in service._running
@@ -474,7 +474,7 @@ def test_partial_refresh_unions_same_slot_and_appends_without_changing_prior_fil
     before = {p.name:p.read_bytes() for p in service.DATA_DIR.glob("*.json")}
     service._snapshots["videos-us"] = old
     incoming = {**old, "items": [video("00000000002", published_at=old["window_start"])]}
-    monkeypatch.setattr(source, "fetch_videos", lambda _market: incoming)
+    monkeypatch.setattr(source, "fetch_videos", lambda _market, **_kw: incoming)
     service._refresh("videos-us")
     current = service._snapshots["videos-us"]
     assert {row["id"] for row in current["items"]} == {"00000000001", "00000000002"}
@@ -523,3 +523,27 @@ def test_complete_archive_can_recover_beside_immutable_partial_original(monkeypa
     result=source.archived_videos("us")
     assert len(result["items"])==20
     assert len(urls)==1 and urls[0].endswith("videos-us-complete.json")
+
+
+def test_server_youtube_collection_is_throttled_but_archive_is_checked(monkeypatch):
+    from app.services import editorial as service
+
+    calls = []
+    monkeypatch.setattr(service, "_public_attempted", {})
+    monkeypatch.setattr(service.source, "fetch_videos",
+                        lambda market, **kw: calls.append(kw.get("public")) or (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(service, "_save", lambda *a, **k: None)
+    for _ in range(3):
+        service._running.add("videos-kr")
+        service._refresh("videos-kr")
+    assert calls == [True, False, False]
+
+
+def test_archive_only_round_returns_partial_archive_or_raises(monkeypatch):
+    partial = {"items": [{"id": "a"}]}
+    monkeypatch.setattr(source, "archived_videos", lambda market, now=None: partial)
+    assert source.fetch_videos("kr", public=False) is partial
+    monkeypatch.setattr(source, "archived_videos", lambda market, now=None: None)
+    import pytest
+    with pytest.raises(source.ArchiveOnly):
+        source.fetch_videos("kr", public=False)
