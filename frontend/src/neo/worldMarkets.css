@@ -449,3 +449,8 @@
   html[data-design="neo"]:has(.wm-page) { scroll-padding-top: 6px; }
   .ng-shell:has(.wm-page) > :is(.ng-header, .ng-top-rail) { position: relative; top: auto; }
 }
+
+/* 이미지 다운로드 / 카카오톡 공유 (shared map export buttons) inside the board header. */
+.wm-page .wm-export .kospi-map-download-btn { margin-left: 0; padding-left: 8px !important; border-left: 1px solid transparent !important; border-radius: 5px !important; }
+.wm-page .wm-export .kospi-map-share-wrap { display: flex; }
+.wm-page .wm-export .kospi-map-share-btn .kakao-icon { width: 14px; height: 14px; }

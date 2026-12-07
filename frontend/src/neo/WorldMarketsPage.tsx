@@ -1,9 +1,10 @@
-import { useEffect, useId, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import type { TreasuryHeadline } from "../api/client";
 import StockLogo from "../components/StockLogo";
 import { MARKET_ASSETS } from "../marketAssets";
 import { Link } from "../router";
 import { useMarketTicker } from "../useMarketTicker";
+import { MapExportButtons, MapPreviewModal, useMapExport } from "../components/mapExport";
 import AdZone from "./AdZone";
 import MarketFlag from "./MarketFlag";
 import { HoloPanel, NeoEmptyState, NeoSkeleton } from "./NeoComponents";
@@ -13,6 +14,7 @@ import {
   indexReturn, indexRows, kst, normalizedQuery, number, quoteSource, quoteStamp, quoteStatus, regions, signed, tone, tradingReturn,
   type BoardPeriod, type Catalog, type ChartPeriod, type IndexRow, type Point, type Region,
 } from "./worldMarketModel";
+import { renderWorldBoardPng, type ExportGroup } from "./worldMarketsExport";
 import "./worldMarkets.css";
 
 type Story = {url: string; title: string; source: string; published: string; summary: string; translated: boolean; paragraphs?: string[]; image?: string | null};
@@ -363,6 +365,15 @@ export default function WorldMarketsPage() {
       if (second == null) return -1;
       return sort === "up" ? second - first : first - second;
     })}];
+  // 이미지 다운로드 / 카카오톡 공유 of the board as set now (the maps' export, 2026-12-07).
+  const exportState = useRef<{groups: ExportGroup[]; period: BoardPeriod}>({groups: [], period});
+  exportState.current = {groups, period};
+  const boardExport = useMapExport({
+    render: () => renderWorldBoardPng(exportState.current.groups, exportState.current.period, periodLabel(exportState.current.period)),
+    filePrefix: "world_markets",
+    shareTitle: "전세계 증시 | 세계 지수 시세판 | K-Stock Hub",
+    shareText: "오늘 세계 주요 지수 등락률 한눈에 보기",
+  });
   const choose = (id: string, jump = true) => {
     select(id);
     if (!jump) return;
@@ -409,6 +420,9 @@ export default function WorldMarketsPage() {
             </div>
             <div className="wm-switch" role="group" aria-label="등락률 기준">
               {boardPeriods.map(value => <button type="button" key={value} aria-pressed={period === value} onClick={() => setPeriod(value)}>{periodLabel(value)}</button>)}
+            </div>
+            <div className="wm-switch wm-export" role="group" aria-label="시세판 이미지">
+              <MapExportButtons exp={boardExport} disabled={filtered.length === 0} downloadLabel="이미지 다운로드" copiedText="시세판 이미지가 복사되었습니다. 카카오톡 채팅창에 Ctrl+V로 붙여넣어 주세요." />
             </div>
           </div>
           <div className="wm-board-controls">
@@ -469,5 +483,6 @@ export default function WorldMarketsPage() {
         </div>
       </section>
     </>}
+    <MapPreviewModal exp={boardExport} title="시세판 이미지 미리보기" />
   </div></div>;
 }

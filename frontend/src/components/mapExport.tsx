@@ -333,7 +333,7 @@ export function useMapExport({ render, filePrefix, shareTitle, shareText }: MapE
 export type MapExport = ReturnType<typeof useMapExport>;
 
 /** The "MAP 다운로드" and "카카오톡 공유" buttons, with the share panel under them. */
-export function MapExportButtons({ exp, disabled }: { exp: MapExport; disabled: boolean }) {
+export function MapExportButtons({ exp, disabled, downloadLabel = "MAP 다운로드", copiedText = "MAP 이미지가 복사되었습니다. 카카오톡 채팅창에 Ctrl+V로 붙여넣어 주세요." }: { exp: MapExport; disabled: boolean; downloadLabel?: string; copiedText?: string }) {
   const t = useT();
   return (
     <>
@@ -343,7 +343,7 @@ export function MapExportButtons({ exp, disabled }: { exp: MapExport; disabled: 
           onClick={exp.handleDownloadMap}
           disabled={disabled}
         >
-          {t("MAP 다운로드")}
+          {t(downloadLabel)}
         </button>
         <div className="kospi-map-share-wrap">
           <button
@@ -369,7 +369,7 @@ export function MapExportButtons({ exp, disabled }: { exp: MapExport; disabled: 
                 </button>
                 {exp.kakaoShareStage === "image-copied" ? (
                   <>
-                    <p>{t("MAP 이미지가 복사되었습니다. 카카오톡 채팅창에 Ctrl+V로 붙여넣어 주세요.")}</p>
+                    <p>{t(copiedText)}</p>
                     <button type="button" className="kospi-map-share-popover-link" onClick={exp.handleCopyShareLink}>
                       {t("링크도 복사하기")}
                     </button>
@@ -387,7 +387,7 @@ export function MapExportButtons({ exp, disabled }: { exp: MapExport; disabled: 
 
 /** The preview that opens on "MAP 다운로드", with the one save control that works on
  * this platform. */
-export function MapPreviewModal({ exp }: { exp: MapExport }) {
+export function MapPreviewModal({ exp, title = "맵 이미지 미리보기" }: { exp: MapExport; title?: string }) {
   const t = useT();
   if (!exp.mapPreview) return null;
   const preview = exp.mapPreview;
@@ -398,11 +398,11 @@ export function MapPreviewModal({ exp }: { exp: MapExport }) {
           className="kospi-map-preview-modal"
           role="dialog"
           aria-modal="true"
-          aria-label={t("맵 이미지 미리보기")}
+          aria-label={t(title)}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="kospi-map-preview-header">
-            <span>{t("맵 이미지 미리보기")}</span>
+            <span>{t(title)}</span>
             <button
               type="button"
               className="kospi-map-preview-close"
