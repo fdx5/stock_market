@@ -22,7 +22,6 @@ A publish whose outcome is unknown is never retried automatically (no duplicates
 """
 
 import argparse
-import base64
 import datetime as dt
 import html as htmllib
 import json
@@ -55,10 +54,14 @@ UNCERTAIN_KEEP_S = 3 * 86400
 POST_URL = re.compile(rf"^{re.escape(BLOG)}/(\d+)(?:[?#].*)?$")
 log = logging.getLogger("tistory_publisher")
 
-# Runs in the editor page. Images are passed in as base64 and pasted into TinyMCE, which
-# uploads them to Tistory's own CDN, so posts never depend on hot-linked files.
+# Runs in the editor page. Each draft image is swapped for an empty marker paragraph;
+# attach_images() then uploads the real file through the editor's own 사진 menu at that
+# marker. Only that path registers the image as a post attachment ([##_Image|kage@…]),
+# which is what Tistory takes as the representative image for the blog list thumbnail.
+# Pasted images (before 2026-12-07) went to the CDN as plain <img>, so every list
+# thumbnail was empty.
 FILL_JS = r"""
-async ({title, html, category, images}) => {
+async ({title, html}) => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   for (let t = 0; t < 120 && !(window.tinymce && tinymce.activeEditor && tinymce.activeEditor.initialized && tinymce.activeEditor.getBody() && document.querySelector('#post-title-inp')); t++) await sleep(250);
   const ta = document.querySelector('#post-title-inp');
@@ -66,20 +69,44 @@ async ({title, html, category, images}) => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, title);
   ta.dispatchEvent(new Event('input', {bubbles: true}));
   const ed = tinymce.activeEditor; if (!ed || !ed.getBody()) throw new Error('editor did not load'); ed.setContent(html); const b = ed.getBody();
+  const srcs = [];
   for (const img of [...b.querySelectorAll('img')]) {
-    const data = images[img.getAttribute('src')];
-    if (!data) throw new Error('image not downloaded');
-    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
-    const dt = new DataTransfer(); dt.items.add(new File([bytes], 'kospimap.png', {type: 'image/png'}));
-    const before = b.querySelectorAll('img[src*="kakaocdn"]').length; const host = img.closest('p') || img;
-    ed.selection.select(host); ed.selection.collapse(false);
-    b.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
-    let ok = false;
-    for (let t = 0; t < 60; t++) { await sleep(500); if (b.querySelectorAll('img[src*="kakaocdn"]').length > before) { ok = true; break; } }
-    if (!ok) throw new Error('image upload timed out');
-    if (host !== img && host.querySelectorAll('img').length === 1 && !host.textContent.trim()) host.remove(); else img.remove();
+    const marker = ed.dom.create('p', {'data-km-image': String(srcs.length)}, `KMIMG${srcs.length}`);
+    const host = img.closest('p');
+    if (host && host.querySelectorAll('img').length === 1 && !host.textContent.trim()) host.replaceWith(marker);
+    else { img.before(marker); img.remove(); }
+    srcs.push(img.getAttribute('src'));
   }
-  if (b.querySelectorAll('img:not([src*="kakaocdn"])').length) throw new Error('external image left');
+  return srcs;
+}
+"""
+
+# Puts the caret on image marker `i` so the 사진 upload lands there.
+SELECT_MARKER_JS = r"""
+(i) => {
+  const ed = tinymce.activeEditor; const m = ed.getBody().querySelector(`p[data-km-image="${i}"]`);
+  if (!m) throw new Error('image marker missing');
+  // Caret at the end of the marker's text: the editor places the upload right after it.
+  ed.focus(); ed.selection.select(m, true); ed.selection.collapse(false);
+  return (ed.getContent().match(/\[##_Image\|/g) || []).length;
+}
+"""
+
+IMAGE_BLOCKS_JS = r"""
+() => { try { return (tinymce.activeEditor.getContent().match(/\[##_Image\|/g) || []).length; } catch (e) { return -1; } }
+"""
+
+FINISH_JS = r"""
+async ({category}) => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const ed = tinymce.activeEditor; const b = ed.getBody();
+  // Drop the marker text; a marker paragraph holding nothing else goes entirely.
+  b.querySelectorAll('p[data-km-image]').forEach(m => {
+    for (const t of [...m.childNodes]) if (t.nodeType === 3) t.textContent = t.textContent.replace(/KMIMG\d+/g, '');
+    if (m.querySelector('img, figure') || m.textContent.trim()) m.removeAttribute('data-km-image'); else m.remove();
+  });
+  if (/KMIMG\d+/.test(b.textContent)) throw new Error('image marker left in the body');
+  if (b.querySelectorAll('img:not([src*="kakaocdn"]):not([src*="daumcdn"])').length) throw new Error('external image left');
   // Tistory saves what its own input handlers saw. setContent alone fires none of them, so
   // a post without images (nothing pasted) was published with an empty body (2026-11-28).
   ed.focus(); ed.selection.select(b.lastChild); ed.selection.collapse(false);
@@ -105,7 +132,8 @@ async () => {
   document.querySelector('label[for=open20]').click(); await sleep(400);
   const label = document.querySelector('#publish-btn').textContent.trim();
   if (label !== '공개 발행') throw new Error('visibility is not public');
-  return true;
+  // The list thumbnail: Tistory shows the representative image here once an attached image exists.
+  return !!document.querySelector('.box_thumb .thumb_g');
 }
 """
 
@@ -238,7 +266,7 @@ def check() -> int:
     return 0 if ok else 3
 
 
-def _images(html: str) -> dict[str, str]:
+def _images(html: str) -> dict[str, bytes]:
     import requests
 
     result = {}
@@ -248,8 +276,55 @@ def _images(html: str) -> dict[str, str]:
         response.raise_for_status()
         if not response.headers.get("content-type", "").startswith("image/"):
             raise ValueError("draft image is not an image")
-        result[src] = base64.b64encode(response.content).decode()
+        result[src] = response.content
     return result
+
+
+SITE_LINK = re.compile(r'href="(https://kospimap\.com/[^"]+)"')
+MOVERS_PAGE = re.compile(r"^https://kospimap\.com(/movers(?:/us)?)/(\d{4}-\d{2}-\d{2}/\d{4})$")
+OG_IMAGE = re.compile(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"|<meta[^>]+content="([^"]+)"[^>]+property="og:image"')
+
+
+def with_cover(html: str) -> str:
+    """Gives an imageless draft the og:image of the KOSPIMAP page it links to.
+
+    Tistory's list thumbnail is the post's first attached image, so a post without one
+    shows an empty box (briefs and some movers drafts had none). The cover goes after
+    the opening paragraph, which Tistory uses as the search snippet. Any failure keeps
+    the draft as it is."""
+    import requests
+
+    if "<img" in html:
+        return html
+    links = SITE_LINK.findall(html)
+    if not links:
+        return html
+    # The last link is the post's own page ("KOSPIMAP에서 보기"); earlier ones are stocks.
+    url = htmllib.unescape(links[-1]).split("?")[0]
+    movers = MOVERS_PAGE.match(url)
+    if movers:  # the movers page itself only carries the generic site preview
+        card = f"https://kospimap.com{movers.group(1)}/og/{movers.group(2)}.png"
+        try:
+            if requests.head(card, timeout=(5, 20), headers={"User-Agent": "KOSPIMAP-Editorial/1"}).status_code == 200:
+                return _insert_cover(html, card)
+        except Exception:  # noqa: BLE001 - fall back to the page's og:image
+            pass
+    try:
+        page = requests.get(url, timeout=(5, 20),
+                            headers={"User-Agent": "KOSPIMAP-Editorial/1"}).text
+        found = OG_IMAGE.search(page)
+    except Exception as exc:  # noqa: BLE001 - the post still goes out, only without a cover
+        log.warning("cover lookup failed (%s)", type(exc).__name__)
+        return html
+    if not found:
+        return html
+    return _insert_cover(html, htmllib.unescape(found.group(1) or found.group(2)))
+
+
+def _insert_cover(html: str, image_url: str) -> str:
+    cover = f'<p><img src="{htmllib.escape(image_url, quote=True)}" alt="KOSPIMAP"></p>'
+    end = html.find("</p>")
+    return f"{html[:end + 4]}\n{cover}{html[end + 4:]}" if end >= 0 else f"{cover}\n{html}"
 
 
 def _public_campaigns() -> set[str]:
@@ -297,6 +372,36 @@ def _fill_tags(page, tags: list[str]) -> None:
         log.warning("tags not applied: %s", ",".join(missing))
 
 
+def _open_attach_menu(page) -> None:
+    """Opens the toolbar's image menu (two #attach-layer-btn exist; only one toolbar is shown)."""
+    for icon in page.query_selector_all(".mce-toolbar .mce-i-image"):
+        box = icon.bounding_box()
+        if box and box["width"] > 0 and box["y"] < 120:
+            page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_selector("#attach-image", state="visible", timeout=5000)
+            return
+    raise RuntimeError("image menu not found")
+
+
+def attach_images(page, srcs: list[str], images: dict[str, bytes]) -> None:
+    """Uploads each draft image through 사진 at its marker, in order, and waits for its block."""
+    for i, src in enumerate(srcs):
+        data = images.get(src)
+        if not data:
+            raise RuntimeError("image not downloaded")
+        before = page.evaluate(SELECT_MARKER_JS, i)
+        _open_attach_menu(page)
+        with page.expect_file_chooser(timeout=10000) as chooser:
+            page.click("#attach-image")
+        chooser.value.set_files({"name": f"kospimap-{i + 1}.png", "mimeType": "image/png", "buffer": data})
+        deadline = time.time() + 30
+        # getContent() throws while an upload is still in flight ("업로드 완료 후 시도").
+        while page.evaluate(IMAGE_BLOCKS_JS) <= before:
+            if time.time() > deadline:
+                raise RuntimeError("image upload timed out")
+            page.wait_for_timeout(500)
+
+
 def _publish(context, draft: dict, dry_run: bool) -> str | None:
     alerts: list[str] = []
     page = context.new_page()
@@ -311,10 +416,15 @@ def _publish(context, draft: dict, dry_run: bool) -> str | None:
         if not page.url.startswith(f"{BLOG}/manage"):
             raise SessionExpired("redirected away from the editor")
         tags = editorial_tags(draft)
-        page.evaluate(FILL_JS, {"title": draft["title"], "html": with_hashtags(draft["html"], tags),
-                                "category": draft["category"], "images": _images(draft["html"])})
+        body = with_cover(draft["html"])
+        images = _images(body)
+        srcs = page.evaluate(FILL_JS, {"title": draft["title"], "html": with_hashtags(body, tags)})
+        attach_images(page, srcs, images)
+        page.evaluate(FINISH_JS, {"category": draft["category"]})
         _fill_tags(page, tags)
-        page.evaluate(PUBLISH_JS)
+        has_thumb = page.evaluate(PUBLISH_JS)
+        if srcs and not has_thumb:
+            log.warning("no representative image for %s; the list thumbnail will be empty", draft["key"])
         if dry_run:
             log.info("dry-run filled %s", draft["key"])
             return None
