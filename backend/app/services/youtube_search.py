@@ -93,6 +93,11 @@ HOME_TOPICS = ["인기 급상승 동영상", "오늘의 뉴스", "주식 시장 
                "요리 레시피", "스포츠 하이라이트", "게임 실황", "다큐멘터리", "과학 이야기", "IT 리뷰", "자동차 리뷰", "예능 클립",
                "영화 리뷰", "건강 정보", "인테리어", "캠핑", "반려동물", "운동 루틴", "역사 이야기", "드라마 클립", "클래식 음악"]
 HOME_LIMIT = 20
+# The TV's first page mixes four of these topics at random on every call. Their result
+# lists were kept ten minutes like a typed search, so a busy evening refetched the
+# 24 results pages (~1.3MB each) up to six times an hour; the mix still changes on
+# every call, only the lists behind it are kept longer.
+HOME_TOPIC_TTL = 6 * 3600
 
 
 def _front_page() -> list[dict]:
@@ -102,7 +107,7 @@ def _front_page() -> list[dict]:
 
 def home() -> dict:
     """Twenty videos for the TV's first page, drawn afresh on every call: youtube.com's front page
-    (kept five minutes) and the results of four topics picked at random (each kept ten minutes),
+    (kept half an hour) and the results of four topics picked at random (each kept six hours),
     mixed. Failures of one source are skipped; only all failing is an error."""
     now = time.time()
     pool: list[dict] = []
@@ -113,7 +118,7 @@ def home() -> dict:
     else:
         try:
             front = _front_page()
-            ttl = 300
+            ttl = 1800  # front page: once per half hour (was 5 min; ~1MB a fetch)
         except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
             log.info("youtube home failed (%s)", type(exc).__name__)
             front, ttl = None, FAIL_TTL
@@ -122,7 +127,7 @@ def home() -> dict:
         pool += front or []
     for topic in random.sample(HOME_TOPICS, 4):
         try:
-            pool += search(topic)["items"]
+            pool += search(topic, ttl=HOME_TOPIC_TTL)["items"]
         except SearchError:
             continue
     seen: set[str] = set()
@@ -133,7 +138,7 @@ def home() -> dict:
     return {"items": unique[:HOME_LIMIT]}
 
 
-def search(q: str | None) -> dict:
+def search(q: str | None, ttl: int = TTL) -> dict:
     query = clean_query(q)
     now = time.time()
     with _lock:
@@ -148,16 +153,16 @@ def search(q: str | None) -> dict:
         items = _api(query, key) if key else _public(query)
         if not items and key:
             items = _public(query)
-        ttl = TTL
+        keep = ttl
     except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
         # (never the exception's text: a request URL could carry the server's API key)
         log.info("youtube search failed (%s)", type(exc).__name__)
-        items, ttl = None, FAIL_TTL
+        items, keep = None, FAIL_TTL
     with _lock:
         if len(_memo) >= MAX_ENTRIES:
             for k, _ in sorted(_memo.items(), key=lambda kv: kv[1][0])[: MAX_ENTRIES // 2]:
                 _memo.pop(k, None)
-        _memo[query.lower()] = (now, ttl, items)
+        _memo[query.lower()] = (now, keep, items)
     if items is None:
         raise SearchError("유튜브 검색에 잠시 실패했습니다.")
     return {"q": query, "items": items}

@@ -23,6 +23,7 @@ _lock = threading.Lock()
 _by_host: dict[str, list[int]] = {}  # host -> [calls, bytes_out, bytes_in]
 _started = time.time()
 _installed = False
+_new_connections = [0]  # TCP(+TLS) connections opened by urllib3
 REPORT_SECONDS = 600
 
 
@@ -85,6 +86,18 @@ def install() -> None:
         return response
 
     requests.adapters.HTTPAdapter.send = send
+
+    import urllib3.connectionpool as pools
+
+    for cls in (pools.HTTPConnectionPool, pools.HTTPSConnectionPool):
+        opener = cls._new_conn
+
+        def counted(self, _opener=opener):
+            with _lock:
+                _new_connections[0] += 1
+            return _opener(self)
+
+        cls._new_conn = counted
     threading.Thread(target=_report_loop, name="egress-meter", daemon=True).start()
 
 
@@ -95,6 +108,8 @@ def snapshot(top: int = 25) -> dict:
     return {
         "since_hours": round(hours, 2),
         "total_mb": round(sum(v[1] + v[2] for _, v in rows) / 1e6, 1),
+        "calls": sum(v[0] for _, v in rows),
+        "new_connections": _new_connections[0],
         "hosts": [
             {"host": h, "calls": v[0], "out_mb": round(v[1] / 1e6, 2), "in_mb": round(v[2] / 1e6, 2),
              "mb_per_hour": round((v[1] + v[2]) / 1e6 / hours, 1)}
@@ -109,7 +124,8 @@ def _report_loop() -> None:
         try:
             snap = snapshot(25)
             # print, not the logger: the app's own loggers are not shown in Render's log view.
-            print("egress_meter", snap["since_hours"], "h", snap["total_mb"], "MB:",
+            print("egress_meter", snap["since_hours"], "h", snap["total_mb"], "MB",
+                  snap["calls"], "calls", snap["new_connections"], "new_connections:",
                   "; ".join(f"{r['host']} {r['calls']}x out {r['out_mb']} in {r['in_mb']} MB"
                             for r in snap["hosts"]), flush=True)
         except Exception:

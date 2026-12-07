@@ -205,8 +205,11 @@ app.include_router(community.router, prefix="/api/community")
 @app.on_event("startup")
 def _meter_outbound_bytes() -> None:
     # Render bills service-initiated traffic as one total; this names the hosts.
-    from app.services import egress_meter
+    from app.services import connection_reuse, egress_meter
 
+    # Reuse TCP/TLS connections across the bare requests.get/post calls: their
+    # per-call handshakes were most of the bytes Render bills as service-initiated.
+    connection_reuse.install()
     egress_meter.install()
 
 
