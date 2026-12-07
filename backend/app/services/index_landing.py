@@ -279,7 +279,11 @@ def headline(data: dict) -> str:
     live = data.get("live") or {}
     if live.get("close") is None:
         return ""
-    return f"{data['name']} {_fmt(live['close'])} ({_pct(live.get('change_pct'))})"
+    pct = live.get("change_pct")
+    # Pre-open the feed reports exactly 0.00; "(+0.00%)" in a search snippet reads as a dead page.
+    if pct is None or round(pct, 2) == 0:
+        return f"{data['name']} {_fmt(live['close'])}"
+    return f"{data['name']} {_fmt(live['close'])} ({_pct(pct)})"
 
 
 def render_content(path: str) -> str:

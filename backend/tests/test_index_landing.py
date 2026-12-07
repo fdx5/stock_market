@@ -32,6 +32,9 @@ def test_rendered_content_carries_level_history_movers_and_faq(monkeypatch):
     assert "코스피 거래 시간은 언제인가요?" in content
     assert 'href="/map"' in content and 'href="/kosdaq"' in content and 'href="/nasdaq"' in content
     assert index_landing.headline(fixture_payload("kospi")) == "코스피 5,342.73 (-0.61%)"
+    flat = fixture_payload("kospi")
+    flat["live"] = {**flat["live"], "change_pct": 0.0}
+    assert index_landing.headline(flat) == "코스피 5,342.73"
 
 
 def test_structured_data_matches_visible_faq():
