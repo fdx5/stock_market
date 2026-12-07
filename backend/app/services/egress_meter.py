@@ -6,8 +6,8 @@ only as one total. This puts a host name on it. Every `requests` call goes throu
 HTTPAdapter.send, so one wrapper there sees them all, Turso included.
 
 Counting only: the response is handed back untouched. Wire bytes are what the
-socket read (urllib3's tell(), before decompression) for a body requests has read
-in full; a streamed body is counted by its Content-Length.
+response's Content-Length (compressed size) when sent, otherwise what the socket
+read; a chunked gzip body without either is counted decompressed (an overstatement).
 """
 from __future__ import annotations
 
@@ -67,8 +67,11 @@ def install() -> None:
             host = _key(request.url)
             sent = _body_len(request.body) + len(request.url) + 300
             received = 0
-            if stream:
-                received = int(response.headers.get("Content-Length") or 0)
+            # Content-Length is the size on the wire (compressed when the body is);
+            # len(content) is after decompression and overstated gzip hosts ~4x.
+            length = int(response.headers.get("Content-Length") or 0)
+            if length or stream:
+                received = length
             else:
                 body = response.content  # requests reads it anyway when not streaming
                 try:

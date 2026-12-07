@@ -42,3 +42,20 @@ def _clean_value(value):
 def dataframe_to_records(df: pd.DataFrame) -> list[dict]:
     records = df.to_dict(orient="records")
     return [{key: _clean_value(value) for key, value in record.items()} for record in records]
+
+
+def chart_precision(records: list[dict]) -> list[dict]:
+    """Trims indicator floats to six significant digits for chart series.
+
+    Moving averages and oscillators came out of pandas with 15-17 digits
+    (224866.66666666666), which was ~40% of a 3-year indicator payload (~158KB
+    gzipped per stock page). Six significant digits is still finer than any price
+    or indicator the page prints; values of a million or more (volume, OBV, prices
+    in won above 1,000,000) keep two decimals so they stay exact.
+    """
+    def trim(value):
+        if isinstance(value, float):
+            return round(value, 2) if abs(value) >= 1e6 else float(f"{value:.6g}")
+        return value
+
+    return [{key: trim(value) for key, value in record.items()} for record in records]

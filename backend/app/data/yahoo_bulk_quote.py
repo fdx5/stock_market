@@ -127,9 +127,20 @@ def _read(row: dict) -> dict | None:
     })
 
 
+# Exactly the columns _read and _previous_close use. Asking for these alone cut a
+# 200-name response from ~525KB to ~212KB (before gzip) on 12-07; the US maps poll it
+# every few seconds through the evening.
+QUOTE_FIELDS = ",".join((
+    "symbol", "currency", "marketState", "marketCap",
+    "regularMarketPrice", "regularMarketTime", "regularMarketPreviousClose", "regularMarketChange",
+    "regularMarketVolume", "averageDailyVolume3Month", "averageDailyVolume10Day",
+    "preMarketPrice", "preMarketTime", "postMarketPrice", "postMarketTime",
+))
+
+
 def _fetch_chunk_from(url: str, symbols: list[str], retry: bool = True) -> dict[str, dict]:
     quotes: dict[str, dict] = {}
-    for row in transport.fetch_rows_from(url, symbols, allow_refresh=retry):
+    for row in transport.fetch_rows_from(url, symbols, allow_refresh=retry, fields=QUOTE_FIELDS):
         try:
             quote = _read(row)
         except (ValueError, TypeError, OverflowError):

@@ -87,10 +87,15 @@ class _QuoteGate:
 _gate = _QuoteGate()
 
 
-def fetch_rows_from(url: str, symbols: list[str], *, allow_refresh: bool = True) -> list[dict]:
-    """One host, at most one retry with genuinely replaced authentication."""
+def fetch_rows_from(url: str, symbols: list[str], *, allow_refresh: bool = True,
+                    fields: str | None = None) -> list[dict]:
+    """One host, at most one retry with genuinely replaced authentication.
+
+    `fields` asks Yahoo for only those columns; a 200-name batch is ~90 columns a row
+    otherwise, most of which no reader here looks at."""
     if not symbols:
         return []
+    extra = {"fields": fields} if fields else {}
     generation = _gate.begin(url)
     response = None
     reason = None
@@ -99,7 +104,7 @@ def fetch_rows_from(url: str, symbols: list[str], *, allow_refresh: bool = True)
     succeeded = False
     try:
         session, crumb = yahoo_session.get_crumb()
-        response = session.get(url, params={"symbols": ",".join(symbols), "crumb": crumb}, timeout=TIMEOUT)
+        response = session.get(url, params={"symbols": ",".join(symbols), "crumb": crumb, **extra}, timeout=TIMEOUT)
         if response.status_code in (401, 403) and allow_refresh:
             status = response.status_code
             reason = "authentication_rejected"
@@ -110,7 +115,7 @@ def fetch_rows_from(url: str, symbols: list[str], *, allow_refresh: bool = True)
                 response.close()
                 response = None
                 status = None
-                response = renewed_session.get(url, params={"symbols": ",".join(symbols), "crumb": renewed_crumb}, timeout=TIMEOUT)
+                response = renewed_session.get(url, params={"symbols": ",".join(symbols), "crumb": renewed_crumb, **extra}, timeout=TIMEOUT)
             reason = None
         status = response.status_code
         retry_after = yahoo_session._retry_after_seconds(response) or 0

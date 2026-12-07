@@ -779,7 +779,11 @@ if STATIC_DIR.exists():
             # change, so browsers/CDNs can safely retain them for a year. In particular,
             # the large JWST orbit backdrops should only be downloaded once per device.
             response.headers["Cache-Control"] = ASSETS_CACHE_CONTROL
-        elif path.startswith(("/video/", "/img/", "/favicon", "/apple-touch-icon")):
+        elif path.startswith(("/video/", "/img/", "/favicon", "/apple-touch-icon")) or (
+            # Per-track spectrum envelopes (up to ~1.6MB each), named by track id and
+            # never rewritten; they had no cache header and were refetched per visit.
+            path.startswith("/bgm/") and path.endswith(".json")
+        ):
             response.headers["Cache-Control"] = STATIC_CACHE_CONTROL
         elif response.headers.get("content-type", "").startswith("text/html"):
             # Never retain the SPA shell. Revalidation alone was insufficient at some

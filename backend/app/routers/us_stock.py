@@ -8,7 +8,7 @@ from app.services.cache import cache
 from app.services.daily_prices import build_daily_rows
 from app.services.indicators import compute_indicators
 from app.services.stock_valuation import get_stock_valuation
-from app.utils import dataframe_to_records
+from app.utils import dataframe_to_records, chart_precision
 
 router = APIRouter()
 
@@ -93,6 +93,8 @@ def indicators(code: str, years: int = Query(3, ge=1, le=10)):
     indicator_df = compute_indicators(df)
     points = dataframe_to_records(indicator_df)
     latest = points[-1] if points else {}
+    # The chart series only; `latest` keeps full precision for the summary figures.
+    points = chart_precision(points)
     return {"code": code, "name": item["name"], "points": points, "latest": latest}
 
 
