@@ -10,6 +10,7 @@ fallback pattern rather than the cache.
 
 import json
 import logging
+import queue
 import os
 import threading
 import time
@@ -32,16 +33,22 @@ LOCAL_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "store" / "pre
 # Bounded + breakered, so a sick Turso cannot drain the worker threadpool and
 # take the whole site down with it. See services/libsql_gate.py.
 _gate = libsql_gate.Gate("prediction_store")
-_conn = None
 
-# Page reads get their own connection and gate. The batch and the grader write a
-# session's ~94 rows one statement at a time, and a dropped Turso stream adds
-# reconnect pauses on top — seconds with the writer's lock held. Readers queued on
-# that same lock ran past its 4s bound and the AI 예측 page answered
-# `503 prediction_store: busy for over 4.0s`. On their own connection the page's
-# reads only ever wait behind other reads, which are single round trips.
-_read_gate = libsql_gate.Gate("prediction_store_read")
-_read_conn = None
+# Page reads get their own small pool of connections, each behind its own gate. The
+# batch and the grader write a session's ~94 rows one statement at a time, and a
+# dropped Turso stream adds reconnect pauses on top — seconds with the writer's lock
+# held. Readers queued on that same lock ran past its 4s bound and the AI 예측 page
+# answered `503 prediction_store: busy for over 4.0s`. A single read connection was
+# not enough either: a cold page (after a deploy) asks for six or seven things at
+# once, the accuracy summary alone pulls ~12k rows, and they queued past the bound
+# behind each other. With a few connections they run side by side.
+_READ_POOL_SIZE = 4
+_READ_WAIT_SECONDS = 4.0
+_read_gates = [libsql_gate.Gate(f"prediction_store_read{i}") for i in range(_READ_POOL_SIZE)]
+_read_free: "queue.Queue[int]" = queue.Queue()
+for _i in range(_READ_POOL_SIZE):
+    _read_free.put(_i)
+_conns: dict = {}
 
 # The columns the spec asks for are collect_date/predict_date/stock_code/stock_name/
 # predict_result/predict_price/change_rate/detail/created_at/updated_at. Four more are
@@ -279,24 +286,29 @@ def _with_connection(fn):
 
 
 def _with_read_connection(fn):
-    """Same as `_with_connection` for statements that only read, on the page's own
-    connection and gate so a long write never holds a reader up (see `_read_gate`)."""
-    return _run_on("read", _read_gate, fn)
+    """Same as `_with_connection` for statements that only read, on one of the page's
+    own connections so a long write never holds a reader up (see `_read_gates`)."""
+    try:
+        index = _read_free.get(timeout=_READ_WAIT_SECONDS)
+    except queue.Empty:
+        raise libsql_gate.StoreUnavailable(
+            f"prediction_store: busy for over {_READ_WAIT_SECONDS}s"
+        ) from None
+    try:
+        return _run_on(index, _read_gates[index], fn)
+    finally:
+        _read_free.put(index)
 
 
-def _get_conn(slot: str):
-    return _conn if slot == "write" else _read_conn
+def _get_conn(slot):
+    return _conns.get(slot)
 
 
-def _set_conn(slot: str, conn) -> None:
-    global _conn, _read_conn
-    if slot == "write":
-        _conn = conn
-    else:
-        _read_conn = conn
+def _set_conn(slot, conn) -> None:
+    _conns[slot] = conn
 
 
-def _run_on(slot: str, gate, fn):
+def _run_on(slot, gate, fn):
     """Runs `fn` on the slot's connection under `gate`, reconnecting on a fresh
     connection (up to `_RECONNECT_ATTEMPTS` times) if the existing one turns
     out to be dead — an idle keep-alive socket can be dropped by the far end at any

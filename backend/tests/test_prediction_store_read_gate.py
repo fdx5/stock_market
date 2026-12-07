@@ -17,8 +17,7 @@ def test_page_reads_do_not_wait_behind_a_long_write(monkeypatch):
     """A batch write holding the writer's lock for longer than the gate's bound used to
     turn every page read into `503 prediction_store: busy for over 4.0s`."""
     monkeypatch.setattr(prediction_store, "_new_ready_connection", _memory_db)
-    monkeypatch.setattr(prediction_store, "_conn", None)
-    monkeypatch.setattr(prediction_store, "_read_conn", None)
+    monkeypatch.setattr(prediction_store, "_conns", {})
 
     writing = threading.Event()
     release = threading.Event()
@@ -39,3 +38,28 @@ def test_page_reads_do_not_wait_behind_a_long_write(monkeypatch):
     finally:
         release.set()
         writer.join(5)
+
+
+def test_cold_page_reads_run_side_by_side(monkeypatch):
+    """A cold page asks for several things at once; one slow read must not push the
+    rest past the gate's bound."""
+    monkeypatch.setattr(prediction_store, "_new_ready_connection", _memory_db)
+    monkeypatch.setattr(prediction_store, "_conns", {})
+    monkeypatch.setattr(prediction_store, "_READ_WAIT_SECONDS", 0.5)
+
+    reading = threading.Event()
+    release = threading.Event()
+
+    def slow_read(conn):
+        reading.set()
+        release.wait(10)
+
+    slow = threading.Thread(target=prediction_store._with_read_connection, args=(slow_read,))
+    slow.start()
+    try:
+        assert reading.wait(5)
+        assert prediction_store.list_predict_dates(5) == []
+        assert prediction_store.session_scoreboard(5) == []
+    finally:
+        release.set()
+        slow.join(5)
