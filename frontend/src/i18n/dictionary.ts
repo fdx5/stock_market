@@ -147,6 +147,7 @@ export const DICTIONARY: Record<string, string> = {
   "가격·등락률은 시간외(NXT·프리/애프터) 실시간 시세이며, 정규장 종가를 함께 표시합니다.": "Prices are live extended-hours prints; the regular close is shown beside them.",
   "가격·등락률은 시간외 실시간 시세이며, 정규장 종가는 따로 표시합니다.": "Prices are live extended-hours prints; the regular close is shown separately.",
   "시간외 실시간 시세 (전일 종가 대비)": "Live extended-hours print (vs previous close)",
+  "시간외 실시간 시세 (정규장 종가 대비)": "Live extended-hours print (vs regular close)",
   "정규장 종가": "Regular close",
   "시간외 시세 (정규장 종가 대비)": "Extended-hours print (vs regular close)",
   "가격·등락률은 정규장 종가 기준이며, 시간외 시세는 정규장 종가 대비입니다.": "Price and change are the regular session; the extended-hours move is measured from the regular close.",

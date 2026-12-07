@@ -446,7 +446,7 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
                         <span className="sk-extended-label">{L("정규장 종가", "Regular close")}</span>
                         <b>{formatExtendedPrice(extended!, extended!.regular_close!)}</b>
                         {extended!.regular_change_pct != null && <span><em>{pct(extended!.regular_change_pct)}</em></span>}
-                        <small>{L("가격은 시간외 실시간 · 전일 종가 대비", "Price is the live extended print · vs previous close")}</small>
+                        <small>{extended!.extended_venue ? L("가격은 시간외 실시간 · 전일 종가 대비", "Price is the live extended print · vs previous close") : L("가격은 시간외 실시간 · 정규장 종가 대비", "Price is the live extended print · vs regular close")}</small>
                       </p>
                     )}
                     {extended && !liveHeadline && (

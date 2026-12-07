@@ -35,7 +35,7 @@ export function ExtendedChip({ quote }: { quote: ExtendedHours }) {
   const tag = quote.extended_venue === "KRX" ? t("시간외") : quote.session === "pre" ? "PRE" : "AFT";
   if (quote.extended_headline) {
     // The price beside it is already this print; the chip only names the session.
-    return <span className={`session-badge is-compact is-${quote.session}`} title={t("시간외 실시간 시세 (전일 종가 대비)")}>{tag}</span>;
+    return <span className={`session-badge is-compact is-${quote.session}`} title={t(quote.extended_venue ? "시간외 실시간 시세 (전일 종가 대비)" : "시간외 실시간 시세 (정규장 종가 대비)")}>{tag}</span>;
   }
   return (
     <span className={`session-badge is-compact is-${quote.session}`} title={t("시간외 시세 (정규장 종가 대비)")}>

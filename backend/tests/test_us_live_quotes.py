@@ -35,9 +35,9 @@ def test_chart_and_batch_agree_on_regular_headline_and_extended_leg(session, ext
     for key in ("close", "change", "change_pct", "session", "regular_close", "regular_change_pct",
                 "extended_price", "extended_change", "extended_change_pct", "extended_time", "quote_time"):
         assert parsed[key] == quoted[key]
-    # Headline: the price trading now — pre-market against the last regular close,
-    # after-hours against the close before it (the whole day). Regular kept apart.
-    expected = (10, 10.0) if session == "pre" else (20, 22.22)
+    # Headline: the price trading now, only its move since the last regular close
+    # in pre-market and after hours alike (2026-12-07). Regular kept apart.
+    expected = (10, 10.0)
     assert quoted["close"] == 110 and (quoted["change"], quoted["change_pct"]) == expected
     assert quoted["regular_close"] == 100 and quoted["regular_change_pct"] == 11.11 and quoted["extended_headline"]
     assert quoted["session"] == session and quoted["extended_price"] == 110

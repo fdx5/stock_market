@@ -119,9 +119,10 @@ def live_headline(quote: dict) -> dict:
     """Puts the newest pre/post print in the headline (2026-12-04, owner's call).
 
     Outside the regular session readers want the price that is trading now, so
-    `close`/`change`/`change_pct` become the extended print against the last close
-    before it: the regular close in pre-market, the previous regular close after the
-    bell (the whole day's move, the way NXT and Naver count it). The regular session
+    `close`/`change`/`change_pct` become the extended print against the last regular
+    close before it — only the move since that close, in pre-market and after hours
+    alike (2026-12-07, owner's call: the standard Investing/Yahoo show, so the map no
+    longer stacks the day's regular move onto the after-hours one). The regular session
     stays in `regular_close`/`regular_change_pct`, and `extended_*` keeps the leg
     against that regular close, so every surface can still show both.
     `extended_headline` marks a quote whose headline is the extended print."""
@@ -129,7 +130,7 @@ def live_headline(quote: dict) -> dict:
     if not extended or not regular or quote.get("session") not in ("pre", "post"):
         quote["extended_headline"] = False
         return quote
-    base = regular if quote["session"] == "pre" else (quote.get("previous_close") or regular)
+    base = regular
     quote.update(close=round(extended, 4), change=round(extended - base, 4),
                  change_pct=round((extended / base - 1) * 100, 2) if base else 0.0,
                  previous_close=round(base, 4), extended_headline=True,
