@@ -324,7 +324,6 @@ def export_maps(maps=MAPS):
                 "(minimum) => document.querySelectorAll('.kospi-map-tile').length >= minimum",
                 arg=minimum, timeout=60000,
             )
-            page.locator(".kospi-map-updated").wait_for(timeout=60000)
             download = page.get_by_role("button", name=re.compile("MAP 다운로드|Download MAP", re.I))
             expect(download).to_be_enabled(timeout=45000)
             download.click()
@@ -339,11 +338,12 @@ def export_maps(maps=MAPS):
               }
               return btoa(raw);
             }""")
-            fetched = page.locator(".kospi-map-updated").first.text_content()
-            stamp = re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+\-]\d{2}:\d{2}", fetched or "")
-            if stamp is None:
+            # The map page no longer prints its fetch time (3481890); the feed the
+            # page drew from carries it, so read it from that response.
+            stamp = full_snapshot.get("generated_at")
+            if not stamp:
                 raise RuntimeError(f"{market} map update timestamp missing")
-            yield market, title, base64.b64decode(encoded), dt.datetime.fromisoformat(stamp.group())
+            yield market, title, base64.b64decode(encoded), dt.datetime.fromisoformat(stamp)
             page.close()
 
 
