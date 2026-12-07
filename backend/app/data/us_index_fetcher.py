@@ -226,6 +226,52 @@ def market_session(items: list[dict]) -> str:
     return max(counts.items(), key=lambda kv: kv[1])[0]
 
 
+def in_premarket_window(now: "dt.datetime | None" = None) -> bool:
+    """04:00-09:30 New York time on a weekday: Finviz's pre-market map window."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    ny = (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    minutes = ny.hour * 60 + ny.minute
+    return ny.weekday() < 5 and 4 * 60 <= minutes < 9 * 60 + 30
+
+
+def map_with_premarket(items: list[dict], now=None) -> tuple[list[dict], str]:
+    """A US map's tiles and header session, switched to pre-market by the clock.
+
+    The clock decides (so the map turns over at 04:00 ET as Finviz does, not when most
+    of 500 names have printed), but only when a few names really have pre-market
+    prints, so an exchange holiday keeps the last session."""
+    session = market_session(items)
+    pre_prints = sum(1 for item in items if item.get("session") == "pre" and item.get("extended_price"))
+    if in_premarket_window(now) and pre_prints >= max(1, min(5, len(items) // 50)):
+        return premarket_headline(items, "pre"), "pre"
+    return items, session
+
+
+def premarket_headline(items: list[dict], session: str) -> list[dict]:
+    """US maps follow Finviz once pre-market opens (2026-12-07, owner's call).
+
+    While the list as a whole is in the pre-market session, each tile's headline is its
+    pre-market print against the previous regular close, and a name with no pre-market
+    print yet reads flat (0%) instead of repeating yesterday's move. After the regular
+    open, and through after hours and the overnight session, maps keep the regular
+    session. The regular leg stays in `regular_close`/`regular_change_pct`. Returns
+    copies: the rosters are cached and shared with lists and boards."""
+    if session != "pre":
+        return items
+    out = []
+    for item in items:
+        row = dict(item)
+        extended, regular = row.get("extended_price"), row.get("regular_close") or row.get("close")
+        if row.get("session") == "pre" and extended and regular:
+            row.update(close=round(extended, 4), change=round(extended - regular, 4),
+                       change_pct=round((extended / regular - 1) * 100, 2), extended_headline=True)
+        elif regular:
+            row.update(close=regular, change=0.0, change_pct=0.0, extended_headline=False)
+        out.append(row)
+    return out
+
+
 def get_us_stock_quote(code: str, name: str, snapshot: dict | None = None) -> dict:
     """Live-ish quote for one US ticker's detail page — the page a visitor lands on when
     they search a foreign name from the dashboard.

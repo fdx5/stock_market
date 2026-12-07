@@ -10,9 +10,12 @@ import { pct } from "../mapTile";
 export default function SessionBadge({
   session,
   compact = false,
+  premarketTiles = false,
 }: {
   session: MarketSession | undefined;
   compact?: boolean;
+  /** US maps in the pre-market window: the tiles are the pre-market move (Finviz). */
+  premarketTiles?: boolean;
 }) {
   const t = useT();
   if (session !== "pre" && session !== "post") return null;
@@ -20,6 +23,14 @@ export default function SessionBadge({
   const label = session === "pre" ? t("프리마켓 진행 중") : t("애프터마켓 진행 중");
   // US prices stay on the regular close (2026-12-07); pre/after-market prints are shown
   // apart, on their own labelled line.
+  if (premarketTiles && session === "pre") {
+    return (
+      <span className={`session-badge is-pre ${compact ? "is-compact" : ""}`} title={t("프리마켓 시간에는 타일 등락률이 프리마켓 시세(전일 종가 대비)입니다. 거래 없는 종목은 0%입니다.")}>
+        <span className="session-badge-dot" aria-hidden="true" />
+        {compact ? "PRE" : `${label} · ${t("프리마켓 등락률")}`}
+      </span>
+    );
+  }
   return (
     <span className={`session-badge is-${session} ${compact ? "is-compact" : ""}`} title={t("가격·등락률은 정규장 종가 기준이며, 시간외 시세는 따로 표시합니다.")}>
       <span className="session-badge-dot" aria-hidden="true" />

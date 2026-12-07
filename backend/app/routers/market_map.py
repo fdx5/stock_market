@@ -12,6 +12,7 @@ from app.data.market_ticker_fetcher import TTL_TICKER_SECONDS, get_market_ticker
 from app.data.price_fetcher import get_history
 from app.data.us_index_fetcher import TTL_CONSTITUENTS_SECONDS as US_SECTOR_TTL_SECONDS
 from app.data.us_index_fetcher import market_session as us_market_session
+from app.data.us_index_fetcher import map_with_premarket
 from app.data.us_logo_fetcher import get_us_logo
 from app.data.weather_fetcher import TTL_WEATHER_SECONDS, get_seoul_weather
 from app.services import dram_price, map_delta
@@ -103,11 +104,12 @@ def sp500_map(response: Response, limit: int = Query(503, ge=1, le=503), fresh: 
         return {"generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"), "count": len(items),
                 "items": items, "session": us_market_session(items), "ranking_basis": basis}
     items = get_sp500_map_with_skhynix(limit, fresh=fresh)
+    items, session = map_with_premarket(items)
     return map_delta.apply(f"sp500:{limit}", {
         "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
-        # Which US session is trading now. Prices are always the regular session;
-        # each item's pre/post print rides beside it (extended_*).
-        "session": us_market_session(items),
+        # Which US session is trading now. Tiles are the regular session, except in
+        # the pre-market window, when they are the pre-market print (map_with_premarket).
+        "session": session,
         "count": len(items),
         "items": items,
     }, since, token)
@@ -118,9 +120,10 @@ def nasdaq100_map(response: Response, limit: int = Query(103, ge=1, le=103), fre
                   since: int | None = Query(None, ge=0), token: str | None = Query(None, max_length=32)):
     response.headers["Cache-Control"] = "no-store"
     items = get_nasdaq100_map_with_skhynix(limit, fresh=fresh)
+    items, session = map_with_premarket(items)
     return map_delta.apply(f"nasdaq100:{limit}", {
         "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
-        "session": us_market_session(items),
+        "session": session,
         "count": len(items),
         "items": items,
     }, since, token)
@@ -133,9 +136,10 @@ def nasdaq_map(response: Response, limit: int = Query(500, ge=1, le=500), fresh:
     those 500's combined market cap, in percent."""
     response.headers["Cache-Control"] = "no-store"
     items = get_nasdaq_map(limit, fresh=fresh)
+    items, session = map_with_premarket(items)
     return map_delta.apply(f"nasdaq:{limit}", {
         "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
-        "session": us_market_session(items),
+        "session": session,
         "count": len(items),
         "items": items,
     }, since, token)
@@ -147,9 +151,10 @@ def dow_map(response: Response, limit: int = Query(30, ge=1, le=30), fresh: bool
     """The Dow Jones Industrial Average's 30 names; `marcap` is the Dow's price weight."""
     response.headers["Cache-Control"] = "no-store"
     items = get_dow_map(limit, fresh=fresh)
+    items, session = map_with_premarket(items)
     return map_delta.apply(f"dow:{limit}", {
         "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
-        "session": us_market_session(items),
+        "session": session,
         "count": len(items),
         "items": items,
     }, since, token)

@@ -881,9 +881,9 @@ export default function MarketMapPage({
                 <span className="kospi-map-live-dot" />
                 {liveBadgeText}
               </span>
-              {/* US tiles stay on the regular close (2026-12-07); the pre/after print
-                  rides apart in the tooltip/table and on the stock page. */}
-              <SessionBadge session={session} />
+              {/* US tiles are the regular close, except 04:00-09:30 New York, when the
+                  server makes them the pre-market move as Finviz does (2026-12-07). */}
+              <SessionBadge session={session} premarketTiles={market === "us"} />
             </div>
           </div>
           <div className="ng-map-legend-head">{legendInfo}</div>

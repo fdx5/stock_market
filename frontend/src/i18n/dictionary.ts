@@ -145,6 +145,8 @@ export const DICTIONARY: Record<string, string> = {
   "가격은 정규장 기준": "prices are regular-session",
   "실시간 시세": "live prices",
   "정규장 종가 기준": "regular-close prices",
+  "프리마켓 등락률": "pre-market change",
+  "프리마켓 시간에는 타일 등락률이 프리마켓 시세(전일 종가 대비)입니다. 거래 없는 종목은 0%입니다.": "In pre-market hours tiles show the pre-market move from the previous close; names with no trade read 0%.",
   "가격·등락률은 시간외 실시간(전일 종가 대비) · 정규장 종가는 별도 표시": "Live extended-hours prices (vs previous close) · regular close shown separately",
   "가격·등락률은 시간외(NXT·프리/애프터) 실시간 시세이며, 정규장 종가를 함께 표시합니다.": "Prices are live extended-hours prints; the regular close is shown beside them.",
   "가격·등락률은 시간외 실시간 시세이며, 정규장 종가는 따로 표시합니다.": "Prices are live extended-hours prints; the regular close is shown separately.",
