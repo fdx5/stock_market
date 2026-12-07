@@ -174,7 +174,11 @@ def _raw_history(code: str, need: int) -> pd.DataFrame:
 
 def daily_history(code: str, years: int) -> pd.DataFrame:
     """KRX-only daily bars (date/open/high/low/close/volume), oldest first."""
-    need = int(years * 250) + 20
+    asked = int(years * 250) + 20
+    # Whole pages, as the table has always been read: a 3-year chart asked for 770
+    # rows and drew all 1,000 that its two 500-row pages returned.
+    per_page = min(asked, HISTORY_PAGE)
+    need = per_page * max(1, -(-asked // per_page))
     frame = _raw_history(code, need)
     if frame.empty:
         raise ValueError(f"no KRX daily rows for {code}")
