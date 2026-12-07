@@ -48,7 +48,7 @@
     --scrim: #25203880;
   }
 
-  :root[data-tone="light"] :is(.ng-header,.ng-top-rail,.ng-pulse,.ng-mobile-nav) {
+  :root[data-tone="light"] :is(.ng-header,.ng-top-rail,.ng-map-pulse,.ng-pulse,.ng-mobile-nav) {
     background: var(--bg-elevated);
     border-color: var(--line-soft);
   }

@@ -237,8 +237,12 @@ html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label
 /* Market pulse belt under the header (as on the command home). */
 .ng-map-pulse { display:none; }
 @media(min-width:900px) {
-  .ng-stock-map-shell > .ng-map-pulse { display:block; grid-column:1 / -1; grid-row:3; min-width:0; }
-  .ng-stock-map-shell > .ng-map-pulse > .ng-pulse { position:static; }
+  /* Same rail as the command home: pulse belt, then the support link + music player. */
+  .ng-stock-map-shell > .ng-map-pulse { display:grid; grid-template-columns:minmax(0,1fr) 380px; height:var(--ng-pulse); grid-column:1 / -1; grid-row:3; min-width:0; background:#1c1621; border-bottom:1px solid var(--line-soft); }
+  .ng-stock-map-shell > .ng-map-pulse > .ng-pulse { position:static; height:100%; min-width:0; border:0; }
+}
+@media(min-width:900px) and (max-width:1099px) {
+  .ng-stock-map-shell > .ng-map-pulse { grid-template-columns:minmax(0,1fr) 350px; }
 }
 @media(min-width:900px) {
   /* Hot-issues ticker + view buttons stay on one line; the ticker gives up width first. */

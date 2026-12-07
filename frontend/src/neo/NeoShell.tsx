@@ -316,6 +316,8 @@ export default function NeoShell({ path, children }: { path: string; children: R
     {bgm.on && <div className="d2 d2-bgm-float ng-solar-bgm"><DeskBgm variant="strip" /></div>}
     {finder && <Suspense fallback={null}><div className="d2 ng-finder-host"><Finder open={finder} onClose={close} /></div></Suspense>}
   </div>;
+  // Support link + music player, right of the pulse belt on every page, maps included.
+  const audioToolbar = <div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link><DeskBgm variant="header" /></div>;
   return <div ref={shellRef} className={`ng-shell ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}${stockMap ? " ng-stock-map" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
     {!mapDesktop && !exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
     <GoldCursor />
@@ -332,8 +334,8 @@ export default function NeoShell({ path, children }: { path: string; children: R
       <NeoHeaderClocks />
       {showCurrent && <NeoHeaderCurrent tone={currentTone} />}
     </header>
-    {mapDesktop && <div className="ng-map-pulse"><NeoPulse /></div>}
-    {!mapDesktop && <div className="ng-top-rail"><NeoPulse /><div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link><DeskBgm variant="header" /></div>{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>}
+    {mapDesktop && <div className="ng-map-pulse"><NeoPulse />{audioToolbar}</div>}
+    {!mapDesktop && <div className="ng-top-rail"><NeoPulse />{audioToolbar}{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>}
     <aside className="ng-sidebar" aria-label={L("워크스페이스 탐색", "Workspace navigation")}>
       <div className="ng-sidebar-cap"><span>WORKSPACE</span><b>01 / KOSPIMAP</b></div>
       {NEO_GROUPS.map(group => {
