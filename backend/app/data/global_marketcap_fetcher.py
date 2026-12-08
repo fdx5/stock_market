@@ -26,6 +26,17 @@ _NAME_CORRECTIONS = {
 }
 
 
+
+def _code_text(code_el) -> str:
+    """The ticker in a `.company-code` cell. Since 2026-12-07 the site puts the rank in the
+    same cell (`<span class="rank">1</span> AAPL`), which read as "1AAPL" and left every
+    live quote unmatched; the rank span is left out."""
+    if not code_el:
+        return ""
+    parts = [text for text in code_el.find_all(string=True)
+             if not (text.parent and "rank" in (text.parent.get("class") or []))]
+    return "".join(parts).strip()
+
 def _parse_rows(html: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
 
@@ -68,7 +79,7 @@ def _parse_rows(html: str) -> list[dict]:
             except (ValueError, KeyError):
                 change_pct = None
 
-        code = code_el.get_text(strip=True) if code_el else ""
+        code = _code_text(code_el)
         name = name_el.get_text(strip=True) if name_el else ""
         name = _NAME_CORRECTIONS.get(code, name)
 
@@ -219,7 +230,7 @@ def resolve_detail_path(ticker: str, name: str) -> str | None:
             return None
         soup = BeautifulSoup(resp.text, "html.parser")
         code_el = soup.select_one(".company-code")
-        if not code_el or code_el.get_text(strip=True).upper() != ticker.upper():
+        if not code_el or _code_text(code_el).upper() != ticker.upper():
             return None
         return path
     except Exception:
