@@ -61,7 +61,24 @@ def read_json(url, **kwargs):
     return json.loads(request(url, **kwargs))
 
 
+class BufferRateLimited(RuntimeError):
+    """Buffer answered 429. Every later run waits out the cooldown without calling Buffer."""
+
+
+# Buffer's Free plan allows 150 requests / 15 min, 600 / 24 h and 1,000 per channel / 30 days
+# (3,000 for our three channels, about 100 a day). One edition should cost about five calls:
+# one history read for all channels, one createPost per channel, one confirming read.
+BUFFER_CALLS = 0
+COOLDOWN_PATH = "cooldown/buffer.json"
+MIN_COOLDOWN = dt.timedelta(minutes=15)
+MAX_COOLDOWN = dt.timedelta(hours=24)
+MAX_ATTEMPTS = 4  # Buffer-consuming tries per edition and day; later runs stop before Buffer
+
+
 def buffer(query, variables=None):
+    global BUFFER_CALLS
+    if os.getenv("BUFFER_COOLDOWN_UNTIL"):
+        raise BufferRateLimited(f"Buffer is cooling down until {os.environ['BUFFER_COOLDOWN_UNTIL']}")
     token = os.getenv("BUFFER_PUBLISH_API_KEY", "").strip()
     if token.lower().startswith("bearer "):
         token = token[7:].strip()
@@ -69,10 +86,30 @@ def buffer(query, variables=None):
         raise RuntimeError("BUFFER_PUBLISH_API_KEY is missing from Actions secrets")
     if not token.isascii() or any(char.isspace() for char in token):
         raise RuntimeError("BUFFER_PUBLISH_API_KEY must contain the copied key rather than a command or label")
+    req = Request(BUFFER, data=json.dumps({"query": query, "variables": variables or {}}).encode(),
+                  headers={"User-Agent": "KOSPIMAP-SocialPublisher/1", "Authorization": f"Bearer {token}",
+                           "Content-Type": "application/json"})
+    BUFFER_CALLS += 1
     try:
-        reply = read_json(BUFFER, token=token,
-                          data={"query": query, "variables": variables or {}})
+        with urlopen(req, timeout=30) as response:
+            limits = response.headers.get_all("RateLimit") or []
+            reply = json.loads(response.read())
+        low = [v for v in limits if (m := re.search(r"r=(\d+)", v)) and int(m.group(1)) < 30]
+        if low:  # header values carry only counts and windows
+            print("::warning::Buffer quota running low: " + " | ".join(low))
     except HTTPError as error:
+        if error.code == 429:
+            window = ""
+            try:
+                body = json.loads(error.read() or b"{}")
+                window = (body.get("errors") or [{}])[0].get("extensions", {}).get("window", "")
+            except (ValueError, AttributeError):
+                pass
+            retry = error.headers.get("Retry-After", "") if error.headers else ""
+            limits = " | ".join(error.headers.get_all("RateLimit") or []) if error.headers else ""
+            until = start_cooldown(int(retry) if retry.isdigit() else None, window)
+            raise BufferRateLimited(f"Buffer rate limit ({window or 'window?'}, Retry-After {retry or '?'}s,"
+                                    f" {limits or 'no RateLimit header'}); paused until {until}") from None
         if error.code == 401:
             raise RuntimeError("Buffer did not recognize the personal API key in Actions secrets") from None
         if error.code == 403:
@@ -531,7 +568,102 @@ def upload_map(day, name, png):
     raise RuntimeError("The public image URL did not become available")
 
 
+def _asset_api(path):
+    return f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/contents/{path}"
+
+
+def read_asset(path):
+    """A small JSON file on the assets branch, read through the API (raw URLs are cached)."""
+    try:
+        meta = read_json(_asset_api(path) + f"?ref={ASSETS_BRANCH}", token=os.environ["GITHUB_TOKEN"])
+    except HTTPError as error:
+        if error.code == 404:
+            return None, None
+        raise
+    return json.loads(base64.b64decode(meta["content"])), meta["sha"]
+
+
+def write_asset(path, record, message):
+    _, sha = read_asset(path)
+    data = {"message": message, "branch": ASSETS_BRANCH,
+            "content": base64.b64encode(json.dumps(record, ensure_ascii=False).encode()).decode()}
+    if sha:
+        data["sha"] = sha
+    request(_asset_api(path), token=os.environ["GITHUB_TOKEN"], method="PUT", data=data)
+
+
+def start_cooldown(retry_after, window):
+    """Pause every run (and the server's trigger) until Buffer's window has room again."""
+    now = dt.datetime.now(KST)
+    previous, _ = (None, None)
+    try:
+        previous, _ = read_asset(COOLDOWN_PATH)
+    except (OSError, KeyError, ValueError):
+        pass
+    streak = (previous or {}).get("streak", 0) + 1 if previous and previous.get("until", "") > (
+        now - dt.timedelta(hours=6)).isoformat() else 1
+    wait = dt.timedelta(seconds=retry_after) if retry_after else MIN_COOLDOWN * (2 ** (streak - 1))
+    wait = min(max(wait, MIN_COOLDOWN), MAX_COOLDOWN)
+    until = (now + wait).isoformat(timespec="seconds")
+    os.environ["BUFFER_COOLDOWN_UNTIL"] = until
+    try:
+        write_asset(COOLDOWN_PATH, {"until": until, "window": window, "streak": streak,
+                                    "set_at": now.isoformat(timespec="seconds")}, "Buffer rate limit cooldown")
+    except (OSError, KeyError) as error:
+        print(f"::warning::cooldown not recorded ({type(error).__name__})")
+    return until
+
+
+def active_cooldown(now=None):
+    now = now or dt.datetime.now(KST)
+    record, _ = read_asset(COOLDOWN_PATH)
+    if record and record.get("until", "") > now.isoformat():
+        return record
+    return None
+
+
+def take_attempt(day, receipt, count=True):
+    """Count a Buffer-consuming try; refuse once an edition has used up its tries today.
+    With count=False it only checks, so a source that is not ready yet uses no try."""
+    path = f"attempts/{day}/{receipt}.json"
+    record, _ = read_asset(path)
+    tries = (record or {}).get("tries", 0)
+    if tries >= MAX_ATTEMPTS:
+        raise RuntimeError(f"{receipt}: {tries} Buffer attempts already used; left for a manual check")
+    if not count:
+        return
+    write_asset(path, {"tries": tries + 1, "at": dt.datetime.now(KST).isoformat(timespec="seconds")},
+                f"Attempt {day} {receipt}")
+
+
+_PROFILES = None
+CHANNELS_PATH = "buffer/channels.json"
+CHANNELS_TTL = dt.timedelta(hours=20)
+
+
 def connected_profiles():
+    """Channel ids, read from Buffer at most about once a day."""
+    global _PROFILES
+    if _PROFILES is not None:
+        return dict(_PROFILES)
+    now = dt.datetime.now(KST)
+    try:
+        cached, _ = read_asset(CHANNELS_PATH)
+    except (OSError, KeyError, ValueError):
+        cached = None
+    if cached and cached.get("at", "") > (now - CHANNELS_TTL).isoformat() and cached.get("profiles"):
+        _PROFILES = cached["profiles"]
+        return dict(_PROFILES)
+    _PROFILES = fetch_profiles()
+    try:
+        write_asset(CHANNELS_PATH, {"at": now.isoformat(timespec="seconds"), "profiles": _PROFILES},
+                    "Cache Buffer channel ids")
+    except (OSError, KeyError) as error:
+        print(f"::warning::channel ids not cached ({type(error).__name__})")
+    return dict(_PROFILES)
+
+
+def fetch_profiles():
     data = buffer(f'''{{ channels(input: {{organizationId: "{ORG}"}}) {{
         id name service isDisconnected isLocked
     }} }}''')
@@ -544,20 +676,42 @@ def connected_profiles():
     return profiles
 
 
-def post_status(channel, headline, marker=None, signature=None):
+def channel_posts(channels):
+    """Recent posts of several channels in one Buffer request: {channel_id: [node, ...]}."""
+    channels = list(channels)
+    try:
+        posts = buffer(f'''{{ posts(first: {30 * len(channels)}, input: {{organizationId: "{ORG}",
+            filter: {{channelIds: {json.dumps(channels)}, status: [scheduled, sending, sent, error]}}
+        }}) {{ edges {{ node {{ id text status externalLink channelId }} }} }} }}''')
+    except BufferRateLimited:
+        raise
+    except RuntimeError:
+        # Schema refused the combined read: fall back to one read per channel.
+        return {c: [e["node"] for e in buffer(_posts_query(c))["posts"]["edges"]] for c in channels}
+    out = {c: [] for c in channels}
+    for edge in posts["posts"]["edges"]:
+        out.setdefault(edge["node"].get("channelId"), []).append(edge["node"])
+    return out
+
+
+def _posts_query(channel):
+    return f'''{{ posts(first: 30, input: {{organizationId: "{ORG}",
+        filter: {{channelIds: [ {json.dumps(channel)} ], status: [scheduled, sending, sent, error]}}
+    }}) {{ edges {{ node {{ id text status externalLink }} }} }} }}'''
+
+
+def post_status(channel, headline, marker=None, signature=None, posts=None):
     """The post already carrying this headline, or this edition's campaign tag (a movers post's
     first line names that day's stock, so it can differ between two tries of one edition).
     A learned hook line (social_learning) can sit above the headline, and a Threads post keeps
     its link in the reply, so the headline or the caption's own first line (`signature`) is
     looked for in the first three lines."""
-    posts = buffer(f'''{{ posts(first: 30, input: {{organizationId: "{ORG}",
-        filter: {{channelIds: [ {json.dumps(channel)} ], status: [scheduled, sending, sent, error]}}
-    }}) {{ edges {{ node {{ id text status externalLink }} }} }} }}''')
+    nodes = posts if posts is not None else [e["node"] for e in buffer(_posts_query(channel))["posts"]["edges"]]
     def head(node):
         return [line.strip() for line in (node["text"] or "").splitlines()[:3]]
-    matching = [edge["node"] for edge in posts["posts"]["edges"]
-                if headline in head(edge["node"]) or (signature and signature in head(edge["node"]))
-                or (marker and re.search(re.escape(marker) + r"(?!\d)", edge["node"]["text"] or ""))]
+    matching = [node for node in nodes
+                if headline in head(node) or (signature and signature in head(node))
+                or (marker and re.search(re.escape(marker) + r"(?!\d)", node["text"] or ""))]
     return next((post for post in matching if post["status"] == "sent"), None) or next(iter(matching), None)
 
 
@@ -584,6 +738,10 @@ def deliver(day, edition, prepared=None, receipt=None):
     if completed_delivery(day, receipt):
         print(f"{day} {edition}: all three channels already published")
         return
+    take_attempt(day, receipt, count=False)
+    # Build the content before touching Buffer: a source that is not ready yet costs no quota.
+    text, media = prepared if prepared is not None else prepare(day, edition, preview=False)
+    take_attempt(day, receipt)
     profiles = connected_profiles()
     if not profiles:
         raise RuntimeError("No configured Buffer profiles are connected")
@@ -603,56 +761,64 @@ def deliver(day, edition, prepared=None, receipt=None):
         slot = SLOTS[edition]
         headline = f"{day:%m/%d} 오늘의 핫이슈 | {slot[:2]}:{slot[2:]}판"
     marker = f"utm_campaign={edition}-{day:%Y%m%d}" if edition in movers.EDITIONS else None
-    existing = {service: post_status(channel, headline, marker) for service, channel in profiles.items()}
+    history = channel_posts(profiles.values())  # one read for every channel
+
+    def first_line(service):
+        return (text[service] if isinstance(text, dict) else text).strip().split("\n", 1)[0].strip()
+
+    existing = {service: post_status(channel, headline, marker, first_line(service), posts=history.get(channel, []))
+                for service, channel in profiles.items()}
     shapes = {}
     pending = {service: channel for service, channel in profiles.items() if not existing[service]}
     if pending:
-        text, media = prepared if prepared is not None else prepare(day, edition, preview=False)
         assets = [{"image": {"url": url or upload_map(day, name, png), "metadata": {"altText": alt}}}
                   for name, png, alt, url in media]
         model = learning.fetch_model()
         for service, channel in pending.items():
             try:
-                first = (text[service] if isinstance(text, dict) else text).strip().split("\n", 1)[0].strip()
-                if not post_status(channel, headline, marker, first):
-                    if isinstance(text, dict):  # Per-network captions already carry their links.
-                        caption = text[service]
-                        if not caption_fits(service, caption):
-                            raise RuntimeError(f"{service} caption exceeds its post length")
-                    else:
-                        caption = campaign_caption(text, service, edition, day)
-                        if len(caption) > 300 or weighted_length(caption) > 280:
-                            caption = campaign_caption(text, service, edition)  # undated tag is shorter
-                        if len(caption) > 300 or weighted_length(caption) > 280:
-                            raise RuntimeError("Tagged caption exceeds the cross-platform post length")
-                    tagged = tag_links(caption, service, f"{edition}-{day:%Y%m%d}")
-                    if caption_fits(service, tagged) and (service != "twitter" or weighted_length(tagged) <= 280):
-                        caption = tagged
-                    variant = learning.choose(service, edition, day, model)
-                    root, reply, variant = learning.shape(caption, service, variant, caption_fits, headline)
-                    if root is None:  # nothing shorter fits: the old form
-                        root, reply, variant = (threads_topic(caption) if service == "threads" else caption), None, {"legacy": 1}
-                    shapes[service] = variant
-                    try:
-                        publish(channel, root, assets, reply)
-                    except RuntimeError:
-                        if not reply:
-                            raise
-                        # Buffer refused the thread: one post, link inline, rather than none.
-                        shapes[service] = dict(variant, thread="refused")
-                        publish(channel, threads_topic(caption), assets)
+                if isinstance(text, dict):  # Per-network captions already carry their links.
+                    caption = text[service]
+                    if not caption_fits(service, caption):
+                        raise RuntimeError(f"{service} caption exceeds its post length")
+                else:
+                    caption = campaign_caption(text, service, edition, day)
+                    if len(caption) > 300 or weighted_length(caption) > 280:
+                        caption = campaign_caption(text, service, edition)  # undated tag is shorter
+                    if len(caption) > 300 or weighted_length(caption) > 280:
+                        raise RuntimeError("Tagged caption exceeds the cross-platform post length")
+                tagged = tag_links(caption, service, f"{edition}-{day:%Y%m%d}")
+                if caption_fits(service, tagged) and (service != "twitter" or weighted_length(tagged) <= 280):
+                    caption = tagged
+                variant = learning.choose(service, edition, day, model)
+                root, reply, variant = learning.shape(caption, service, variant, caption_fits, headline)
+                if root is None:  # nothing shorter fits: the old form
+                    root, reply, variant = (threads_topic(caption) if service == "threads" else caption), None, {"legacy": 1}
+                shapes[service] = variant
+                try:
+                    publish(channel, root, assets, reply)
+                except RuntimeError:
+                    if not reply:
+                        raise
+                    # Buffer refused the thread: one post, link inline, rather than none.
+                    shapes[service] = dict(variant, thread="refused")
+                    publish(channel, threads_topic(caption), assets)
+            except BufferRateLimited:
+                raise
             except (OSError, RuntimeError) as error:
                 print(f"::warning::{service} delivery request needs verification ({type(error).__name__})")
-        time.sleep(12)
+    # Publishing continues asynchronously after Buffer accepts a request: confirm with at most
+    # three reads covering all channels together.
+    found = existing
+    for wait in ((15, 25, 40) if pending else ()):
+        time.sleep(wait)
+        history = channel_posts(profiles.values())
+        found = {service: post_status(channel, headline, marker, first_line(service), posts=history.get(channel, []))
+                 for service, channel in profiles.items()}
+        if all(post and post["status"] != "sending" for post in found.values()):
+            break
     incomplete, posts = [], {}
     for service in PROFILES:
-        post = post_status(profiles[service], headline, marker) if service in profiles else None
-        # Publishing can continue asynchronously after Buffer accepts the request.
-        for _ in range(5):
-            if not post or post["status"] != "sending":
-                break
-            time.sleep(6)
-            post = post_status(profiles[service], headline, marker)
+        post = found.get(service)
         if post and post["status"] == "sent":
             print(f"{service}: published {post.get('externalLink') or post['id']}")
             posts[service] = {"link": post.get("externalLink"), "id": post["id"],
@@ -758,18 +924,22 @@ def deliver_promo(promo):
         assets.append({"image": {"url": upload_map(day, image.name, png), "metadata": {"altText": headline[:120]}}})
     if promo["video"]:
         assets = [{"video": {"url": promo["video"]}}]
+    take_attempt(day, receipt)
+    history = channel_posts(profiles.values())
     posted = 0
     for service, channel in profiles.items():
         caption = promo_caption(promo, service)
         if not caption_fits(service, caption) or (service == "twitter" and weighted_length(caption) > 280):
             print(f"::warning::promo {promo['slug']}: too long for {service}, skipped")
             continue
-        if not post_status(channel, headline):
+        if not post_status(channel, headline, posts=history.get(channel, [])):
             publish(channel, caption, assets)
         posted += 1
     if posted:
-        time.sleep(12)
-        if all(post_status(channel, headline) for service, channel in profiles.items()
+        time.sleep(20)
+        history = channel_posts(profiles.values())
+        if all(post_status(channel, headline, posts=history.get(channel, []))
+               for service, channel in profiles.items()
                if caption_fits(service, promo_caption(promo, service))):
             record_delivery(day, receipt)
 
@@ -894,6 +1064,13 @@ def main():
         print("Prepared preview; no social API calls were made.")
         return
     now = dt.datetime.now(KST)
+    if mode != "verify":
+        cooldown = active_cooldown(now)
+        if cooldown:
+            # A 429 earlier paused Buffer for everyone; this run would only extend the block.
+            print(f"::warning::Buffer is cooling down until {cooldown['until']} ({cooldown.get('window') or '?'});"
+                  " nothing sent this run")
+            return
     if mode == "publish-prepared":
         path = os.environ["PREPARED_PATH"]
         if not re.fullmatch(r"prepared/\d{4}-\d{2}-\d{2}/[a-f0-9]{20}\.json", path):
@@ -925,11 +1102,11 @@ def main():
             deliver(now.date(), edition, prepared=(entry["text"], media))
         return
     if mode == "verify":
-        profiles = connected_profiles()
+        profiles = fetch_profiles()
         if profiles.keys() != PROFILES.keys():
             raise RuntimeError("Buffer profiles missing: " + ", ".join(PROFILES.keys() - profiles.keys()))
-        for service, channel in profiles.items():
-            post_status(channel, "connection verification")
+        channel_posts(profiles.values())
+        for service in profiles:
             print(f"{service}: connected; recent posting history can be read")
         return
     if mode == "publish-update":
@@ -957,20 +1134,20 @@ def main():
         print("Cloud publishing is awaiting cutover.")
         return
     failures = []
-    for day, edition in due_editions(now):
-        if day < dt.date.fromisoformat(start):
-            continue
+    jobs = [(lambda d=day, e=edition: deliver(d, e), f"{day} {edition}")
+            for day, edition in due_editions(now) if day >= dt.date.fromisoformat(start)]
+    jobs += [(lambda p=promo: deliver_promo(p), f"promo {promo['slug']}") for promo in due_promos(now)]
+    for job, name in jobs:
         try:
-            deliver(day, edition)
+            job()
+        except BufferRateLimited as error:
+            # Every further call would be refused too and only push the window back.
+            print(f"::warning::{name}: {error}; remaining editions wait for the next run")
+            break
         except (OSError, RuntimeError, KeyError, ValueError) as error:
-            failures.append(f"{day} {edition}: {type(error).__name__}")
-            print(f"::error::{day} {edition}: {error}")
-    for promo in due_promos(now):
-        try:
-            deliver_promo(promo)
-        except (OSError, RuntimeError, KeyError, ValueError) as error:
-            failures.append(f"promo {promo['slug']}: {type(error).__name__}")
-            print(f"::error::promo {promo['slug']}: {error}")
+            failures.append(f"{name}: {type(error).__name__}")
+            print(f"::error::{name}: {error}")
+    print(f"Buffer API calls this run: {BUFFER_CALLS}")
     if failures:
         raise RuntimeError("Publication requires retry: " + ", ".join(failures))
 

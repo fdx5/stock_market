@@ -1,0 +1,159 @@
+"""Buffer API quota: content before quota, one history read for all channels, 429 cooldown."""
+import datetime as dt
+import io
+import sys
+from pathlib import Path
+from urllib.error import HTTPError
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts import social_publish as sp  # noqa: E402
+
+DAY = dt.date(2026, 12, 8)
+CHANNELS = {"twitter": "cx", "threads": "ct", "bluesky": "cb"}
+
+
+@pytest.fixture
+def assets(monkeypatch):
+    """The assets branch as a dict; no network."""
+    store = {}
+    monkeypatch.setattr(sp, "read_asset", lambda path: (store.get(path), "sha" if path in store else None))
+    monkeypatch.setattr(sp, "write_asset", lambda path, record, message: store.__setitem__(path, record))
+    monkeypatch.setattr(sp, "completed_delivery", lambda day, receipt: False)
+    monkeypatch.setattr(sp, "record_delivery", lambda day, receipt, posts=None: store.__setitem__(f"r/{receipt}", posts))
+    monkeypatch.setattr(sp, "_PROFILES", None)
+    monkeypatch.setattr(sp.time, "sleep", lambda s: None)
+    monkeypatch.delenv("BUFFER_COOLDOWN_UNTIL", raising=False)
+    monkeypatch.setenv("BUFFER_PUBLISH_API_KEY", "k")
+    return store
+
+
+class FakeBuffer:
+    """Counts calls; createPost makes the post appear as sent in the next history read."""
+
+    def __init__(self):
+        self.calls, self.sent = [], []
+
+    def __call__(self, query, variables=None):
+        self.calls.append(query.split("(")[0].strip(" {"))
+        if "channels(" in query:
+            return {"channels": [{"id": cid, "name": sp.PROFILES[svc], "service": svc,
+                                  "isDisconnected": False, "isLocked": False} for svc, cid in CHANNELS.items()]}
+        if "createPost" in query:
+            post = variables["input"]
+            self.sent.append(post)
+            return {"createPost": {"__typename": "PostActionSuccess"}}
+        edges = [{"node": {"id": str(i), "text": p["text"], "status": "sent", "externalLink": "u",
+                           "channelId": p["channelId"]}} for i, p in enumerate(self.sent)]
+        return {"posts": {"edges": edges}}
+
+
+def test_source_not_ready_costs_no_buffer_call(monkeypatch, assets):
+    monkeypatch.setattr(sp, "buffer", lambda *a, **k: pytest.fail("Buffer must not be called"))
+
+    def not_ready(day, edition, preview):
+        raise HTTPError("u", 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(sp, "prepare", not_ready)
+    with pytest.raises(HTTPError):
+        sp.deliver(DAY, "evening")
+    assert not any(k.startswith("attempts/") for k in assets)  # no try used up while waiting
+
+
+def test_one_edition_costs_about_five_calls(monkeypatch, assets):
+    fake = FakeBuffer()
+    monkeypatch.setattr(sp, "buffer", fake)
+    monkeypatch.setattr(sp, "prepare", lambda day, edition, preview: ("12/08 국내 증시 마감\n본문 https://kospimap.com/map", []))
+    monkeypatch.setattr(sp.learning, "fetch_model", lambda: {})
+    sp.deliver(DAY, "close")
+    assert fake.calls.count("mutation") == 3
+    # channels once (then cached a day), one history read before, one confirming read after
+    assert len(fake.calls) == 6, fake.calls
+    assert assets["r/close"].keys() == CHANNELS.keys()
+    fake.calls.clear()
+    monkeypatch.setattr(sp, "_PROFILES", None)
+    sp.connected_profiles()
+    assert fake.calls == []  # the cached channel ids are reused by the next run
+
+
+def test_attempt_cap_stops_before_buffer(monkeypatch, assets):
+    assets["attempts/2026-12-08/close.json"] = {"tries": sp.MAX_ATTEMPTS}
+    monkeypatch.setattr(sp, "buffer", lambda *a, **k: pytest.fail("Buffer must not be called"))
+    monkeypatch.setattr(sp, "prepare", lambda *a, **k: pytest.fail("no content is built once tries are used up"))
+    with pytest.raises(RuntimeError, match="attempts"):
+        sp.deliver(DAY, "close")
+
+
+def test_429_records_cooldown_and_blocks_further_calls(monkeypatch, assets):
+    headers = {"Retry-After": "1800"}
+
+    class Headers(dict):
+        def get_all(self, name, default=None):
+            return ['"600-in-24hr"; r=0; t=1800'] if name == "RateLimit" else default
+
+    def refuse(req, timeout):
+        body = b'{"errors":[{"extensions":{"code":"RATE_LIMIT_EXCEEDED","window":"24h"}}]}'
+        raise HTTPError(req.full_url, 429, "Too Many Requests", Headers(headers), io.BytesIO(body))
+
+    monkeypatch.setattr(sp, "urlopen", refuse)
+    with pytest.raises(sp.BufferRateLimited, match="24h"):
+        sp.buffer("{ channels { id } }")
+    cooldown = assets[sp.COOLDOWN_PATH]
+    assert cooldown["window"] == "24h"
+    until = dt.datetime.fromisoformat(cooldown["until"])
+    assert dt.timedelta(minutes=29) < until - dt.datetime.now(sp.KST) <= dt.timedelta(minutes=30)
+    monkeypatch.setattr(sp, "urlopen", lambda *a, **k: pytest.fail("no request while cooling down"))
+    with pytest.raises(sp.BufferRateLimited):
+        sp.buffer("{ channels { id } }")
+    assert sp.active_cooldown()["until"] == cooldown["until"]
+
+
+def test_run_stops_at_the_first_rate_limit(monkeypatch, assets):
+    tried = []
+
+    def deliver(day, edition):
+        tried.append(edition)
+        raise sp.BufferRateLimited("429")
+
+    monkeypatch.setattr(sp, "deliver", deliver)
+    monkeypatch.setattr(sp, "due_editions", lambda now: [(DAY, "morning"), (DAY, "close"), (DAY, "movers_close")])
+    monkeypatch.setattr(sp, "due_promos", lambda now: [])
+    monkeypatch.setenv("WORKFLOW_MODE", "catch-up")
+    monkeypatch.setenv("SOCIAL_PUBLISH_START", "2026-11-17")
+    monkeypatch.delenv("PREVIEW_DATE", raising=False)
+    sp.main()
+    assert tried == ["morning"]
+
+
+def test_cooldown_skips_whole_run(monkeypatch, assets):
+    assets[sp.COOLDOWN_PATH] = {"until": (dt.datetime.now(sp.KST) + dt.timedelta(hours=1)).isoformat()}
+    monkeypatch.setattr(sp, "deliver", lambda *a: pytest.fail("nothing is delivered during a cooldown"))
+    monkeypatch.setenv("WORKFLOW_MODE", "catch-up")
+    monkeypatch.setenv("SOCIAL_PUBLISH_START", "2026-11-17")
+    monkeypatch.delenv("PREVIEW_DATE", raising=False)
+    sp.main()
+
+
+def test_scheduler_backs_off_and_respects_cooldown(monkeypatch):
+    from app.services import social_publish_scheduler as sch
+
+    assert [sch.retry_delay(n) // 60 for n in (1, 2, 3, 4, 5, 9)] == [5, 10, 20, 40, 40, 40]
+
+    class Reply:
+        status_code = 200
+
+        def __init__(self, until):
+            self.until = until
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"until": self.until}
+
+    now = dt.datetime(2026, 12, 8, 17, 0, tzinfo=sch.KST)
+    monkeypatch.setattr(sch.requests, "get", lambda *a, **k: Reply("2026-12-08T18:00:00+09:00"))
+    assert sch._cooling_down(now)
+    monkeypatch.setattr(sch.requests, "get", lambda *a, **k: Reply("2026-12-08T16:00:00+09:00"))
+    assert not sch._cooling_down(now)

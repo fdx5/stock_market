@@ -15,9 +15,13 @@ log = logging.getLogger(__name__)
 KST = timezone(timedelta(hours=9))
 WORKFLOW_API = "https://api.github.com/repos/fdx5/stock_market/actions/workflows/social-publish.yml"
 RECEIPTS = "https://raw.githubusercontent.com/fdx5/stock_market/social-post-assets/receipts"
+COOLDOWN = "https://raw.githubusercontent.com/fdx5/stock_market/social-post-assets/cooldown/buffer.json"
 SECRET_NAME = "SOCIAL_PUBLISH_DISPATCH_TOKEN"
 POLL_SECONDS = 15
+# Each dispatched run spends Buffer API quota (Free plan: about 100 calls a day for our three
+# channels over 30 days). Retries back off 5 → 10 → 20 → 40 minutes instead of every 5 minutes.
 RETRY_SECONDS = 5 * 60
+MAX_RETRY_SECONDS = 40 * 60
 
 
 def due_slots(now: datetime):
@@ -59,6 +63,23 @@ def _confirmed(day: str, edition: str) -> bool:
     return receipt.get("date") == day and receipt.get("edition") == edition and receipt.get("published") is True
 
 
+def _cooling_down(now: datetime) -> bool:
+    """A run hit Buffer's rate limit and recorded until when every run should hold off."""
+    try:
+        response = requests.get(COOLDOWN, timeout=8)
+        if response.status_code == 404:
+            return False
+        response.raise_for_status()
+        until = datetime.fromisoformat(response.json().get("until", ""))
+    except (requests.RequestException, ValueError, TypeError):
+        return False
+    return now < until
+
+
+def retry_delay(failures: int) -> int:
+    return min(RETRY_SECONDS * 2 ** max(failures - 1, 0), MAX_RETRY_SECONDS)
+
+
 def _dispatch(token: str, edition: str) -> bool:
     headers = {
         "Authorization": f"Bearer {token}",
@@ -82,21 +103,25 @@ def _dispatch(token: str, edition: str) -> bool:
 
 def _run(token: str) -> None:
     # Per-slot retry state; overlapping windows (16:00 close, 17:00 world) run independently.
-    state = {}
+    state = {}  # slot -> [next attempt, verified, dispatches so far]
     while True:
-        slots = due_slots(datetime.now(KST))
-        state = {slot: state.get(slot, [0.0, False]) for slot in slots}
+        now = datetime.now(KST)
+        slots = due_slots(now)
+        state = {slot: state.get(slot, [0.0, False, 0]) for slot in slots}
         for slot in slots:
-            next_attempt, verified = state[slot]
+            next_attempt, verified, sent = state[slot]
             if verified or time.monotonic() < next_attempt:
                 continue
-            state[slot][0] = time.monotonic() + RETRY_SECONDS
+            state[slot][0] = time.monotonic() + retry_delay(sent + 1)
             day, edition = slot
             try:
                 state[slot][1] = _confirmed(day, edition)
                 if state[slot][1]:
                     log.info("Social publication %s %s confirmed on all channels", day, edition)
+                elif _cooling_down(now):
+                    log.info("Social publication %s %s waits for the Buffer rate-limit cooldown", day, edition)
                 elif _dispatch(token, edition):
+                    state[slot][2] = sent + 1
                     log.info("Requested social publication for %s %s", day, edition)
                 else:
                     state[slot][0] = time.monotonic() + 2 * POLL_SECONDS
