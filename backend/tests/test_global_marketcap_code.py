@@ -22,3 +22,11 @@ def test_rank_span_is_not_part_of_the_code():
 def test_old_markup_without_rank_span_still_reads():
     html = ROW.format(rank=8, slug="saudi-aramco", name="Saudi Aramco", code_cell="2222.SR")
     assert [r["code"] for r in _parse_rows(html)] == ["2222.SR"]
+
+
+def test_rank_change_badge_is_not_part_of_the_rank():
+    html = ROW.format(rank=12, slug="tesla", name="Tesla", code_cell='<span class="rank">12</span> TSLA').replace(
+        '<td class="rank-td td-right" data-sort="12">12</td>',
+        '<td class="rank-td td-right" data-sort="12"><span class="mover down"><i class="arrow"></i>2</span> 12</td>')
+    rows = _parse_rows(html)
+    assert [(r["rank"], r["code"]) for r in rows] == [(12, "TSLA")]

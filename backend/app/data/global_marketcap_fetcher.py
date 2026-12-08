@@ -27,14 +27,14 @@ _NAME_CORRECTIONS = {
 
 
 
-def _code_text(code_el) -> str:
+def _code_text(code_el, skip: str = "rank") -> str:
     """The ticker in a `.company-code` cell. Since 2026-12-07 the site puts the rank in the
     same cell (`<span class="rank">1</span> AAPL`), which read as "1AAPL" and left every
     live quote unmatched; the rank span is left out."""
     if not code_el:
         return ""
     parts = [text for text in code_el.find_all(string=True)
-             if not (text.parent and "rank" in (text.parent.get("class") or []))]
+             if not any(skip in (parent.get("class") or []) for parent in text.parents if parent is not code_el)]
     return "".join(parts).strip()
 
 def _parse_rows(html: str) -> list[dict]:
@@ -59,7 +59,9 @@ def _parse_rows(html: str) -> list[dict]:
         change_td = tr.select_one("td.rh-sm")
 
         try:
-            rank = int(rank_td.get_text(strip=True))
+            # data-sort holds the rank alone; the cell's text may also carry a
+            # rank-change badge (<span class="mover">2</span> 12 read as "212").
+            rank = int(rank_td.get("data-sort") or _code_text(rank_td, skip="mover"))
             marcap_usd = float(mcap_tds[0]["data-sort"])
         except (ValueError, IndexError, KeyError, TypeError):
             continue
