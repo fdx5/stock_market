@@ -98,10 +98,10 @@ INTRO = Slot(START_DAY, "intro", "00:00", "KOSPIMAP 소개", "kospimap 소개")
 # Owner decision 2026-11-28: Tistory publishes at most ~15 posts a day, so these Naver
 # editions are not mirrored there. A trading day is then exactly 15 posts
 # (8 editions + 7 closing briefs).
-# global_mcap: added 11-29; us_movers_night: added 12-09. Tistory is already at its ~15
+# global_mcap: added 11-29; us_movers_night, hot_noon: added 12-09. Tistory is already at its ~15
 # posts/day ceiling on trading days.
 SKIPPED_EDITIONS = frozenset(("movers_noon", "midday", "us_movers_pre", "world_morning", "us_movers_open", "global_mcap",
-                              "us_movers_night"))
+                              "us_movers_night", "hot_noon"))
 
 
 # Tistory tags become /tag/<name> pages and feed Daum/Google search; at most 10 per post.
@@ -465,7 +465,7 @@ def compose_with_variant(slot: Slot) -> tuple[str, str, list[str], str | None]:
     elif content.EDITIONS[edition][4] == "hot":
         variant = title_variant(slot)
         post = content.build_hot(day, edition, variant, include_image=False)
-        clock = "0700" if edition == "morning" else "2200"
+        clock = content.HOT_SLOTS[edition]
         path = f"/hot-issues/{day}/{clock}"
         title, html = post.title, _components(post.body, slot, {"cover": f"{content.SITE}/hot-issues/og/{day}/{clock}.png"})
         extra = post.tags

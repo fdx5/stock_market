@@ -39,6 +39,7 @@ SNS = [
     ("world_morning", "08:00", "세계 증시 성적표 아침", "daily"),
     ("movers_open", "09:30", "국내 장 초반 급등락", "kr"),
     ("midday", "12:00", "코스피·코스닥 장중 점검 히트맵", "kr"),
+    ("hot_noon", "12:15", "오늘의 핫이슈 점심판", "kr"),
     ("movers_noon", "12:40", "국내 점심 급등락", "kr"),
     ("us_movers_night", "14:00", "나스닥100 야간거래 급등락", "us"),
     ("close", "16:00", "코스피·코스닥 장마감 히트맵", "kr"),
@@ -62,6 +63,9 @@ SINCE["sns:movers_close"] = dt.datetime(2026, 11, 25, 16, 0, tzinfo=KST)
 # The 23/5 night-session movers edition (13:50 write, 14:00 post) from 2026-12-09.
 SINCE["sns:us_movers_night"] = dt.datetime(2026, 12, 9, 14, 0, tzinfo=KST)
 SINCE["movers:us:13:50"] = dt.datetime(2026, 12, 9, 13, 50, tzinfo=KST)
+# The 12:00 hot-issue edition on KRX trading days (12:15 SNS · blog) from 2026-12-10.
+SINCE["sns:hot_noon"] = dt.datetime(2026, 12, 10, 12, 15, tzinfo=KST)
+SINCE["hot:12:00"] = dt.datetime(2026, 12, 10, 12, 0, tzinfo=KST)
 
 
 def _before_launch(job: dict, day: dt.date) -> bool:
@@ -142,7 +146,8 @@ def _runs_detail(runs: list[dict]) -> tuple[bool, str]:
 def _hot(day: dt.date, now: dt.datetime) -> list[dict]:
     from app.services import hot_issue_store
     jobs = []
-    for hhmm in ("07:00", "22:00"):
+    from app.services import hot_issues
+    for hhmm in [f"{s:%H:%M}" for s in hot_issues.slot_times(day)]:
         due = _at(day, hhmm)
         k = due.isoformat(timespec="minutes")
         try:

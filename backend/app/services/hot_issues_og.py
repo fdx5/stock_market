@@ -106,8 +106,8 @@ def render(edition: dict | None) -> bytes:
     else:
         title_font = _font(64, True)
         d.text((x, 150), "오늘의 핫이슈", font=title_font, fill=INK)
-        d.text((x, 250), "국내·해외 증시를 움직인 이슈를 매일 두 번 한 장에", font=_font(34, True), fill="#e8dff0")
-        footer = "매일 07:00 · 22:00 갱신"
+        d.text((x, 250), "국내·해외 증시를 움직인 이슈를 하루 세 번 한 장에", font=_font(34, True), fill="#e8dff0")
+        footer = "07:00 · 12:00(평일) · 22:00 갱신"
     d.text((x, H - 70), footer, font=_font(24), fill=SUB)
     brand = "KOSPIMAP  ·  kospimap.com/hot-issues"
     d.text((W - 64 - d.textlength(brand, font=_font(24, True)), H - 70), brand, font=_font(24, True), fill="#d9bfff")

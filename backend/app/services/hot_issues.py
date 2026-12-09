@@ -1,4 +1,4 @@
-"""오늘의 핫이슈: two editions a day (07:00 and 22:00 KST). Read-only here.
+"""오늘의 핫이슈: 07:00 and 22:00 KST every day, plus 12:00 on KRX trading days. Read-only here.
 
 Editions are written outside the web host — a local scheduled job researches the
 news, writes one JSON edition per slot and appends it to the public
@@ -20,6 +20,8 @@ import requests
 
 KST = dt.timezone(dt.timedelta(hours=9))
 SLOTS = ((7, 0), (22, 0))
+# 12-09: a midday edition on weekdays the Korean market is open (owner request).
+TRADING_DAY_SLOTS = ((12, 0),)
 ARCHIVE_BASE = "https://raw.githubusercontent.com/fdx5/stock_market/editorial-editions/"
 CATEGORIES = ("global", "korea", "macro", "policy", "earnings", "geopolitics", "tech", "commodity", "fx", "crypto")
 IMPACTS = ("호재", "악재", "중립", "혼재")
@@ -77,7 +79,9 @@ SCHEMA: dict = {
 
 
 def slot_times(day: dt.date) -> list[dt.datetime]:
-    return [dt.datetime(day.year, day.month, day.day, h, m, tzinfo=KST) for h, m in SLOTS]
+    from app.services.trading_calendar import is_trading_day
+    clocks = sorted(SLOTS + (TRADING_DAY_SLOTS if is_trading_day(day, "KR") else ()))
+    return [dt.datetime(day.year, day.month, day.day, h, m, tzinfo=KST) for h, m in clocks]
 
 
 def current_slot(now: dt.datetime | None = None) -> dt.datetime:
@@ -284,7 +288,7 @@ def log(days: int = 7, now: dt.datetime | None = None) -> list[dict]:
 
 
 PAGE = ("오늘 증시 핫이슈 — 코스피·코스닥·나스닥 호재·악재 한 장 정리 | KOSPIMAP",
-        "매일 07:00·22:00, 오늘 코스피·나스닥 등 국내외 증시를 움직인 핵심 이슈와 호재·악재를 한 장에 정리합니다. 해외 뉴스는 한국어로 번역해 요약합니다.")
+        "매일 07:00·22:00(장 서는 평일은 12:00 포함), 오늘 코스피·나스닥 등 국내외 증시를 움직인 핵심 이슈와 호재·악재를 한 장에 정리합니다. 해외 뉴스는 한국어로 번역해 요약합니다.")
 
 
 def edition_path(data: dict) -> str:
@@ -314,7 +318,7 @@ def render_content(data: dict, archive: bool = False) -> str:
     import html as _html
     esc = _html.escape
     if not data.get("stories"):
-        return "<p>첫 판을 준비하고 있습니다. 매일 07:00·22:00에 새 판이 올라옵니다.</p>"
+        return "<p>첫 판을 준비하고 있습니다. 매일 07:00·22:00, 장 서는 평일에는 12:00에도 새 판이 올라옵니다.</p>"
     parts = [f'<p><strong>{esc(data["edition"])} {esc(data["slot_label"])}판</strong> · {esc(data["headline"])}</p>',
              f'<p>{esc(data.get("dek") or "")}</p>']
     if archive:

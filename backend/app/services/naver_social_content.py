@@ -61,6 +61,7 @@ EDITIONS: dict[str, tuple[str, float, int, str, str, str]] = {
     "world_morning": ("08:00", 4, CAT_WORLD, "daily", "world", "세계 증시 성적표 아침"),
     "movers_open": ("09:30", 3, CAT_MOVERS, "kr", "movers", "국내 장 초반 급등락 이유"),
     "midday": ("12:00", 3, CAT_MAPS, "kr", "heatmap", "코스피·코스닥 장중 히트맵"),
+    "hot_noon": ("12:15", 3, CAT_HOT, "kr", "hot", "오늘의 핫이슈 점심판"),
     "movers_noon": ("12:40", 3, CAT_MOVERS, "kr", "movers", "국내 점심 급등락 이유"),
     "us_movers_night": ("14:00", 3, CAT_MOVERS, "us-12h", "movers", "나스닥100 야간거래 급등락 이유"),
     "close": ("16:00", 6, CAT_MAPS, "kr", "heatmap", "코스피·코스닥 장마감 히트맵"),
@@ -71,6 +72,10 @@ EDITIONS: dict[str, tuple[str, float, int, str, str, str]] = {
     "us_movers_pre": ("21:10", 3, CAT_MOVERS, "us-12h", "movers", "나스닥100 프리마켓 급등락 이유"),
     "evening": ("22:15", 3, CAT_HOT, "daily", "hot", "오늘의 핫이슈 밤판"),
 }
+
+# Hot-issue edition -> page slot, and how a post names it.
+HOT_SLOTS = {"morning": "0700", "hot_noon": "1200", "evening": "2200"}
+HOT_WHEN = {"0700": "아침", "1200": "점심", "2200": "밤"}
 
 DISCLAIMER = ("이 글은 공개된 시세와 뉴스를 바탕으로 정리한 참고 자료이며 특정 종목의 매수·매도를 권하는 글이 아닙니다. "
               "투자 판단과 책임은 본인에게 있습니다.")
@@ -273,7 +278,7 @@ def movers_excerpt(day: dt.date, edition: str, count: int, page_edition: str) ->
 
 def hot_excerpt(day: dt.date, page_edition: str, count: int = 3) -> list[dict]:
     """Today's top hot-issue headlines (morning edition, or last night's)."""
-    for d, slot in ((day, "0700"), (day - dt.timedelta(days=1), "2200")):
+    for d, slot in ((day, "1200"), (day, "0700"), (day - dt.timedelta(days=1), "2200")):
         try:
             data = _get(f"{SITE}/api/hot-issues/{d}/{slot}")
         except Exception:
@@ -293,14 +298,14 @@ def hot_excerpt(day: dt.date, page_edition: str, count: int = 3) -> list[dict]:
 # ------------------------------------------------------------------ hot issues
 
 def build_hot(day: dt.date, edition: str, variant: str, *, include_image: bool = True) -> Post:
-    slot = "0700" if edition == "morning" else "2200"
+    slot = HOT_SLOTS[edition]
     data = _get(f"{SITE}/api/hot-issues/{day}/{slot}")
     published = dt.datetime.fromisoformat(data["slot"]).astimezone(KST)
     if published.date() != day or not data.get("stories"):
         raise NotReady("hot-issue edition not ready")
     images = [(f"{day}_hot_cover.png", _get(f"{SITE}/hot-issues/og/{day}/{slot}.png", raw=True))] if include_image else []
     stories = sorted(data["stories"], key=lambda s: s.get("rank") or 99)
-    when = "아침" if slot == "0700" else "밤"
+    when = HOT_WHEN[slot]
     lead = " ".join(stories[0]["title"].split())
     n = len(stories)
     titles = {

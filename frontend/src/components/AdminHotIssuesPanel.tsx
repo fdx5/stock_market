@@ -49,7 +49,7 @@ export default function AdminHotIssuesPanel() {
   const entries = data ? data.actions.filter(a => a.action.startsWith("entry:")) : [];
   const published = data ? data.editions.filter(e => e.published).length : 0;
   return <section className="admin-panel ars-panel" aria-label="오늘의 핫이슈 분석">
-    <header className="ars-head"><div><small>HOT ISSUES / 07:00 · 22:00</small><h2>오늘의 핫이슈 · 발행과 조회 로그</h2><p>판별 발행 상태, 페이지 조회·세션, 진입 경로(상단 버튼/메뉴)와 기사별 동작을 따로 집계합니다.</p></div>
+    <header className="ars-head"><div><small>HOT ISSUES / 07:00 · 12:00(평일) · 22:00</small><h2>오늘의 핫이슈 · 발행과 조회 로그</h2><p>판별 발행 상태, 페이지 조회·세션, 진입 경로(상단 버튼/메뉴)와 기사별 동작을 따로 집계합니다.</p></div>
       <div className="ars-controls"><label>기간<select value={days} onChange={e => setDays(Number(e.target.value))}>{[1, 7, 30].map(n => <option key={n} value={n}>최근 {n}일</option>)}</select></label><button type="button" onClick={() => refresh(n => n + 1)}>새로고침</button><button type="button" onClick={() => void runNow()}>지금 판 생성</button><a href="/hot-issues" target="_blank" rel="noopener">페이지 열기 ↗</a></div></header>
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}{!data && !error && <p role="status">통계 불러오는 중…</p>}
     {data && <>

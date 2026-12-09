@@ -1,7 +1,7 @@
-"""Writes 오늘의 핫이슈 on the server, twice a day (07:00 and 22:00 KST).
+"""Writes 오늘의 핫이슈 on the server: 07:00 and 22:00 KST, plus 12:00 on KRX trading days.
 
 A scheduler thread starts each edition 25 minutes before its slot (06:35 → 07:00,
-21:35 → 22:00 KST). Claude Code — the same CLI and subscription token
+11:35 → 12:00, 21:35 → 22:00 KST). Claude Code — the same CLI and subscription token
 the AI forecast uses — researches the news with WebSearch/WebFetch only and answers
 in hot_issues.SCHEMA. Every source, picture and video is checked, the edition is
 validated by the same rules the page reads with, and it is stored once per slot
@@ -35,7 +35,7 @@ TIMEOUT = int(os.environ.get("HOT_ISSUES_TIMEOUT", "1500"))
 UA = {"User-Agent": "Mozilla/5.0 (compatible; KOSPIMAP-hot-issues/1.0; +https://kospimap.com)"}
 FOCUS = {
     "0700": "아침 판입니다. 밤사이 미국·유럽 증시 마감과 주요 뉴스, 그리고 오늘 국내 장 개장 전에 알아야 할 이슈(해외 증시 영향, 환율, 국내 공시·정책 일정)를 중심으로 정리합니다.",
-    "1300": "점심 판입니다. 오늘 오전 국내 증시 흐름과 그 원인(수급, 업종·종목 급등락, 오전 발표된 지표·공시), 아시아 증시와 미국 선물 동향을 중심으로 정리합니다.",
+    "1200": "점심 판입니다. 오늘 오전 국내 증시 흐름과 그 원인(외국인·기관 수급, 업종·종목 급등락, 오전에 나온 지표·공시·정책 뉴스), 아시아 증시와 미국 선물 동향, 오후 장에서 지켜볼 일정을 중심으로 정리합니다.",
     "2200": "밤 판입니다. 오늘 국내 증시 마감 결과와 원인, 장 마감 후 나온 국내 뉴스, 그리고 곧 열리는 미국 증시에 영향을 줄 이슈(경제지표, 실적, 연준·정책 발언)를 중심으로 정리합니다.",
 }
 _lock = threading.Lock()
@@ -72,7 +72,7 @@ def market_data() -> dict:
 
 def build_prompt(slot: dt.datetime, now: dt.datetime | None = None) -> str:
     now = now or _now()
-    window = 14 if f"{slot:%H%M}" == "0700" else 10
+    window = {"0700": 14, "1200": 6}.get(f"{slot:%H%M}", 10)
     return PROMPT.read_text(encoding="utf-8").format(
         slot_human=f"{slot:%Y년 %m월 %d일 %H:%M}", slot_focus=FOCUS[f"{slot:%H%M}"], window_hours=window,
         data_time=now.strftime("%Y-%m-%d %H:%M KST"), market_data=json.dumps(market_data(), ensure_ascii=False, indent=1))

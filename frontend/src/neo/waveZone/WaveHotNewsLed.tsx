@@ -290,7 +290,7 @@ export default function WaveHotNewsLed({ active, focused, onToggleFocus, lang }:
         ) : !data || !data.stories.length ? (
           <div className="wz-hi-state">
             <p>{L("첫 판을 준비하고 있습니다.", "Preparing the next edition.")}</p>
-            {data?.next_update && <small>매일 07:00 · 22:00 발행 · 다음 갱신 {time(data.next_update)}</small>}
+            {data?.next_update && <small>07:00 · 12:00(평일) · 22:00 발행 · 다음 갱신 {time(data.next_update)}</small>}
           </div>
         ) : (
           <div className="wz-hi-content">
@@ -381,7 +381,7 @@ export default function WaveHotNewsLed({ active, focused, onToggleFocus, lang }:
             </div>
 
             <footer className="wz-hi-foot">
-              <p>국내외 언론의 공개 보도를 바탕으로 AI가 요약·번역해 매일 07:00, 22:00(KST)에 새로 정리합니다. 정확한 수치와 전문은 각 출처에서 확인하세요.</p>
+              <p>국내외 언론의 공개 보도를 바탕으로 AI가 요약·번역해 매일 07:00, 22:00(KST)에, 장이 서는 평일에는 12:00에도 새로 정리합니다. 정확한 수치와 전문은 각 출처에서 확인하세요.</p>
               {data.generated_at && <p className="wz-hi-foot-meta">작성 {data.generated_at.replace("T", " ").slice(0, 16)} KST</p>}
             </footer>
           </div>

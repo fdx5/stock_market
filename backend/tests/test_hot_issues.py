@@ -15,9 +15,11 @@ def at(h, m=0, day=12):
     return dt.datetime(2026, 11, day, h, m, tzinfo=KST)
 
 
+# 2026-11-12 is a Thursday (KRX open: 07:00 · 12:00 · 22:00); 11-14 is a Saturday (07:00 · 22:00).
 @pytest.mark.parametrize("now,slot,nxt", [
-    (at(6, 59), at(22, 0, 11), at(7)), (at(7), at(7), at(22)), (at(13, 5), at(7), at(22)),
-    (at(21, 59), at(7), at(22)), (at(22, 0), at(22), at(7, 0, 13)), (at(23, 59), at(22), at(7, 0, 13)),
+    (at(6, 59), at(22, 0, 11), at(7)), (at(7), at(7), at(12)), (at(11, 59), at(7), at(12)), (at(12), at(12), at(22)),
+    (at(13, 5), at(12), at(22)), (at(21, 59), at(12), at(22)), (at(22, 0), at(22), at(7, 0, 13)), (at(23, 59), at(22), at(7, 0, 13)),
+    (at(13, 5, 14), at(7, 0, 14), at(22, 0, 14)), (at(22, 30, 13), at(22, 0, 13), at(7, 0, 14)),
 ])
 def test_slots(now, slot, nxt):
     assert hi.current_slot(now) == slot
@@ -25,9 +27,11 @@ def test_slots(now, slot, nxt):
 
 
 def test_recent_slots_walk_back_across_midnight():
-    assert hi.recent_slots(at(8), 4) == [at(7), at(22, 0, 11), at(7, 0, 11), at(22, 0, 10)]
+    assert hi.recent_slots(at(8), 4) == [at(7), at(22, 0, 11), at(12, 0, 11), at(7, 0, 11)]
     assert hi.archive_path(at(22)) == "hot-issues/2026-11-12/2200.json"
     assert hi.parse_slot("2026-11-12", "0700") == at(7)
+    assert hi.parse_slot("2026-11-12", "1200") == at(12)
+    assert hi.parse_slot("2026-11-14", "1200") is None  # Saturday: no midday edition
     assert hi.parse_slot("2026-11-12", "1300") is None
 
 
@@ -125,7 +129,7 @@ def test_current_falls_back_to_the_previous_published_slot(monkeypatch):
     out = hi.current(at(22, 5))
     assert out["slot"] == "2026-11-12T07:00+09:00" and out["is_latest"] is False
     assert out["next_update"] == "2026-11-13T07:00+09:00"
-    assert [s["published"] for s in out["today_slots"]] == [True, False]
+    assert [s["published"] for s in out["today_slots"]] == [True, False, False]
 
 
 @pytest.fixture

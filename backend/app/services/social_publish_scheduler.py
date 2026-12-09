@@ -40,7 +40,8 @@ def due_slots(now: datetime):
             slots.append((at, edition))
     if is_trading_day(day, "KR"):
         slots += [(clock_time(12), "midday"), (clock_time(16), "close"), (clock_time(9, 30), "movers_open"),
-                  (clock_time(12, 40), "movers_noon"), (clock_time(16, 15), "movers_close")]
+                  (clock_time(12, 40), "movers_noon"), (clock_time(16, 15), "movers_close"),
+                  (clock_time(12, 15), "hot_noon")]
     due = []
     for at, edition in slots:
         start = datetime.combine(day, at, KST)

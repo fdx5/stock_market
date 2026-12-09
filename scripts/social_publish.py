@@ -40,7 +40,9 @@ MAPS = (
     ("kospi", "/map", "코스피 히트맵"),
     ("kosdaq", "/kosdaq-map", "코스닥 시가총액 맵"),
 )
-SLOTS = {"morning": "0700", "evening": "2200"}
+# hot_noon: the 12:00 hot-issue edition on KRX trading days (12-09), posted at 12:15.
+SLOTS = {"morning": "0700", "hot_noon": "1200", "evening": "2200"}
+HOT_NOON_AT = dt.time(12, 15)
 BUFFER = "https://api.buffer.com"
 ASSETS_BRANCH = "social-post-assets"
 
@@ -142,7 +144,7 @@ def weighted_length(text):
 def campaign_caption(text, service, edition, day=None):
     """Tags the caption's site link. With `day` the campaign is <edition>-<YYYYMMDD> like every
     other automated post (traffic_taxonomy); without it, the older undated names."""
-    path = "/map" if edition == "close" else r"/hot-issues(?:/\d{4}-\d{2}-\d{2}/(?:0700|2200))?"
+    path = "/map" if edition == "close" else r"/hot-issues(?:/\d{4}-\d{2}-\d{2}/(?:0700|1200|2200))?"
     campaign = f"{edition}-{day:%Y%m%d}" if day else ("market_close" if edition == "close" else "hot_issues")
     params = urlencode({"utm_source": "x" if service == "twitter" else service,
                         "utm_medium": "social",
@@ -1004,6 +1006,13 @@ def due_editions(now):
         due = [(day, "morning")]
     else:
         due = [(day - dt.timedelta(days=1), "evening")]
+    # 오늘의 핫이슈 점심 판: 12:15 KST on KRX sessions, within 3 hours.
+    noon = dt.datetime.combine(day, HOT_NOON_AT, KST)
+    if noon <= now < noon + dt.timedelta(hours=3):
+        import exchange_calendars
+
+        if exchange_calendars.get_calendar("XKRX").is_session(day.isoformat()):
+            due.append((day, "hot_noon"))
     if day.weekday() == 5 and now.time() >= weekly.POST_AT:
         due.insert(0, (day, weekly.EDITION))
     # Global index scoreboards: 08:00 and 17:00 KST, every day, within 4 hours.
