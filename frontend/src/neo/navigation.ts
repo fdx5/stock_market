@@ -5,7 +5,7 @@ const BASE_NEO_GROUPS = [
     ["/map", "코스피 맵", "KOSPI map"], ["/kosdaq-map", "코스닥 맵", "KOSDAQ map"], ["/sp500-map", "S&P 500 맵", "S&P 500 map"], ["/nasdaq-map", "나스닥 맵", "NASDAQ map"], ["/nasdaq100-map", "나스닥 100 맵", "NASDAQ 100 map"], ["/dow-map", "다우 30 맵", "Dow 30 map"], ["/realestate-map", "부동산 실거래", "Real estate"],
   ] },
   { id: "markets", ko: "마켓 워크스페이스", en: "Markets", icon: "chart", links: [
-    ["/", "관제 홈", "Command home"], ["/desk", "국내 증시", "Korea desk"], ["/global", "미국 증시", "US desk"], ["/world-markets", "전세계 증시", "World markets"], ["/themes", "테마주 급등 이유", "Why themes surged"], ["/pulse-board", "증시 전광판", "Pulse board"], ["/exchange", "증권 거래소", "Stock exchange"], ["/wave-zone", "Wave Zone", "Wave Zone"], ["/space", "우주 힐링 갤러리", "Space gallery"], ["/hot-issues", "오늘의 핫이슈", "Today's hot issues"], ["/movers", "급등·급락 이유", "Why stocks moved"], ["/stocks", "종목 탐색", "Stock explorer"], ["/kospi", "코스피 지수", "KOSPI index"], ["/kosdaq", "코스닥 지수", "KOSDAQ index"], ["/dow", "다우 지수", "Dow Jones index"], ["/sp500", "S&P 500 지수", "S&P 500 index"], ["/nasdaq", "나스닥 지수", "NASDAQ index"], ["/nasdaq100", "나스닥 100 지수", "NASDAQ 100 index"],
+    ["/", "관제 홈", "Command home"], ["/desk", "국내 증시", "Korea desk"], ["/global", "미국 증시", "US desk"], ["/world-markets", "전세계 증시", "World markets"], ["/themes", "테마주 급등 이유", "Why themes surged"], ["/pulse-board", "증시 전광판", "Pulse board"], ["/exchange", "증권 거래소", "Stock exchange"], ["/wave-zone", "Wave Zone", "Wave Zone"], ["/hot-issues", "오늘의 핫이슈", "Today's hot issues"], ["/movers", "급등·급락 이유", "Why stocks moved"], ["/stocks", "종목 탐색", "Stock explorer"], ["/kospi", "코스피 지수", "KOSPI index"], ["/kosdaq", "코스닥 지수", "KOSDAQ index"], ["/dow", "다우 지수", "Dow Jones index"], ["/sp500", "S&P 500 지수", "S&P 500 index"], ["/nasdaq", "나스닥 지수", "NASDAQ index"], ["/nasdaq100", "나스닥 100 지수", "NASDAQ 100 index"],
   ] },
   { id: "etfs", ko: "ETF 마켓", en: "ETF markets", icon: "layers", links: [
     ["/etf/kr", "국내 ETF", "Korea ETFs"], ["/etf/us", "해외 ETF", "Overseas ETFs"],
@@ -23,7 +23,7 @@ const BASE_NEO_GROUPS = [
   ] },
   { id: "explore", ko: "탐험 · 커뮤니티", en: "Explore", icon: "orbit", links: [
     ["/community/kr", "국내 증시 커뮤니티", "Korea community"], ["/community/global", "해외 증시 커뮤니티", "Global community"], ["/community/property", "부동산 커뮤니티", "Property community"],
-    ["/discussion-explorer?code=005930&name=삼성전자&market=KR&asset=STOCK", "종목 토론", "Discussions"], ["/kospi-orbit", "코스피 궤도", "KOSPI orbit"], ["/kosdaq-orbit", "코스닥 궤도", "KOSDAQ orbit"], ["/nasdaq100-orbit", "나스닥 궤도", "NASDAQ orbit"], ["/drone-explore", "드론 탐험", "Drone explorer"], ["/market-bubbles", "증시 버블", "Market bubbles"], ["/hub", "태양계 입구", "Solar entrance"], ["/support", "커피 한 잔 후원", "Support KOSPIMAP"], ["/desk2", "클래식 데스크", "Classic desk"],
+    ["/discussion-explorer?code=005930&name=삼성전자&market=KR&asset=STOCK", "종목 토론", "Discussions"], ["/kospi-orbit", "코스피 궤도", "KOSPI orbit"], ["/kosdaq-orbit", "코스닥 궤도", "KOSDAQ orbit"], ["/nasdaq100-orbit", "나스닥 궤도", "NASDAQ orbit"], ["/drone-explore", "드론 탐험", "Drone explorer"], ["/space", "우주 힐링 갤러리", "Space gallery"], ["/market-bubbles", "증시 버블", "Market bubbles"], ["/hub", "태양계 입구", "Solar entrance"], ["/support", "커피 한 잔 후원", "Support KOSPIMAP"], ["/desk2", "클래식 데스크", "Classic desk"],
   ] },
  ] as const;
 /** Menu destinations we want people to visit most: rendered in glowing gold. */

@@ -16,6 +16,8 @@ export type SpaceImage = {
 
 export const SPACE_SOURCE = "https://science.nasa.gov/mission/roman-space-telescope/first-images/";
 export const SPACE_HERO = "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/rst/science/first-images/Roman%20First%207.jpg?w=2400";
+export const SPACE_TELESCOPE = "https://assets.science.nasa.gov/dynamicimage/assets/science/missions/rst/spacecraft-illustrations/Roman_BeautyPass2026-med.png?w=960";
+export const SPACE_MISSION = "https://science.nasa.gov/mission/roman-space-telescope/";
 const TILE_ROOT = "https://stsci-opo.org/STScI-";
 export const TILE_SIZE = 256;
 export const TILE_OVERLAP = 1;

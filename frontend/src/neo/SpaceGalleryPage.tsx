@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type OpenSeadragonType from "openseadragon";
-import { SPACE_HERO, SPACE_IMAGES, SPACE_SOURCE, pixelCount, previewLevel, previewTiles, tileSource, type SpaceImage } from "./spaceGallery";
+import { SPACE_HERO, SPACE_IMAGES, SPACE_MISSION, SPACE_SOURCE, SPACE_TELESCOPE, pixelCount, previewLevel, previewTiles, tileSource, type SpaceImage } from "./spaceGallery";
 import "./spaceGallery.css";
 
 type Viewer = OpenSeadragonType.Viewer;
@@ -140,6 +140,27 @@ export default function SpaceGalleryPage() {
       </div>
     </section>
 
+    <section className="sg-about" aria-labelledby="sg-about-title">
+      <figure className="sg-scope">
+        <img src={SPACE_TELESCOPE} alt="낸시 그레이스 로먼 우주망원경 상상도" loading="lazy" decoding="async" width={960} height={540} />
+        <figcaption>로먼 우주망원경 상상도 · NASA</figcaption>
+      </figure>
+      <div className="sg-about-text">
+        <p className="sg-eyebrow"><i aria-hidden="true" />ABOUT THE TELESCOPE</p>
+        <h2 id="sg-about-title">낸시 그레이스 로먼 우주망원경</h2>
+        <p>NASA의 차세대 대형 우주망원경으로, ‘허블의 어머니’로 불리는 NASA 첫 수석 천문학자 낸시 그레이스 로먼의 이름을 땄습니다. 허블과 같은 2.4m 주거울을 쓰지만 한 번에 담는 하늘은 허블보다 약 100배 넓어, 넓은 우주를 빠르게 훑는 ‘광시야 적외선 탐사’에 특화돼 있습니다.</p>
+        <p>지구에서 약 150만 km 떨어진 L2 지점에서 우주를 팽창시키는 암흑에너지, 우리 은하 곳곳의 외계행성, 수십억 개의 은하를 관측합니다. 아래 이미지들은 로먼이 처음 공개한 사진으로, 원본 해상도 그대로 확대해 볼 수 있습니다.</p>
+        <ul className="sg-facts">
+          <li><b>2.4 m</b><span>주거울 지름</span></li>
+          <li><b>≈100×</b><span>허블 대비 시야</span></li>
+          <li><b>L2</b><span>관측 위치 · 150만 km</span></li>
+          <li><b>적외선</b><span>광시야 탐사</span></li>
+        </ul>
+        <a className="sg-more" href={SPACE_MISSION} target="_blank" rel="noopener noreferrer">NASA 미션 페이지 ↗</a>
+      </div>
+    </section>
+
+    <h2 className="sg-section-title"><span>FIRST LIGHT</span>첫 공개 이미지 {SPACE_IMAGES.length}장</h2>
     <ul className="sg-grid">
       {SPACE_IMAGES.map((item, i) => <li key={item.key}>
         <button type="button" className="sg-card" onClick={() => open(i)} aria-label={`${item.ko} (${item.name}) 전체 화면으로 보기`}>

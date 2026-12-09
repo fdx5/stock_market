@@ -40,6 +40,32 @@
 .sg-start:hover { transform: translateY(-2px); border-color: var(--sg-cyan); box-shadow: 0 0 30px #5ff0ff66, inset 0 0 16px #5ff0ff33; }
 .sg-start:hover span { transform: translateX(3px); }
 
+/* ── About the telescope */
+.sg-about {
+  margin-top: 26px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(16px, 2.4vw, 34px); align-items: center;
+  padding: clamp(14px, 1.8vw, 22px); border: 1px solid #c58cff38; border-radius: 18px;
+  background: radial-gradient(70% 90% at 0 50%, #3a1c5c55, transparent 70%), linear-gradient(165deg, #160f20, #0b0811 75%);
+  box-shadow: 0 14px 40px #05030c99;
+}
+.sg-scope { position: relative; margin: 0; overflow: hidden; border-radius: 14px; border: 1px solid #c58cff40; background: #07040c; aspect-ratio: 16 / 9; box-shadow: 0 0 34px #a35dff2e; }
+.sg-scope img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sg-scope figcaption { position: absolute; left: 10px; bottom: 8px; font-size: 11px; color: #ffffffaa; text-shadow: 0 1px 4px #000; }
+.sg-about-text h2 { margin: 0 0 10px; font-size: clamp(20px, 2vw, 26px); letter-spacing: -.02em; color: #fff; }
+.sg-about-text p:not(.sg-eyebrow) { margin: 0 0 10px; font-size: 14px; line-height: 1.75; color: #d4c9e4; }
+.sg-facts { list-style: none; margin: 14px 0 12px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sg-facts li { display: grid; gap: 3px; padding: 10px 12px; border-radius: 10px; border: 1px solid #5ff0ff33; background: #0b1218aa; }
+.sg-facts b { font: 700 18px/1.1 var(--f-num, ui-monospace, monospace); color: var(--sg-cyan); text-shadow: 0 0 12px #5ff0ff66; }
+.sg-facts span { font-size: 11.5px; color: var(--sg-dim); }
+.sg-more { font-size: 13px; color: var(--sg-cyan); text-decoration: none; }
+.sg-more:hover { text-decoration: underline; }
+.sg-section-title { display: flex; align-items: baseline; gap: 12px; margin: 34px 0 0; font-size: clamp(18px, 1.7vw, 22px); color: #fff; }
+.sg-section-title span { font: 600 11px/1 var(--f-type, ui-monospace, monospace); letter-spacing: .16em; color: var(--sg-pink); text-shadow: 0 0 10px #ff5fa888; }
+.sg-section-title + .sg-grid { margin-top: 14px; }
+@media (max-width: 900px) {
+  .sg-about { grid-template-columns: 1fr; }
+  .sg-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* ── Grid of holo cards */
 .sg-grid { list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: clamp(14px, 1.6vw, 22px); grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
 .sg-card {

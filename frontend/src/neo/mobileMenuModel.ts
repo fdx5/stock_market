@@ -3,12 +3,12 @@ import { NEO_GROUPS } from "./navigation";
 // Major destinations reuse the site's canonical URLs and bilingual labels.
 const routes: Record<string, string[]> = {
   maps: ["/map", "/kosdaq-map", "/sp500-map", "/nasdaq-map", "/nasdaq100-map", "/dow-map", "/realestate-map"],
-  markets: ["/", "/desk", "/global", "/world-markets", "/themes", "/pulse-board", "/exchange", "/wave-zone", "/space", "/hot-issues", "/stocks", "/kospi", "/kosdaq", "/dow", "/sp500", "/nasdaq", "/nasdaq100", "/movers"],
+  markets: ["/", "/desk", "/global", "/world-markets", "/themes", "/pulse-board", "/exchange", "/wave-zone", "/hot-issues", "/stocks", "/kospi", "/kosdaq", "/dow", "/sp500", "/nasdaq", "/nasdaq100", "/movers"],
   etfs: ["/etf/kr", "/etf/us"],
   intelligence: ["/market-brief", "/news", "/ai-prediction", "/ai-prediction/grading", "/investors", "/investment-videos", "/dram-price", "/guides"],
   rankings: ["/kospi-100", "/kosdaq-100", "/nasdaq-100", "/global-top100", "/fight", "/battle", "/index/kospi", "/index/kosdaq"],
   assets: ["/prices/usd-krw", "/prices/bitcoin", "/prices/ethereum", "/prices/xrp", "/prices/wti", "/prices/gold", "/prices/silver"],
-  explore: ["/community/kr", "/community/global", "/community/property", "/discussion-explorer", "/kospi-orbit", "/kosdaq-orbit", "/nasdaq100-orbit", "/drone-explore", "/market-bubbles", "/hub", "/support"],
+  explore: ["/community/kr", "/community/global", "/community/property", "/discussion-explorer", "/kospi-orbit", "/kosdaq-orbit", "/nasdaq100-orbit", "/drone-explore", "/space", "/market-bubbles", "/hub", "/support"],
 };
 export const MOBILE_MENU_GROUPS = Object.entries(routes).map(([id, paths]) => {
   const group = NEO_GROUPS.find(value => value.id === id)!;
