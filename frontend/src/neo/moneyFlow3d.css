@@ -1,0 +1,154 @@
+/* 관제홈 · 돈이 몰린 곳 3D. Every motion is transform/opacity (compositor only). */
+.mf3{--mf3-w:300px;--mf3-h:606px;--mf3-turn:1150ms;--mf3-ease:cubic-bezier(.65,0,.3,1);--acc:#ff5fa2;
+  position:relative;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;color:var(--text-primary,#f8f6f1);font-family:var(--f-sans);
+  -webkit-user-select:none;user-select:none}
+.mf3:has(.mf3-tab--kretf[aria-selected="true"]){--acc:#b07bff}
+.mf3:has(.mf3-tab--us[aria-selected="true"]){--acc:#2ee6c8}
+.mf3:has(.mf3-tab--usetf[aria-selected="true"]){--acc:#ffc857}
+
+/* head */
+.mf3-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.mf3-title{min-width:0}
+.mf3-kicker{display:flex;align-items:center;gap:7px;font:700 10px/1 var(--f-num,ui-monospace);letter-spacing:.18em;color:var(--acc);transition:color .6s}
+.mf3-live{width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 var(--acc);animation:mf3-live 1.8s ease-out infinite;transition:background .6s}
+@keyframes mf3-live{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--acc) 70%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.mf3-head h2{margin:6px 0 0;font:800 18px/1.15 var(--f-sans);letter-spacing:-.02em}
+.mf3 .mf3-hold{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid #ffffff22;border-radius:8px;background:#ffffff08;color:var(--text-secondary,#b6a5c0);cursor:pointer}
+.mf3 .mf3-hold svg{width:14px;height:14px;fill:currentColor}
+.mf3 .mf3-hold:hover,.mf3 .mf3-hold[aria-pressed="true"]{color:var(--acc);border-color:color-mix(in srgb,var(--acc) 55%,transparent)}
+
+/* tabs = timer */
+.mf3-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.mf3 .mf3-tab{position:relative;overflow:hidden;min-height:30px;padding:0 4px;border:1px solid #ffffff1c;border-radius:7px;background:#ffffff06;color:var(--text-muted,#a594af);font:600 11px/1 var(--f-sans);white-space:nowrap;cursor:pointer;transition:color .3s,border-color .3s,background .3s}
+.mf3-tab>span{position:relative;z-index:1}
+.mf3 .mf3-tab:hover{color:var(--text-primary)}
+.mf3 .mf3-tab[aria-selected="true"]{color:var(--text-primary);border-color:color-mix(in srgb,var(--acc) 65%,transparent);background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.mf3-timer{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--acc);box-shadow:0 0 8px var(--acc);transform-origin:0 50%;transform:scaleX(0);animation-name:mf3-timer;animation-timing-function:linear;animation-fill-mode:both}
+@keyframes mf3-timer{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.mf3[data-paused="true"] .mf3-timer{animation-play-state:paused}
+
+/* stage */
+.mf3-stage{position:relative;touch-action:pan-y}
+.mf3--cube .mf3-stage{width:var(--mf3-w);height:var(--mf3-h);margin:4px auto 18px;perspective:1100px;perspective-origin:50% 42%}
+.mf3-dolly{position:absolute;inset:0;transform-style:preserve-3d}
+.mf3-prism{position:absolute;inset:0;transform-style:preserve-3d;transition:transform var(--mf3-turn) var(--mf3-ease)}
+.mf3[data-moving="true"] :is(.mf3-prism,.mf3-dolly){will-change:transform}
+.mf3--cube .mf3-side{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;
+  transform:rotateY(calc(var(--k) * 90deg)) translateZ(calc(var(--mf3-w) / 2))}
+/* the side turning away falls into shadow, the one arriving lights up */
+.mf3--cube .mf3-side::after{content:"";position:absolute;inset:0;border-radius:14px;pointer-events:none;background:linear-gradient(90deg,#000c,#0008 60%,#000c);opacity:.9;transition:opacity var(--mf3-turn) var(--mf3-ease)}
+.mf3--cube .mf3-side[data-pos="cur"]::after{opacity:0}
+.mf3-floor{position:absolute;left:8%;right:8%;bottom:-22px;height:34px;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--acc) 42%,transparent),transparent);filter:blur(6px);opacity:.75;pointer-events:none;transition:background .8s}
+.mf3[data-reduced="true"] .mf3-prism{transition:none}
+
+/* phone deck: the board slides in from the right with a turn, the old one leaves left */
+.mf3-deck{display:grid;perspective:900px}
+.mf3--deck .mf3-side{grid-area:1/1;min-width:0;transform-origin:50% 50%;transition:transform .62s var(--mf3-ease),opacity .5s ease,visibility 0s .62s}
+.mf3--deck .mf3-side[data-pos="cur"]{transform:none;opacity:1;visibility:visible;transition:transform .62s var(--mf3-ease),opacity .45s ease .06s,visibility 0s}
+.mf3--deck .mf3-side[data-pos="off"]{transform:translateX(58%) rotateY(-34deg) scale(.86);opacity:0;visibility:hidden;pointer-events:none;transition:none}
+.mf3--deck .mf3-side[data-pos="out-left"]{transform:translateX(-58%) rotateY(34deg) scale(.86);opacity:0;visibility:visible;pointer-events:none}
+.mf3--deck .mf3-side[data-pos="out-right"]{transform:translateX(58%) rotateY(-34deg) scale(.86);opacity:0;visibility:visible;pointer-events:none}
+.mf3--deck[data-dir="-1"] .mf3-side[data-pos="off"]{transform:translateX(-58%) rotateY(34deg) scale(.86)}
+.mf3--deck[data-moving="true"] .mf3-side{will-change:transform,opacity}
+.mf3[data-reduced="true"] .mf3-side{transition:opacity .4s ease!important;transform:none!important}
+
+/* a face */
+.mf3-face{position:relative;box-sizing:border-box;height:100%;display:flex;flex-direction:column;overflow:hidden;padding:12px 12px 10px;border-radius:14px;
+  --fa:#ff5fa2;background:radial-gradient(120% 60% at 100% 0%,color-mix(in srgb,var(--fa) 16%,transparent),transparent 60%),linear-gradient(165deg,#1f1327,#120a17 58%,#0e0812);
+  border:1px solid color-mix(in srgb,var(--fa) 42%,#ffffff10);box-shadow:inset 0 1px 0 #ffffff14,inset 0 0 0 1px #00000040,0 18px 40px -18px color-mix(in srgb,var(--fa) 55%,transparent)}
+.mf3-face--kretf{--fa:#b07bff}.mf3-face--us{--fa:#2ee6c8}.mf3-face--usetf{--fa:#ffc857}
+.mf3-face::before{content:"";position:absolute;inset:0;z-index:2;pointer-events:none;background:linear-gradient(105deg,transparent 35%,#ffffff1c 48%,color-mix(in srgb,var(--fa) 22%,transparent) 52%,transparent 64%);transform:translateX(-130%);opacity:0}
+.mf3-side[data-pos="cur"] .mf3-face::before{animation:mf3-sweep 1.3s cubic-bezier(.3,.6,.3,1) calc(var(--mf3-turn) * .55) both}
+@keyframes mf3-sweep{0%{transform:translateX(-130%);opacity:1}100%{transform:translateX(130%);opacity:1}}
+
+.mf3-face-head{display:flex;align-items:center;gap:9px;padding-bottom:9px;border-bottom:1px solid #ffffff14}
+.mf3-face-head>div{min-width:0;flex:1}
+.mf3-face-head h3{margin:0;font:800 15px/1.1 var(--f-sans);letter-spacing:-.01em}
+.mf3-face-head small{display:block;margin-top:3px;font:600 9.5px/1 var(--f-num,ui-monospace);letter-spacing:.08em;color:var(--text-muted)}
+.mf3-face-head em{flex:none;font:700 10px/1 var(--f-sans);font-style:normal;color:var(--fa);padding:5px 7px;border-radius:5px;background:color-mix(in srgb,var(--fa) 14%,transparent)}
+.mf3-flag{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:8px;font:800 11px/1 var(--f-num,ui-monospace);letter-spacing:.04em;color:#0c0710;background:var(--fa);box-shadow:0 0 16px color-mix(in srgb,var(--fa) 60%,transparent)}
+
+:where(.mf3-face button){all:unset;box-sizing:border-box;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.mf3-face :is(.mf3-hero,.mf3-list button,.mf3-movers>button){color:var(--text-primary,#f8f6f1)}
+.mf3-face button:focus-visible{outline:2px solid var(--fa);outline-offset:1px;border-radius:8px}
+.mf3-logo{flex:none;width:20px;height:20px;border-radius:6px;overflow:hidden}
+.is-up{--tone:var(--market-up)}.is-down{--tone:var(--market-down)}.is-flat{--tone:var(--market-flat,#baafc1)}
+
+/* #1 — the one the eye lands on */
+.mf3 .mf3-hero{display:grid;grid-template-columns:auto auto minmax(0,1fr);grid-template-rows:auto auto auto auto;align-items:center;column-gap:8px;row-gap:5px;margin:9px 0 6px;padding:10px 11px;border-radius:11px;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--tone) 13%,#ffffff05),#ffffff03);border:1px solid color-mix(in srgb,var(--tone) 32%,transparent)}
+.mf3 .mf3-hero:hover{background:linear-gradient(135deg,color-mix(in srgb,var(--tone) 20%,#ffffff08),#ffffff06)}
+.mf3-hero-rank{grid-row:1;font:900 22px/1 var(--f-num,ui-monospace);color:var(--fa);text-shadow:0 0 14px color-mix(in srgb,var(--fa) 70%,transparent)}
+.mf3-logo--hero{grid-row:1;width:26px;height:26px}
+.mf3-hero-name{grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:800 15px/1.2 var(--f-sans)}
+.mf3-hero-quote{grid-column:1/4;grid-row:2;display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;margin-top:2px}
+.mf3-hero-price{min-width:0;white-space:nowrap;color:var(--tone);text-shadow:0 0 18px color-mix(in srgb,var(--tone) 45%,transparent);font:800 24px/1 var(--f-num,ui-monospace);font-variant-numeric:tabular-nums;letter-spacing:-.02em;white-space:nowrap}
+.mf3-hero .mf3-chg{flex:none;padding:5px 8px;border-radius:6px;font:800 13px/1 var(--f-num,ui-monospace);font-variant-numeric:tabular-nums;color:#0c0710;background:var(--tone);box-shadow:0 0 14px color-mix(in srgb,var(--tone) 45%,transparent);white-space:nowrap}
+.mf3-hero>.mf3-bar{grid-column:1/4;grid-row:3}
+.mf3-hero-money{grid-column:1/4;grid-row:4;font:600 10.5px/1 var(--f-sans);color:var(--text-secondary)}
+.mf3-bar{display:block;height:3px;border-radius:2px;background:#ffffff10;overflow:hidden}
+.mf3-bar>i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--fa) 55%,transparent),var(--fa));transform-origin:0 50%;transition:transform .9s var(--mf3-ease)}
+
+.mf3-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;justify-content:space-between;gap:2px;flex:1}
+.mf3 .mf3-list button{display:grid;grid-template-columns:18px 20px minmax(0,1fr) auto;align-items:center;gap:7px;width:100%;padding:4px 6px;border-radius:7px}
+.mf3 .mf3-list button:hover{background:#ffffff0a}
+.mf3-rank{font:800 12px/1 var(--f-num,ui-monospace);color:var(--text-muted);text-align:center}
+.mf3-list li:nth-child(-n+2) .mf3-rank{color:var(--fa)}
+.mf3-id{min-width:0;display:flex;flex-direction:column;gap:4px}
+.mf3-id>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 12px/1.15 var(--f-sans)}
+.mf3-fig{display:flex;flex-direction:column;align-items:flex-end;gap:3px;font-variant-numeric:tabular-nums}
+.mf3-fig>b{font:700 12.5px/1 var(--f-num,ui-monospace);white-space:nowrap}
+.mf3-fig>small{font:800 11px/1 var(--f-num,ui-monospace);color:var(--tone)}
+
+/* arriving: the rows come forward one after another */
+.mf3-side[data-pos="cur"] :is(.mf3-hero,.mf3-list li){animation:mf3-in .55s cubic-bezier(.2,.75,.25,1) both;animation-delay:calc(var(--mf3-turn) * .5 + var(--i,0) * 42ms)}
+@keyframes mf3-in{from{opacity:0;transform:translateY(9px) scale(.96)}to{opacity:1;transform:none}}
+.mf3[data-reduced="true"] .mf3-side[data-pos="cur"] :is(.mf3-hero,.mf3-list li,.mf3-face::before){animation:none}
+
+.mf3-movers{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;padding-top:8px;border-top:1px solid #ffffff14}
+.mf3 .mf3-movers>button{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:3px 6px;min-width:0;padding:6px 7px;border-radius:8px;background:color-mix(in srgb,var(--tone) 9%,transparent);border:1px solid color-mix(in srgb,var(--tone) 24%,transparent)}
+.mf3-movers>button>span{grid-column:1;grid-row:1;font:700 9.5px/1 var(--f-sans);color:var(--tone);letter-spacing:.02em}
+.mf3-movers>button>b{grid-column:1/3;grid-row:2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:700 11px/1.1 var(--f-sans)}
+.mf3-movers>button>em{grid-column:2;grid-row:1;font:800 11px/1.1 var(--f-num,ui-monospace);font-style:normal;color:var(--tone)}
+.mf3-mover-empty{display:grid;place-items:center;font-size:10px;color:var(--text-muted);border:1px dashed #ffffff1a;border-radius:8px;padding:6px}
+
+.mf3-wait{flex:1;display:flex;flex-direction:column;gap:9px;padding-top:12px}
+.mf3-wait>i{display:block;height:44px;border-radius:8px;background:linear-gradient(90deg,#ffffff08,#ffffff14,#ffffff08);background-size:200% 100%;animation:mf3-shimmer 1.4s linear infinite;animation-delay:calc(var(--i) * 90ms)}
+.mf3-wait>i:first-child{height:84px}
+@keyframes mf3-shimmer{to{background-position:-200% 0}}
+
+.mf3-more{align-self:flex-end;font:700 11.5px/1 var(--f-sans);color:var(--acc);text-decoration:none;padding:4px 2px;transition:color .6s}
+.mf3-more:hover{text-decoration:underline}
+
+/* ── placement ── */
+/* wide screens: top of the home's right column, above the rail ad */
+.ng-home-rail>.mf3{margin-bottom:16px;padding:12px 9px 4px;border:1px solid #ffffff14;border-radius:12px;background:linear-gradient(180deg,#160e1bcc,#0e0912cc)}
+/* laptops & tablets: right of 공포·탐욕, above the side ad */
+.ng-home-split-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ng-home-split-side>.mf3{padding:12px 9px 4px;border:1px solid #ffffff14;border-radius:12px;background:linear-gradient(180deg,#160e1bcc,#0e0912cc)}
+@media(min-width:768px) and (max-width:1679px){
+  .ng-home-split:has(.mf3){display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start;margin-top:18px}
+  .ng-home-split:has(.mf3)>.ng-fear-greed{margin-top:0}
+  .ng-home-split-side>.ad-zone{margin:0 auto}
+}
+
+/* phones: a full-width board with bigger figures */
+.mf3--deck{margin:18px 0 4px;padding:14px 12px 8px;border:1px solid #ffffff14;border-radius:14px;background:linear-gradient(180deg,#170f1dd9,#0e0912d9)}
+.mf3--deck .mf3-head h2{font-size:19px}
+.mf3.mf3--deck .mf3-tab{min-height:36px;font-size:12px}
+.mf3--deck .mf3-face{padding:13px 13px 11px}
+.mf3.mf3--deck .mf3-hero{grid-template-columns:auto auto minmax(0,1fr);padding:12px 13px}
+.mf3--deck .mf3-hero-name{font-size:17px}
+.mf3--deck .mf3-hero-price{font-size:30px}
+.mf3--deck .mf3-hero .mf3-chg{font-size:15px;padding:7px 10px}
+.mf3.mf3--deck .mf3-list button{grid-template-columns:20px 24px minmax(0,1fr) auto;gap:9px;padding:6px 6px;min-height:44px}
+.mf3--deck .mf3-logo{width:24px;height:24px}.mf3--deck .mf3-logo--hero{width:30px;height:30px}
+.mf3--deck .mf3-id>b{font-size:14px}.mf3--deck .mf3-rank{font-size:13px}
+.mf3--deck .mf3-fig>b{font-size:14.5px}
+.mf3--deck .mf3-fig>small{font-size:12.5px}
+.mf3.mf3--deck .mf3-movers>button{padding:8px 9px;min-height:46px}
+.mf3--deck .mf3-movers>button>b,.mf3--deck .mf3-movers>button>em{font-size:12.5px}
+.mf3--deck .mf3-more{font-size:12.5px;padding:8px 2px}
+
+@media(prefers-reduced-motion:reduce){.mf3-live{animation:none}}
+

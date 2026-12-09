@@ -290,6 +290,25 @@ export default function NeoShell({ path, children }: { path: string; children: R
     ro.observe(ad);
     return () => { ro.disconnect(); shell.style.removeProperty("--ng-map-ad-h"); };
   }, [mapDesktop, path]);
+  /* 관제홈 (/?command): like the stock maps, a banner above the header on desktop and
+     at the top of the content on phones. The header stays sticky; the fixed sidebar
+     starts under the banner and slides up with it as the banner scrolls away. */
+  const commandHome = path === "/" && new URLSearchParams(window.location.search).has("command");
+  const homeAdDesktop = useMediaQuery("(min-width: 900px)") && commandHome;
+  const homeAdRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const shell = shellRef.current, ad = homeAdRef.current;
+    if (!homeAdDesktop || !shell || !ad) return;
+    let height = 0, frame = 0;
+    const apply = () => { frame = 0; shell.style.setProperty("--ng-top-ad-shift", `${Math.max(0, height - window.scrollY)}px`); };
+    const measure = () => { height = Math.ceil(ad.getBoundingClientRect().height); apply(); };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(apply); };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(ad);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { ro.disconnect(); window.removeEventListener("scroll", onScroll); cancelAnimationFrame(frame); shell.style.removeProperty("--ng-top-ad-shift"); };
+  }, [homeAdDesktop, path]);
   const scorecard = path === "/ai-prediction/grading";
   const currentTone = neoHeaderCurrentTone(path, window.location.search);
   const showCurrent = !mapDesktop && family !== "immersive" && frameLight && fx !== "minimal";
@@ -318,11 +337,12 @@ export default function NeoShell({ path, children }: { path: string; children: R
   </div>;
   // Support link + music player, right of the pulse belt on every page, maps included.
   const audioToolbar = <div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link><DeskBgm variant="header" /></div>;
-  return <div ref={shellRef} className={`ng-shell ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}${stockMap ? " ng-stock-map" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
+  return <div ref={shellRef} className={`ng-shell ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}${stockMap ? " ng-stock-map" : ""}${homeAdDesktop ? " ng-home-ad-shell" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
     {!mapDesktop && !exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
     <GoldCursor />
     <a className="ng-skip" href="#neo-content">{L("본문 바로가기", "Skip to content")}</a>
     {mapDesktop && <div ref={mapAdRef} className="ng-map-ad-top"><AdZone kind="break" /></div>}
+    {homeAdDesktop && <div ref={homeAdRef} className="ng-home-ad-top"><AdZone kind="break" /></div>}
     <header className="ng-header" data-current-tone={currentTone}>
       <button type="button" className="ng-phone-menu-toggle" onClick={event => open("menu", event.currentTarget)} aria-label={L("메뉴 열기", "Open menu")} aria-expanded={panel === "menu"} aria-controls="neo-navigation-menu" aria-haspopup="dialog"><NeoIcon name="menu" /></button>
       <Link to="/?command" className="ng-brand" aria-label={L("관제 홈", "Command home")}><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>
@@ -365,6 +385,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
       </div>
       <div ref={contentRef} className={`ng-content${path === "/" ? " ng-content--atlas" : ""}${rail ? " ng-content--ad-rail" : ""}`} id="neo-content" tabIndex={-1}>
         {stockMap && !mapDesktop && <div className="ng-map-ad-mobile"><AdZone kind="break" /></div>}
+        {commandHome && !homeAdDesktop && <div className="ng-home-ad-mobile"><AdZone kind="break" /></div>}
         {family === "map" && !mapDesktop && <nav className="ng-map-switcher" aria-label={L("시장 지도 전환", "Switch market map")}>
           <div><span>{L("시장 지도", "MARKET MAPS")}</span><small>{L("다른 시장으로 바로 이동", "Go directly to another market")}</small></div>
           <div>{MAP_DESTINATIONS.map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{L(ko, en)}</Link>)}</div>

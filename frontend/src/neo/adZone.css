@@ -14,7 +14,7 @@ html[data-tone="light"] .ad-zone{background:var(--bg-elevated)}
   .ng-atlas.ng-home--rail>*{grid-column:1;min-width:0}
   .ng-atlas.ng-home--rail>.ng-home-rail{grid-column:2;grid-row:1/span 30;align-self:stretch;margin-top:14px}
   /* not sticky: the multiplex unit continues straight under the banner */
-  .ng-atlas.ng-home--rail:has(.ng-home-rail>.ad-zone[data-state="empty"]),.ng-atlas.ng-home--rail:not(:has(.ng-home-rail>.ad-zone)){grid-template-columns:minmax(0,1fr) 0;column-gap:0}
+  .ng-atlas.ng-home--rail:not(:has(.ng-home-rail>.mf3)):is(:has(.ng-home-rail>.ad-zone[data-state="empty"]),:not(:has(.ng-home-rail>.ad-zone))){grid-template-columns:minmax(0,1fr) 0;column-gap:0}
 }
 
 /* laptops & tablets: fear & greed stacked beside one rectangle - one compact row instead of a thin strip */
@@ -64,3 +64,10 @@ html[data-tone="light"] .ad-multiplex{background:var(--bg-elevated)}
 .ad-multiplex>.ad-zone-label{padding-bottom:2px}
 /* Banner under a market map: centred in the map column, clear of the treemap above. */
 .ad-zone.kospi-map-ad-banner{margin:14px auto 4px}
+
+/* 관제홈 top banner (NeoShell): above the header on desktop, top of the content on phones */
+.ng-home-ad-top{display:flex;justify-content:center;background:#0b070e}
+.ng-home-ad-top>.ad-zone{margin:0 auto;padding-block:2px;gap:1px;border:0}
+.ng-home-ad-shell>.ng-sidebar{top:calc(var(--ng-header) + var(--ng-pulse) + var(--ng-top-ad-shift,0px))}
+.ng-home-ad-mobile{display:flex;justify-content:center;margin:6px 0 2px}
+.ng-home-ad-mobile>.ad-zone{margin:0 auto;padding:2px;gap:1px;border:0}

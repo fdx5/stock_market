@@ -20,12 +20,12 @@ import { krwPrice, openEtf, openStock, pct, shares, toneOf, turnoverOf, usd, usd
  * request. On a phone only the chosen board is mounted, which keeps the US and
  * ETF polls off a handset that never asks for them. */
 
-type Sort = "amount" | "volume" | "up" | "down" | "marcap";
+export type Sort = "amount" | "volume" | "up" | "down" | "marcap";
 type Board = "kr" | "kretf" | "us" | "usetf";
 const ROWS = 10;
 const MIN_MOVE = 0.01;
 
-interface Row {
+export interface Row {
   code: string;
   name: string;
   close: number;
@@ -36,10 +36,12 @@ interface Row {
 }
 
 function capOf(item: MarketMapItem, us: boolean): number {
-  return us ? item.market_cap ?? 0 : item.marcap;
+  // The US feeds carry no dollar cap: `marcap` there is the name's index weight (%),
+  // which ranks the same way. (`market_cap` is set on a lone recent listing only.)
+  return us ? item.marcap ?? 0 : item.marcap;
 }
 
-function rankStocks(all: (MarketMapItem & { board: string })[], sort: Sort, us: boolean, lang: Lang): Row[] {
+export function rankStocks(all: (MarketMapItem & { board: string })[], sort: Sort, us: boolean, lang: Lang): Row[] {
   // A row without a price is a feed gap, not a quote; it must never rank.
   const items = all.filter((it) => it.close > 0);
   const metricOf = (it: MarketMapItem) =>
@@ -62,7 +64,7 @@ function rankStocks(all: (MarketMapItem & { board: string })[], sort: Sort, us: 
   });
 }
 
-function rankEtfs(items: EtfItem[], sort: Sort, region: "KR" | "US", lang: Lang): Row[] {
+export function rankEtfs(items: EtfItem[], sort: Sort, region: "KR" | "US", lang: Lang): Row[] {
   let ranked: EtfItem[];
   if (sort === "up" || sort === "down") {
     const dir = sort === "up" ? 1 : -1;
