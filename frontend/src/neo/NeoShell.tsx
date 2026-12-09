@@ -46,7 +46,7 @@ import { adRoute } from "./AdSenseBanner";
 
 const Finder = lazy(() => import("../desk2/Finder"));
 const MoneyFlow3D = lazy(() => import("./MoneyFlow3D"));
-const TOP_AD_PATHS = new Set(["/space", "/desk", "/global", "/world-markets", "/wave-zone", "/movers", "/market-brief", "/ai-prediction", "/ai-prediction/grading", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
+const TOP_AD_PATHS = new Set(["/space", "/desk", "/global", "/world-markets", "/themes", "/wave-zone", "/movers", "/market-brief", "/ai-prediction", "/ai-prediction/grading", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
 const MONEY_RAIL_PATHS = new Set(["/desk", "/global", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
 const MAP_DESTINATIONS = [
   ["/map", "코스피", "KOSPI"], ["/kosdaq-map", "코스닥", "KOSDAQ"],
@@ -303,9 +303,9 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const routePath = path.length > 1 ? path.replace(/\/+$/, "") : path;
   // Wave Zone opens as a full-screen scene on phones and tablets, which would cover the banner: desktop only there.
   const sceneCovers = useMediaQuery("(pointer: coarse), (max-width: 1024px)") || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const topAdPage = commandHome || stockDetail || (TOP_AD_PATHS.has(routePath) && !(waveZone && sceneCovers)) || path.startsWith("/pulse-board") || /^\/(movers|market-brief)\//.test(path);
+  const topAdPage = commandHome || stockDetail || (TOP_AD_PATHS.has(routePath) && !(waveZone && sceneCovers)) || path.startsWith("/pulse-board") || /^\/(movers|market-brief|themes)\//.test(path);
   // "지금 돈이 몰린 곳" above the right rail ad (same panel as the command home).
-  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath);
+  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/themes(\/|$)/.test(path);
   const homeAdDesktop = useMediaQuery("(min-width: 900px)") && topAdPage;
   const homeAdRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
