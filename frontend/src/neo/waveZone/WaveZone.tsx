@@ -6,6 +6,7 @@ import { useMarketTicker } from "../../useMarketTicker";
 import { tickerChangePct } from "../marketQuote";
 import PulseStockPanel from "../PulseStockPanel";
 import { enterRoom, type WaveLoadProgress, type WaveLoadStage } from "./scene";
+import { TIDE_SIGNALS, type TideEvent, type TideSignal } from "./tideSignals";
 import { marketNames, type MarketSelection, type WaveMarket } from "./marketWindows";
 import WaveHotNewsLed from "./WaveHotNewsLed";
 import "./waveZone.css";
@@ -38,9 +39,11 @@ export default function WaveZone() {
   const newsOverlay = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof enterRoom>>();
   const [failure, fail] = useState(false), [version, retry] = useState(0);
-  const [status, setStatus] = useState(""), [led, setLed] = useState(false), [seated, sit] = useState(false);
+  const [status, setStatus] = useState(""), [led, setLed] = useState(true), [seated, sit] = useState(false);
   const [expanded, expand] = useState(isMobileOrTablet), [guide, showGuide] = useState(false);
   const [stock, selectStock] = useState<MarketSelection | null>(null);
+  const [tide, setTide] = useState<TideEvent>({ found: [], complete: false });
+  const [tideCard, showTideCard] = useState<{ signal: TideSignal; complete: boolean } | null>(null);
   const [mode, setMode] = useState<WavePanelMode>("KOSPI");
   const [focusNews, setFocusNews] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -90,6 +93,9 @@ export default function WaveZone() {
         targetProgressRef.current = Math.max(targetProgressRef.current, info.progress);
         if (info.stage === "ready") readyRef.current = true;
         setLoadInfo(info);
+      }, event => {
+        setTide(event);
+        if (event.latest) showTideCard({ signal: event.latest, complete: event.complete });
       });
       el.focus({ preventScroll: true });
     } catch (error) { console.error("Wave Zone", error); fail(true); }
@@ -97,12 +103,21 @@ export default function WaveZone() {
   }, [version]);
 
   useEffect(() => {
+    if (!tideCard) return;
+    const timer = window.setTimeout(() => showTideCard(null), tideCard.complete ? 9000 : 6200);
+    return () => clearTimeout(timer);
+  }, [tideCard]);
+
+  useEffect(() => {
     if (failure) { setLoaderPhase("done"); return; }
+    if (loaderPhase === "leaving") {
+      const timer = window.setTimeout(() => setLoaderPhase("done"), 640);
+      return () => clearTimeout(timer);
+    }
     if (loaderPhase !== "loading") return;
     let raf = 0;
     let current = 0.06;
     let holdTimer = 0;
-    let hideTimer = 0;
     const tick = () => {
       const target = readyRef.current ? 1 : targetProgressRef.current;
       const gap = target - current;
@@ -115,7 +130,6 @@ export default function WaveZone() {
         setDisplayProgress(1);
         holdTimer = window.setTimeout(() => {
           setLoaderPhase("leaving");
-          hideTimer = window.setTimeout(() => setLoaderPhase("done"), 640);
         }, 220);
         return;
       }
@@ -125,7 +139,6 @@ export default function WaveZone() {
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(holdTimer);
-      clearTimeout(hideTimer);
     };
   }, [version, failure, loaderPhase]);
   useEffect(() => { scene.current?.setLed(led && mode !== "HOT_NEWS"); }, [led, mode, version]);
@@ -291,12 +304,22 @@ export default function WaveZone() {
         {L("오늘의 핫 뉴스", "Hot News")}
       </button>
     </div>
-    <header className="wz-head"><div className="wz-title"><Icon name="wave" /><h1>Wave Zone</h1></div>
+    <header className="wz-head"><div className="wz-title"><Icon name="wave" /><h1>Wave Zone</h1>
+        {!failure && <span className="wz-tide-count" data-complete={tide.complete || undefined} title={L("공간 곳곳의 조수 신호를 찾아보세요", "Find the tide signals around the halls")}>
+          <i aria-hidden="true" />{L("조수 신호", "Tide signals")} <b>{tide.found.length}/{TIDE_SIGNALS.length}</b>
+        </span>}
+      </div>
       <div className="wz-options"><button aria-label={L("탐험 도움말", "Controls")} aria-expanded={guide} onClick={() => showGuide(!guide)}><Icon name="info" /></button><button aria-label={expanded ? L("기본 화면", "Exit immersive view") : L("몰입 화면", "Immersive view")} aria-pressed={expanded} onClick={() => expand(!expanded)}><Icon name="expand" /></button></div>
     </header>
+    {tideCard && <div className="wz-tide-card" role="status" data-complete={tideCard.complete || undefined} key={tideCard.signal.id}>
+      <small>{tideCard.complete ? L("모든 조수 신호 발견", "Every tide signal found") : L(`조수 신호 ${tide.found.length}/${TIDE_SIGNALS.length}`, `Tide signal ${tide.found.length}/${TIDE_SIGNALS.length}`)}</small>
+      <strong>{lang === "ko" ? tideCard.signal.ko[0] : tideCard.signal.en[0]}</strong>
+      <p>{tideCard.complete ? L("오큘러스가 깨어났습니다. 빛기둥과 홀로그램 링이 금빛으로 바뀝니다.", "The oculus wakes: its shaft and the holographic ring turn gold.") : (lang === "ko" ? tideCard.signal.ko[1] : tideCard.signal.en[1])}</p>
+    </div>}
     {guide && <aside className="wz-guide">
       <strong>{L("라운지 탐험", "Lounge controls")}</strong>
       <p>{L("WASD, 방향키 또는 왼쪽 터치 스틱으로 이동합니다. 소파에 앉아 마우스 휠·드래그 또는 두 손가락 핀치로 LED 맵 곳곳을 확대해 볼 수 있으며, 종목을 클릭하면 상세 패널이 열립니다.", "Walk with WASD, arrow keys or the touch stick. While seated, scroll or pinch to zoom and drag to pan the LED map. Click any stock tile to open its detail panel.")}</p>
+      <p>{L("서쪽 관측실과 라운지에 숨은 조수 신호 7개를 찾아보세요. 선큰 코트로 내려가면 달빛 기둥과 실시간 시세 홀로그램 링이 깨어납니다.", "Seven tide signals hide in the west observatory and the lounge. Walk down into the sunken court and the moonlight shaft and live-market ring wake up.")}</p>
       <small>{status}</small>
       <p className="wz-material-credit">
         <a href="https://commons.wikimedia.org/wiki/File:Overhead_view_of_waves_on_the_shore.webm" target="_blank" rel="noreferrer">{L("포말 원본 영상", "Foam footage")}</a> · MGA Photography · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a> · {L("잘라 색과 명암을 변환함", "Cropped and tone-mapped")}

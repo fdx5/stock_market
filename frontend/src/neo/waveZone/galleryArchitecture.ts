@@ -8,7 +8,6 @@ export function buildWindowDrapes({ add, box }: Drawing, linen: THREE.Material, 
   const height = 6.25;
   for (const [x, z, yaw, width] of [
     [-9.4, -5.73, 0, 1.0], [9.45, -5.73, 0, .91],
-    [-9.76, 5.30, Math.PI / 2, 1.12], [-9.76, -1.92, Math.PI / 2, .75],
   ]) {
     const curtain = new THREE.PlaneGeometry(width, height, 72, 18);
     const positions = curtain.attributes.position;

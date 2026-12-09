@@ -131,7 +131,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   ctx.clip();
 
   // Clean uniform translucent sapphire-glass backing (zero patchy gradient across the map interior)
-  ctx.fillStyle = "rgba(4,15,30,0.11)";
+  ctx.fillStyle = "rgba(4,13,25,0.23)";
   ctx.fillRect(fx, fy, fw, fh);
 
   // Frosted header & footer architectural glass bars
@@ -285,7 +285,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     ctx.fill();
 
     // 2. Clean uniform translucent jewel-glass fill (no gradient across tile area)
-    const fillAlpha = known ? 0.09 + 0.17 * strength : 0.07;
+    const fillAlpha = known ? 0.18 + 0.23 * strength : 0.11;
     ctx.fillStyle = `rgba(${tone},${fillAlpha.toFixed(3)})`;
     ctx.fill();
 
@@ -330,9 +330,14 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     if (w < 30 || h < 20) continue;
     ctx.textAlign = "center";
     let label = US_MARKETS.has(spec.name) ? item.code : item.name || item.code;
-    const font = Math.min(44, Math.max(12, Math.floor(Math.min(h * 0.27, w * 0.20))));
-    ctx.font = `600 ${font}px ${FONT}`;
+    let font = Math.min(56, Math.max(12, Math.floor(Math.min(h * 0.28, w * 0.20))));
+    ctx.font = `650 ${font}px ${FONT}`;
     const available = w - 12;
+    const labelWidth = ctx.measureText(label).width;
+    if (labelWidth > available) {
+      font = Math.max(12, Math.floor(font * Math.max(.8, available / labelWidth)));
+      ctx.font = `650 ${font}px ${FONT}`;
+    }
     if (ctx.measureText(label).width > available) {
       let end = label.length - 1;
       while (end > 1 && ctx.measureText(label.slice(0, end) + "…").width > available) end--;
@@ -342,7 +347,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     const twoLines = h > 2.55 * font;
     const baseline = y + h * 0.5 + (twoLines ? -0.10 : 0.34) * font;
     if (ctx.measureText(label).width <= available) {
-      ink(label, center, baseline, font, "rgba(248,254,255,0.97)", 600, "rgba(2,8,20,0.92)", Math.min(10, font * 0.32));
+      ink(label, center, baseline, font, "#f8feff", 650, "#030d18", Math.min(5, font * 0.18));
     }
     if (twoLines) {
       const prefix = known && w > 110 && pct !== 0 ? (pct > 0 ? "▲ " : "▼ ") : "";
@@ -514,7 +519,7 @@ const BACK_GLASS_FRAG = /* glsl */ `
     // Subtle deep-sea frosted crystal backing that keeps bright waves from washing out text
     float edgeMask = smoothstep(-0.16, 0.0, d);
     float rails = smoothstep(0.35, 0.48, abs(vUv.y - 0.5));
-    float alpha = inside * (0.09 + 0.14 * edgeMask + 0.11 * rails + 0.12 * fresnel);
+    float alpha = inside * (0.18 + 0.14 * edgeMask + 0.11 * rails + 0.12 * fresnel);
 
     // Slow mystical deep-aurora drift inside the laminated glass core
     float wave = 0.5 + 0.5 * sin(vUv.x * 5.2 + vUv.y * 2.6 - uTime * 0.32)
@@ -544,12 +549,12 @@ const OLED_DISPLAY_FRAG = /* glsl */ `
     vec4 tex = texture2D(uMap, vUv);
     if (tex.a < 0.004) discard;
 
-    // Decode Canvas sRGB -> Linear for EffectComposer HalfFloat HDR pipeline
-    vec3 col = pow(max(tex.rgb, vec3(0.0)), vec3(2.2));
+    // The sRGB CanvasTexture is decoded by the GPU when sampled.
+    vec3 col = tex.rgb;
 
     // Self-luminous micro-OLED optical emission lift: keeps crisp text & jewel borders vivid after ACES Filmic
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    float inkBoost = mix(1.06, 1.30, smoothstep(0.18, 0.85, luma));
+    float inkBoost = mix(1.04, 1.12, smoothstep(0.18, 0.85, luma));
     col *= inkBoost;
 
     // Subtle crystalline hover illumination on the active tile
@@ -588,7 +593,7 @@ const FRONT_OPTICS_FRAG = /* glsl */ `
     float d = sdRoundedBox(p, b, 0.0178);
 
     // Smooth fade to zero before quad boundary so outer HDR aura never clips
-    float outerFade = smoothstep(0.016, 0.0005, max(d, 0.0));
+    float outerFade = 1.0 - smoothstep(0.0005, 0.016, max(d, 0.0));
     if (outerFade < 0.001) discard;
     float inside = 1.0 - smoothstep(-0.0015, 0.002, d);
 
@@ -614,7 +619,8 @@ const FRONT_OPTICS_FRAG = /* glsl */ `
     float sweepBand = exp(-pow((diag - sweepPos) * 7.5, 2.0));
     float sweepCore = exp(-pow((diag - sweepPos) * 26.0, 2.0));
     vec3 prismTint = mix(vec3(0.32, 0.88, 1.0), vec3(0.76, 0.94, 1.0), 0.5 + 0.5 * sin(p.y * 5.0 + uTime * 0.6));
-    glow += prismTint * (sweepBand * 0.075 + sweepCore * 0.095) * (0.55 + 0.75 * fresnel) * inside;
+    float bevel = smoothstep(-.055, -.005, d);
+    glow += prismTint * (sweepBand * .075 + sweepCore * .095) * bevel * inside;
 
     // 3. Precision HDR Edge-Lit Crystal Bezel + Orbiting Luminous Light Filaments
     float rimSharp = exp(-abs(d) * 560.0);
@@ -624,7 +630,8 @@ const FRONT_OPTICS_FRAG = /* glsl */ `
     float orbit2 = pow(0.5 + 0.5 * cos(angle * 3.0 + uTime * 0.38), 6.0);
     float edgeBreathe = 0.88 + 0.12 * sin(uTime * 1.15);
 
-    vec3 bezelCol = mix(vec3(0.32, 0.88, 1.0), vec3(0.86, 0.98, 1.0), orbit1 * 0.6 + fresnel * 0.4);
+    vec3 bezelCol = mix(vec3(.28,.91,.83), vec3(.77,.57,1.), smoothstep(.18,.91,vUv.x));
+    glow += bezelCol * exp(-abs(d + .0065) * 860.) * .46 * inside;
     // Razor-crisp optical light-guide edge that delicately crosses Bloom threshold along orbiting filaments
     glow += bezelCol * rimSharp * (0.48 + 0.64 * orbit1 + 0.30 * orbit2 + 0.28 * fresnel) * edgeBreathe;
     // Soft luminous crystal halo embracing the bezel
@@ -824,6 +831,8 @@ export function buildMarketWindows(
   const stop = startVisibilityAwareInterval(() => { void refresh(); }, 60_000);
 
   return {
+    /** The live board canvas, also carried by the atrium's holographic ring. */
+    texture,
     update(elapsed: number) {
       if (!mesh.visible) return;
       backMaterial.uniforms.uTime.value = elapsed;

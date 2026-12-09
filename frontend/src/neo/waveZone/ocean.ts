@@ -206,6 +206,22 @@ const nightPhoto = `
   }
 `;
 
+// A folded curtain in angular coordinates, shared by the sky and its reflection.
+const polarLight = `
+vec3 aurora(vec3 ray, float t) {
+  float a = atan(ray.x, -ray.z);
+  float fold = a + .11 * sin(5. * a + .05 * t) + .035 * sin(12. * a - .028 * t);
+  float hem = .24 + .10 * sin(2.8 * fold + .24) + .045 * sin(7. * fold);
+  float h = ray.y - hem;
+  float envelope = smoothstep(-.025, .012, h) * exp(-max(h, 0.) * 14.);
+  float fibres = texture2D(field, vec2(fold * 1.75 + h * .24, .43 + t * .002)).g;
+  float coast = smoothstep(.01, .15, ray.y) * (1. - smoothstep(1.1, 2.35, abs(a + .46)));
+  vec3 emission = mix(vec3(.035,.61,.41), vec3(.35,.13,.56), smoothstep(.028,.16,h));
+  float folds = .55 + .45 * sin(fold * 6. + .14 * sin(t * .07));
+  return emission * envelope * coast * (.12 + fibres * fibres * 1.32) * (.52 + .48 * folds);
+}
+`;
+
 const skyVertex = `
 varying vec3 bearing;
 void main() {
@@ -222,7 +238,8 @@ uniform vec3 moon;
 uniform float clock;
 varying vec3 bearing;
 
-// ---- Living night clouds: a deck that drifts on the wind while its shapes slowly
+${polarLight}
+// Living night clouds: a deck that drifts on the wind while its shapes slowly
 // re-form (wisps, puffy banks and clear gaps come and go), silver-rimmed on the side
 // facing the moon and thin enough to veil, never hide, the moon as they pass.
 float cHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -267,6 +284,7 @@ void main() {
   col += vec3(.076, .158, .235) * exp(-13.2 * separation);
   col += vec3(.28, .42, .54) * exp(-50. * separation);
   col += vec3(.012, .054, .084) * horizonGlow;
+  col += aurora(d, clock);
 
   if (separation < .024) {
     vec3 east = normalize(cross(moon, vec3(0., 1., 0.)));
@@ -638,6 +656,7 @@ varying vec4 crestDetail;
 ${coastProfile}
 ${nightPhoto}
 ${foamCoordinates}
+${polarLight}
 ${beaconSeaGlsl}
 
 // Exact dielectric air-water Fresnel (Tidewater WaterMaterial.js, eta = 1.333)
@@ -759,6 +778,7 @@ void main() {
   vec3 skyRefl = mix(vec3(.009, .056, .088), vec3(.0014, .010, .024), smoothstep(0., .56, elevation));
   vec3 panoRefl = sampleNightSky(panorama, vec3(refl.x, max(.01, refl.y), refl.z));
   skyRefl = mix(skyRefl, panoRefl * vec3(.18, .44, .62), .52);
+  skyRefl += aurora(refl, clock) * .75;
   skyRefl += vec3(.005, .086, .128) * exp(-5.6 * elevation);
   skyRefl += vec3(.085, .24, .34) * exp(-5.6 * length(refl - moon));
   skyRefl += vec3(.34, .54, .68) * exp(-30. * length(refl - moon));
@@ -810,7 +830,7 @@ void main() {
   vec3 bayCyanGlow = vec3(.002, .105, .165) * (.18 + .72 * auraSilk)
                    + vec3(.014, .48, .66) * causticVeins * .34 * (.50 + .70 * auraSilk)
                    + vec3(.022, .56, .74) * smoothstep(.12, .85, rippleSlopeMag) * (.10 + .18 * auraSilk);
-  bodyColor += bayCyanGlow * bayFade * (.55 + .45 * smoothstep(.04, .45, depth));
+  bodyColor += bayCyanGlow * bayFade * (.32 + .28 * smoothstep(.04, .45, depth));
 
   // 2) Dramatic nearshore bioluminescent electric-cyan surge inside rolling swells & steep wave faces!
   float bioBand = 1. - smoothstep(32., 62., shoreRange);
@@ -977,8 +997,8 @@ void main() {
   float foamRim = pow(max(0.0001, 1. - clamp(dot(foamN, V), 0., 1.)), 2.0);
   float bubblePacking = smoothstep(.12, .82, thick + fresh * .26);
   // Thin foam is translucent and glows cyan; thick foam is bright icy white-cyan on top.
-  vec3 thinTone = mix(vec3(.005, .20, .40), vec3(.025, .76, 1.16), smoothstep(.10, .70, thick + .25 * amount)) * pulse;
-  vec3 thickTone = mix(vec3(.10, .78, 1.15), vec3(.42, 1.05, 1.32), smoothstep(.35, .95, thick)) * (.90 + .30 * flare);
+  vec3 thinTone = mix(vec3(.012, .11, .19), vec3(.08, .39, .52), smoothstep(.10, .70, thick + .25 * amount)) * pulse;
+  vec3 thickTone = mix(vec3(.18, .48, .61), vec3(.65, .86, .94), smoothstep(.35, .95, thick)) * (.90 + .30 * flare);
   vec3 foamCol = mix(thinTone, thickTone, bubblePacking);
   foamCol *= (.70 + .34 * foamMoon + .22 * foamRim) * (.86 + .26 * foamH);
   foamCol += vec3(.12, .08, .05) * warmSpill * (.30 + .40 * thick);

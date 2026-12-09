@@ -25,7 +25,7 @@ function marramClump(random: () => number) {
   return g;
 }
 
-export function plantDunes(scene: THREE.Scene, height: (x: number, z: number) => number, pathX: (z: number) => number, shoreLine: (x: number) => number) {
+export function plantDunes(scene: THREE.Scene, height: (x: number, z: number) => number, pathX: (z: number) => number, shoreLine: (x: number) => number, indoors: (x: number, z: number) => boolean = () => false) {
   let seed = 23987;
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   const matrices: THREE.Matrix4[] = [];
@@ -33,6 +33,7 @@ export function plantDunes(scene: THREE.Scene, height: (x: number, z: number) =>
   const sow = (x0: number, x1: number, z0: number, z1: number, step: number, size: number) => {
     for (let z = z0; z < z1; z += step) for (let x = x0; x < x1; x += step) {
       const px = x + random() * step, pz = z + random() * step;
+      if (indoors(px, pz)) continue;
       const y = height(px, pz);
       if (y < -.10 || pz - shoreLine(px) < (px > -13 ? 2.5 : 1.9) || (pz < 13 && pz > -7.4 && Math.abs(px - pathX(pz)) < 1.05)) continue;
       // Drifts: thick on the shoulders, thinning to single tufts toward the bare sand.

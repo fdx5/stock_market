@@ -4,7 +4,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { cdn, fetchStatic } from "../../staticCdn";
 import { plantDunes } from "./dunePlanting";
-import { roomHalfWidth } from "./roomDimensions";
+import { roomHalfWidth, seaPush, seaScale, underResidence } from "./roomDimensions";
 
 const shoreLine = (x: number) => -10.5 - .023 * x + .68 * Math.sin(x * .172 + .72) + .31 * Math.sin(x * .40 - 1.3);
 
@@ -24,6 +24,9 @@ function height(x: number, z: number) {
   const perimeter = 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x)/80,(z-16)/30), .91, 1);
   return sand + perimeter * (west * front * (ridge + irregular) + upperBeach * dune);
 }
+
+// The garden is drawn at seaScale and moved by -seaPush; nothing grows under the building.
+const indoors = (x: number, z: number) => underResidence(x * seaScale, z * seaScale - seaPush, 1.2);
 
 const pathCenter = (z: number) => -15.15 - .67 * Math.sin(.266 * z + .2);
 const bollardZ = [-5.6, -1.1, 3.6, 8.15];
@@ -262,7 +265,7 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   const groundMesh = new THREE.Mesh(ground, grass);
   groundMesh.receiveShadow = true;
   scene.add(groundMesh);
-  plantDunes(scene, height, pathCenter, shoreLine);
+  plantDunes(scene, height, pathCenter, shoreLine, indoors);
 
   // Sculpted 3D coastal basalt/granite boulders along the dune & shoreline transition
   const boulderMat = new THREE.MeshStandardMaterial({
@@ -388,7 +391,8 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   // ================= SCANNED CC0 COASTAL FLORA =================
   const controller = new AbortController();
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const placePlants = async (species: string, points: number[][]) => {
+  const placePlants = async (species: string, planted: number[][]) => {
+    const points = planted.filter(([x, z]) => !indoors(x, z));
     const assetKey = "/3d/wave-zone/" + species + ".glb";
     manager?.itemStart(assetKey);
     try {

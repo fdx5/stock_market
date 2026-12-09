@@ -9,9 +9,11 @@ import { buildLuxuryLoungeSuite } from './luxurySuite';
 import { plantLounge, planterBounds } from './loungePlanting';
 import leafUrl from './finishes/strelitzia-leaf.webp';
 import stoneUrl from './finishes/vein-cut-travertine.webp';
+import quartzUrl from './finishes/tidal-quartzite.webp';
 import rugUrl from './finishes/contour-wool.webp';
 import { buildGalleryArcade, buildWindowDrapes } from './galleryArchitecture';
 import { buildDiningRoom, diningBounds } from './diningRoom';
+import { buildObservatory } from './observatory';
 
 type Bounds = [number, number, number, number];
 
@@ -28,6 +30,7 @@ const seatBounds: Bounds[] = [
   [6.95, 7.81, 1.02, 1.88], [2.02, 6.0, 2.99, 3.37],
 ];
 export const furnitureBounds: Bounds[] = [
+  ...[-5.68, 5.68].map(z => [-10.43,-9.56,z-.37,z+.37].map(n=>n*floorScale) as Bounds),
   ...diningBounds,
   ...planterBounds,
   ...seatBounds.map(([x0, x1, z0, z1]): Bounds => {
@@ -89,7 +92,8 @@ function buildArchitecturalEnvironment(renderer: THREE.WebGLRenderer) {
   // Warm linear LED ceiling coves & wall washes (give crisp architectural highlights on bronze/leather/glass!)
   const coveWarm = new THREE.Color(4.4, 2.6, 1.25);
   panel(coveWarm, 22, 0.45, [0, 11.8, 11.8], [Math.PI / 4, Math.PI, 0]);
-  panel(coveWarm, 22, 0.45, [0, 11.8, -11.8], [-Math.PI / 4, 0, 0]);
+  panel(new THREE.Color(.7, 2.8, 2.5), 22, .45, [0, 11.8, -11.8], [-Math.PI / 4, 0, 0]);
+  panel(new THREE.Color(.91, .62, 1.54), 8, .8, [-7, 6, -12.7], [0, 0, -.12]);
   panel(coveWarm, 16, 0.45, [11.8, 11.8, 0], [0, -Math.PI / 2, Math.PI / 4]);
   panel(new THREE.Color(3.6, 2.1, 1.0), 20, 0.28, [0, 4.8, 12.2], [0, Math.PI, 0]);
   panel(new THREE.Color(3.8, 2.2, 1.05), 15, 0.28, [12.2, 4.8, 0], [0, -Math.PI / 2, 0]);
@@ -620,16 +624,9 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     box(dark, [x, top / 2, -5.84], [.054, top, .28], .005);
     box(darkBronze, [x, top / 2, -5.695], [.030, top, .022], .004);
   }
-  for (const z of [-2, 2, 6]) {
-    box(dark, [-10.03, top / 2, z], [.24, top, .110], .006);
-    box(dark, [-9.83, top / 2, z], [.28, top, .054], .005);
-    box(darkBronze, [-9.685, top / 2, z], [.022, top, .030], .004);
-  }
   for (const y of [.034, crossbar, top - .035]) {
     box(dark, [0, y, -6.04], [20.12, .068, .15], .005);
     box(darkBronze, [0, y, -5.96], [20.08, .022, .020], .003);
-    box(dark, [-10.03, y, 0], [.15, .076, 12.12], .005);
-    box(darkBronze, [-9.95, y, 0], [.020, .024, 12.08], .003);
   }
 
   // Low-iron architectural glazing: custom physical Fresnel shader so interior
@@ -659,7 +656,16 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       }`,
   });
   add(glass, new THREE.PlaneGeometry(19.94, top - .08), [0, top / 2, -6.009]);
-  add(glass, new THREE.PlaneGeometry(12, top - .08), [-10, top / 2, 0], [0, Math.PI / 2, 0]);
+  // The former west window is now an open structural arch between the halls.
+  const portal = new THREE.Shape();
+  portal.moveTo(-6,0); portal.lineTo(-5.32,0);
+  portal.bezierCurveTo(-5.32,4.52,-3.82,7.46,0,7.46);
+  portal.bezierCurveTo(3.82,7.46,5.32,4.52,5.32,0);
+  portal.lineTo(6,0); portal.lineTo(6,top); portal.lineTo(-6,top); portal.closePath();
+  const portalGeo = new THREE.ExtrudeGeometry(portal, {
+    depth:.65, bevelThickness:.045, bevelSize:.045, bevelSegments:3, curveSegments:40,
+  });
+  add(honedStone,portalGeo,[-10.36,0,0],[0,Math.PI/2,0],[.26,.26]);
 
   const drapery = cloth.clone();
   drapery.color.set('#e6dece');
@@ -1059,7 +1065,46 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   buildingSeating = false;
 
-  const saltStone = honedStone;
+  // Suspended waveguide. The bronze spine and opal inserts follow parallel
+  // closed contours, with cable drops attached to the actual ceiling plane.
+  const opalEdge = new THREE.MeshPhysicalMaterial({
+    color: '#b1dfdb', roughness: .32, metalness: .18,
+    emissive: new THREE.Color(.32, 1.45, 1.28), clearcoat: .55,
+  });
+  for (let band = 0; band < 3; band++) {
+    const contour = Array.from({ length: 80 }, (_, i) => {
+      const a = i * Math.PI / 40;
+      return new THREE.Vector3(
+        -2.1 + (3.85 - band * .31) * Math.cos(a),
+        5.14 + .48 * Math.sin(a * 2 + .35) + .39 * Math.cos(a) + band * .17,
+        -1.65 + (1.19 - band * .13) * Math.sin(a) - .32 * Math.cos(a * 2),
+      );
+    });
+    path(bronze, contour, .048, true);
+    path(opalEdge, contour.map(p => p.clone().add(new THREE.Vector3(0, -.04, 0))), .021, true);
+    for (const i of [0, 27, 54]) {
+      const p = contour[i];
+      cylinder(darkBronze, [p.x, (top + p.y) / 2, p.z], .006, .006, top - p.y, 6);
+    }
+  }
+
+  const quartz = textureLoader.load(quartzUrl);
+  quartz.colorSpace = THREE.SRGBColorSpace;
+  quartz.wrapS = quartz.wrapT = THREE.MirroredRepeatWrapping;
+  quartz.anisotropy = Math.min(12, renderer.capabilities.getMaxAnisotropy());
+  const quartzite = new THREE.MeshPhysicalMaterial({
+    map: quartz, roughness: .36, clearcoat: .35, clearcoatRoughness: .2,
+    bumpMap: quartz, bumpScale: .0015,
+  });
+  const observatoryGlass = glass.clone();
+  observatoryGlass.side = THREE.DoubleSide;
+  buildObservatory({add, box, cylinder}, {
+    stone:honedStone, marble:floor, bronze:darkBronze, wood:veneer,
+    glass:observatoryGlass, light:opalEdge, quartz:quartzite,
+  });
+  const oculusLight = new THREE.PointLight(0xd0e9f6, 155, 26, 1.85);
+  oculusLight.position.set(-21.2 * floorScale, 6.8 * heightScale, -.8);
+  scene.add(oculusLight);
   const seaVelvet = velvetSlate.clone();
   seaVelvet.color.set('#32615b');
   const silk = frostedDiffuser.clone();
@@ -1067,12 +1112,12 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   silk.map = travertine;
   silk.emissiveMap = travertine;
   silk.emissiveIntensity = .85;
-  for (const finish of [saltStone, seaVelvet]) {
+  for (const finish of [quartzite, seaVelvet]) {
     shadowCasters.add(finish);
     shadowReceivers.add(finish);
   }
   buildDiningRoom({ add, box, cylinder, groundShadow }, {
-    walnut: veneer, bronze: darkBronze, stone: saltStone, upholstery: seaVelvet, linen: cloth,
+    walnut: veneer, bronze: darkBronze, stone: quartzite, upholstery: seaVelvet, linen: cloth,
     opal: silk, ceramic: stoneware, foliage: seaVelvet, rug, binding: boundEdge, amber,
   });
 
@@ -1240,7 +1285,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   scene.add(upperConcreteWash);
 
   // 5. Rear Console, Bookshelf Alcove & Water Lilies Gallery Fill
-  const rearGalleryLight = new THREE.PointLight(0xffd3a0, 21, 18, 1.9);
+  const rearGalleryLight = new THREE.PointLight(0xffd7ad, 14, 18, 1.9);
   rearGalleryLight.position.set(-4.1 * floorScale, 2.04 * heightScale, 2.05 * floorScale);
   scene.add(rearGalleryLight);
 

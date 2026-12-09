@@ -40,7 +40,14 @@ export function buildDiningRoom({ add, box, cylinder, groundShadow }: Drawing, m
       cylinder(m.walnut, [cx + offset + .376 * Math.cos(a), .43, cz + .325 * Math.sin(a)], .018, .018, .68, 8);
     }
   }
-  oval(m.stone, [cx, .765, cz], [[0, 0], [.972, 0], [1, .044], [1, .073], [.996, .08], [0, .08]], 1.92, .73);
+  const slab = turned([[0, 0], [.972, 0], [1, .044], [1, .073], [.996, .08], [0, .08]], 96);
+  slab.scale(1.92, 1, .73);
+  const vertices = slab.getAttribute('position');
+  const uv = slab.getAttribute('uv');
+  for (let i = 0; i < vertices.count; i++) {
+    uv.setXY(i, .5 + vertices.getX(i) / 3.92, .5 + (vertices.getZ(i) + vertices.getY(i)) / 2.62);
+  }
+  add(m.stone, slab, [cx, .765, cz]);
 
   // Open-backed tub chairs. The single bentwood band turns around the seat like a horseshoe.
   for (const { x, z, side } of chairs) {

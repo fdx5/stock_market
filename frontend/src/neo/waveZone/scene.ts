@@ -9,10 +9,12 @@ import {
   VignetteEffect,
 } from "postprocessing";
 import { onPageSeenChange, pageUnseen } from "../../pageCovered";
-import { roomHalfDepth, roomHalfWidth, seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
+import { courtFloorHeight, insideResidence, seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
 import { floorReflection } from "./floorReflection";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
+import { buildMediaAtrium } from "./mediaAtrium";
+import type { TideEvent } from "./tideSignals";
 import { buildCoastalGarden } from "./coastalGarden";
 import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
@@ -45,6 +47,7 @@ export function enterRoom(
   onZoomChange?: (zoom: number) => void,
   newsOverlay?: HTMLDivElement | null,
   onLoadProgress?: (info: WaveLoadProgress) => void,
+  onTide?: (event: TideEvent) => void,
 ) {
   const mobile = matchMedia("(pointer:coarse)").matches;
   const maxDpr = mobile ? 1.6 : 2.0;
@@ -64,13 +67,14 @@ export function enterRoom(
 
   const camera = new THREE.PerspectiveCamera(78, 1, 0.04, 4000);
   camera.rotation.order = "YXZ";
-  // Enter from the rear gallery with the dining lanterns and coast in the same sightline.
-  camera.position.set(2.1, STAND_EYE, 4.83);
-  camera.lookAt(-2.85, 1.65, -1.0);
+  // Arrive at the curved end of the observatory, facing across the sunken
+  // court toward the portal and the original market lounge.
+  camera.position.set(-40.1, STAND_EYE, 4.45);
+  camera.lookAt(-21.5, 2.85, -1.6);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
-  scene.add(new THREE.HemisphereLight(0x9fc2ea, 0x5c4236, 0.52));
+  scene.add(new THREE.HemisphereLight(0xaecee9, 0x635149, 0.58));
   const moon = new THREE.DirectionalLight(0xc9daff, 0.92);
   moon.position.set(6.5, 11.5, -24);
   moon.castShadow = true;
@@ -149,7 +153,7 @@ export function enterRoom(
       assetsDone = true;
       emitLoad(0.94, "shaders");
     }
-  }, 7500);
+  }, 15000);
   emitLoad(0.10, "init");
 
   const ocean = buildOcean(scene, renderer, mobile, loadingManager);
@@ -173,6 +177,7 @@ export function enterRoom(
   const disposeReflection = floorReflection(scene, renderer, loadingManager);
   const windows = buildMarketWindows(scene, status, "KOSPI", renderer);
   windows.setDisplayScale(LED_WINDOW_SCALE);
+  const atrium = buildMediaAtrium(scene, windows.texture, mobile, onTide);
   emitLoad(0.18, "ocean");
 
   // 60fps-tuned HDR Post-processing: hardware 4x MSAA + silky mipmap Bloom + ACES Filmic + subtle Vignette
@@ -212,6 +217,18 @@ export function enterRoom(
     if (useComposer && composer) renderer.setRenderTarget(composer.inputBuffer);
     try {
       renderer.compile(scene, camera);
+      // compile() links programs but does not upload the material maps on the
+      // rear gallery or garden until the camera first turns toward them.
+      const textures = new Set<THREE.Texture>();
+      scene.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        for (const material of ([] as THREE.Material[]).concat(object.material)) {
+          for (const map of Object.values(material)) {
+            if (map instanceof THREE.Texture && map.image && !map.isRenderTargetTexture) textures.add(map);
+          }
+        }
+      });
+      textures.forEach(map => renderer.initTexture(map));
     } finally {
       renderer.setRenderTarget(target);
     }
@@ -231,6 +248,7 @@ export function enterRoom(
   const ledCam = new THREE.Vector3(), ledProj = new THREE.Vector3();
   const ledPts = new Float64Array(8);
   let cssWidth = 0, cssHeight = 0, lastAnchor = "", lastNewsTransform = "";
+  const dock = controls.parentElement?.querySelector<HTMLElement>(".wz-dock");
   const events = new AbortController();
   const { signal } = events;
   const pressed = new Set<string>();
@@ -401,7 +419,7 @@ export function enterRoom(
   resize.observe(canvas);
 
   const canStand = (x: number, z: number) =>
-    Math.abs(x) < roomHalfWidth - .3 && Math.abs(z) < roomHalfDepth - .3 && !furnitureBounds.some(([left, right, front, back]) =>
+    insideResidence(x,z) && !furnitureBounds.some(([left, right, front, back]) =>
       x > left - .2 && x < right + .2 && z > front - .2 && z < back + .2);
 
   let elapsed = 0, previous = 0;
@@ -422,6 +440,9 @@ export function enterRoom(
   (window as unknown as { __waveZoneMetrics?: typeof metrics }).__waveZoneMetrics = metrics;
 
   function render(now: number) {
+    // The opaque entry screen covers the room until its assets settle. Drawing
+    // partial batches here would upload and shadow the same room repeatedly.
+    if (!assetsDone || !cssWidth || !cssHeight) return;
     const rawMs = previous ? now - previous : 16.67;
     const timeScale = import.meta.env.DEV ? (window as unknown as { __waveZoneTimeScale?: number }).__waveZoneTimeScale ?? 1 : 1;
     const dt = previous ? Math.min(.05, rawMs * .001) * timeScale : 0;
@@ -444,24 +465,37 @@ export function enterRoom(
       if (canStand(x, p.z)) p.x = x;
       if (canStand(p.x, z)) p.z = z;
     }
+    if (!seated) {
+      const targetEye = STAND_EYE + courtFloorHeight(camera.position.x, camera.position.z);
+      camera.position.y = THREE.MathUtils.damp(camera.position.y, targetEye, 16, dt);
+    }
     camera.rotation.y += (+pressed.has("KeyQ") - +pressed.has("KeyE")) * dt * 3.3;
     if (Math.abs(targetZoom - zoom) > 0.001) {
       zoom += (targetZoom - zoom) * Math.min(1, dt * 12);
       if (Math.abs(targetZoom - zoom) <= 0.001) zoom = targetZoom;
       setFov();
     }
-    if (assetsDone && !preparedViews) prepareViews();
+    if (!preparedViews) prepareViews();
     ocean(elapsed);
     headlandClock.value = elapsed;
     interior.update(elapsed);
     windows.update(elapsed);
+    atrium.update(elapsed, dt, camera.position, camera, cssHeight * renderer.getPixelRatio());
 
+    // Exercise the rear gallery's geometry/VAOs and real postprocessing
+    // pipeline once under the loader, before the user's first turn.
+    const entryYaw = camera.rotation.y;
+    if (warmupFrames === 0) camera.rotation.y += Math.PI;
     if (useComposer && composer) {
       renderer.toneMapping = THREE.NoToneMapping;
       composer.render(dt);
     } else {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.render(scene, camera);
+    }
+    if (warmupFrames === 0) {
+      camera.rotation.y = entryYaw;
+      camera.updateMatrixWorld();
     }
 
     if (!readyEmitted && assetsDone) {
@@ -498,7 +532,8 @@ export function enterRoom(
     const inset = Math.min(Math.max(137, (controls.offsetWidth || 340) * .5 + 8), cssWidth / 2);
     const x = THREE.MathUtils.clamp((.5 + projectedControls.x * .5) * cssWidth, inset, cssWidth - inset);
     const rawY = (.5 - projectedControls.y * .5) * cssHeight;
-    const y = cssHeight <= 540 ? Math.min(rawY, cssHeight - 66) : rawY;
+    const dockTop = dock?.offsetTop ?? cssHeight;
+    const y = Math.min(rawY, dockTop - controls.offsetHeight / 2 - 8);
     const transform = visible ? `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)` : "";
     if (transform !== lastAnchor) {
       lastAnchor = transform;
@@ -646,6 +681,7 @@ export function enterRoom(
       removeVisibilityListener();
       resize.disconnect();
       windows.dispose();
+      atrium.dispose();
       disposeReflection();
       interior.dispose();
       stopGarden();
