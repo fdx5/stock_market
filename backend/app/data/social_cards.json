@@ -306,5 +306,13 @@
     "alt": "달빛이 비치는 밤바다 파도와 투명 LED 시가총액 맵이 펼쳐진 KOSPIMAP Wave Zone 3D 라운지",
     "width": 1200,
     "height": 630
+  },
+  "/space": {
+    "title": "우주 힐링 갤러리 — NASA 로먼 우주망원경 첫 이미지 확대 감상 | KOSPIMAP",
+    "description": "NASA 로먼 우주망원경이 처음 공개한 오리온 성운·우리 은하 중심·용골자리 성운 등 초고해상도 이미지를 전체 화면으로 끝없이 확대해 감상하세요.",
+    "image": "/img/social/space-og-v1.jpg",
+    "alt": "용골자리 성운을 배경으로 한 NASA 로먼 우주망원경 상상도와 ‘우주 힐링 갤러리’ 제목",
+    "width": 1200,
+    "height": 630
   }
 }
