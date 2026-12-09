@@ -162,7 +162,7 @@ export default function MarketDiscoveryPage({ mode }: { mode: DiscoveryPage }) {
       <section className="mdis-data-status" aria-label="데이터 상태"><div><b>분석 범위</b><span>시장별 현재 TOP 100 표본 · 전체 상장 종목 순위와 다릅니다.</span></div><button type="button" disabled={data.loading} onClick={() => void data.refresh()}>{data.loading ? "집계 불러오는 중…" : "집계 새로고침"}</button><ul>{MARKETS.map(m => {
         const board = data.boards[m], date = board?.generated_at ? new Date(board.generated_at) : null;
         const time = date && Number.isFinite(date.getTime()) ? date.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "미수신";
-        return <li key={m} className={data.errors[m] ? "mdis-status-error" : ""}>{MARKET_NAMES[m]} · {board?.items.length ?? 0}종목 · 집계 {time} KST{m === "nasdaq" && board ? ` · ${board.session === "pre" ? "장전" : board.session === "post" ? "장후" : "정규장 기준"}` : ""}{data.errors[m] ? ` · ${board ? "갱신 실패, 이전 집계 표시" : "불러오기 실패"}` : ""}</li>;
+        return <li key={m} className={data.errors[m] ? "mdis-status-error" : ""}>{MARKET_NAMES[m]} · {board?.items.length ?? 0}종목 · 집계 {time} KST{m === "nasdaq" && board ? ` · ${board.session === "pre" ? "장전" : board.session === "post" ? "장후" : board.session === "overnight" ? "야간거래" : "정규장 기준"}` : ""}{data.errors[m] ? ` · ${board ? "갱신 실패, 이전 집계 표시" : "불러오기 실패"}` : ""}</li>;
       })}</ul><small>집계시각은 체결시각이 아닙니다. 원천 시세 지연과 거래시간 차이가 있을 수 있습니다.</small></section>
       {Object.keys(data.errors).length > 0 && <p className="mdis-notice" role="status">일부 시장 집계를 불러오지 못했습니다. 집계 새로고침으로 다시 시도할 수 있습니다.</p>}
       <AdZone kind="break" ready={hasContent} />

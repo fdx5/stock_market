@@ -44,7 +44,7 @@ function Tile({ item }: { item: GlobalIndexWidget }) {
             <span>{pct(item.change_pct)}</span>
           </div>
           <Spark points={closes} tone={tone} baseline={prev} className="d2-gl-spark" />
-          <small>{item.stale ? L("수집 지연 · 마지막 정상 시세", "Feed delayed · last valid quote") : item.session === "pre" ? L("정규장 종가 기준 · 프리마켓 진행 중", "Regular close · pre-market trading") : item.session === "post" ? L("정규장 종가 기준 · 애프터마켓 진행 중", "Regular close · after-hours trading") : item.unit === "index" && item.flag === "us" ? L("현물지수 · 정규장 기준", "Cash index · regular session") : L("최근 제공 시세", "Latest supplied quote")}</small>
+          <small>{item.stale ? L("수집 지연 · 마지막 정상 시세", "Feed delayed · last valid quote") : item.session === "pre" ? L("정규장 종가 기준 · 프리마켓 진행 중", "Regular close · pre-market trading") : item.session === "post" ? L("정규장 종가 기준 · 애프터마켓 진행 중", "Regular close · after-hours trading") : item.session === "overnight" ? L("정규장 종가 기준 · 야간거래 진행 중", "Regular close · overnight trading") : item.unit === "index" && item.flag === "us" ? L("현물지수 · 정규장 기준", "Cash index · regular session") : L("최근 제공 시세", "Latest supplied quote")}</small>
           <dl>
             <div>
               <dt>{L("전일", "Prev")}</dt>

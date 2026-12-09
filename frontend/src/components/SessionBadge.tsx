@@ -18,9 +18,9 @@ export default function SessionBadge({
   premarketTiles?: boolean;
 }) {
   const t = useT();
-  if (session !== "pre" && session !== "post") return null;
+  if (session !== "pre" && session !== "post" && session !== "overnight") return null;
 
-  const label = session === "pre" ? t("프리마켓 진행 중") : t("애프터마켓 진행 중");
+  const label = session === "pre" ? t("프리마켓 진행 중") : session === "overnight" ? t("야간거래 진행 중") : t("애프터마켓 진행 중");
   // US prices stay on the regular close (2026-12-07); pre/after-market prints are shown
   // apart, on their own labelled line.
   if (premarketTiles && session === "pre") {
@@ -34,7 +34,7 @@ export default function SessionBadge({
   return (
     <span className={`session-badge is-${session} ${compact ? "is-compact" : ""}`} title={t("가격·등락률은 정규장 종가 기준이며, 시간외 시세는 따로 표시합니다.")}>
       <span className="session-badge-dot" aria-hidden="true" />
-      {compact ? (session === "pre" ? "PRE" : "AFT") : `${label} · ${t("정규장 종가 기준")}`}
+      {compact ? (session === "pre" ? "PRE" : session === "overnight" ? "NGT" : "AFT") : `${label} · ${t("정규장 종가 기준")}`}
     </span>
   );
 }

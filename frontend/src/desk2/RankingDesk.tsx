@@ -186,8 +186,8 @@ function Etfs({ region, sort }: { region: "KR" | "US"; sort: Sort }) {
 function UsSession() {
   const L = useL();
   const snap = useUsMarketSnapshot();
-  if (snap.session !== "pre" && snap.session !== "post") return null;
-  return <em className="d2-session">{snap.session === "pre" ? L("프리장", "Pre") : L("애프터장", "After")}</em>;
+  if (snap.session !== "pre" && snap.session !== "post" && snap.session !== "overnight") return null;
+  return <em className="d2-session">{snap.session === "pre" ? L("프리장", "Pre") : snap.session === "overnight" ? L("야간거래", "Overnight") : L("애프터장", "After")}</em>;
 }
 
 export default function RankingDesk() {

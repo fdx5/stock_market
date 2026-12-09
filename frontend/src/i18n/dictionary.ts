@@ -142,6 +142,8 @@ export const DICTIONARY: Record<string, string> = {
   "시간외": "Ext.",
   "프리마켓 진행 중": "Pre-market open",
   "애프터마켓 진행 중": "After-hours open",
+  "야간거래 진행 중": "Overnight open",
+  "야간거래 기준": "Overnight",
   "가격은 정규장 기준": "prices are regular-session",
   "실시간 시세": "live prices",
   "정규장 종가 기준": "regular-close prices",

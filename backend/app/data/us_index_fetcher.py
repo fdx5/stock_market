@@ -209,7 +209,7 @@ def cached_sp500_quotes() -> list[dict]:
     return [_merge_quote(item, quotes.get(item["code"])) for item in roster]
 
 
-def market_session(items: list[dict]) -> str:
+def market_session(items: list[dict], us_clock: bool = True, now=None) -> str:
     """Which US session a whole list of names is quoting from — what a page badges its
     header with.
 
@@ -220,6 +220,12 @@ def market_session(items: list[dict]) -> str:
     """
     if not items:
         return "regular"
+    # The 23/5 night session (21:00-04:00 ET) is a session of its own by the exchange
+    # clock, even while thin names still carry their 19:59 post-market print.
+    from app.services.trading_calendar import us_session_at
+
+    if us_clock and us_session_at(now) == "overnight":
+        return "overnight"
     counts: dict[str, int] = {}
     for item in items:
         session = item.get("session") or "regular"
@@ -242,7 +248,7 @@ def map_with_premarket(items: list[dict], now=None) -> tuple[list[dict], str]:
     The clock decides (so the map turns over at 04:00 ET as Finviz does, not when most
     of 500 names have printed), but only when a few names really have pre-market
     prints, so an exchange holiday keeps the last session."""
-    session = market_session(items)
+    session = market_session(items, now=now)
     pre_prints = sum(1 for item in items if item.get("session") == "pre" and item.get("extended_price"))
     if in_premarket_window(now) and pre_prints >= max(1, min(5, len(items) // 50)):
         return premarket_headline(items, "pre"), "pre"

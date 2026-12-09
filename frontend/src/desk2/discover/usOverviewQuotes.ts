@@ -15,7 +15,7 @@ export function usOverviewQuotes(ticker: MarketTickerItem[], session?: MarketSes
     { symbol: "ES=F", name: english ? "S&P 500 futures" : "S&P 500 선물", url: "/sp500", futures: true },
     { symbol: "NQ=F", name: english ? "NASDAQ 100 futures" : "나스닥100 선물", url: "/nasdaq100", futures: true },
   ];
-  const extended = session === "pre" || session === "post";
+  const extended = session === "pre" || session === "post" || session === "overnight";
   return (extended ? [...futures, ...cash] : [...cash, ...futures]).map(entry => {
     const quote = ticker.find(item => item.symbol === entry.symbol);
     return { ...entry, price: quote?.price, change: quote?.change_pct, points: quote?.points ?? [],
@@ -26,5 +26,5 @@ export function usOverviewQuotes(ticker: MarketTickerItem[], session?: MarketSes
 
 /** Exclude untraded regular/older-session rows from extended-session aggregates. */
 export function usSessionItems(items: MarketMapItem[], session?: MarketSession | null) {
-  return session === "pre" || session === "post" ? items.filter(item => item.session === session) : items;
+  return session === "pre" || session === "post" || session === "overnight" ? items.filter(item => item.session === session) : items;
 }

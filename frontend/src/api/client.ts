@@ -101,7 +101,7 @@ export interface CompanyOverview {
 
 /** Which US trading session a quote came from. Anything without a pre/post session
  * of its own — FX, futures, crypto, indices — is always "regular". */
-/** "overnight": the US 20:00-04:00 ET session (Blue Ocean ATS), detail-page quotes only. */
+/** "overnight": the US night session — Nasdaq/NYSE Arca 23/5 from 2026-12-06, 21:00-04:00 ET (Blue Ocean ATS 20:00-04:00 before). */
 export type MarketSession = "pre" | "regular" | "post" | "overnight";
 
 export interface MarketTickerItem {
@@ -866,7 +866,7 @@ export interface EtfItem {
   volume: number;
   turnover: number;
   average_volume: number | null;
-  session: "regular" | "pre" | "post";
+  session: "regular" | "pre" | "post" | "overnight";
   returns: { d20: number | null; d60: number | null; d120: number | null; ytd: number | null };
   week52_high: number | null;
   week52_low: number | null;

@@ -441,7 +441,7 @@ export default function EtfPage() {
                     <p className="ef-tags">
                       <span>{e.category}</span>
                       {geared(e) && <span className="is-geared">{L("레버리지·인버스", "Leveraged/inverse")}</span>}
-                      {e.session !== "regular" && <span className="is-session">{e.session === "pre" ? L("프리마켓", "Pre") : L("애프터마켓", "After")}</span>}
+                      {e.session !== "regular" && <span className="is-session">{e.session === "pre" ? L("프리마켓", "Pre") : e.session === "overnight" ? L("야간거래", "Overnight") : L("애프터마켓", "After")}</span>}
                       {sg != null && sg >= 200 && <span className="is-surge">{L(`거래 ${(sg / 100).toFixed(1)}배`, `${(sg / 100).toFixed(1)}x volume`)}</span>}
                     </p>
                     <div className={`ef-price is-${t}`}>

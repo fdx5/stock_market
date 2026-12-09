@@ -397,7 +397,7 @@ export default function BoardPage({ market }: { market: Market }) {
               <p className="d2-lead-kicker">
                 <span className="d2-lead-status is-live">{L("10초마다 갱신", "Live, every 10s")}</span>
                 {updated && <span>{updated} {L("기준", "")}</span>}
-                {board?.session && board.session !== "regular" && <span className="sk-session">{board.session === "pre" ? L("프리마켓 시세", "Pre-market prices") : L("애프터마켓 시세", "After-hours prices")}</span>}
+                {board?.session && board.session !== "regular" && <span className="sk-session">{board.session === "pre" ? L("프리마켓 시세", "Pre-market prices") : board.session === "overnight" ? L("야간거래 시세", "Overnight prices") : L("애프터마켓 시세", "After-hours prices")}</span>}
               </p>
               <h2 className="bd-head">{headline}</h2>
               <div className="bd-front-grid">

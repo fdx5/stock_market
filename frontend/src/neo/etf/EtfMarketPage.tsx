@@ -153,7 +153,7 @@ export default function EtfMarketPage({ region }: { region: EtfRegion }) {
     : breadth.map(row => `${row.label} ${row.count} (${(row.count / charted * 100).toFixed(1)}%)`).join(", ");
   const filtered = !!(choices.q || choices.category || choices.screen !== "all");
   const resetFilters = () => patch({ q: "", category: "", screen: "all" });
-  const session = (e: EtfItem) => e.session === "pre" ? L("프리마켓", "Pre-market") : e.session === "post" ? L("애프터마켓", "After-hours") : "";
+  const session = (e: EtfItem) => e.session === "pre" ? L("프리마켓", "Pre-market") : e.session === "post" ? L("애프터마켓", "After-hours") : e.session === "overnight" ? L("야간거래", "Overnight") : "";
   const position = (e: EtfItem) => { const p = position52(e); return p === null ? "—" : <div className="em-position" title={`${price(e.week52_low)} — ${price(e.week52_high)}`}><span><i style={{ left: `${p}%` }} /></span><small>{p.toFixed(0)}%</small></div>; };
   const cards = (mobile = false) => <div className={mobile ? "em-mobile-list" : "em-fund-grid"}>{visible.map((e, i) => <article key={e.code} className="em-fund-card">
     <div className="em-fund-identity"><span className="em-rank">{String(i + 1).padStart(2, "0")}</span><StockLogo code={e.code} name={e.name} assetType="etf" className="em-logo" /><Link to={detail(e)}><strong>{e.name}</strong><small>{e.code} · {e.category}</small></Link>{comparisonInput(e)}</div>

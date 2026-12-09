@@ -12,7 +12,9 @@ requires `includePrePost=true` on the request. Both callers therefore share the
 query params here as well as the parsing.
 """
 
+import datetime as dt
 import math
+import time
 
 # `includePrePost` is what makes the 04:00-09:30 and 16:00-20:00 ET bars appear in
 # the series at all; without it the arrays stop at the regular close.
@@ -98,7 +100,34 @@ def extract_quote(result: dict) -> dict | None:
         else:
             # A 24h instrument's newest bar is its live price, not an extended session.
             quote.update(price=price, regular_close=price, quote_time=ts)
+    if meta.get("instrumentType") in (None, "EQUITY", "ETF"):
+        _overnight(quote, meta)
     return quote
+
+
+def _overnight(quote: dict, meta: dict, now: int | None = None) -> None:
+    """The 23/5 night session (21:00-04:00 ET, from 2026-12-06) as the extended leg.
+
+    Yahoo's chart has no night bars: its newest bar stays the 19:59 post-market print,
+    but `meta.fulldayPrice` follows the night trades. While the exchange clock says the
+    night session is on and that price differs from the last regular/post print, it is
+    the night print. A name with no night trade yet keeps its post-market print."""
+    from app.services.trading_calendar import us_session_at
+
+    full = meta.get("fulldayPrice")
+    try:
+        full = float(full)
+    except (TypeError, ValueError):
+        return
+    if not math.isfinite(full) or full <= 0:
+        return
+    at = now or int(time.time())
+    if us_session_at(dt.datetime.fromtimestamp(at, dt.timezone.utc)) != "overnight":
+        return
+    last = quote.get("extended_price") or quote["regular_close"]
+    if abs(full - last) < 1e-9:
+        return
+    quote.update(session="overnight", extended_price=full, extended_time=at)
 
 
 def extended_fields(regular: float, extended: float | None, session: str, at=None, scale: float = 1) -> dict:

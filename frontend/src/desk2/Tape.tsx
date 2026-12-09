@@ -28,7 +28,7 @@ const Cell = memo(
           {item.change > 0 ? "▲" : item.change < 0 ? "▼" : "–"}
           {Math.abs(item.change_pct).toFixed(2)}%
         </span>
-        {(item.session === "pre" || item.session === "post") && <em>{item.session === "pre" ? "PRE" : "AFT"}</em>}
+        {(item.session === "pre" || item.session === "post" || item.session === "overnight") && <em>{item.session === "pre" ? "PRE" : item.session === "overnight" ? "NGT" : "AFT"}</em>}
       </>;
     const to = marketAssetPath(item.symbol);
     return to ? <Link to={to} className={`d2-tape-cell is-${tone}`}>{content}</Link> : <span className={`d2-tape-cell is-${tone}`}>{content}</span>;

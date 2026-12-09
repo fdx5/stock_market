@@ -196,7 +196,7 @@ function EtfCard({
         <span>{item.category}</span>
         {item.session !== "regular" && (
           <span className="session">
-            {item.session === "pre" ? "프리마켓" : "애프터마켓"}
+            {item.session === "pre" ? "프리마켓" : item.session === "overnight" ? "야간거래" : "애프터마켓"}
           </span>
         )}
       </div>

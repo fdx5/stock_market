@@ -545,7 +545,9 @@ function describe(
       ? "프리마켓"
       : session === "post"
         ? "애프터마켓"
-        : session === "regular"
+        : session === "overnight"
+          ? "야간거래"
+          : session === "regular"
           ? "정규장 거래 중"
           : null;
 

@@ -665,7 +665,7 @@ export default function MarketMapPage({
   const liveBadgeText = market === "us"
     ? (lang === "en" ? "Auto refresh: all stocks every 10s" : "전체 종목 10초 간격 자동 갱신")
     : (lang === "en" ? "Live (rank-based refresh: 10s–1min)" : "실시간 (순위별 10초 ~ 1분단위 갱신)");
-  const isExtendedSession = session === "pre" || session === "post";
+  const isExtendedSession = session === "pre" || session === "post" || session === "overnight";
 
   // Redraws the current sector zones/tiles from scratch onto an off-screen canvas
   // instead of screenshotting the live DOM: that would need html2canvas or similar to

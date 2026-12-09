@@ -138,6 +138,39 @@ _PREMARKET_START = {"KR": dt.time(8), "US": dt.time(4)}
 _AFTER_HOURS_END = dt.time(20)
 
 
+# Nasdaq / NYSE Arca 23/5 trading, live from Sunday 2026-12-06 21:00 ET. The night
+# session (21:00-04:00 ET) trades for the *next* trade date; 20:00-21:00 is a pause; the
+# exchange closes from 20:00 the evening before a holiday and reopens at 21:00 on the
+# evening before the next trading day. The official close stays the 16:00 closing cross.
+US_NIGHT_LAUNCH = dt.date(2026, 12, 6)
+_NIGHT_OPEN = dt.time(21)
+_NIGHT_CLOSE = dt.time(4)
+
+
+def us_session_at(now: dt.datetime | None = None) -> str:
+    """Which US equity session is trading at `now` by the exchange clock.
+
+    One of "overnight", "pre", "regular", "post", "pause" or "closed". Holidays come
+    from the US table; half-day closes are not modelled (as everywhere on this site)."""
+    local = (now or now_et()).astimezone(ET)
+    day, clock = local.date(), local.time()
+    if clock >= _NIGHT_OPEN:
+        tomorrow = day + dt.timedelta(days=1)
+        return "overnight" if day >= US_NIGHT_LAUNCH and is_trading_day(tomorrow, "US") else "closed"
+    if clock < _NIGHT_CLOSE:
+        opened = day - dt.timedelta(days=1)
+        return "overnight" if opened >= US_NIGHT_LAUNCH and is_trading_day(day, "US") else "closed"
+    if not is_trading_day(day, "US"):
+        return "closed"
+    if clock < dt.time(9, 30):
+        return "pre"
+    if clock < CLOSE_TIME["US"]:
+        return "regular"
+    if clock < _AFTER_HOURS_END:
+        return "post"
+    return "pause" if is_trading_day(day + dt.timedelta(days=1), "US") else "closed"
+
+
 def upcoming_premarket(region: str, now: dt.datetime) -> tuple[dt.date, dt.datetime] | None:
     """The target forecast session and its pre-market cutoff outside trading hours."""
     zone = KST if region == "KR" else ET

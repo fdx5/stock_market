@@ -1,8 +1,11 @@
 """US extended-hours prints from Naver's world-stock API, overnight session included.
 
-Yahoo carries pre-market (04:00-09:30 ET) and after-hours (16:00-20:00 ET) but not
-the overnight session (20:00-04:00 ET, Blue Ocean ATS; what Korean brokers sell as
-"미국 주간거래"). Investing.com keeps updating its "폐장후" price through that window
+Yahoo carries pre-market (04:00-09:30 ET) and after-hours (16:00-20:00 ET) bars but
+not the night session: Blue Ocean ATS (20:00-04:00 ET, what Korean brokers sold as
+"미국 주간거래") and, from 2026-12-06, the exchanges' own 23/5 night session
+(Nasdaq/NYSE Arca 21:00-04:00 ET, trading for the next trade date, with an
+20:00-21:00 pause in which Naver sends no `overMarketPriceInfo`; tradingSessionType
+"OVERNIGHT"). Investing.com keeps updating its "폐장후" price through that window
 and the site stayed on Friday's 20:00 print (2026-12-07). Naver's
 `overMarketPriceInfo` names the session and is real time (`delayTime` 0), so the
 stock/ETF detail page takes its extended line from here; maps and lists keep the

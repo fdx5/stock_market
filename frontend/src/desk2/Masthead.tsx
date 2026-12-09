@@ -43,25 +43,33 @@ function skyText(code: number, lang: "ko" | "en"): string {
   return ko ? "날씨" : "Weather";
 }
 
-/* Session windows, minutes from midnight in each market's own zone. */
-const KR_WINDOWS = [
-  { from: 8 * 60, to: 8 * 60 + 50, kind: "ext" as const, ko: "NXT 프리", en: "NXT pre" },
-  { from: 9 * 60, to: 15 * 60 + 30, kind: "reg" as const, ko: "정규장", en: "Regular" },
-  { from: 15 * 60 + 30, to: 20 * 60, kind: "ext" as const, ko: "NXT 애프터", en: "NXT after" },
+/* Session windows, minutes from midnight in each market's own zone. `days` are the
+ * local weekdays (0 = Sunday) a window trades on; weekdays when left out. */
+type SessionWindow = { from: number; to: number; kind: "ext" | "reg" | "night" | "pause"; ko: string; en: string; days?: number[] };
+const KR_WINDOWS: SessionWindow[] = [
+  { from: 8 * 60, to: 8 * 60 + 50, kind: "ext", ko: "NXT 프리", en: "NXT pre" },
+  { from: 9 * 60, to: 15 * 60 + 30, kind: "reg", ko: "정규장", en: "Regular" },
+  { from: 15 * 60 + 30, to: 20 * 60, kind: "ext", ko: "NXT 애프터", en: "NXT after" },
 ];
-const US_WINDOWS = [
-  { from: 4 * 60, to: 9 * 60 + 30, kind: "ext" as const, ko: "프리마켓", en: "Pre-market" },
-  { from: 9 * 60 + 30, to: 16 * 60, kind: "reg" as const, ko: "정규장", en: "Regular" },
-  { from: 16 * 60, to: 20 * 60, kind: "ext" as const, ko: "애프터마켓", en: "After-hours" },
+/* Nasdaq / NYSE Arca 23/5 from 2026-12-06: the night session opens Sunday-Thursday at
+ * 21:00 ET (for the next trade date) and runs to 04:00, after a 20:00-21:00 pause.
+ * Holidays are not modelled here, as for the other windows. */
+const US_WINDOWS: SessionWindow[] = [
+  { from: 0, to: 4 * 60, kind: "night", ko: "야간거래", en: "Overnight" },
+  { from: 4 * 60, to: 9 * 60 + 30, kind: "ext", ko: "프리마켓", en: "Pre-market" },
+  { from: 9 * 60 + 30, to: 16 * 60, kind: "reg", ko: "정규장", en: "Regular" },
+  { from: 16 * 60, to: 20 * 60, kind: "ext", ko: "애프터마켓", en: "After-hours" },
+  { from: 20 * 60, to: 21 * 60, kind: "pause", ko: "일시 중단", en: "Pause", days: [1, 2, 3, 4] },
+  { from: 21 * 60, to: 24 * 60, kind: "night", ko: "야간거래", en: "Overnight", days: [0, 1, 2, 3, 4] },
 ];
 
 type Phase = { label: string; live: boolean; regular: boolean };
 
-function phaseOf(minutes: number, weekday: number, windows: typeof KR_WINDOWS, lang: "ko" | "en"): Phase {
-  const weekdayOk = weekday >= 1 && weekday <= 5;
-  if (weekdayOk) {
-    for (const w of windows) {
-      if (minutes >= w.from && minutes < w.to) return { label: lang === "ko" ? w.ko : w.en, live: true, regular: w.kind === "reg" };
+function phaseOf(minutes: number, weekday: number, windows: SessionWindow[], lang: "ko" | "en"): Phase {
+  for (const w of windows) {
+    const dayOk = w.days ? w.days.includes(weekday) : weekday >= 1 && weekday <= 5;
+    if (dayOk && minutes >= w.from && minutes < w.to) {
+      return { label: lang === "ko" ? w.ko : w.en, live: w.kind !== "pause", regular: w.kind === "reg" };
     }
   }
   return { label: lang === "ko" ? "휴장" : "Closed", live: false, regular: false };

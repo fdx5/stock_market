@@ -100,6 +100,7 @@ const inKrw = (r: number | null | undefined, fx: number) => (r == null ? null : 
 function sessionLabel(s: string | null | undefined, L: (ko: string, en: string) => string) {
   if (s === "pre") return L("프리마켓", "Pre-market");
   if (s === "post") return L("애프터마켓", "After-hours");
+  if (s === "overnight") return L("야간거래", "Overnight");
   if (s === "regular") return L("정규장", "Regular session");
   return L("휴장", "Closed");
 }
@@ -186,7 +187,7 @@ export default function WorldPage() {
   }, [snap.all, snap.sp500, snap.session]);
 
   const session = snap.session;
-  const extended = session === "pre" || session === "post";
+  const extended = session === "pre" || session === "post" || session === "overnight";
   const dow = tk(extended ? "YM=F" : "^DJI");
   const sp = tk(extended ? "ES=F" : "^GSPC");
   const ndx = tk(extended ? "NQ=F" : "^IXIC");
@@ -251,8 +252,8 @@ export default function WorldPage() {
             title={session === "regular" ? L("평소보다 훨씬 많이 거래되는 종목", "Names trading far above their usual volume") : L("정규장 밖에서 움직인 종목", "What moved outside the regular session")}
             note={
               session === "regular"
-                ? L("정규장 중에는 평균 거래량 대비 오늘 거래량 배율로 봅니다. 프리마켓·애프터마켓이 열리면 시간외 등락으로 바뀝니다.", "During the session: today's volume against the average. In pre-market and after-hours it switches to the extended move.")
-                : L("정규장 종가 대비 시간외 등락입니다. 한국 시각으로 저녁(프리마켓)과 새벽·아침(애프터마켓)에 해당합니다.", "Extended-session moves against the regular close — Seoul's evening (pre-market) and early morning (after-hours).")
+                ? L("정규장 중에는 평균 거래량 대비 오늘 거래량 배율로 봅니다. 프리마켓·애프터마켓·야간거래가 열리면 시간외 등락으로 바뀝니다.", "During the session: today's volume against the average. In pre-market and after-hours it switches to the extended move.")
+                : L("정규장 종가 대비 시간외 등락입니다. 한국 시각으로 저녁(프리마켓), 새벽·아침(애프터마켓), 오전 11시~오후 6시(야간거래, 서머타임엔 1시간 빠름)에 해당합니다.", "Extended-session moves against the regular close — Seoul's evening (pre-market), early morning (after-hours) and late morning to evening (overnight).")
             }
           />
           <Extended items={all} session={session} lensPrice={lensPrice} />
@@ -424,7 +425,7 @@ function BigTech({ items, lensPct, lensPrice }: { items: MarketMapItem[]; lensPc
 
 function Extended({ items, session, lensPrice }: { items: MarketMapItem[]; session: string | null; lensPrice: (v: number) => string }) {
   const L = useL();
-  const extended = session === "pre" || session === "post";
+  const extended = session === "pre" || session === "post" || session === "overnight";
   const rows = useMemo(() => {
     if (extended) {
       const withExt = items.filter((i) => i.extended_change_pct != null);

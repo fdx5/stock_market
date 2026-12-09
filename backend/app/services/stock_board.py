@@ -283,7 +283,7 @@ def get_board(market: str, limit: int = BOARD_LIMIT, fresh: bool = False, slim: 
         marcap_kind = "krw"
         currency = "KRW"
         # KRX regular prices; NXT/KRX after-hours prints ride beside them per item.
-        session = market_session(items)
+        session = market_session(items, us_clock=False)
 
     series = _sparklines(market, [it["code"] for it in items])
     items = [_apply_spark(it, series.get(it["code"])) for it in items]
