@@ -583,7 +583,9 @@ def _kr_live_quote(code: str) -> dict | None:
     """Today's price from the map snapshot already in memory (never a per-page fetch:
     crawler bursts over thousands of stock pages must not reach upstream)."""
     try:
-        found = public_markets.cached_stock(code)
+        # The snapshot lives 60 s; its collection time is printed beside the price, so a
+        # copy up to 30 minutes old is still an honest "as of" quote.
+        found = public_markets.cached_stock(code, max_stale_seconds=1800)
     except Exception:
         return None
     if not found:

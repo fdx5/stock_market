@@ -133,10 +133,10 @@ def public_payload(value: dict) -> dict:
     return {key: item for key, item in value.items() if not key.startswith("_")}
 
 
-def cached_stock(code: str) -> tuple[dict, dict] | None:
+def cached_stock(code: str, max_stale_seconds: float = 0) -> tuple[dict, dict] | None:
     """Search populated snapshots only: stock HTML never launches per-symbol fetches."""
     for market in MARKETS:
-        value = cache.peek(f"public_market:v1:{market}")
+        value = cache.peek(f"public_market:v1:{market}", max_stale_seconds=max_stale_seconds)
         if value:
             for row in value["_rows"]:
                 if row["code"] == code:
