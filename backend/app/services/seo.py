@@ -48,7 +48,8 @@ def dated_market_brief(path: str) -> tuple[dict | None, str, str]:
         datetime.strptime(day, "%Y-%m-%d")
     except ValueError:
         return None, day, market
-    return market_brief_store.get(day, market.upper()), day, market
+    from app.services import market_brief_story
+    return market_brief_story.attach(market_brief_store.get(day, market.upper())), day, market
 
 
 def _brief_target(slug: str) -> str:
@@ -65,7 +66,8 @@ def _market_brief(path: str) -> tuple[dict | None, str, str]:
 
 
 def _brief_description(report: dict, day: str, market: str) -> str:
-    summary = " ".join(str(report.get("summary") or "").split())
+    story = report.get("story") or {}
+    summary = " ".join(str(story.get("dek") or report.get("summary") or "").split())
     if summary:
         return summary[:157] + ("…" if len(summary) > 157 else "")
     return f"{day} {market.upper()} 종가, 등락률, 투자자 수급과 업종 흐름을 정리한 데이터 기반 오늘 브리핑입니다."
@@ -916,7 +918,8 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         image_alt = "KOSPIMAP 룸투어(임장) 안내용 아파트 거실 이미지"
     if brief:
         subject = str(brief.get("name") or {"kospi": "코스피", "kosdaq": "코스닥"}.get(brief_market, brief_market.upper()))
-        title = f"{brief_day} {subject} 장 마감 브리핑 | K-Stock Hub"
+        headline = " ".join(str((brief.get("story") or {}).get("headline") or "").split())
+        title = f"{headline} — {brief_day} {subject} 장 마감 브리핑 | K-Stock Hub" if headline else f"{brief_day} {subject} 장 마감 브리핑 | K-Stock Hub"
         description = _brief_description(brief, brief_day, brief_market)
         if brief_market in {"kospi", "kosdaq"}:
             page_image = f"{SITE}/market-brief/og/{brief_day}/{brief_market}.png"

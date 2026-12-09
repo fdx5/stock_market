@@ -68,8 +68,19 @@ def closing_brief(report: dict, day: str, market: str) -> str:
     analysis = "".join(f"<p>{escape(point)}</p>" for point in (report.get("analysis") or []) if isinstance(point, str))
     checkpoints = "".join(f"<li>{escape(point)}</li>" for point in (report.get("checkpoints") or []) if isinstance(point, str))
     leaders = _quote_rows(report.get("active") or [])
+    story = report.get("story") or {}
+    written = ""
+    if story.get("headline"):
+        paras = "".join(f"<p>{escape(p)}</p>" for p in story.get("story") or [] if isinstance(p, str))
+        drivers = "".join(f"<li><strong>{escape(d.get('title', ''))}</strong> {escape(d.get('detail', ''))}</li>"
+                          for d in story.get("drivers") or [] if isinstance(d, dict))
+        ahead = "".join(f"<li>{escape(t.get('when', ''))} {escape(t.get('event', ''))} — {escape(t.get('why', ''))}</li>"
+                        for t in story.get("tomorrow") or [] if isinstance(t, dict))
+        written = (f'<h2>{escape(story["headline"])}</h2><p>{escape(story.get("dek", ""))}</p>{paras}'
+                   + (f"<h3>오늘 시장을 움직인 요인</h3><ul>{drivers}</ul>" if drivers else "")
+                   + (f"<h3>다음 거래일 일정</h3><ul>{ahead}</ul>" if ahead else ""))
     return (
-        f'<article><p>거래일 <time datetime="{day}">{day}</time></p>{table}'
+        f'<article><p>거래일 <time datetime="{day}">{day}</time></p>{written}{table}'
         f'{_table("거래대금 주요 종목", ("종목", "종가", "등락률"), leaders) if market in {"kospi", "kosdaq"} else ""}'
         f'<h2>장 마감 분석</h2>{analysis}'
         + (f'<h2>다음 거래일 확인 사항</h2><ul>{checkpoints}</ul>' if checkpoints else "")

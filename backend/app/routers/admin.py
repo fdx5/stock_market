@@ -220,6 +220,23 @@ def hot_issue_run(background: BackgroundTasks):
     return {"slot": slot.isoformat(timespec="minutes"), "queued": True}
 
 
+@router.post("/market-brief/story/{day}/{market}", dependencies=[Depends(require_admin)])
+def market_brief_story_run(day: str, market: str, background: BackgroundTasks):
+    """Write that day's KOSPI/KOSDAQ closing story now (append-only: an existing story is kept)."""
+    from app.services import market_brief_story
+    market = market.upper()
+    if market not in market_brief_story.MARKETS:
+        raise HTTPException(status_code=404, detail="KOSPI 또는 KOSDAQ만 작성합니다")
+    background.add_task(market_brief_story.run, day, market, "admin")
+    return {"key": f"{day}:{market}", "queued": True}
+
+
+@router.get("/market-brief/story/{day}/{market}/runs", dependencies=[Depends(require_admin)])
+def market_brief_story_runs(day: str, market: str):
+    from app.services import market_brief_story
+    return {"runs": market_brief_story.runs_for(f"{day}:{market.upper()}")}
+
+
 @router.get("/growth/overview", dependencies=[Depends(require_admin)])
 @ttl_cache(285)
 def growth_overview(

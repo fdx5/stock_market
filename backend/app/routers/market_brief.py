@@ -1,7 +1,7 @@
 import datetime as dt
 
 from fastapi import APIRouter, HTTPException, Query
-from app.services import market_brief, market_brief_store
+from app.services import market_brief, market_brief_store, market_brief_story
 
 router = APIRouter()
 
@@ -22,7 +22,7 @@ def latest(market: str):
             pass
     if not item:
         raise HTTPException(404, "오늘 브리핑이 없습니다.")
-    return item
+    return market_brief_story.attach(item)
 
 
 @router.get("/{day}/{market}")
@@ -42,5 +42,4 @@ def detail(day: str, market: str):
             pass
     if not item:
         raise HTTPException(404, "오늘 브리핑이 없습니다.")
-    return item
-
+    return market_brief_story.attach(item)

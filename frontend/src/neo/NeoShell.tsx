@@ -305,7 +305,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const sceneCovers = useMediaQuery("(pointer: coarse), (max-width: 1024px)") || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const topAdPage = commandHome || stockDetail || (TOP_AD_PATHS.has(routePath) && !(waveZone && sceneCovers)) || path.startsWith("/pulse-board") || /^\/(movers|market-brief|themes)\//.test(path);
   // "지금 돈이 몰린 곳" above the right rail ad (same panel as the command home).
-  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/themes(\/|$)/.test(path);
+  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/(themes|market-brief)(\/|$)/.test(path);
   const homeAdDesktop = useMediaQuery("(min-width: 900px)") && topAdPage;
   const homeAdRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

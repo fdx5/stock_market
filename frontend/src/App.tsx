@@ -58,7 +58,7 @@ const StockReportPage = lazy(() => import("./desk2/stock/StockReportPage"));
 const BroadsheetStocksPage = lazy(() => import("./desk2/stocks/StocksPage"));
 const StockCatalogPage = lazy(() => import("./neo/StockCatalogPage"));
 const EtfMarketPage = lazy(() => import("./neo/etf/EtfMarketPage"));
-const BroadsheetBriefPage = lazy(() => import("./desk2/brief/BriefPage"));
+const NeoMarketBriefPage = lazy(() => import("./neo/MarketBriefPage"));
 /* The three TOP 100 boards; one component, so switching boards keeps it mounted.
    The classic StockBoardPage stays in the tree, unrouted. */
 const NeoTop100Page = lazy(() => import("./neo/Top100Page"));
@@ -558,11 +558,11 @@ export default function App() {
   } else if (path === "/news") {
     page = <BroadsheetNewsPage />;
   } else if (path === "/market-brief") {
-    page = <BroadsheetBriefPage />;
+    page = <NeoMarketBriefPage />;
   } else if (briefLatestMatch) {
     // "Latest" for a subject — the date picker's first option. Was unrouted, so it
     // fell through to the desk.
-    page = <BroadsheetBriefPage key={`latest-${briefLatestMatch[1]}`} initialMarket={briefLatestMatch[1]} />;
+    page = <NeoMarketBriefPage key={`latest-${briefLatestMatch[1]}`} initialMarket={briefLatestMatch[1]} />;
   } else if (briefMatch) {
     const raw = briefMatch[2].toUpperCase();
     const codeMap: Record<string, string> = {
@@ -574,7 +574,7 @@ export default function App() {
       "KOSPI": "KOSPI", "KOSDAQ": "KOSDAQ",
     };
     const normalized = codeMap[raw] || raw;
-    page = <BroadsheetBriefPage key={`${briefMatch[1]}-${normalized}`} initialDate={briefMatch[1]} initialMarket={normalized} />;
+    page = <NeoMarketBriefPage key={`${briefMatch[1]}-${normalized}`} initialDate={briefMatch[1]} initialMarket={normalized} />;
   } else if (path === "/ai-prediction") {
     page = <BroadsheetForecastPage />;
   } else if (path === "/ai-prediction/grading") {

@@ -602,6 +602,13 @@ def _start_market_brief_scheduler() -> None:
 
 
 @app.on_event("startup")
+def _start_market_brief_story_writer() -> None:
+    # 오늘의 브리핑 마감 기사 (KOSPI·KOSDAQ, 16:20~23:00 KST on trading days).
+    from app.services import market_brief_story
+    market_brief_story.start_scheduler()
+
+
+@app.on_event("startup")
 def _start_hot_issue_writer() -> None:
     # 오늘의 핫이슈: writes the 07:00 / 13:00 / 22:00 KST editions (hot_issue_writer).
     from app.services import hot_issue_writer
