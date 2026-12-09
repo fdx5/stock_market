@@ -76,3 +76,5 @@ html[data-tone="light"] .ad-multiplex{background:var(--bg-elevated)}
 /* Full-screen scenes (Wave Zone): the banner above the header shortens the scene instead of pushing it below the fold. */
 html[data-design="neo"] .ng-home-ad-shell.ng-family-immersive .ng-workspace{height:calc(100dvh - var(--ng-header) - var(--ng-pulse) - var(--ng-top-ad-shift,0px))}
 html[data-design="neo"] .ng-family-immersive :is(.ng-home-ad-top,.ng-home-ad-mobile) ins.adsbygoogle{display:inline-block!important}
+/* 증시 전광판: only the banner above the header; auto-placed units never land inside the board. */
+html[data-design="neo"] .ng-shell:has(.pb-page) .ng-content .google-auto-placed{display:none!important}

@@ -67,10 +67,11 @@ def test_hot_issue_archive_has_its_own_content_and_metadata(renderer):
 
 
 @pytest.mark.parametrize(("path", "has_adsense"), [
-    ("/pulse-board", False), ("/pulse-board/", False), ("/pulse-board-2", False),
+    # 12-09: the 증시 전광판 carries the banner above the header, so it loads AdSense too.
+    ("/pulse-board", True), ("/pulse-board/", True), ("/pulse-board-2", True),
     ("/pulse-board-ship", True), ("/world-markets", True),
 ])
-def test_pulse_board_shell_omits_adsense_only_for_the_new_board(renderer, path, has_adsense):
+def test_pulse_board_shell_loads_adsense(renderer, path, has_adsense):
     template = (Path(__file__).parents[2] / "frontend/index.html").read_text(encoding="utf-8")
     document = renderer["render_spa_shell"](template, path, {"v": "2"})
     assert ('id="adsense-loader"' in document) == has_adsense
