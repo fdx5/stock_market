@@ -38,7 +38,9 @@ html[data-tone="light"] .ad-zone{background:var(--bg-elevated)}
   .ng-content--ad-rail>:not(.ng-ad-rail){grid-column:1;min-width:0;width:100%;box-sizing:border-box}
   .ng-content--ad-rail>.ng-ad-rail{grid-column:2;grid-row:1/span 6;align-self:stretch;padding-top:14px}
   .ng-ad-rail>.ad-zone{position:sticky;top:calc(var(--ng-header,68px) + var(--ng-pulse,50px) + 16px)}
-  .ng-content--ad-rail:has(>.ng-ad-rail[data-state="empty"]){grid-template-columns:minmax(0,1fr) 0;column-gap:0}
+  .ng-content--ad-rail:has(>.ng-ad-rail[data-state="empty"]:not([data-money])){grid-template-columns:minmax(0,1fr) 0;column-gap:0}
+  /* stock detail (12-09): 관제홈's "지금 돈이 몰린 곳" prism above the rail ad; the column stays even if the ad is unfilled */
+  .ng-ad-rail>.mf3{margin-bottom:16px;padding:12px 9px 4px;border:1px solid #ffffff14;border-radius:12px;background:linear-gradient(180deg,#160e1bcc,#0e0912cc)}
 }
 
 /* a break between two sections: one strip, centred, the page's own spacing around it */

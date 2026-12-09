@@ -45,6 +45,7 @@ import AdZone, { AdRailContext, SHELL_RAIL_MEDIA, useMediaQuery } from "./AdZone
 import { adRoute } from "./AdSenseBanner";
 
 const Finder = lazy(() => import("../desk2/Finder"));
+const MoneyFlow3D = lazy(() => import("./MoneyFlow3D"));
 const MAP_DESTINATIONS = [
   ["/map", "코스피", "KOSPI"], ["/kosdaq-map", "코스닥", "KOSDAQ"],
   ["/sp500-map", "S&P 500", "S&P 500"], ["/nasdaq-map", "나스닥", "NASDAQ"], ["/nasdaq100-map", "나스닥100", "NASDAQ 100"],
@@ -294,7 +295,10 @@ export default function NeoShell({ path, children }: { path: string; children: R
      at the top of the content on phones. The header stays sticky; the fixed sidebar
      starts under the banner and slides up with it as the banner scrolls away. */
   const commandHome = path === "/" && new URLSearchParams(window.location.search).has("command");
-  const homeAdDesktop = useMediaQuery("(min-width: 900px)") && commandHome;
+  // 우주 힐링 갤러리 (/space) and stock detail pages carry the same banner above the header (12-09).
+  const stockDetail = /^\/stock\/[^/]+(\/|$)/.test(path);
+  const topAdPage = commandHome || path === "/space" || stockDetail;
+  const homeAdDesktop = useMediaQuery("(min-width: 900px)") && topAdPage;
   const homeAdRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const shell = shellRef.current, ad = homeAdRef.current;
@@ -385,13 +389,13 @@ export default function NeoShell({ path, children }: { path: string; children: R
       </div>
       <div ref={contentRef} className={`ng-content${path === "/" ? " ng-content--atlas" : ""}${rail ? " ng-content--ad-rail" : ""}`} id="neo-content" tabIndex={-1}>
         {stockMap && !mapDesktop && <div className="ng-map-ad-mobile"><AdZone kind="break" /></div>}
-        {commandHome && !homeAdDesktop && <div className="ng-home-ad-mobile"><AdZone kind="break" /></div>}
+        {topAdPage && !homeAdDesktop && <div className="ng-home-ad-mobile"><AdZone kind="break" /></div>}
         {family === "map" && !mapDesktop && <nav className="ng-map-switcher" aria-label={L("시장 지도 전환", "Switch market map")}>
           <div><span>{L("시장 지도", "MARKET MAPS")}</span><small>{L("다른 시장으로 바로 이동", "Go directly to another market")}</small></div>
           <div>{MAP_DESTINATIONS.map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{L(ko, en)}</Link>)}</div>
         </nav>}
         <AdRailContext.Provider value={railActive}>{children}</AdRailContext.Provider>
-        {rail && <aside className="ng-ad-rail" data-state={railState}><AdZone key={path} kind="rail" onState={setRailState} /></aside>}
+        {rail && <aside className="ng-ad-rail" data-state={railState} data-money={stockDetail ? "" : undefined}>{stockDetail && <Suspense fallback={null}><MoneyFlow3D variant="cube" /></Suspense>}<AdZone key={path} kind="rail" onState={setRailState} /></aside>}
       </div>
       {family !== "immersive" && family !== "map" && !path.startsWith("/pulse-board") && <div className="ng-footer d2"><Colophon home="/" /><div className="ng-footer-extras"><a href="https://voltaris-nyyo.onrender.com/" target="_blank" rel="noopener noreferrer">VOLTARIS ↗</a><Link to="/support">{L("커피 한 잔 후원", "Support this project")} ↗</Link><button type="button" onClick={() => window.print()}>{L("인쇄 / PDF", "Print / PDF")}</button></div></div>}
     </div>
