@@ -43,6 +43,7 @@ const DESTINATIONS: Destination[] = [
   { key: "realestate-map", ko: "부동산 지도 · 아파트 실거래가", en: "Real estate map", group: "지도", to: "/realestate-map" },
   { key: "kospi-orbit", ko: "증시 궤도", en: "Market orbit", group: "지도", to: "/kospi-orbit" },
   { key: "wave-zone", ko: "Wave Zone", en: "Wave Zone", group: "3D", to: "/wave-zone" },
+  { key: "space", ko: "우주 힐링 갤러리", en: "Space gallery", group: "3D", to: "/space" },
   { key: "bubbles", ko: "증시 버블", en: "Market bubbles", group: "지도", to: "/market-bubbles" },
   { key: "kospi-100", ko: "코스피 TOP 100", en: "KOSPI TOP 100", group: "순위", to: "/kospi-100" },
   { key: "kosdaq-100", ko: "코스닥 TOP 100", en: "KOSDAQ TOP 100", group: "순위", to: "/kosdaq-100" },

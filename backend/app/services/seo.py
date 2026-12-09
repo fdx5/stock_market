@@ -780,7 +780,7 @@ def is_public_spa_path(path: str) -> bool:
         path in PAGES or path in SOCIAL_CARDS
         or path in {"/dashboard", "/desk2", "/support-success", "/drive", "/walk", "/drone-explore",
                     "/market-bubbles", "/market-bubbles2", "/battle", "/kospi-orbit", "/kosdaq-orbit",
-                    "/nasdaq100-orbit", "/investors", "/investment-videos", "/ai-prediction/grading",
+                    "/nasdaq100-orbit", "/investors", "/investment-videos", "/space", "/ai-prediction/grading",
                     "/support", "/admin"}
         or path.startswith("/admin/")
         or re.fullmatch(

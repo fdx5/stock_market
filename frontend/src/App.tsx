@@ -73,6 +73,7 @@ const BroadsheetGradingPage = lazy(() => import("./desk2/forecast/GradingPage"))
 const BroadsheetGlobalCapPage = lazy(() => import("./desk2/globalcap/GlobalCapPage"));
 const BroadsheetNewsPage = lazy(() => import("./desk2/news/NewsPage"));
 const BroadsheetCapFightPage = lazy(() => import("./desk2/capfight/CapFightPage"));
+const SpaceGalleryPage = lazy(() => import("./neo/SpaceGalleryPage"));
 const InvestmentVideosPage = lazy(() => import("./desk2/discover/DiscoveryPages").then(m => ({ default: m.InvestmentVideosPage })));
 const InvestorsPage = lazy(() => import("./desk2/discover/DiscoveryPages").then(m => ({ default: m.InvestorsPage })));
 const InvestorPortfolioPage = lazy(() => import("./desk2/discover/DiscoveryPages").then(m => ({ default: m.InvestorPortfolioPage })));
@@ -177,6 +178,7 @@ const PUBLIC_PAGE_SEO: Record<string, { title: string; description: string }> = 
   ...Object.fromEntries(SERVICES.map(s => [s.path, { title: `${s.name} | K-Stock Hub`, description: s.question + " " + s.criteria }])),
   ...Object.fromEntries(MARKET_ASSETS.map(asset => [`/prices/${asset.key}`, { title: `${asset.ko} 시세·1년 차트·일별 가격 | K-Stock Hub`, description: `${asset.ko}의 최근 1년 가격 차트와 일자별 시가, 고가, 저가, 종가 및 등락률을 확인하세요.` }])),
   "/investors": { title: "거물 포트폴리오 | K-Stock Hub", description: "해외 투자 거물과 연관 운용사의 공개 주식 보유 비중, 신규 편입, 공통 보유 종목을 확인하세요." },
+  "/space": { title: "우주 힐링 갤러리 — NASA 로먼 우주망원경 첫 이미지 확대 감상 | KOSPIMAP", description: "NASA 로먼 우주망원경이 처음 공개한 오리온 성운·우리 은하 중심·용골자리 성운 등 초고해상도 이미지를 전체 화면으로 끝없이 확대해 감상하세요." },
   "/investment-videos": { title: "오늘의 투자 영상 | K-Stock Hub", description: "국내 주식과 나스닥·미국 주식 한국어 영상. 전일부터 오늘 오전 8시까지 공개된 영상 중 수집 후보를 조회수로 정렬합니다." },
   "/support": {
     title: "커피 한 잔 후원하기 | K-Stock Hub",
@@ -446,6 +448,8 @@ export default function App() {
     page = <CommunityPage key={path} board={path.split("/")[2] as "kr" | "global" | "property"} />;
   } else if (path === "/investors") {
     page = <InvestorsPage />;
+  } else if (path === "/space") {
+    page = <SpaceGalleryPage />;
   } else if (path === "/investment-videos") {
     page = <InvestmentVideosPage />;
   } else if (investorMatch) {
