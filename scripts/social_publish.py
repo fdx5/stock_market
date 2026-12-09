@@ -77,7 +77,9 @@ MAX_COOLDOWN = dt.timedelta(hours=24)
 MAX_ATTEMPTS = 4  # Buffer-consuming tries per edition and day; later runs stop before Buffer
 
 
-def buffer(query, variables=None):
+def buffer(query, variables=None, partial=False):
+    """One Buffer GraphQL request. With `partial`, a reply that has data is returned even when some
+    of its fields failed (several aliased mutations in one request), with the errors under "_errors"."""
     global BUFFER_CALLS
     if os.getenv("BUFFER_COOLDOWN_UNTIL"):
         raise BufferRateLimited(f"Buffer is cooling down until {os.environ['BUFFER_COOLDOWN_UNTIL']}")
@@ -117,6 +119,8 @@ def buffer(query, variables=None):
         if error.code == 403:
             raise RuntimeError("Buffer API key is missing the required account or post permission") from None
         raise
+    if partial and reply.get("data"):
+        return dict(reply["data"], _errors=len(reply.get("errors") or []))
     if reply.get("errors") or not reply.get("data"):
         # API errors may contain user text or authenticated request information.
         raise RuntimeError("Buffer GraphQL request failed")
@@ -633,9 +637,10 @@ def take_attempt(day, receipt, count=True):
     if tries >= MAX_ATTEMPTS:
         raise RuntimeError(f"{receipt}: {tries} Buffer attempts already used; left for a manual check")
     if not count:
-        return
+        return tries
     write_asset(path, {"tries": tries + 1, "at": dt.datetime.now(KST).isoformat(timespec="seconds")},
                 f"Attempt {day} {receipt}")
+    return tries
 
 
 _PROFILES = None
@@ -721,18 +726,59 @@ def publish(channel, text, assets, reply=None):
     """One post; with `reply`, a two-post Threads thread whose second post carries the link."""
     if untagged_links(text) or (reply and untagged_links(reply)):
         raise RuntimeError("Site link is missing a complete UTM tag; post was not sent")
-    query = """mutation($input: CreatePostInput!) {
-      createPost(input: $input) {
+    query = "mutation($input: CreatePostInput!) {\n  " + CREATE_POST % "input" + "\n}"
+    answer = buffer(query, {"input": _post_input(channel, text, assets, reply)})["createPost"]
+    if answer["__typename"] != "PostActionSuccess":
+        raise RuntimeError("Buffer rejected the post")
+
+
+CREATE_POST = """createPost(input: $%s) {
         __typename
         ... on PostActionSuccess { post { id status } }
-      }
-    }"""
+      }"""
+# Until then the PC posts through Buffer's web composer (threads-upload/sns_web.py) without an API
+# receipt, so only the channel history shows such a post.
+WEB_FALLBACK_UNTIL = dt.datetime(2026, 12, 16, 15, 0, tzinfo=KST)
+
+
+def publish_many(posts):
+    """Several posts in ONE Buffer request (aliased createPost mutations): {key: accepted}.
+    `posts` maps a key to (channel, text, assets, reply). If Buffer refuses the combined request
+    before running it, each post is sent on its own instead."""
+    for _, text, _, reply in posts.values():
+        if untagged_links(text) or (reply and untagged_links(reply)):
+            raise RuntimeError("Site link is missing a complete UTM tag; post was not sent")
+    if len(posts) < 2:
+        return {key: _publish_one(*args) for key, args in posts.items()}
+    keys = list(posts)
+    variables = {f"i{n}": _post_input(*posts[key]) for n, key in enumerate(keys)}
+    query = ("mutation(" + ", ".join(f"$i{n}: CreatePostInput!" for n in range(len(keys))) + ") {\n"
+             + "\n".join(f"  p{n}: " + CREATE_POST % f"i{n}" for n in range(len(keys))) + "\n}")
+    try:
+        data = buffer(query, variables, partial=True)
+    except BufferRateLimited:
+        raise
+    except RuntimeError:  # refused as a whole, nothing ran: one request per post
+        return {key: _publish_one(*args) for key, args in posts.items()}
+    return {key: ((data.get(f"p{n}") or {}).get("__typename") == "PostActionSuccess")
+            for n, key in enumerate(keys)}
+
+
+def _post_input(channel, text, assets, reply=None):
     post = {"text": text, "channelId": channel, "schedulingType": "automatic", "mode": "shareNow", "assets": assets}
     if reply:
         post["metadata"] = {"threads": {"thread": [{"text": text, "assets": assets}, {"text": reply, "assets": []}]}}
-    answer = buffer(query, {"input": post})["createPost"]
-    if answer["__typename"] != "PostActionSuccess":
-        raise RuntimeError("Buffer rejected the post")
+    return post
+
+
+def _publish_one(channel, text, assets, reply=None):
+    try:
+        publish(channel, text, assets, reply)
+        return True
+    except BufferRateLimited:
+        raise
+    except RuntimeError:
+        return False
 
 
 def deliver(day, edition, prepared=None, receipt=None):
@@ -743,7 +789,7 @@ def deliver(day, edition, prepared=None, receipt=None):
     take_attempt(day, receipt, count=False)
     # Build the content before touching Buffer: a source that is not ready yet costs no quota.
     text, media = prepared if prepared is not None else prepare(day, edition, preview=False)
-    take_attempt(day, receipt)
+    first_try = take_attempt(day, receipt) == 0
     profiles = connected_profiles()
     if not profiles:
         raise RuntimeError("No configured Buffer profiles are connected")
@@ -763,7 +809,11 @@ def deliver(day, edition, prepared=None, receipt=None):
         slot = SLOTS[edition]
         headline = f"{day:%m/%d} 오늘의 핫이슈 | {slot[:2]}:{slot[2:]}판"
     marker = f"utm_campaign={edition}-{day:%Y%m%d}" if edition in movers.EDITIONS else None
-    history = channel_posts(profiles.values())  # one read for every channel
+    # A first try cannot find its own post: skip the read unless the PC web fallback may have posted.
+    if first_try and dt.datetime.now(KST) >= WEB_FALLBACK_UNTIL:
+        history = {}
+    else:
+        history = channel_posts(profiles.values())  # one read for every channel
 
     def first_line(service):
         return (text[service] if isinstance(text, dict) else text).strip().split("\n", 1)[0].strip()
@@ -776,6 +826,7 @@ def deliver(day, edition, prepared=None, receipt=None):
         assets = [{"image": {"url": url or upload_map(day, name, png), "metadata": {"altText": alt}}}
                   for name, png, alt, url in media]
         model = learning.fetch_model()
+        batch, fallback = {}, {}
         for service, channel in pending.items():
             try:
                 if isinstance(text, dict):  # Per-network captions already carry their links.
@@ -796,22 +847,25 @@ def deliver(day, edition, prepared=None, receipt=None):
                 if root is None:  # nothing shorter fits: the old form
                     root, reply, variant = (threads_topic(caption) if service == "threads" else caption), None, {"legacy": 1}
                 shapes[service] = variant
-                try:
-                    publish(channel, root, assets, reply)
-                except RuntimeError:
-                    if not reply:
-                        raise
-                    # Buffer refused the thread: one post, link inline, rather than none.
-                    shapes[service] = dict(variant, thread="refused")
-                    publish(channel, threads_topic(caption), assets)
+                batch[service] = (channel, root, assets, reply)
+                fallback[service] = (channel, threads_topic(caption), assets, None) if reply else None
             except BufferRateLimited:
                 raise
             except (OSError, RuntimeError) as error:
                 print(f"::warning::{service} delivery request needs verification ({type(error).__name__})")
-    # Publishing continues asynchronously after Buffer accepts a request: confirm with at most
-    # three reads covering all channels together.
+        # Every channel's post in one request; only a refused thread costs another call.
+        for service, accepted in (publish_many(batch) if batch else {}).items():
+            if accepted:
+                continue
+            if fallback[service]:  # Buffer refused the thread: one post, link inline, rather than none.
+                shapes[service] = dict(shapes[service], thread="refused")
+                if _publish_one(*fallback[service]):
+                    continue
+            print(f"::warning::{service} delivery request needs verification (RuntimeError)")
+    # Publishing continues asynchronously after Buffer accepts a request: confirm with one read of
+    # all channels together, a second only if something is still sending.
     found = existing
-    for wait in ((15, 25, 40) if pending else ()):
+    for wait in ((40, 45) if pending else ()):
         time.sleep(wait)
         history = channel_posts(profiles.values())
         found = {service: post_status(channel, headline, marker, first_line(service), posts=history.get(channel, []))

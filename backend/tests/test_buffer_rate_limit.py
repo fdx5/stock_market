@@ -35,15 +35,20 @@ class FakeBuffer:
     def __init__(self):
         self.calls, self.sent = [], []
 
-    def __call__(self, query, variables=None):
+    def __call__(self, query, variables=None, partial=False):
         self.calls.append(query.split("(")[0].strip(" {"))
         if "channels(" in query:
             return {"channels": [{"id": cid, "name": sp.PROFILES[svc], "service": svc,
                                   "isDisconnected": False, "isLocked": False} for svc, cid in CHANNELS.items()]}
         if "createPost" in query:
-            post = variables["input"]
-            self.sent.append(post)
-            return {"createPost": {"__typename": "PostActionSuccess"}}
+            if "input" in variables:
+                self.sent.append(variables["input"])
+                return {"createPost": {"__typename": "PostActionSuccess"}}
+            out = {}
+            for name, post in variables.items():  # aliased mutations p0, p1, ... in one request
+                self.sent.append(post)
+                out["p" + name[1:]] = {"__typename": "PostActionSuccess"}
+            return out
         edges = [{"node": {"id": str(i), "text": p["text"], "status": "sent", "externalLink": "u",
                            "channelId": p["channelId"]}} for i, p in enumerate(self.sent)]
         return {"posts": {"edges": edges}}
@@ -61,20 +66,56 @@ def test_source_not_ready_costs_no_buffer_call(monkeypatch, assets):
     assert not any(k.startswith("attempts/") for k in assets)  # no try used up while waiting
 
 
-def test_one_edition_costs_about_five_calls(monkeypatch, assets):
+def test_one_edition_costs_two_calls(monkeypatch, assets):
     fake = FakeBuffer()
     monkeypatch.setattr(sp, "buffer", fake)
+    monkeypatch.setattr(sp, "WEB_FALLBACK_UNTIL", sp.dt.datetime(2026, 1, 1, tzinfo=sp.KST))
     monkeypatch.setattr(sp, "prepare", lambda day, edition, preview: ("12/08 국내 증시 마감\n본문 https://kospimap.com/map", []))
     monkeypatch.setattr(sp.learning, "fetch_model", lambda: {})
     sp.deliver(DAY, "close")
-    assert fake.calls.count("mutation") == 3
-    # channels once (then cached a day), one history read before, one confirming read after
-    assert len(fake.calls) == 6, fake.calls
+    assert len(fake.sent) == 3
+    # channels once (then cached a day); a first try reads no history; one request carries all
+    # three posts; one confirming read after
+    assert fake.calls == ["channels", "mutation", "posts"], fake.calls
     assert assets["r/close"].keys() == CHANNELS.keys()
     fake.calls.clear()
     monkeypatch.setattr(sp, "_PROFILES", None)
     sp.connected_profiles()
     assert fake.calls == []  # the cached channel ids are reused by the next run
+
+
+CLOSE_TEXT = "12/08 국내 증시 마감\n본문 https://kospimap.com/map"
+
+
+def test_retry_reads_history_and_skips_posted_channels(monkeypatch, assets):
+    fake = FakeBuffer()
+    monkeypatch.setattr(sp, "buffer", fake)
+    monkeypatch.setattr(sp, "WEB_FALLBACK_UNTIL", sp.dt.datetime(2026, 1, 1, tzinfo=sp.KST))
+    monkeypatch.setattr(sp, "prepare", lambda day, edition, preview: (CLOSE_TEXT, []))
+    monkeypatch.setattr(sp.learning, "fetch_model", lambda: {})
+    first = next(iter(CHANNELS.items()))
+    fake.sent.append({"text": "12/08 국내 증시 마감\nx", "channelId": first[1]})
+    assets[f"attempts/{DAY}/close.json"] = {"tries": 1}
+    sp.deliver(DAY, "close")
+    assert fake.calls[:3] == ["channels", "posts", "mutation"], fake.calls
+    assert len(fake.sent) == 3  # the posted channel was not sent again
+
+
+def test_combined_request_refused_falls_back_to_one_per_post(monkeypatch, assets):
+    fake = FakeBuffer()
+
+    def strict(query, variables=None, partial=False):
+        if "p0:" in query:
+            fake.calls.append("refused")
+            raise RuntimeError("Buffer GraphQL request failed")
+        return fake(query, variables, partial)
+
+    monkeypatch.setattr(sp, "buffer", strict)
+    monkeypatch.setattr(sp, "WEB_FALLBACK_UNTIL", sp.dt.datetime(2026, 1, 1, tzinfo=sp.KST))
+    monkeypatch.setattr(sp, "prepare", lambda day, edition, preview: (CLOSE_TEXT, []))
+    monkeypatch.setattr(sp.learning, "fetch_model", lambda: {})
+    sp.deliver(DAY, "close")
+    assert fake.calls.count("mutation") == 3 and len(fake.sent) == 3
 
 
 def test_attempt_cap_stops_before_buffer(monkeypatch, assets):
