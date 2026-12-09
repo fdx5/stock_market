@@ -73,3 +73,6 @@ html[data-tone="light"] .ad-multiplex{background:var(--bg-elevated)}
 .ng-home-ad-shell>.ng-sidebar{top:calc(var(--ng-header) + var(--ng-pulse) + var(--ng-top-ad-shift,0px))}
 .ng-home-ad-mobile{display:flex;justify-content:center;margin:6px 0 2px}
 .ng-home-ad-mobile>.ad-zone{margin:0 auto;padding:2px;gap:1px;border:0}
+/* Full-screen scenes (Wave Zone): the banner above the header shortens the scene instead of pushing it below the fold. */
+html[data-design="neo"] .ng-home-ad-shell.ng-family-immersive .ng-workspace{height:calc(100dvh - var(--ng-header) - var(--ng-pulse) - var(--ng-top-ad-shift,0px))}
+html[data-design="neo"] .ng-family-immersive :is(.ng-home-ad-top,.ng-home-ad-mobile) ins.adsbygoogle{display:inline-block!important}

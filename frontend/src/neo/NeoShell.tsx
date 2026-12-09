@@ -46,6 +46,8 @@ import { adRoute } from "./AdSenseBanner";
 
 const Finder = lazy(() => import("../desk2/Finder"));
 const MoneyFlow3D = lazy(() => import("./MoneyFlow3D"));
+const TOP_AD_PATHS = new Set(["/space", "/desk", "/global", "/world-markets", "/wave-zone", "/movers", "/market-brief", "/ai-prediction", "/ai-prediction/grading", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
+const MONEY_RAIL_PATHS = new Set(["/desk", "/global", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
 const MAP_DESTINATIONS = [
   ["/map", "코스피", "KOSPI"], ["/kosdaq-map", "코스닥", "KOSDAQ"],
   ["/sp500-map", "S&P 500", "S&P 500"], ["/nasdaq-map", "나스닥", "NASDAQ"], ["/nasdaq100-map", "나스닥100", "NASDAQ 100"],
@@ -297,7 +299,13 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const commandHome = path === "/" && new URLSearchParams(window.location.search).has("command");
   // 우주 힐링 갤러리 (/space) and stock detail pages carry the same banner above the header (12-09).
   const stockDetail = /^\/stock\/[^/]+(\/|$)/.test(path);
-  const topAdPage = commandHome || path === "/space" || stockDetail;
+  // 12-09: the market desks, boards, briefs, forecasts and TOP 100 rankings carry it too.
+  const routePath = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  // Wave Zone opens as a full-screen scene on phones and tablets, which would cover the banner: desktop only there.
+  const sceneCovers = useMediaQuery("(pointer: coarse), (max-width: 1024px)") || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const topAdPage = commandHome || stockDetail || (TOP_AD_PATHS.has(routePath) && !(waveZone && sceneCovers)) || path.startsWith("/pulse-board") || /^\/(movers|market-brief)\//.test(path);
+  // "지금 돈이 몰린 곳" above the right rail ad (same panel as the command home).
+  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath);
   const homeAdDesktop = useMediaQuery("(min-width: 900px)") && topAdPage;
   const homeAdRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -395,7 +403,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
           <div>{MAP_DESTINATIONS.map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{L(ko, en)}</Link>)}</div>
         </nav>}
         <AdRailContext.Provider value={railActive}>{children}</AdRailContext.Provider>
-        {rail && <aside className="ng-ad-rail" data-state={railState} data-money={stockDetail ? "" : undefined}>{stockDetail && <Suspense fallback={null}><MoneyFlow3D variant="cube" /></Suspense>}<AdZone key={path} kind="rail" onState={setRailState} /></aside>}
+        {rail && <aside className="ng-ad-rail" data-state={railState} data-money={moneyRail ? "" : undefined}>{moneyRail && <Suspense fallback={null}><MoneyFlow3D variant="cube" /></Suspense>}<AdZone key={path} kind="rail" onState={setRailState} /></aside>}
       </div>
       {family !== "immersive" && family !== "map" && !path.startsWith("/pulse-board") && <div className="ng-footer d2"><Colophon home="/" /><div className="ng-footer-extras"><a href="https://voltaris-nyyo.onrender.com/" target="_blank" rel="noopener noreferrer">VOLTARIS ↗</a><Link to="/support">{L("커피 한 잔 후원", "Support this project")} ↗</Link><button type="button" onClick={() => window.print()}>{L("인쇄 / PDF", "Print / PDF")}</button></div></div>}
     </div>
