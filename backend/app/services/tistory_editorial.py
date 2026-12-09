@@ -98,8 +98,10 @@ INTRO = Slot(START_DAY, "intro", "00:00", "KOSPIMAP 소개", "kospimap 소개")
 # Owner decision 2026-11-28: Tistory publishes at most ~15 posts a day, so these Naver
 # editions are not mirrored there. A trading day is then exactly 15 posts
 # (8 editions + 7 closing briefs).
-# global_mcap: added 11-29; Tistory is already at its ~15 posts/day ceiling on trading days.
-SKIPPED_EDITIONS = frozenset(("movers_noon", "midday", "us_movers_pre", "world_morning", "us_movers_open", "global_mcap"))
+# global_mcap: added 11-29; us_movers_night: added 12-09. Tistory is already at its ~15
+# posts/day ceiling on trading days.
+SKIPPED_EDITIONS = frozenset(("movers_noon", "midday", "us_movers_pre", "world_morning", "us_movers_open", "global_mcap",
+                              "us_movers_night"))
 
 
 # Tistory tags become /tag/<name> pages and feed Daum/Google search; at most 10 per post.
@@ -118,6 +120,7 @@ BASE_TAGS = {
     "us_movers_close": ("미국주식", "미국급등주", "나스닥100", "급등이유", "미국증시"),
     "us_movers_open": ("미국주식", "미국급등주", "나스닥100", "급등이유", "미국증시"),
     "us_movers_pre": ("미국주식", "미국급등주", "나스닥100", "프리마켓", "미국증시"),
+    "us_movers_night": ("미국주식", "미국급등주", "나스닥100", "야간거래", "미국증시"),
 }
 
 

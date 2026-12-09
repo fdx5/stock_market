@@ -34,7 +34,7 @@ def due_slots(now: datetime):
     if is_trading_day(day - timedelta(days=1), "US"):
         slots.append((clock_time(7), "nasdaq_close"))
     # NASDAQ-100 movers: the US session is the date 12 hours before each KST post time.
-    for at, edition in ((clock_time(21, 10), "us_movers_pre"), (clock_time(0, 50), "us_movers_open"), (clock_time(6, 50), "us_movers_close")):
+    for at, edition in ((clock_time(14), "us_movers_night"), (clock_time(21, 10), "us_movers_pre"), (clock_time(0, 50), "us_movers_open"), (clock_time(6, 50), "us_movers_close")):
         session = (datetime.combine(day, at, KST) - timedelta(hours=12)).date()
         if is_trading_day(session, "US"):
             slots.append((at, edition))

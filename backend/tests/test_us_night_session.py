@@ -70,3 +70,34 @@ def test_map_header_names_the_night_session():
     assert market_session(rows, now=at(2026, 12, 8, 22, 0)) == "overnight"
     assert market_session(rows, now=at(2026, 12, 8, 18, 0)) == "post"
     assert market_session(rows, us_clock=False, now=at(2026, 12, 8, 22, 0)) == "post"
+
+
+def test_night_movers_slot():
+    from app.services import movers
+
+    kst = movers.KST
+    day = dt.date(2026, 12, 9)
+    slots = movers.slot_times(day, "us")
+    assert [f"{s:%m-%d %H%M}" for s in slots] == ["12-09 1350", "12-09 2100", "12-10 0040", "12-10 0640"]
+    night = slots[0]
+    assert movers.session_day(night, "us") == day
+    assert movers.SOCIAL_EDITIONS["us"]["1350"] == "us_movers_night"
+    assert movers.parse_slot("2026-12-09", "1350", "us") == night
+    assert movers.due_slot(dt.datetime(2026, 12, 9, 14, 30, tzinfo=kst), "us") == night
+
+
+def test_night_movers_rank_night_prints_only(monkeypatch):
+    from app.services import movers, us_market_map
+
+    rows = [{"code": f"S{i}", "name": f"S{i}", "close": 100, "change_pct": 1, "volume": 1000, "market_cap": 1e9,
+             "session": "overnight" if i < 40 else "post", "extended_price": 100 + i % 7 - 3,
+             "extended_change_pct": float(i % 7 - 3)} for i in range(100)]
+    monkeypatch.setattr(us_market_map, "get_nasdaq100_map", lambda *a, **k: rows)
+    monkeypatch.setattr(movers, "_get", lambda *a, **k: {})
+    monkeypatch.setattr(movers, "_us_news", lambda *a: [])
+    monkeypatch.setattr(movers, "_toss_news", lambda *a: [])
+    monkeypatch.setattr(movers, "_line", lambda *a, **k: ([], []))
+    monkeypatch.setattr(movers, "_us_index", lambda *a: {})
+    data = movers.collect_us(night=True)
+    assert data["session"] == "overnight"
+    assert all(int(s["code"][1:]) < 40 for s in data["stocks"])

@@ -18,8 +18,8 @@ const COPY: Record<Market, { title: string; base: string; schedule: string; foot
   },
   us: {
     title: "나스닥100 급등주·급락주 이유 — 미국 주식 특징주 정리 | KOSPIMAP", base: "/movers/us",
-    schedule: "미국장 거래일 21:00 · 00:40 · 06:40(한국 시간)", kicker: "급등·급락 이유 · 나스닥100",
-    foot: "나스닥100 구성 종목 중 등락률 상위를 골랐습니다. 프리마켓·애프터마켓 시간에는 시간외 가격을 반영합니다.",
+    schedule: "미국장 거래일 13:50(야간거래) · 21:00 · 00:40 · 06:40(한국 시간)", kicker: "급등·급락 이유 · 나스닥100",
+    foot: "나스닥100 구성 종목 중 등락률 상위를 골랐습니다. 프리마켓·야간거래 판은 전일 정규장 종가 대비 시간외 가격 기준입니다.",
   },
 };
 const pct = (v: number | null | undefined) => v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;

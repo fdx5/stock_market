@@ -62,6 +62,7 @@ EDITIONS: dict[str, tuple[str, float, int, str, str, str]] = {
     "movers_open": ("09:30", 3, CAT_MOVERS, "kr", "movers", "국내 장 초반 급등락 이유"),
     "midday": ("12:00", 3, CAT_MAPS, "kr", "heatmap", "코스피·코스닥 장중 히트맵"),
     "movers_noon": ("12:40", 3, CAT_MOVERS, "kr", "movers", "국내 점심 급등락 이유"),
+    "us_movers_night": ("14:00", 3, CAT_MOVERS, "us-12h", "movers", "나스닥100 야간거래 급등락 이유"),
     "close": ("16:00", 6, CAT_MAPS, "kr", "heatmap", "코스피·코스닥 장마감 히트맵"),
     "movers_close": ("16:15", 6, CAT_MOVERS, "kr", "movers", "국내 장 마감 급등락 이유"),
     "world_evening": ("17:00", 4, CAT_WORLD, "daily", "world", "세계 증시 성적표 저녁"),

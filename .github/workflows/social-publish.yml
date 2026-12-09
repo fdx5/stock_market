@@ -10,6 +10,7 @@ on:
     - cron: "30 0 * * 1-5" # 09:30 KST movers (early session)
     - cron: "40 3 * * 1-5" # 12:40 KST movers (midday)
     - cron: "15 7 * * 1-5" # 16:15 KST movers (close)
+    - cron: "0 5 * * 1-5" # 14:00 KST NASDAQ-100 movers (23/5 night session)
     - cron: "10 12 * * 1-5" # 21:10 KST NASDAQ-100 movers (pre-market)
     - cron: "50 15 * * 1-5" # 00:50 KST NASDAQ-100 movers (first hour)
     - cron: "50 21 * * 1-5" # 06:50 KST NASDAQ-100 movers (close)
@@ -36,7 +37,7 @@ on:
         description: Edition to preview
         required: true
         type: choice
-        options: [morning, evening, close, world_morning, world_evening, movers_open, movers_noon, movers_close, us_movers_pre, us_movers_open, us_movers_close, midday, nasdaq_close, weekly_market, global_mcap]
+        options: [morning, evening, close, world_morning, world_evening, movers_open, movers_noon, movers_close, us_movers_night, us_movers_pre, us_movers_open, us_movers_close, midday, nasdaq_close, weekly_market, global_mcap]
 
 permissions:
   contents: write # Append public PNGs to the separate social-post-assets branch.

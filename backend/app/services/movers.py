@@ -30,11 +30,13 @@ import requests
 log = logging.getLogger(__name__)
 KST = ZoneInfo("Asia/Seoul")
 MARKETS = ("kr", "us")
-SLOTS = {"kr": ((9, 20), (12, 30), (16, 0)), "us": ((21, 0), (0, 40), (6, 40))}
-SLOT_NAMES = {"0920": "장 초반", "1230": "점심", "1600": "장 마감", "2100": "프리마켓", "0040": "개장 직후", "0640": "마감"}
+# US 13:50 KST: the 23/5 night session (21:00-04:00 ET from 2026-12-06), which trades for
+# the same US session date as the 21:00 pre-market edition that follows it.
+SLOTS = {"kr": ((9, 20), (12, 30), (16, 0)), "us": ((13, 50), (21, 0), (0, 40), (6, 40))}
+SLOT_NAMES = {"0920": "장 초반", "1230": "점심", "1600": "장 마감", "1350": "야간거래", "2100": "프리마켓", "0040": "개장 직후", "0640": "마감"}
 # SNS edition per slot; links carry utm_campaign=<edition>-<YYYYMMDD> so each post's visits can be counted.
 SOCIAL_EDITIONS = {"kr": {"0920": "movers_open", "1230": "movers_noon", "1600": "movers_close"},
-                   "us": {"2100": "us_movers_pre", "0040": "us_movers_open", "0640": "us_movers_close"}}
+                   "us": {"1350": "us_movers_night", "2100": "us_movers_pre", "0040": "us_movers_open", "0640": "us_movers_close"}}
 UA = {"User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36"}
 GAINERS, LOSERS = {"kr": 10, "us": 8}, {"kr": 6, "us": 6}
 MIN_TURNOVER_M = 3_000      # 30억원 (Naver reports 백만원)
@@ -42,7 +44,8 @@ MIN_MARCAP_100M = 500       # 500억원 (Naver reports 억원)
 EXCLUDE = re.compile(r"스팩|\d*우[A-C]?$|우\(전환\)$|ETN|리츠$")
 LATE_LIMIT = dt.timedelta(hours=2)
 # Closing editions stay true for hours, so a missed run may still be written late.
-LATE_LIMITS = {"1600": dt.timedelta(hours=7), "0640": dt.timedelta(hours=5), "2100": dt.timedelta(hours=2)}
+LATE_LIMITS = {"1600": dt.timedelta(hours=7), "0640": dt.timedelta(hours=5), "2100": dt.timedelta(hours=2),
+               "1350": dt.timedelta(hours=3)}
 MAX_ATTEMPTS = 3
 RETRY_GAP = dt.timedelta(minutes=6)
 
@@ -65,7 +68,7 @@ SCHEMA: dict = {
 }
 
 UNIVERSE = {"kr": "코스피·코스닥 전 종목 중 급등·급락 상위 종목",
-            "us": "미국 나스닥100 구성 종목 중 급등·급락 상위 종목(장 시작 전·후에는 시간외 가격 기준)"}
+            "us": "미국 나스닥100 구성 종목 중 급등·급락 상위 종목(프리마켓·야간거래 판은 전일 정규장 종가 대비 시간외 가격 기준. 야간거래는 한국 시간 낮에 열리는 미국 거래소 정식 세션이며 거래량이 적다)"}
 CHECKS = {"kr": "공시, 실적, 거래소 조회공시 답변 등", "us": "실적 발표 일정, 가이던스, 애널리스트 의견 변화 등"}
 BASE_TAGS_NOTE = {"kr": "#급등주 #특징주 #주식", "us": "#미국주식 #나스닥 #해외주식"}
 
@@ -327,7 +330,7 @@ def _usd(value: float) -> str:
     return f"{value / 1e8:,.0f}억 달러" if value >= 1e8 else f"{value / 1e4:,.0f}만 달러"
 
 
-def collect_us() -> dict:
+def collect_us(night: bool = False) -> dict:
     from app.services import us_market_map
     items = us_market_map.get_nasdaq100_map(103, fresh=True) or []
     rows = []
@@ -336,21 +339,24 @@ def collect_us() -> dict:
         # Quotes carry the regular session as the headline (yahoo_bulk_quote). The
         # pre-market edition ranks the pre-market leg itself, against the last
         # regular close, and says so; every other edition ranks the regular session.
-        if it.get("session") == "pre" and _num(it.get("extended_change_pct")) is not None:
-            close, pct, basis = _num(it.get("extended_price")) or close, _num(it.get("extended_change_pct")), "pre"
+        # The night edition (13:50 KST) ranks the 23/5 night-session print the same way.
+        if it.get("session") in ("pre", "overnight") and _num(it.get("extended_change_pct")) is not None:
+            close, pct, basis = _num(it.get("extended_price")) or close, _num(it.get("extended_change_pct")), it["session"]
         elif it.get("extended_headline") and _num(it.get("regular_close")) is not None:
             # Live surfaces put the after-hours print in the headline; editions rank the regular session.
             close, pct = _num(it.get("regular_close")), _num(it.get("regular_change_pct"))
         if not it.get("code") or close is None or close <= 0 or pct is None:
             continue
+        if night and basis != "overnight":
+            continue  # the night edition ranks night-session prints only, never a stale post-market one
         volume = _num(it.get("volume")) or 0
         cap = _num(it.get("market_cap")) or 0
         rows.append({"code": str(it["code"]).upper(), "name": str(it.get("name") or it["code"]), "market": "나스닥",
                      "close": close, "change_pct": round(pct, 2), "limit": "", "session": basis,
                      "turnover_100m": round(close * volume / 1e8, 1), "marcap_100m": round(cap / 1e8),
                      "price_label": f"${close:,.2f}", "turnover_label": _usd(close * volume), "marcap_label": _usd(cap)})
-    if len(rows) < 50:
-        raise RuntimeError("NASDAQ-100 snapshot is not ready")
+    if len(rows) < (30 if night else 50):
+        raise RuntimeError("NASDAQ-100 night-session prints are not ready" if night else "NASDAQ-100 snapshot is not ready")
     gainers = sorted((r for r in rows if r["change_pct"] > 0), key=lambda r: -r["change_pct"])[:GAINERS["us"]]
     losers = sorted((r for r in rows if r["change_pct"] < 0), key=lambda r: r["change_pct"])[:LOSERS["us"]]
     picked = gainers + losers
@@ -371,11 +377,12 @@ def collect_us() -> dict:
         row["name_en"], row["name"] = row["name"], re.sub(r"\s*\(.*\)$", "", name).strip() or name
     _finish(picked, lines, news)
     return {"market": "us", "indices": [_us_index(".IXIC", "나스닥 종합"), _us_index(".NDX", "나스닥100"), _us_index(".INX", "S&P 500")],
-            "stocks": picked, "session": next((r["session"] for r in rows if r["session"]), "")}
+            "stocks": picked, "session": next((r["session"] for r in rows if r["session"] != "regular"), "regular")}
 
 
-def collect(market: str = "kr") -> dict:
-    return collect_us() if market == "us" else collect_kr()
+def collect(market: str = "kr", slot: dt.datetime | None = None) -> dict:
+    night = slot is not None and f"{slot.astimezone(KST):%H%M}" == "1350"
+    return collect_us(night) if market == "us" else collect_kr()
 
 
 # ------------------------------------------------------------------ writing
@@ -485,7 +492,7 @@ def social_feedback(market: str = "kr", days: int = 14) -> str:
 
 
 def generate(slot: dt.datetime, market: str = "kr") -> dict:
-    data = collect(market)
+    data = collect(market, slot)
     payload = _fallback(data)
     model = ""
     when = f"{slot:%Y년 %m월 %d일 %H:%M}"
@@ -791,7 +798,7 @@ def edition_headlines(limit: int = 12) -> list[dict]:
 PAGE = ("오늘 급등주·급락주 이유 총정리 — 상한가·특징주 실시간 | KOSPIMAP",
         "코스피·코스닥 급등주와 급락주가 왜 움직였는지 뉴스 근거로 쉽게 정리합니다. 평일 09:20·12:30·16:00 업데이트, 상한가·하한가·테마 흐름과 20일 차트를 한 번에 확인하세요.")
 PAGE_US = ("나스닥100 급등주·급락주 이유 — 미국 주식 특징주 정리 | KOSPIMAP",
-           "엔비디아·테슬라 등 나스닥100 종목이 왜 올랐고 내렸는지 뉴스 근거로 쉽게 정리합니다. 프리마켓 21:00·개장 직후 00:40·마감 06:40(한국 시간) 업데이트.")
+           "엔비디아·테슬라 등 나스닥100 종목이 왜 올랐고 내렸는지 뉴스 근거로 쉽게 정리합니다. 야간거래 13:50·프리마켓 21:00·개장 직후 00:40·마감 06:40(한국 시간) 업데이트.")
 
 
 def page(market: str) -> tuple[str, str]:

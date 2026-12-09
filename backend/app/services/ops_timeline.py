@@ -40,6 +40,7 @@ SNS = [
     ("movers_open", "09:30", "국내 장 초반 급등락", "kr"),
     ("midday", "12:00", "코스피·코스닥 장중 점검 히트맵", "kr"),
     ("movers_noon", "12:40", "국내 점심 급등락", "kr"),
+    ("us_movers_night", "14:00", "나스닥100 야간거래 급등락", "us"),
     ("close", "16:00", "코스피·코스닥 장마감 히트맵", "kr"),
     ("movers_close", "16:15", "국내 장 마감 급등락", "kr"),
     ("world_evening", "17:00", "세계 증시 성적표 저녁", "daily"),
@@ -58,6 +59,9 @@ SINCE = {
 }
 SINCE["sns:global_mcap"] = dt.datetime(2026, 11, 29, 17, 0, tzinfo=KST)
 SINCE["sns:movers_close"] = dt.datetime(2026, 11, 25, 16, 0, tzinfo=KST)
+# The 23/5 night-session movers edition (13:50 write, 14:00 post) from 2026-12-09.
+SINCE["sns:us_movers_night"] = dt.datetime(2026, 12, 9, 14, 0, tzinfo=KST)
+SINCE["movers:us:13:50"] = dt.datetime(2026, 12, 9, 13, 50, tzinfo=KST)
 
 
 def _before_launch(job: dict, day: dt.date) -> bool:
