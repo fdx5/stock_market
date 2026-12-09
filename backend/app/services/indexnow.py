@@ -37,7 +37,9 @@ ENABLED = os.environ.get("INDEXNOW_ENABLED", "1" if os.environ.get("RENDER") els
 # Pages whose content is rewritten every trading day.
 DAILY = ["/", "/today", "/map", "/kosdaq-map", "/nasdaq-map", "/nasdaq100-map", "/sp500-map", "/dow-map", "/kospi", "/kosdaq", "/nasdaq",
          "/nasdaq100", "/dow", "/sp500",
-         "/world-markets", "/hot-issues", "/movers", "/movers/us", "/market-brief", "/desk", "/stocks"]
+         "/world-markets", "/hot-issues", "/movers", "/movers/us", "/market-brief", "/desk", "/stocks",
+         # Daily-searched names and the foreign-buying ranking (2026-12-09 SEO push).
+         "/market/kospi/foreign-buying", "/stock/005930", "/stock/000660", "/investor/005930", "/investor/000660"]
 
 _sent: dict[str, float] = {}
 _lock = threading.Lock()

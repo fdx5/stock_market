@@ -24,7 +24,7 @@ def renderer():
                STOCK_LANDING_ROUTE=re.compile(r'/stock/(\d{6})/(investor|outlook|news)'), STOCK_ROUTE=re.compile(r'/stock/([A-Za-z0-9.-]{1,16})'), INVESTOR_ROUTE=re.compile(r'/investor/([A-Za-z0-9.-]{1,16})'), KRX_CODE=re.compile(r'\d[0-9A-Z]{5}'),
                _stock_entry=stock_entry, _stock_identity=lambda path: stock_entry(path)[:2], _market_brief=lambda _path:(None,'',''), _investor_identity=lambda _path:('',''), _detail_neighbours=lambda *_args:[], _kr_etf_names=lambda:{'069500':'KODEX 200'}, kr_universe=lambda:[{'code':'005930','market':'KOSPI'}], cache=FixtureCache(),
                investor_fetcher=SimpleNamespace(cached_investor_trend=lambda code, _size: TREND if code == '005930' else []))
-    funcs = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name in {'_replace_meta','render_spa_shell','is_unknown_kr_code','legacy_redirect','is_public_spa_path','_brief_description','_investor_digest','_kr_stock_numbers','_kr_rank','_moving_average','_rsi','_amount','_mover_history','_sector_section'}]
+    funcs = [node for node in source.body if isinstance(node, ast.FunctionDef) and node.name in {'_replace_meta','render_spa_shell','is_unknown_kr_code','legacy_redirect','is_public_spa_path','_brief_description','_investor_digest','_kr_stock_numbers','_kr_rank','_moving_average','_rsi','_amount','_mover_history','_sector_section','_kr_live_quote','_live_line','_stock_faq','_faq_html','_faq_ld'}]
     env['movers'] = SimpleNamespace(history_for_stock=lambda *_a, **_k: [], for_stock=lambda _code: None)
     env['mover_themes'] = SimpleNamespace(theme=lambda *_: None, PAGE=('', ''), catalog=lambda: [], render_hub=lambda _: '')
     env['_recent_move'] = lambda _entry: ''

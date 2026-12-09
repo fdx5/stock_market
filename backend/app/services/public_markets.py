@@ -186,10 +186,13 @@ def seo_content(path: str, stock_code: str = "", market: str = "kospi") -> str:
                                value["currency"], turnover=True)
     tables += _quote_table("시가총액 상위 종목의 최근 시세", value["largest"], value["currency"])
     sectors = ""
-    if path == "/today" and value["sectors"]:
+    if path in ("/today", *MAP_FAQ_PATHS) and value["sectors"]:
         items = "".join(f'<li>{html.escape(row["name"])} {_pct(row["average_change"])} ({row["count"]}종목)</li>'
                         for row in value["sectors"])
         sectors = f'<h3>{value["name"]} 업종별 등락률</h3><p>등락률이 있는 표본의 업종별 단순평균입니다.</p><ul>{items}</ul>'
+    faq = "".join(f'<h3>{html.escape(q)}</h3><p>{html.escape(a)}</p>' for q, a in map_faq(path, value))
+    if faq:
+        sectors += f'<h2>자주 묻는 질문</h2>{faq}'
     return (f'<section><h2>{value["name"]} 실제 시세와 시장 분포</h2><p>시장 지도 표본 {value["count"]}종목, '
             f'등락률 확인 {value["known_count"]}종목 중 상승 {value["up"]}, 하락 {value["down"]}, 보합 {value["flat"]}. '
             f'화면 집계 {html.escape(value["collected_at"])}.</p><p>{html.escape(value["basis"])}</p>'
@@ -309,6 +312,32 @@ def _domestic_ranking_content(path: str) -> str:
     return f'<section><h2>{caption}</h2><p>{note}</p>{table}</section>'
 
 
+def _price(value: float, currency: str) -> str:
+    return f"{value:,.0f}원" if currency == "KRW" else f"{value:,.2f} {currency}"
+
+
+MAP_FAQ_PATHS = {"/map": "코스피", "/kosdaq-map": "코스닥"}
+
+
+def map_faq(path: str, value: dict | None) -> list[tuple[str, str]]:
+    """Answers for "코스피 히트맵"-type searches, from the snapshot shown on the page."""
+    name = MAP_FAQ_PATHS.get(path)
+    if not name:
+        return []
+    out = [(f"{name} 히트맵은 어떻게 보나요?",
+            f"사각형 하나가 {name} 종목 하나입니다. 면적은 시가총액, 색은 오늘 등락률을 뜻하며 빨간색은 상승, 파란색은 하락입니다. "
+            "같은 업종 종목은 한 구역에 모여 있어 업종별 흐름을 한눈에 볼 수 있습니다."),
+           (f"{name} 히트맵은 언제 갱신되나요?",
+            "장중(09:00~15:30)에는 약 10초~1분 간격으로 자동 갱신되고, 장 마감 후에는 정규장 종가 기준으로 표시됩니다.")]
+    if value and value.get("known_count"):
+        best = (value.get("sectors") or [None])[0]
+        out.insert(0, (f"오늘 {name} 시장 분위기는?",
+                       f"{value['collected_at'][:16].replace('T', ' ')} 기준 {name} 시가총액 상위 {value['known_count']}종목 중 "
+                       f"상승 {value['up']}, 하락 {value['down']}, 보합 {value['flat']}종목입니다."
+                       + (f" 가장 강한 업종은 {best['name']}({best['average_change']:+.2f}%)입니다." if best else "")))
+    return out
+
+
 def _quote_table(caption: str, rows: list[dict], currency: str, *, turnover: bool = False) -> str:
     columns = ['<th>종목</th>', '<th>가격</th>', '<th>등락률</th>', '<th>업종</th>']
     if turnover:
@@ -317,13 +346,13 @@ def _quote_table(caption: str, rows: list[dict], currency: str, *, turnover: boo
     for row in rows:
         cells = [
             f'<th scope="row"><a href="/stock/{row["code"]}">{html.escape(row["name"])}</a></th>',
-            f'<td>{row["close"]:,.2f} {currency}</td>',
+            f'<td>{_price(row["close"], currency)}</td>',
             f'<td>{_pct(row["change_pct"])}</td>',
             f'<td>{html.escape(row["sector"])}</td>',
         ]
         if turnover:
             note = " (추정)" if row["turnover_kind"] == "estimate" else ""
-            cells.append(f'<td>{row["turnover"]:,.0f} {currency}{note}</td>')
+            cells.append(f'<td>{_price(row["turnover"], currency)}{note}</td>')
         body.append(f'<tr>{"".join(cells)}</tr>')
     return (f'<table><caption>{html.escape(caption)}</caption><thead><tr>{"".join(columns)}</tr></thead>'
             f'<tbody>{"".join(body)}</tbody></table>')

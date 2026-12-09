@@ -83,7 +83,7 @@ def test_public_market_pages_have_matching_canonical_card_and_real_html(renderer
     suffix = '' if market == 'kospi' else f'?market={market}'
     assert f'href="https://kospimap.com/today{suffix}"' in result
     assert f'content="https://kospimap.com/market-card/{market}.png"' in result
-    assert '12,345.00' in result and '상승 1' in result
+    assert ('12,345원' if public_markets.MARKETS[market]['currency'] == 'KRW' else '12,345.00') in result and '상승 1' in result
     assert 'must-not-leak' not in result and 'utm_source=test' not in result
 
 

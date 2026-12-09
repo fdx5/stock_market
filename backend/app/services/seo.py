@@ -576,6 +576,74 @@ def is_unknown_us_code(path: str) -> bool:
     return not us_listing_directory.lookup(code.replace(".", "-")) and bool(us_listing_directory.get_listings())
 
 
+KST_SEO = __import__("zoneinfo").ZoneInfo("Asia/Seoul")
+
+
+def _kr_live_quote(code: str) -> dict | None:
+    """Today's price from the map snapshot already in memory (never a per-page fetch:
+    crawler bursts over thousands of stock pages must not reach upstream)."""
+    try:
+        found = public_markets.cached_stock(code)
+    except Exception:
+        return None
+    if not found:
+        return None
+    value, row = found
+    close, pct = row.get("close"), row.get("change_pct")
+    if not close or pct is None:
+        return None
+    try:
+        at = datetime.fromisoformat(str(value.get("collected_at"))).astimezone(KST_SEO)
+    except ValueError:
+        return None
+    return {"close": float(close), "change_pct": float(pct), "iso": at.isoformat(timespec="minutes"),
+            "stamp": f"{at.month}월 {at.day}일 {at:%H:%M}", "date": at.date().isoformat()}
+
+
+def _live_line(name: str, live: dict | None) -> str:
+    if not live:
+        return ""
+    return (f'<h2 style="margin-top:24px;font-size:22px">{html.escape(name)} 오늘 주가</h2>'
+            f'<p>{html.escape(name)} 주가는 {live["stamp"]} 기준 {live["close"]:,.0f}원으로 전일 대비 '
+            f'{live["change_pct"]:+.2f}% {"올랐" if live["change_pct"] > 0 else "내렸" if live["change_pct"] < 0 else "보합이었"}습니다. '
+            '시세는 화면 집계 시각 기준이며 실제 체결 시각과 다를 수 있습니다.</p>')
+
+
+def _stock_faq(name: str, code: str, live: dict | None, digest: dict) -> list[tuple[str, str]]:
+    """Questions people actually type ("삼성전자 주가", "삼성전자 외국인"), answered with
+    this page's own numbers only — no generated forecasts."""
+    out: list[tuple[str, str]] = []
+    if live:
+        out.append((f"{name} 오늘 주가는 얼마인가요?",
+                    f"{live['stamp']} 기준 {name}({code}) 주가는 {live['close']:,.0f}원, 전일 대비 {live['change_pct']:+.2f}%입니다."))
+    elif digest:
+        out.append((f"{name} 최근 종가는 얼마인가요?",
+                    f"{digest['date']} 종가는 {digest['close']:,.0f}원으로 전 거래일 대비 {digest['change_pct']:+.2f}%입니다."))
+    if digest:
+        foreign = digest["foreign_amount"]
+        out.append((f"{name} 외국인은 최근 사고 있나요, 팔고 있나요?",
+                    f"최근 {digest['days']}거래일({digest['first_date']}~{digest['date']}) 외국인은 {_amount(foreign)}을 "
+                    f"순{'매수' if foreign > 0 else '매도'}했고, 기관은 {_amount(digest['institution_amount'])}, "
+                    f"개인은 {_amount(digest['individual_amount'])}입니다."
+                    + (f" 외국인은 최근 {digest['streak']}거래일 연속 {digest['streak_side']}입니다." if digest["streak"] >= 2 else "")))
+        out.append((f"{name} 최근 {digest['days']}거래일 수익률은?",
+                    f"{digest['first_date']}부터 {digest['date']}까지 종가 기준 {digest['period_pct']:+.2f}%입니다."))
+    return out
+
+
+def _faq_html(pairs: list[tuple[str, str]]) -> str:
+    if not pairs:
+        return ""
+    body = "".join(f'<h3 style="margin:16px 0 4px;font-size:17px">{html.escape(q)}</h3>'
+                   f'<p style="max-width:760px;line-height:1.8;color:#b9c9da">{html.escape(a)}</p>' for q, a in pairs)
+    return f'<h2 style="margin-top:32px;font-size:22px">자주 묻는 질문</h2>{body}'
+
+
+def _faq_ld(pairs: list[tuple[str, str]]) -> dict:
+    return {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}}
+                                               for q, a in pairs]}
+
+
 def _investor_faq(name: str, code: str, digest: dict) -> list[tuple[str, str]]:
     if not digest:
         return [
@@ -764,6 +832,16 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
     social = SOCIAL_CARDS.get(page_lookup)
     if social:
         title, description = social["title"], social["description"]
+    foreign_rankings = None
+    if canonical_path == INVESTOR_HUB:
+        from app.services import foreign_buying_landing, investor_summary
+
+        foreign_rankings = investor_summary.cached_rankings()
+        meta = foreign_buying_landing.metadata(foreign_rankings)
+        if meta:
+            title, description = meta
+        else:
+            title = "외국인 순매수 종목 — 오늘 외국인·기관 순매수 상위 | K-Stock Hub"
     if stock_catalog:
         catalog_title = seo_content.stock_catalog_title(stock_catalog)
         title = f"{catalog_title} | KOSPIMAP"
@@ -805,6 +883,14 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
             page_image = f"{SITE}{canonical_path}/og/latest.png"
             if movers_data.get("headline"):
                 description = f"[{movers_data['slot_label']} {movers_data['slot_name']}] {movers_data['headline']} — {description}"[:300]
+                edition_day = str(movers_data.get("edition") or "")
+                if len(edition_day) == 10:
+                    # "오늘의 급등주" is searched by date every morning: the date in the title
+                    # tells the searcher (and the engine) this list is today's.
+                    when = f"{int(edition_day[5:7])}월 {int(edition_day[8:10])}일 {movers_data.get('slot_name', '')}".strip()
+                    title = (f"오늘의 나스닥100 급등주·급락주 이유 ({when}) — 미국 주식 특징주 | KOSPIMAP"
+                             if canonical_path == "/movers/us"
+                             else f"오늘의 급등주·급락주 이유 ({when}) — 상한가·특징주 총정리 | KOSPIMAP")
         if movers_data.get("headline"):
             image_alt = f"급등·급락 이유 {movers_data['edition']} {movers_data['slot_label']} — {movers_data['headline']}"
     if canonical_path in index_landing.BY_PATH:
@@ -909,16 +995,30 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
     investor_digest: dict = {}
     kr_records: list[dict] = []
     kr_digest: dict = {}
+    kr_live: dict | None = None
     if stock_code and stock_kind == "kr_stock" and not stock_report:
         try:
             kr_records = investor_fetcher.cached_investor_trend(stock_code, 30)
         except Exception:
             kr_records = []
         kr_digest = _investor_digest(kr_records)
+        if not stock_landing_kind:
+            kr_live = _kr_live_quote(stock_code)
+            title = f"{stock_name} 주가·차트 — 오늘 시세·외국인 기관 수급 | K-Stock Hub"
+            if kr_live and not kr_digest:
+                description = (f"{stock_name}({stock_code}) 현재가 {kr_live['close']:,.0f}원({kr_live['change_pct']:+.2f}%, "
+                               f"{kr_live['stamp']} 기준). 차트, 기술적 지표, 외국인·기관 수급과 최신 뉴스를 확인하세요.")
         if kr_digest and not stock_landing_kind:
+            lead = (
+                f"{stock_name}({stock_code}) 현재가 {kr_live['close']:,.0f}원({kr_live['change_pct']:+.2f}%, "
+                f"{kr_live['stamp']} 기준). "
+                if kr_live
+                else f"{stock_name}({stock_code}) {kr_digest['date']} 종가 {kr_digest['close']:,.0f}원"
+                f"({kr_digest['change_pct']:+.2f}%). "
+            )
             description = (
-                f"{stock_name}({stock_code}) {kr_digest['date']} 종가 {kr_digest['close']:,.0f}원"
-                f"({kr_digest['change_pct']:+.2f}%), 최근 {kr_digest['days']}거래일 {kr_digest['period_pct']:+.2f}%. "
+                lead
+                + f"최근 {kr_digest['days']}거래일 {kr_digest['period_pct']:+.2f}%, "
                 f"외국인 {kr_digest['foreign_amount']:+,.0f}억·기관 {kr_digest['institution_amount']:+,.0f}억 순매매. "
                 "차트, 기술적 지표, 수급과 뉴스를 확인하세요."
             )
@@ -1083,6 +1183,14 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
                 },
             ],
         }
+        if stock_kind == "kr_stock" and not stock_report and not stock_landing_kind:
+            page = structured["@graph"][0]
+            modified = (kr_live or {}).get("iso") or (kr_digest or {}).get("date")
+            if modified:
+                page["dateModified"] = modified
+            faq = _stock_faq(stock_name, stock_code, kr_live, kr_digest)
+            if faq:
+                structured["@graph"].append(_faq_ld(faq))
     elif investor_code:
         structured = {
             "@context": "https://schema.org",
@@ -1141,6 +1249,17 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         structured = hot_issues.structured_data(SITE, hot_data, archive=hot_edition is not None)
     if movers_data is not None:
         structured = movers.structured_data(SITE, movers_data, archive=movers_edition is not None)
+    if canonical_path == INVESTOR_HUB:
+        from app.services import foreign_buying_landing
+
+        structured = foreign_buying_landing.structured_data(SITE, foreign_rankings, title, description)
+    if canonical_path in getattr(public_markets, "MAP_FAQ_PATHS", {}):
+        snapshot_value = cache.peek(f"public_market:v1:{public_markets.PAGE_MARKETS[canonical_path]}", max_stale_seconds=3600)
+        faq = public_markets.map_faq(canonical_path, snapshot_value)
+        structured = {"@context": "https://schema.org", "@graph": [
+            {k: v for k, v in structured.items() if k != "@context"}
+            | ({"dateModified": snapshot_value["collected_at"]} if snapshot_value else {}),
+            _faq_ld(faq)]}
     script = '<script id="route-structured-data" type="application/ld+json">' + json.dumps(structured, ensure_ascii=False).replace("</", "<\\/") + "</script>"
     if brief:
         seed = json.dumps({"day": brief_day, "market": brief_market.upper(), "report": brief}, ensure_ascii=False).replace("</", "<\\/")
@@ -1255,9 +1374,11 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
             f'<a href="/stock/{other}">{html.escape(other_name)} 주가</a>'
             for other, other_name in _detail_neighbours(stock_code, "kr_stock")
         )
+        stock_faq = [] if stock_landing_kind else _stock_faq(stock_name, stock_code, kr_live, kr_digest)
         report_content = (
-            f'{intro}{_mover_history(stock_code, stock_name)}'
+            f'{intro}{_live_line(stock_name, kr_live)}{_mover_history(stock_code, stock_name)}'
             + _kr_stock_numbers(stock_code, stock_name, stock_landing_kind, kr_records, kr_digest)
+            + _faq_html(stock_faq)
             + ("" if stock_landing_kind else _sector_section(stock_code, stock_name))
             + '<nav aria-label="종목 관련 분석" style="display:flex;flex-wrap:wrap;gap:12px">'
             f'{siblings}'
@@ -1356,12 +1477,15 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
             for item in kr_universe()
             if re.fullmatch(r"\d{6}", str(item.get("code", "")).strip().upper() or "")
         )
-        report_content = (
+        from app.services import foreign_buying_landing
+
+        report_content = foreign_buying_landing.render_content(
+            foreign_rankings,
+            '<h2 style="margin-top:32px;font-size:22px">종목별 투자자 매매동향</h2>'
             '<p>코스피·코스닥 상장 종목의 날짜별 개인·기관·외국인 순매수 금액(억원)과 종가 추이를 '
             '종목별로 확인할 수 있습니다. 시가총액 순으로 정렬했습니다.</p>'
-            '<h2 style="margin-top:32px;font-size:22px">종목별 투자자 매매동향</h2>'
             '<nav aria-label="종목별 투자자 매매동향" style="display:flex;flex-wrap:wrap;gap:10px 16px;'
-            f'max-width:1100px;line-height:2">{entries}</nav>'
+            f'max-width:1100px;line-height:2">{entries}</nav>',
         )
     if canonical_path in market_guides.PAGES:
         report_content = market_guides.render_content(canonical_path)
@@ -1395,7 +1519,7 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         report_content += public_markets.seo_content(canonical_path, stock_code if not stock_report else "", public_market)
     # The <h1> repeated the site name on every page ("… | K-Stock Hub"), which is
     # boilerplate in the one place Google most wants the page's own subject.
-    heading = title.removesuffix(" | K-Stock Hub")
+    heading = re.sub(r"\s*\|\s*(K-Stock Hub|KOSPIMAP|코스피맵)$", "", title)
     shell = (
         '<section data-seo-shell="true" style="min-height:100vh;padding:48px 6%;'
         'background:#0b070e;color:#f8f6f1;font-family:sans-serif">'
@@ -1484,13 +1608,20 @@ def build_pages_sitemap() -> str:
     # (robots.txt Disallow) to save server CPU/bandwidth, so they leave the sitemap too.
     crawl_blocked = frozenset(('/markets', '/market-inside', '/stock-context', '/etf-overlap', '/etf-tradeoffs', '/dividend-reality', '/currency-lens', '/rate-paths', '/commodity-impact', '/macro-context', '/yield-curve-lab', '/bond-tradeoffs', '/crypto-inside', '/crypto-liquidity', '/derivatives-context', '/stock-screener', '/stock-tradeoffs', '/earnings-gap', '/decision-brief', '/signal-crosscheck', '/theme-evidence', '/fundamental-gap'))
     urls: list[tuple[str, str, str, str]] = []
-    priorities = {"/": "1.0", "/hot-issues": "1.0", "/kospi": "1.0", "/kosdaq": "1.0", "/nasdaq": "1.0", "/desk": "0.9", "/map": "0.9", "/market-brief": "0.9", "/etf/kr": "0.8", "/etf/us": "0.8"}
+    priorities = {"/": "1.0", "/hot-issues": "1.0", "/kospi": "1.0", "/kosdaq": "1.0", "/nasdaq": "1.0", "/movers": "1.0", "/map": "1.0",
+                  INVESTOR_HUB: "0.9", "/desk": "0.9", "/kosdaq-map": "0.9", "/market-brief": "0.9", "/etf/kr": "0.8", "/etf/us": "0.8"}
+    # Pages whose numbers change every trading day carry that day as lastmod, so crawlers
+    # see them as fresh instead of guessing from an empty field.
+    try:
+        today = _last_session("kr")
+    except Exception:  # a holiday-table or clock failure leaves lastmod empty, as before
+        today = ""
     for path in PAGES:
         if path == "/etf" or path in crawl_blocked:
             continue
         is_guide = path in market_guides.PAGES
         urls.append((f"{SITE}{path}", priorities.get(path, "0.7"), "monthly" if is_guide else "daily",
-                     market_guides.CATALOG["updated"] if is_guide else ""))
+                     market_guides.CATALOG["updated"] if is_guide else today if path in priorities else ""))
     for market in public_markets.MARKETS:
         if market != "kospi":
             urls.append((f"{SITE}{public_markets.today_path(market)}", "0.7", "daily", ""))

@@ -1,3 +1,4 @@
+import { keepServerMetadata } from "../useStockDetailSeo";
 import { eok } from "../desk2/lib";
 import { useEffect, useMemo, useState } from "react";
 import { api, IndicatorPoint, InvestorSummaryItem, MarketMapItem, NewsItem, StockSummary } from "../api/client";
@@ -95,13 +96,15 @@ export default function SearchLandingPage({ kind, code, slug, codes }: { kind: K
     if (kind === "news") return [`${name} 관련 뉴스`, `${name} 주가와 함께 최신 관련 뉴스를 날짜순으로 확인합니다.`];
     if (kind === "sector") return ["반도체 관련주·등락률", "코스피·코스닥 반도체 관련주의 현재가, 등락률과 거래대금을 비교합니다."];
     if (kind === "trading") return ["오늘 거래대금 순위", "코스피·코스닥 종목을 현재 거래대금 기준으로 비교합니다."];
-    if (kind === "investor-ranking") return ["종목별 외국인·기관 수급 전체보기", "코스피·코스닥 상장 종목의 외국인·기관·개인 순매수 금액을 비교하고 종목별 투자자 매매동향 페이지로 이동하세요."];
+    if (kind === "investor-ranking") return ["외국인 순매수 종목 — 오늘 외국인·기관 순매수 상위", "코스피·코스닥 시가총액 상위 종목의 외국인·기관·개인 순매수 금액 순위를 비교하고 종목별 투자자 매매동향 페이지로 이동하세요."];
     if (kind === "etf-compare") return ["KODEX 200·TIGER 200 비교", "대표 코스피200 ETF의 가격, 거래대금과 기간 수익률을 나란히 비교합니다."];
     if (kind === "us-etf") return ["미국 ETF 거래대금 순위", "미국 주요 ETF의 현재가, 거래대금과 기간 수익률 순위입니다."];
     return ["S&P 500 시가총액 순위", "S&P 500 구성 종목의 시가총액을 비교합니다. 시가총액 데이터가 부족한 경우 지수 편입 비중을 표시합니다."];
   }, [kind, summary, code]);
 
   useEffect(() => {
+    // The server already sent this URL's dated title and description (services/seo.py).
+    if (keepServerMetadata()) return;
     document.title = `${meta[0]} | K-Stock Hub`.replace(" | K-Stock Hub | K-Stock Hub", " | K-Stock Hub");
     document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute("content", meta[1]);
     document.querySelector<HTMLMetaElement>('meta[property="og:title"]')?.setAttribute("content", document.title);

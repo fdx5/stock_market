@@ -1,3 +1,6 @@
+import threading
+import time
+
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from app.data import investor_fetcher
@@ -102,3 +105,45 @@ def get_weekly_foreign_top() -> dict:
     buy = sorted(items, key=lambda it: it["amount"], reverse=True)[:WEEKLY_FOREIGN_TOP_N]
     sell = sorted(items, key=lambda it: it["amount"])[:WEEKLY_FOREIGN_TOP_N]
     return {"buy": buy, "sell": sell}
+
+
+_warm_lock = threading.Lock()
+_warm_started = [0.0]
+WARM_RETRY_SECONDS = 10 * 60
+SNAPSHOT_MAX_STALE_SECONDS = 18 * 3600
+
+
+def cached_rankings() -> dict | None:
+    """The daily and five-day foreign rankings from memory only, for server HTML.
+
+    A crawler burst must never fan out into 100 Naver requests per page view, so a
+    miss starts one background warm-up (at most every 10 minutes) and the page renders
+    without the tables this time."""
+    daily = cache.peek("investor_summary", max_stale_seconds=SNAPSHOT_MAX_STALE_SECONDS)
+    weekly = cache.peek("weekly_foreign_top:v2", max_stale_seconds=SNAPSHOT_MAX_STALE_SECONDS)
+    if daily is None or weekly is None:
+        _warm_in_background()
+    if not daily and not weekly:
+        return None
+    weekly = weekly or []
+    return {
+        "daily": daily or [],
+        "weekly_buy": sorted(weekly, key=lambda it: it["amount"], reverse=True)[:WEEKLY_FOREIGN_TOP_N],
+        "weekly_sell": sorted(weekly, key=lambda it: it["amount"])[:WEEKLY_FOREIGN_TOP_N],
+    }
+
+
+def _warm_in_background() -> None:
+    with _warm_lock:
+        if time.time() - _warm_started[0] < WARM_RETRY_SECONDS:
+            return
+        _warm_started[0] = time.time()
+
+    def run():
+        for load in (get_investor_summary, get_weekly_foreign_top):
+            try:
+                load()
+            except Exception:
+                pass
+
+    threading.Thread(target=run, name="investor-rankings-warm", daemon=True).start()

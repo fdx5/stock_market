@@ -886,4 +886,8 @@ def structured_data(site: str, data: dict, archive: bool = False) -> dict:
                       "mainEntityOfPage": url, "image": site + og_path(data),
                       "author": {"@type": "Organization", "name": "KOSPIMAP", "url": site},
                       "publisher": {"@type": "Organization", "name": "KOSPIMAP", "url": site}})
+        graph[0]["dateModified"] = data["generated_at"]
+        graph.append({"@type": "ItemList", "name": f"{data.get('edition', '')} {data.get('slot_name', '')} 급등·급락 종목".strip(),
+                      "itemListElement": [{"@type": "ListItem", "position": i, "name": f"{s['name']} {float(s.get('change_pct') or 0):+.2f}%",
+                                           "url": f"{site}/stock/{s['code']}"} for i, s in enumerate(data["stocks"][:20], 1)]})
     return {"@context": "https://schema.org", "@graph": graph}

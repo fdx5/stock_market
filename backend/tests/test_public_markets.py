@@ -110,7 +110,7 @@ def test_seo_shows_actual_values_and_escapes_public_data(monkeypatch, snapshot):
     monkeypatch.setattr(markets, 'snapshot', lambda _market: snapshot)
     body = markets.seo_content('/today')
     assert '상승 1, 하락 1, 보합 1' in body
-    assert '100.00 KRW' in body and '화면 집계' in body
+    assert '100원' in body and '화면 집계' in body
     assert '<script>NAVER</script>' not in body
     assert html.escape('<script>NAVER</script>') in body
 
@@ -122,7 +122,7 @@ def test_seo_domestic_rankings_include_both_markets(monkeypatch, snapshot):
     monkeypatch.setattr(markets, 'snapshot', lambda market: snapshot if market == 'kospi' else kosdaq)
     trading = markets.seo_content('/ranking/trading-value')
     assert trading.index('/stock/403870') < trading.index('/stock/005930')
-    assert '2,500 KRW' in trading and '1,000 KRW (추정)' in trading
+    assert '2,500원' in trading and '1,000원 (추정)' in trading
     sector = markets.seo_content('/sector/semiconductor')
     assert '/stock/403870' in sector and '/stock/005930' in sector and '/stock/035420' not in sector
 
