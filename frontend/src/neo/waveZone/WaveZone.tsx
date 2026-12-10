@@ -7,7 +7,7 @@ import { tickerChangePct } from "../marketQuote";
 import PulseStockPanel from "../PulseStockPanel";
 import { enterRoom, type WaveLoadProgress, type WaveLoadStage } from "./scene";
 import { TIDE_SIGNALS, type TideEvent, type TideSignal } from "./tideSignals";
-import { marketNames, type MarketSelection, type WaveMarket } from "./marketWindows";
+import { marketNames, panoramaMarkets, type PanoramaMarket, type MarketSelection, type WaveMarket } from "./marketWindows";
 import WaveHotNewsLed from "./WaveHotNewsLed";
 import "./waveZone.css";
 
@@ -45,6 +45,9 @@ export default function WaveZone() {
   const [tide, setTide] = useState<TideEvent>({ found: [], complete: false });
   const [tideCard, showTideCard] = useState<{ signal: TideSignal; complete: boolean } | null>(null);
   const [mode, setMode] = useState<WavePanelMode>("KOSPI");
+  const [panorama, setPanorama] = useState(false), [west, setWest] = useState(false);
+  const [frontMarket, setFrontMarket] = useState<PanoramaMarket>("KOSPI");
+  const [playing, setPlaying] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [focusNews, setFocusNews] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [loadInfo, setLoadInfo] = useState<WaveLoadProgress>({ progress: 0.06, stage: "init", loaded: 0, total: 0, files: [] });
@@ -52,7 +55,7 @@ export default function WaveZone() {
   const [loaderPhase, setLoaderPhase] = useState<"loading" | "leaving" | "done">("loading");
   const targetProgressRef = useRef(0.06);
   const readyRef = useRef(false);
-  const hotNewsActive = led && !failure && mode === "HOT_NEWS";
+  const hotNewsActive = led && !failure && !west && !panorama && mode === "HOT_NEWS";
   const { lang } = useLanguage();
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const indices = useMarketIndices();
@@ -82,6 +85,7 @@ export default function WaveZone() {
     setLoadInfo({ progress: 0.06, stage: "init", loaded: 0, total: 0, files: [] });
     setDisplayProgress(0.06);
     setLoaderPhase("loading");
+    setWest(false); setPanorama(false);
     const el = document.createElement("canvas");
     el.className = "wz-view";
     el.tabIndex = 0;
@@ -89,7 +93,7 @@ export default function WaveZone() {
     viewport.current!.appendChild(el);
     canvas.current = el;
     try {
-      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!, setZoom, newsOverlay.current, info => {
+      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!, setPanorama, setFrontMarket, setWest, setZoom, newsOverlay.current, info => {
         targetProgressRef.current = Math.max(targetProgressRef.current, info.progress);
         if (info.stage === "ready") readyRef.current = true;
         setLoadInfo(info);
@@ -141,6 +145,8 @@ export default function WaveZone() {
       clearTimeout(holdTimer);
     };
   }, [version, failure, loaderPhase]);
+  useEffect(() => { scene.current?.setPlaying(playing); }, [playing, version]);
+  useEffect(() => { scene.current?.setStockOpen(Boolean(stock)); }, [stock, version]);
   useEffect(() => { scene.current?.setLed(led && mode !== "HOT_NEWS"); }, [led, mode, version]);
   useEffect(() => { scene.current?.setLedFrame(led && !failure); }, [led, failure, version]);
   useEffect(() => { if (mode !== "HOT_NEWS") scene.current?.setMarket(mode); }, [mode, version]);
@@ -149,12 +155,14 @@ export default function WaveZone() {
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (stock) { selectStock(null); canvas.current?.focus(); return; }
+      if (panorama) { scene.current?.setViewing(false); return; }
       if (focusNews) { setFocusNews(false); return; }
       expand(false); showGuide(false); selectStock(null);
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [focusNews]);
+  }, [focusNews, panorama, stock]);
   const stick = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const r = event.currentTarget.getBoundingClientRect();
@@ -175,7 +183,7 @@ export default function WaveZone() {
   };
   const pct = Math.min(100, Math.max(0, Math.round(displayProgress * 100)));
 
-  return <section className="wz" data-expanded={expanded || undefined} aria-label="Wave Zone">
+  return <section className="wz" data-expanded={expanded || panorama || undefined} data-panorama={panorama || undefined} aria-label="Wave Zone">
     <div ref={viewport} className="wz-viewport" aria-label={L("파도 라운지 3D 탐험. WASD 이동, 드래그로 둘러보기, 착석 시 스크롤·핀치 확대", "Wave lounge. WASD to walk, drag to look, scroll or pinch to zoom while seated.")} />
     {loaderPhase !== "done" && !failure && (
       <div
@@ -284,7 +292,7 @@ export default function WaveZone() {
         lang={lang}
       />
     </div>
-    <div className="wz-window-controls" ref={controls} hidden={!led || failure} role="group" aria-label={L("중앙창 시장 및 핫 뉴스 선택", "Select a market or hot news on the center window")}>
+    <div className="wz-window-controls" ref={controls} hidden={!led || failure || west || panorama} role="group" aria-label={L("중앙창 시장 및 핫 뉴스 선택", "Select a market or hot news on the center window")}>
       {marketNames.map(name => (
         <button
           type="button"
@@ -304,30 +312,31 @@ export default function WaveZone() {
         {L("오늘의 핫 뉴스", "Hot News")}
       </button>
     </div>
-    <header className="wz-head"><div className="wz-title"><Icon name="wave" /><h1>Wave Zone</h1>
+    {!panorama && <header className="wz-head"><div className="wz-title"><Icon name="wave" /><h1>Wave Zone</h1>
         {!failure && <span className="wz-tide-count" data-complete={tide.complete || undefined} title={L("공간 곳곳의 조수 신호를 찾아보세요", "Find the tide signals around the halls")}>
           <i aria-hidden="true" />{L("조수 신호", "Tide signals")} <b>{tide.found.length}/{TIDE_SIGNALS.length}</b>
         </span>}
       </div>
       <div className="wz-options"><button aria-label={L("탐험 도움말", "Controls")} aria-expanded={guide} onClick={() => showGuide(!guide)}><Icon name="info" /></button><button aria-label={expanded ? L("기본 화면", "Exit immersive view") : L("몰입 화면", "Immersive view")} aria-pressed={expanded} onClick={() => expand(!expanded)}><Icon name="expand" /></button></div>
-    </header>
-    {tideCard && <div className="wz-tide-card" role="status" data-complete={tideCard.complete || undefined} key={tideCard.signal.id}>
+    </header>}
+    {panorama && <header className="wz-pan-head"><h1>{L("360° 히트맵", "360° heatmap")}</h1><button onClick={() => scene.current?.setViewing(false)}>{L("관측실로 돌아가기", "Back to observatory")} ×</button></header>}
+    {tideCard && !panorama && <div className="wz-tide-card" role="status" data-complete={tideCard.complete || undefined} key={tideCard.signal.id}>
       <small>{tideCard.complete ? L("모든 조수 신호 발견", "Every tide signal found") : L(`조수 신호 ${tide.found.length}/${TIDE_SIGNALS.length}`, `Tide signal ${tide.found.length}/${TIDE_SIGNALS.length}`)}</small>
       <strong>{lang === "ko" ? tideCard.signal.ko[0] : tideCard.signal.en[0]}</strong>
       <p>{tideCard.complete ? L("오큘러스가 깨어났습니다. 빛기둥과 홀로그램 링이 금빛으로 바뀝니다.", "The oculus wakes: its shaft and the holographic ring turn gold.") : (lang === "ko" ? tideCard.signal.ko[1] : tideCard.signal.en[1])}</p>
     </div>}
-    {guide && <aside className="wz-guide">
+    {guide && !panorama && <aside className="wz-guide">
       <strong>{L("라운지 탐험", "Lounge controls")}</strong>
       <p>{L("WASD, 방향키 또는 왼쪽 터치 스틱으로 이동합니다. 소파에 앉아 마우스 휠·드래그 또는 두 손가락 핀치로 LED 맵 곳곳을 확대해 볼 수 있으며, 종목을 클릭하면 상세 패널이 열립니다.", "Walk with WASD, arrow keys or the touch stick. While seated, scroll or pinch to zoom and drag to pan the LED map. Click any stock tile to open its detail panel.")}</p>
-      <p>{L("서쪽 관측실과 라운지에 숨은 조수 신호 7개를 찾아보세요. 선큰 코트로 내려가면 달빛 기둥과 실시간 시세 홀로그램 링이 깨어납니다.", "Seven tide signals hide in the west observatory and the lounge. Walk down into the sunken court and the moonlight shaft and live-market ring wake up.")}</p>
+      <p>{L("서쪽 관측실과 라운지에 숨은 조수 신호 7개를 찾아보세요. 관측실 중앙의 링을 누르면 세 시장의 360° 히트맵이 열립니다.", "Seven tide signals hide in the west observatory and the lounge. Select the ring in the observatory court to explore the three markets in 360°.")}</p>
       <small>{status}</small>
       <p className="wz-material-credit">
         <a href="https://commons.wikimedia.org/wiki/File:Overhead_view_of_waves_on_the_shore.webm" target="_blank" rel="noreferrer">{L("포말 원본 영상", "Foam footage")}</a> · MGA Photography · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a> · {L("잘라 색과 명암을 변환함", "Cropped and tone-mapped")}
       </p>
     </aside>}
     {failure && <div className="wz-failure" role="alert"><strong>{L("3D 화면을 열 수 없습니다", "3D rendering is unavailable")}</strong><p>{L("브라우저의 하드웨어 가속을 확인해 주세요.", "Check hardware acceleration in your browser.")}</p><button onClick={() => { fail(false); retry(n => n + 1); }}>{L("다시 열기", "Try again")}</button></div>}
-    {!seated && <div className="wz-stick" aria-label={L("이동 스틱", "Movement stick")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { scene.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}
-    {stock && led && (
+    {!seated && !panorama && <div className="wz-stick" aria-label={L("이동 스틱", "Movement stick")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { scene.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}
+    {stock && (led || panorama) && (
       <PulseStockPanel
         key={`${stock.market}-${stock.item.code}`}
         item={stock.item}
@@ -339,9 +348,18 @@ export default function WaveZone() {
         lang={lang}
       />
     )}
-    <div className="wz-dock">
+    {panorama && <div className="wz-pan-controls">
+      <p>{L("드래그로 둘러보기 · 휠/핀치로 확대 · 종목 선택", "Drag to look · Scroll or pinch to zoom · Select a stock")}</p>
+      <nav aria-label={L("파노라마 시장", "Panorama markets")}>
+        {panoramaMarkets.map(name => <button key={name} aria-pressed={frontMarket === name} onClick={() => { selectStock(null); scene.current?.faceMarket(name); }}>{name}</button>)}
+        <button aria-pressed={playing} onClick={() => setPlaying(v => !v)}>{playing ? L("Ⅱ 정지", "Ⅱ Pause") : L("▷ 회전", "▷ Play")}</button>
+      </nav>
+    </div>}
+    <div className="wz-dock" hidden={panorama}>
       <button disabled={failure} aria-pressed={led} onClick={() => { setLed(!led); selectStock(null); canvas.current?.focus(); }}><Icon name="screen" /><span>LED</span><b className="wz-switch" /></button>
       <button disabled={failure} aria-pressed={seated} onClick={() => { sit(!seated); canvas.current?.focus(); }}><Icon name="seat" /><span>{seated ? L("일어서기", "Stand up") : L("소파에 앉기", "Take a seat")}</span></button>
+      {!seated && <button disabled={failure} onClick={() => { selectStock(null); scene.current?.visitOtherRoom(); }}>{west ? L("LED 라운지", "LED lounge") : L("관측실", "Observatory")}</button>}
+      {west && !seated && <button disabled={failure} onClick={() => scene.current?.setViewing(true)}>{L("360° 히트맵", "360° map")}</button>}
       {seated && zoom > 1.05 && (
         <button disabled={failure} onClick={() => { scene.current?.resetZoom(); canvas.current?.focus(); }} title={L("확대 초기화 (더블클릭)", "Reset zoom (double-click)")}>
           <Icon name="zoomReset" /><span>{zoom.toFixed(1)}×</span>

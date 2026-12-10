@@ -91,6 +91,12 @@ planting["garden-coastal-tree"].push([11,4.5,4.5],[16,7.6,5.5],[20,4.4,4.8],[27,
   [41,11.5,6.6],[48,18.4,7.4],[61,12.5,5.2],[70,19.6,7.3],[-50,17,6.8],[-64,16,7.2],
   [-8,20,6.2],[3,23,6.9],[10,17,5.6]);
 
+// A staggered windbreak beyond the observatory's landward glass gives the
+// garden a near and middle distance while the opposite ocean windows stay open.
+planting["garden-pine"].push([-11.8, .3, 5.8], [-7.7, 2.3, 5.5], [-4.6, 4.5, 6.4]);
+planting["garden-coastal-tree"].push([-10.2, -.4, 4.1], [-6.1, 1.6, 4.3]);
+planting["garden-searsia"].push([-11.4, -2.9, 2.4], [-8.4, -2.8, 2.2], [-6.6, -2.0, 2.6]);
+
 // Low wind-pruned shrubs step the canopy down to the sand, instead of forest ending in a lawn.
 {
   let seed = 7411;

@@ -13,7 +13,8 @@ import quartzUrl from './finishes/tidal-quartzite.webp';
 import rugUrl from './finishes/contour-wool.webp';
 import { buildGalleryArcade, buildWindowDrapes } from './galleryArchitecture';
 import { buildDiningRoom, diningBounds } from './diningRoom';
-import { buildObservatory } from './observatory';
+import artUrl from './finishes/basalt-tide.webp';
+import { buildObservatory, observatorySeats } from './observatory';
 
 type Bounds = [number, number, number, number];
 
@@ -32,6 +33,7 @@ const seatBounds: Bounds[] = [
 export const furnitureBounds: Bounds[] = [
   ...[-5.68, 5.68].map(z => [-10.43,-9.56,z-.37,z+.37].map(n=>n*floorScale) as Bounds),
   ...diningBounds,
+  ...observatorySeats.map(b => b.map(n => n * floorScale) as Bounds),
   ...planterBounds,
   ...seatBounds.map(([x0, x1, z0, z1]): Bounds => {
     const corners = [seatPoint(x0, 0, z0), seatPoint(x0, 0, z1), seatPoint(x1, 0, z0), seatPoint(x1, 0, z1)];
@@ -667,6 +669,16 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   });
   add(honedStone,portalGeo,[-10.36,0,0],[0,Math.PI/2,0],[.26,.26]);
 
+  // The lounge rises above the lower observatory. Finish the exposed west
+  // elevation seen through its oculus with standing-seam bronze cladding.
+  for (let i = 0; i < 16; i++) {
+    const z = -6 + (i + .5) * .75;
+    const sill = 7.98 - .089 * z * z;
+    box(darkBronze, [-10.425,(sill + top)/2,z], [.055,top-sill,.746], 0, [0,0,0], [.6,1.8]);
+    box(bronze, [-10.465,(sill + top)/2,z-.36], [.028,top-sill,.018]);
+  }
+  box(darkBronze, [-10.44,top+.005,0], [.14,.08,12.04]);
+
   const drapery = cloth.clone();
   drapery.color.set('#e6dece');
   drapery.side = THREE.DoubleSide;
@@ -1098,13 +1110,24 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   });
   const observatoryGlass = glass.clone();
   observatoryGlass.side = THREE.DoubleSide;
+  const artMap = textureLoader.load(artUrl);
+  artMap.colorSpace = THREE.SRGBColorSpace;
+  artMap.anisotropy = Math.min(12, renderer.capabilities.getMaxAnisotropy());
+  const lightbox = new THREE.MeshBasicMaterial({ map: artMap, color: 0xebdfd5 });
+  const limestone = honedStone.clone();
+  limestone.color.set("#c2b6a2");
+  shadowReceivers.add(limestone);
   buildObservatory({add, box, cylinder}, {
-    stone:honedStone, marble:floor, bronze:darkBronze, wood:veneer,
+    stone:limestone, marble:floor, bronze:bronze, wood:veneer,
     glass:observatoryGlass, light:opalEdge, quartz:quartzite,
+    linen:velvetSlate, art:lightbox, amber,
   });
   const oculusLight = new THREE.PointLight(0xd0e9f6, 155, 26, 1.85);
   oculusLight.position.set(-21.2 * floorScale, 6.8 * heightScale, -.8);
   scene.add(oculusLight);
+  const galleryBounce = new THREE.PointLight(0xffce9e, 52, 18, 2);
+  galleryBounce.position.set(-23 * floorScale, 3.7 * heightScale, 4.8 * floorScale);
+  scene.add(galleryBounce);
   const seaVelvet = velvetSlate.clone();
   seaVelvet.color.set('#32615b');
   const silk = frostedDiffuser.clone();

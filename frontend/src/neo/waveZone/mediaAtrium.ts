@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { court, courtFloorHeight, floorScale, heightScale } from "./roomDimensions";
+import { ringCenter, ringHeight, ringRadii } from "./marketPanorama";
 import { TIDE_SIGNALS, readFound, saveFound, type TideEvent } from "./tideSignals";
 
 // The observatory's media atrium: a shaft of moonlight from the oculus to the quartzite
@@ -9,7 +10,7 @@ const cx = court.x * floorScale;
 const floorY = -heightScale * court.rise * court.steps;    // court bottom
 const roofY = 7.9 * heightScale;                            // oculus at the vault crown
 const shaftTop = { rx: 8.4, rz: 3.9 }, shaftBottom = { rx: 3.0, rz: 1.75 };
-const ring = { y: 2.72, h: 1.5, rx: 3.45, rz: 2.15, copies: 6 };
+const ring = { y: ringCenter.y, h: ringHeight, rx: ringRadii[0], rz: ringRadii[1] };
 
 const shaftVertex = `
 varying vec2 vUv;
@@ -67,32 +68,6 @@ void main() {
   gl_FragColor = vec4(vec3(.72, .92, 1.) * disc * vGlow * uStrength, 1.);
 }`;
 
-const ringVertex = `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
-}`;
-
-const ringFragment = `
-uniform sampler2D uMap;
-uniform float uTime;
-uniform float uStrength;
-uniform float uGold;
-varying vec2 vUv;
-void main() {
-  float u = gl_FrontFacing ? vUv.x : 1. - vUv.x;
-  float cell = fract(u * ${ring.copies.toFixed(1)});
-  vec3 board = texture2D(uMap, vec2(cell, vUv.y)).rgb;
-  float edge = smoothstep(0., .05, vUv.y) * (1. - smoothstep(.95, 1., vUv.y));
-  float seam = smoothstep(0., .01, cell) * (1. - smoothstep(.99, 1., cell));
-  float scan = .84 + .16 * sin(vUv.y * 380. - uTime * 2.6);
-  float sweep = .75 + .25 * smoothstep(.0, .12, abs(fract(u - uTime * .035) - .5));
-  vec3 tint = mix(vec3(.62, .97, 1.06), vec3(1.18, .92, .58), uGold);
-  vec3 col = board * tint * 1.25 + vec3(.012, .085, .11) * edge;
-  gl_FragColor = vec4(col * edge * seam * scan * sweep * uStrength, 1.);
-}`;
-
 function ellipseCurve(rx: number, rz: number, y: number, x = cx) {
   return new THREE.CatmullRomCurve3(Array.from({ length: 96 }, (_, i) => {
     const a = i / 96 * Math.PI * 2;
@@ -119,7 +94,7 @@ function haloTexture() {
 const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } as const;
 const CYAN = new THREE.Color(.35, 1.45, 1.6), GOLD = new THREE.Color(1.7, 1.05, .38);
 
-export function buildMediaAtrium(scene: THREE.Scene, board: THREE.Texture, mobile: boolean, onTide?: (e: TideEvent) => void) {
+export function buildMediaAtrium(scene: THREE.Scene, mobile: boolean, onTide?: (e: TideEvent) => void) {
   const group = new THREE.Group();
   group.name = "Wave Zone media atrium";
   scene.add(group);
@@ -162,16 +137,6 @@ export function buildMediaAtrium(scene: THREE.Scene, board: THREE.Texture, mobil
   group.add(motes);
 
   // 3. Holographic market ring with light rims and a projector line on the medallion.
-  const ringGeo = new THREE.CylinderGeometry(1, 1, ring.h, 160, 1, true);
-  ringGeo.scale(ring.rx, 1, ring.rz);
-  const ringMat = new THREE.ShaderMaterial({
-    vertexShader: ringVertex, fragmentShader: ringFragment, side: THREE.DoubleSide, ...additive,
-    uniforms: { uMap: { value: board }, uTime: { value: 0 }, uStrength: { value: .55 }, uGold: { value: 0 } },
-  });
-  const halo = new THREE.Mesh(ringGeo, ringMat);
-  halo.position.set(cx, ring.y, 0);
-  halo.renderOrder = 7;
-  group.add(halo);
   const rimMat = new THREE.MeshBasicMaterial({ color: CYAN.clone(), toneMapped: false });
   for (const y of [ring.y - ring.h / 2, ring.y + ring.h / 2]) {
     group.add(new THREE.Mesh(new THREE.TubeGeometry(ellipseCurve(ring.rx, ring.rz, y), 192, .011, 6, true), rimMat));
@@ -235,10 +200,6 @@ export function buildMediaAtrium(scene: THREE.Scene, board: THREE.Texture, mobil
       moteMat.uniforms.uTime.value = elapsed;
       const nextScale = viewHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
       if (Math.abs(nextScale - scale) > 1) moteMat.uniforms.uScale.value = scale = nextScale;
-      ringMat.uniforms.uTime.value = elapsed;
-      ringMat.uniforms.uStrength.value = .5 + .35 * depth;
-      ringMat.uniforms.uGold.value = gold;
-      halo.rotation.y = elapsed * .028;
       rimMat.color.copy(CYAN).lerp(GOLD, gold).multiplyScalar(.9 + .25 * Math.sin(elapsed * 1.3));
       projectorMat.color.copy(CYAN).lerp(GOLD, gold).multiplyScalar(.45 + .25 * depth + .15 * Math.sin(elapsed * .9));
 

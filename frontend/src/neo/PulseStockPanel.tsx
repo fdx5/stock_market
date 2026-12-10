@@ -50,8 +50,9 @@ function readFlow(item: MarketMapItem, stocks: MarketMapItem[], market: BoardMar
     lines.push(L(`거래량이 평소의 ${ratio.toFixed(1)}배${ratio >= 1.5 ? "로 관심이 커졌습니다" : ""}.`, `Volume ${ratio.toFixed(1)}× its usual.`));
   }
   const capRank = [...stocks].sort((a, b) => b.marcap - a.marcap).findIndex(s => s.code === item.code) + 1;
-  if (capRank > 0) lines.push(L(`${market === "nasdaq100" ? "지수 비중" : "시가총액"} ${capRank}위${item.foreign_ratio ? ` · 외국인 보유 ${item.foreign_ratio.toFixed(1)}%` : ""}${item.per ? ` · PER ${item.per.toFixed(1)}` : ""}.`,
-    `#${capRank} by ${market === "nasdaq100" ? "index weight" : "market cap"}${item.foreign_ratio ? ` · foreign ${item.foreign_ratio.toFixed(1)}%` : ""}.`));
+  const byIndexWeight = market === "nasdaq100" && label !== "NASDAQ";
+  if (capRank > 0) lines.push(L(`${byIndexWeight ? "지수 비중" : "시가총액"} ${capRank}위${item.foreign_ratio ? ` · 외국인 보유 ${item.foreign_ratio.toFixed(1)}%` : ""}${item.per ? ` · PER ${item.per.toFixed(1)}` : ""}.`,
+    `#${capRank} by ${byIndexWeight ? "index weight" : "market cap"}${item.foreign_ratio ? ` · foreign ${item.foreign_ratio.toFixed(1)}%` : ""}.`));
   return { verdict, lines };
 }
 

@@ -39,16 +39,16 @@ export type WaveIndexQuote = { label: string; value?: number | null; change?: nu
 type PanelSpec = {
   name: WaveMarket;
   limit: number;
-  fetch: (signal: AbortSignal) => Promise<MarketMapResponse>;
+  fetch: (signal: AbortSignal, limit?: number) => Promise<MarketMapResponse>;
 };
 export const marketNames = ["KOSPI", "KOSDAQ", "S&P 500", "NASDAQ", "DOW 30"] as const;
 export type WaveMarket = typeof marketNames[number];
 const markets: PanelSpec[] = [
-  { name: "KOSPI", limit: 100, fetch: signal => api.marketMap(100, false, signal) },
-  { name: "KOSDAQ", limit: 100, fetch: signal => api.kosdaqMap(100, false, signal) },
+  { name: "KOSPI", limit: 100, fetch: (signal, limit = 100) => api.marketMap(limit, false, signal) },
+  { name: "KOSDAQ", limit: 100, fetch: (signal, limit = 100) => api.kosdaqMap(limit, false, signal) },
   { name: "S&P 500", limit: 100, fetch: signal => usMap("/api/market/sp500-map?limit=503&fresh=false", signal) },
   // The NASDAQ Composite's 100 largest listings; the full 500 live on /nasdaq-map.
-  { name: "NASDAQ", limit: 100, fetch: signal => usMap("/api/market/nasdaq-map?limit=100&fresh=false", signal) },
+  { name: "NASDAQ", limit: 100, fetch: (signal, limit = 100) => usMap(`/api/market/nasdaq-map?limit=${limit}&fresh=false`, signal) },
   { name: "DOW 30", limit: 30, fetch: signal => usMap("/api/market/dow-map?limit=30&fresh=false", signal) },
 ];
 
@@ -116,7 +116,7 @@ function drawWaveEmblem(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.restore();
 }
 
-function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string, indices: WaveIndexQuote[] = []) {
+function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string, indices: WaveIndexQuote[] = [], dense = false) {
   const us = isUsBoard(spec.name);
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
@@ -162,7 +162,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   const ink = (text: string, x: number, y: number, px: number, color: string, weight = 500, glow = "rgba(2,8,20,0.92)", blur = 8) => {
     ctx.font = `${weight} ${px}px ${FONT}`;
     ctx.shadowColor = glow;
-    ctx.shadowBlur = blur;
+    ctx.shadowBlur = dense ? 0 : blur;
     ctx.shadowOffsetY = 1.2;
     ctx.fillStyle = color;
     ctx.fillText(text, x, y);
@@ -295,7 +295,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     ctx.stroke();
 
     // 5. Delicate top specular glass bevel highlight (clipped cleanly to rounded facet)
-    if (w > 22 && h > 16) {
+    if ((!dense || w > 120) && w > 22 && h > 16) {
       ctx.save();
       roundedRectPath(ctx, x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1), Math.max(0, r - 0.5));
       ctx.clip();
@@ -692,6 +692,73 @@ type MarketSnapshot = {
   updatedAt: number;
 };
 
+export const panoramaMarkets = ["KOSPI", "KOSDAQ", "NASDAQ"] as const;
+export type PanoramaMarket = typeof panoramaMarkets[number];
+
+async function loadSnapshot(spec: PanelSpec, signal: AbortSignal): Promise<MarketSnapshot> {
+  const data = await spec.fetch(signal, spec.limit);
+  const rows = constituents(spec, data);
+  if (!rows.length) throw new Error("Empty map");
+  const time = Date.parse(data.generated_at);
+  return {
+    rows, stamp: Number.isFinite(time) ? clock.format(time) + " KST" : "",
+    status: rows.length < spec.limit ? "일부 종목 미수신" : "", updatedAt: Date.now(),
+  };
+}
+
+export function panoramaBoard(name: PanoramaMarket, anisotropy: number) {
+  const spec = { ...markets.find(m => m.name === name)!, limit: name === "KOSDAQ" ? 200 : 500 };
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH;
+  canvas.height = HEIGHT;
+  const ctx = canvas.getContext("2d")!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = anisotropy;
+  let snapshot: MarketSnapshot = { rows: [], stamp: "", status: "시세 연결 중", updatedAt: 0 };
+  let rects: ReturnType<typeof drawPanel> = [];
+  let request: AbortController | undefined;
+  const paint = () => {
+    rects = drawPanel(ctx, spec, snapshot.rows, snapshot.stamp, snapshot.status, [], true);
+    // Composite the translucent inks over smoked glass so scenery cannot wash out small type.
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-over";
+    ctx.fillStyle = "#07151d";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.restore();
+    texture.needsUpdate = true;
+  };
+  paint();
+  return {
+    texture,
+    async refresh() {
+      if (request || Date.now() - snapshot.updatedAt < 45_000) return;
+      const controller = new AbortController();
+      request = controller;
+      const timer = window.setTimeout(() => controller.abort("timeout"), 18_000);
+      try {
+        const next = await loadSnapshot(spec, controller.signal);
+        if (controller.signal.aborted) return;
+        snapshot = next;
+      } catch {
+        if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
+        snapshot.status = snapshot.rows.length ? "갱신 지연" : "시세 수신 대기";
+      } finally {
+        clearTimeout(timer);
+        request = undefined;
+      }
+      paint();
+    },
+    pick(u: number, v: number): MarketSelection | null {
+      const x = u * WIDTH, y = (1 - v) * HEIGHT;
+      const cell = rects.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+      const item = cell && snapshot.rows.find(row => row.code === cell.id);
+      return item ? { market: BOARD_MARKET[name], label: name, item, stocks: snapshot.rows } : null;
+    },
+    dispose() { request?.abort(); texture.dispose(); },
+  };
+}
+
 export function buildMarketWindows(
   scene: THREE.Scene,
   onStatus: (s: string) => void,
@@ -801,17 +868,9 @@ export function buildMarketWindows(
     request = controller;
     const timeout = window.setTimeout(() => controller.abort("timeout"), 18_000);
     try {
-      const data = await selected.fetch(controller.signal);
+      const snapshot = await loadSnapshot(selected, controller.signal);
       if (disposed || controller.signal.aborted) return;
-      const next = constituents(selected, data);
-      if (!next.length) throw new Error("Empty map");
-      const time = Date.parse(data.generated_at);
-      cache.set(selected.name, {
-        rows: next,
-        stamp: Number.isFinite(time) ? clock.format(time) + " KST" : "",
-        status: next.length < selected.limit ? "일부 종목 미수신" : "",
-        updatedAt: Date.now(),
-      });
+      cache.set(selected.name, snapshot);
     } catch {
       if (disposed || (controller.signal.aborted && controller.signal.reason !== "timeout")) return;
       const previous = cache.get(selected.name);

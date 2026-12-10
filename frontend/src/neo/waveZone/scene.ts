@@ -13,6 +13,8 @@ import { courtFloorHeight, insideResidence, seaDrop, seaPush, seaScale, windowFa
 import { floorReflection } from "./floorReflection";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
+import { buildMarketPanorama, ringCenter } from "./marketPanorama";
+import type { PanoramaMarket } from "./marketWindows";
 import { buildMediaAtrium } from "./mediaAtrium";
 import type { TideEvent } from "./tideSignals";
 import { buildCoastalGarden } from "./coastalGarden";
@@ -44,6 +46,9 @@ export function enterRoom(
   lost: () => void,
   select: (stock: MarketSelection | null) => void,
   controls: HTMLDivElement,
+  onPanorama: (visible: boolean) => void,
+  onMarket: (name: PanoramaMarket) => void,
+  onWest: (west: boolean) => void,
   onZoomChange?: (zoom: number) => void,
   newsOverlay?: HTMLDivElement | null,
   onLoadProgress?: (info: WaveLoadProgress) => void,
@@ -67,10 +72,17 @@ export function enterRoom(
 
   const camera = new THREE.PerspectiveCamera(78, 1, 0.04, 4000);
   camera.rotation.order = "YXZ";
-  // Arrive at the curved end of the observatory, facing across the sunken
-  // court toward the portal and the original market lounge.
-  camera.position.set(-40.1, STAND_EYE, 4.45);
-  camera.lookAt(-21.5, 2.85, -1.6);
+  function arrive(west: boolean) {
+    if (west) {
+      camera.position.set(-16.8, STAND_EYE, -3.15);
+      camera.lookAt(ringCenter);
+    } else {
+      camera.position.set(1.85, STAND_EYE, 4.65);
+      camera.lookAt(0, panelCenter(LED_WINDOW_SCALE) - .4, panelZ);
+    }
+    camera.updateMatrixWorld();
+  }
+  arrive(false);
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
@@ -177,7 +189,10 @@ export function enterRoom(
   const disposeReflection = floorReflection(scene, renderer, loadingManager);
   const windows = buildMarketWindows(scene, status, "KOSPI", renderer);
   windows.setDisplayScale(LED_WINDOW_SCALE);
-  const atrium = buildMediaAtrium(scene, windows.texture, mobile, onTide);
+  const atrium = buildMediaAtrium(scene, mobile, onTide);
+  const panorama = buildMarketPanorama(scene, windows.texture, Math.min(12, renderer.capabilities.getMaxAnisotropy()), onMarket);
+  let viewing = false, west = false, stockOpen = false;
+  let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   emitLoad(0.18, "ocean");
 
   // 60fps-tuned HDR Post-processing: hardware 4x MSAA + silky mipmap Bloom + ACES Filmic + subtle Vignette
@@ -296,6 +311,7 @@ export function enterRoom(
   const pointers = new Map<number, { x: number; y: number }>();
   let primaryId = -1, travel = 0, wasPinch = false, lastPinchDist = 0;
   const look = (dx: number, dy: number) => {
+    if (viewing) { panorama.look(dx, dy, cssHeight); return; }
     const sens = 0.006 / (seated ? Math.max(1, zoom) : 1);
     camera.rotation.y -= dx * sens;
     camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x - dy * sens, -1.35, 1.35);
@@ -304,6 +320,20 @@ export function enterRoom(
       camera.rotation.x = THREE.MathUtils.clamp(camera.rotation.x, -0.35, 1.08);
     }
   };
+
+  const atriumHit = (x: number, y: number) => west && panorama.hitsExhibit(camera, x, y);
+  function setViewing(next: boolean) {
+    if (viewing === next) return;
+    clear();
+    pointers.clear();
+    primaryId = -1;
+    viewing = next;
+    if (next) { panorama.setNear(true); panorama.open(); }
+    canvas.style.cursor = "";
+    select(null);
+    onPanorama(next);
+    canvas.focus({ preventScroll: true });
+  }
 
   canvas.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -329,18 +359,20 @@ export function enterRoom(
         if (box.width && box.height) {
           const nx = 2 * (e.clientX - box.left) / box.width - 1;
           const ny = 1 - 2 * (e.clientY - box.top) / box.height;
-          canvas.style.cursor = windows.hover(camera, nx, ny) ? "pointer" : "";
+          const hit = viewing ? panorama.pick(nx, ny) : atriumHit(nx, ny) || windows.hover(camera, nx, ny);
+          canvas.style.cursor = hit ? "pointer" : "";
         }
       }
       return;
     }
     const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
     prev.x = e.clientX; prev.y = e.clientY;
-    if (pointers.size >= 2 && seated) {
+    if (pointers.size >= 2 && (seated || viewing)) {
       const [a, b] = Array.from(pointers.values());
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       if (lastPinchDist > 8 && dist > 8) {
-        setTargetZoom(targetZoom * (dist / lastPinchDist));
+        if (viewing) panorama.magnify(dist / lastPinchDist);
+        else setTargetZoom(targetZoom * (dist / lastPinchDist));
       }
       lastPinchDist = dist;
       look(dx * .5, dy * .5);
@@ -369,7 +401,8 @@ export function enterRoom(
     if (!box.width || !box.height) return;
     const x = 2 * (e.clientX - box.left) / box.width - 1;
     const y = 1 - 2 * (e.clientY - box.top) / box.height;
-    select(windows.pick(camera, x, y));
+    if (!viewing && atriumHit(x, y)) setViewing(true);
+    else select(viewing ? panorama.pick(x, y) : windows.pick(camera, x, y));
   };
   canvas.addEventListener("pointerup", e => releasePointer(e, true), { signal });
   canvas.addEventListener("pointercancel", e => releasePointer(e, false), { signal });
@@ -377,6 +410,7 @@ export function enterRoom(
 
   // Mouse wheel / trackpad zoom toward cursor when seated on the sofa!
   canvas.addEventListener("wheel", e => {
+    if (viewing) { e.preventDefault(); panorama.magnify(Math.exp(-THREE.MathUtils.clamp(e.deltaY, -250, 250) * .002)); return; }
     if (!seated) return;
     e.preventDefault();
     const prevZoom = targetZoom;
@@ -413,6 +447,7 @@ export function enterRoom(
     if (renderer.getPixelRatio() !== pr) renderer.setPixelRatio(pr);
     renderer.setSize(width, height, false);
     if (composer) composer.setSize(width, height, false);
+    panorama.resize(width, height);
     camera.aspect = width / height;
     setFov();
   });
@@ -439,6 +474,26 @@ export function enterRoom(
   };
   (window as unknown as { __waveZoneMetrics?: typeof metrics }).__waveZoneMetrics = metrics;
 
+  function updateMetrics(now: number) {
+    if (now - lastMetricsPush > 250 && frameCount >= 8) {
+      lastMetricsPush = now;
+      let sum = 0;
+      const sample = Array.from(frameDeltas.subarray(0, frameCount)).sort((a, b) => a - b);
+      for (let i = 0; i < sample.length; i++) sum += sample[i];
+      const avg = sum / sample.length;
+      const p95 = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.95))];
+      metrics.avgFrameMs = Math.round(avg * 100) / 100;
+      metrics.p95FrameMs = Math.round(p95 * 100) / 100;
+      metrics.fps = Math.round((1000 / Math.max(1, avg)) * 10) / 10;
+      metrics.minFps = Math.round((1000 / Math.max(1, p95)) * 10) / 10;
+      metrics.calls = renderer.info.render.calls;
+      metrics.triangles = renderer.info.render.triangles;
+      metrics.geometries = renderer.info.memory.geometries;
+      metrics.textures = renderer.info.memory.textures;
+      metrics.dpr = renderer.getPixelRatio();
+    }
+  }
+
   function render(now: number) {
     // The opaque entry screen covers the room until its assets settle. Drawing
     // partial batches here would upload and shadow the same room repeatedly.
@@ -456,6 +511,12 @@ export function enterRoom(
 
     const forward = +pressed.has("KeyW") + +pressed.has("ArrowUp") - +pressed.has("KeyS") - +pressed.has("ArrowDown") - stickY;
     const side = +pressed.has("KeyD") + +pressed.has("ArrowRight") - +pressed.has("KeyA") - +pressed.has("ArrowLeft") + stickX;
+    if (viewing) {
+      if (!stockOpen && (side || forward)) panorama.look(-side * dt * cssHeight, forward * dt * cssHeight * .45, cssHeight);
+      panorama.draw(renderer, dt, playing && !stockOpen && !pointers.size, now);
+      updateMetrics(now);
+      return;
+    }
     if (!seated && (forward || side)) {
       const step = 5.4 * dt / Math.max(1, Math.hypot(forward, side));
       const c = Math.cos(camera.rotation.y), s = Math.sin(camera.rotation.y);
@@ -475,6 +536,8 @@ export function enterRoom(
       if (Math.abs(targetZoom - zoom) <= 0.001) zoom = targetZoom;
       setFov();
     }
+    const inWest = camera.position.x < -12.75;
+    if (west !== inWest) { west = inWest; panorama.setNear(west); onWest(west); }
     if (!preparedViews) prepareViews();
     ocean(elapsed);
     headlandClock.value = elapsed;
@@ -508,23 +571,7 @@ export function enterRoom(
       }
     }
 
-    if (now - lastMetricsPush > 250 && frameCount >= 8) {
-      lastMetricsPush = now;
-      let sum = 0;
-      const sample = Array.from(frameDeltas.subarray(0, frameCount)).sort((a, b) => a - b);
-      for (let i = 0; i < sample.length; i++) sum += sample[i];
-      const avg = sum / sample.length;
-      const p95 = sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.95))];
-      metrics.avgFrameMs = Math.round(avg * 100) / 100;
-      metrics.p95FrameMs = Math.round(p95 * 100) / 100;
-      metrics.fps = Math.round((1000 / Math.max(1, avg)) * 10) / 10;
-      metrics.minFps = Math.round((1000 / Math.max(1, p95)) * 10) / 10;
-      metrics.calls = renderer.info.render.calls;
-      metrics.triangles = renderer.info.render.triangles;
-      metrics.geometries = renderer.info.memory.geometries;
-      metrics.textures = renderer.info.memory.textures;
-      metrics.dpr = renderer.getPixelRatio();
-    }
+    updateMetrics(now);
 
     cameraSpace.copy(windowControlsAnchor).applyMatrix4(camera.matrixWorldInverse);
     projectedControls.copy(windowControlsAnchor).project(camera);
@@ -641,6 +688,11 @@ export function enterRoom(
   }
 
   return {
+    setViewing,
+    setPlaying(value: boolean) { playing = value; },
+    setStockOpen(value: boolean) { stockOpen = value; },
+    faceMarket: panorama.face,
+    visitOtherRoom() { clear(); arrive(!west); canvas.focus({ preventScroll: true }); },
     setLed: windows.setEnabled,
     setLedFrame(on: boolean) {
       if (ledShown === on) return;
@@ -681,6 +733,7 @@ export function enterRoom(
       removeVisibilityListener();
       resize.disconnect();
       windows.dispose();
+      panorama.dispose();
       atrium.dispose();
       disposeReflection();
       interior.dispose();

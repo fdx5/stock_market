@@ -3,7 +3,7 @@ import { court, westRadius, westSpring } from './roomDimensions';
 import type { LuxurySuiteContext, Vec3Tuple } from './luxurySuite';
 
 type Drawing = Pick<LuxurySuiteContext, 'add' | 'box' | 'cylinder'>;
-type Finishes = Record<'stone' | 'marble' | 'bronze' | 'wood' | 'light' | 'glass' | 'quartz', THREE.Material>;
+type Finishes = Record<'stone' | 'marble' | 'bronze' | 'wood' | 'light' | 'glass' | 'quartz' | 'art' | 'linen' | 'amber', THREE.Material>;
 const tau = 2 * Math.PI;
 const roofHeight = (z: number) => 7.9 - .089 * z * z;
 const eyeX = court.x, eyeWidth = 7.8, eyeDepth = 3.65;
@@ -49,6 +49,11 @@ function ribGeometry(points: THREE.Vector3[], halfWidth: number, depth: number) 
   geo.computeVertexNormals();
   return geo;
 }
+
+// Three recessed photographic lightboxes share one panorama. From the court the
+// viewer faces +Z, so the first third is mounted in the easternmost bay.
+const galleryBays = [-17.75, -23.25, -28.5];
+export const observatorySeats = galleryBays.map(x => [x - 1.87, x + 1.87, 4.94, 5.74]);
 
 export function buildObservatory({ add, box, cylinder }: Drawing, m: Finishes) {
   // Stone plate with a true opening. Each smaller plate is one tread lower.
@@ -137,6 +142,41 @@ export function buildObservatory({ add, box, cylinder }: Drawing, m: Finishes) {
       add(m.bronze, ribGeometry(sp,.041,.045), [0,-.43,0]);
     }
   }
+
+  // Slatted walnut soffits follow the vault between the stone ribs. Narrow
+  // brass channels sit below the wood and throw a warm line along the glazing.
+  for (const side of [-1, 1]) {
+    for (let slat = 0; slat < 9; slat++) {
+      const z = side * (4.18 + slat * .19);
+      const begin = west(z) + .3, end = -10.06;
+      box(m.wood, [(begin + end) / 2, roofHeight(z) - .13, z],
+        [end - begin, .17, .085], 0, [0,0,0], [(end - begin) * .36, .3]);
+      if (slat === 2 || slat === 7) box(m.amber,
+        [(begin + end) / 2, roofHeight(z) - .224, z], [end - begin, .012, .025]);
+    }
+  }
+
+  galleryBays.forEach((x, i) => {
+    // A recessed shadow joint separates the bronze lip from the backing.
+    box(m.wood, [x,2.13,5.83], [4.45,3.99,.19], .025, [0,0,0], [1.1,1.8]);
+    box(m.bronze, [x,2.39,5.71], [3.20,3.20,.11], .018);
+    const print = new THREE.PlaneGeometry(3.11,3.11);
+    const uv = print.attributes.uv;
+    for (let j=0;j<uv.count;j++) uv.setX(j,(i+uv.getX(j))/3);
+    add(m.art,print,[x,2.39,5.648],[0,Math.PI,0]);
+    // Bookmatched walnut wings and a low upholstered viewing bench.
+    for (const side of [-1,1]) {
+      for (let flute=0;flute<7;flute++) {
+        box(m.wood,[x+side*(1.68+flute*.074),2.13,5.69],[.038,3.78,.085],0,[0,0,0],[.07,2.3]);
+      }
+      box(m.amber,[x+side*1.635,2.39,5.703],[.017,3.02,.018]);
+    }
+    box(m.bronze,[x,.16,5.36],[3.33,.28,.56],.025);
+    box(m.wood,[x,.335,5.36],[3.75,.13,.82],.035,[0,0,0],[1.9,.42]);
+    for (const offset of [-.925,.925]) {
+      box(m.linen,[x+offset,.465,5.36],[1.83,.19,.78],.065,[0,0,0],[2.3,1.2]);
+    }
+  });
 
   // Continuous glazing wraps around the curved end of the headland.
   const bays: [number,number][] = [];
