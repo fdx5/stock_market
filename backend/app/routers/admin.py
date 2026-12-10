@@ -191,6 +191,12 @@ def research_stats(days: int = Query(7, ge=1, le=30), path: str = Query("", max_
     return {"days": days, "path": path, **page_view_store.research_stats(since, path)}
 
 
+@router.get("/my-heatmap/stats", dependencies=[Depends(require_admin)])
+def my_heatmap_stats(days: int = Query(7, ge=1, le=90)):
+    from app.services import my_heatmap_store
+    return my_heatmap_store.admin_stats(days)
+
+
 @router.get("/exchange/stats", dependencies=[Depends(require_admin)])
 @ttl_cache(285)  # days of raw page_views x4 queries
 def exchange_stats(days: int = Query(7, ge=1, le=30)):

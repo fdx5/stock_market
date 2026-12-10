@@ -11,6 +11,7 @@ window.history.replaceState({ ...window.history.state, kstockEntry: activeEntry 
 window.history.scrollRestoration = "manual";
 let returning = true;
 let pushing = false;
+let previousPath: string | null = null;
 
 export function isPulseBoardPath(path: string) {
   return /^\/pulse-board(?:-2)?\/*$/.test(path);
@@ -27,6 +28,7 @@ window.addEventListener("popstate", () => {
   if (pushing) return;
   stopScrollRestoration();
   saveReadingPosition(activeUrl, activeEntry);
+  try { previousPath = new URL(activeUrl, window.location.origin).pathname; } catch { previousPath = null; }
   activeUrl = readingUrl();
   activeEntry = window.history.state?.kstockEntry ?? makeEntry();
   if (needsDocument(window.location.pathname)) {
@@ -37,6 +39,9 @@ window.addEventListener("popstate", () => {
   returning = true;
 });
 window.addEventListener("pagehide", () => saveReadingPosition(readingUrl(), activeEntry));
+
+/** The in-app page the last navigate() left, or null when this document opened directly. */
+export function previousInternalPath(): string | null { return previousPath; }
 
 export function navigationSnapshot() { return { url: activeUrl, entry: activeEntry, returning }; }
 
@@ -52,6 +57,7 @@ export function navigate(path: string): void {
     return;
   }
   const entry = makeEntry();
+  previousPath = window.location.pathname;
   window.history.pushState({ kstockEntry: entry }, "", path);
   // Update before the synthetic pop event so it cannot save the old scroll for
   // the newly created entry. Other route consumers still receive popstate.

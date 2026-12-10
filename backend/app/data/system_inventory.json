@@ -156,7 +156,7 @@
     "/world-markets",
     "/yield-curve-lab"
   ],
-  "source_files": 1155,
+  "source_files": 1157,
   "workers": [
     "frontend/src/components/budgetForestWorker.ts",
     "frontend/src/components/coastGeometryWorker.ts",

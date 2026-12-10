@@ -225,6 +225,8 @@ def _stop_editorial_editions():
 app.include_router(stock.router, prefix="/api/stock")
 app.include_router(us_stock.router, prefix="/api/us-stock")
 app.include_router(market_map.router, prefix="/api/market")
+from app.routers import my_heatmap as my_heatmap_router
+app.include_router(my_heatmap_router.router, prefix="/api/my-heatmap")
 app.include_router(asset_prices.router, prefix="/api/market/assets")
 app.include_router(market_brief.router, prefix="/api/market-brief")
 app.include_router(visitors.router, prefix="/api/visitors")

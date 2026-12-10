@@ -7,6 +7,7 @@ import {
   HEATMAP_INDICES, HeatmapIndex, HeatmapLibrary, HeatmapStock, MAX_HEATMAPS, MAX_NAME, MAX_STOCKS, MyHeatmap,
   defaultName, exportFileName, exportText, indexInfo, loadLibrary, mergeLibraries, newId, parseImport, saveLibrary,
 } from "../myHeatmap/store";
+import { flushSync, reportVisit, scheduleSync } from "../myHeatmap/telemetry";
 import MarketMapPage from "./MarketMapPage";
 import StockLogo from "./StockLogo";
 import "../neo/myHeatmap.css";
@@ -60,7 +61,15 @@ export default function MyHeatmapPage() {
   // ── Library (localStorage) ──────────────────────────────────────────────────
   const [library, setLibrary] = useState<HeatmapLibrary>(() => loadLibrary());
   const [storageFailed, setStorageFailed] = useState(false);
-  useEffect(() => { setStorageFailed(!saveLibrary(library)); }, [library]);
+  useEffect(() => { setStorageFailed(!saveLibrary(library)); scheduleSync(library); }, [library]);
+  // One anonymous visit record per page entry, and any queued save sent before the tab goes away.
+  useEffect(() => { reportVisit(library.heatmaps.length); }, []);
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState === "hidden") flushSync(); };
+    window.addEventListener("pagehide", flushSync);
+    document.addEventListener("visibilitychange", hidden);
+    return () => { flushSync(); window.removeEventListener("pagehide", flushSync); document.removeEventListener("visibilitychange", hidden); };
+  }, []);
   // Another tab editing the same heatmaps: take its version rather than overwrite it.
   useEffect(() => {
     const sync = (event: StorageEvent) => { if (event.key === "kstock.myHeatmaps.v1") setLibrary(loadLibrary()); };
@@ -614,6 +623,7 @@ export default function MyHeatmapPage() {
         <h2>{L("1. 지수 고르기", "1. Choose an index")}</h2>
         <p>{L("지수를 누르면 새 히트맵이 생기고 바로 종목을 담을 수 있어요.", "Pick an index to start a heatmap and add stocks right away.")}</p>
         {indexChooser(false)}
+        <p className="mh-privacy">{L("히트맵은 이 기기(브라우저)에 저장됩니다. 서비스 개선을 위해 만든 히트맵의 지수·종목 구성과 방문 기록을 익명 ID로 집계하며, 이름·연락처 같은 개인정보는 받지 않습니다.", "Heatmaps are saved in this browser. To improve the service we count heatmap indices, stocks and visits under an anonymous ID; no name or contact details are collected.")}</p>
       </div>
     );
   } else if (!active.stocks.length) {

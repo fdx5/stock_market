@@ -17,6 +17,7 @@ import AdminOpsPanel from "./AdminOpsPanel";
 import AdminTrafficSection from "./AdminTrafficSection";
 import AdminHotIssuesPanel from "./AdminHotIssuesPanel";
 import AdminExchangePanel from "./AdminExchangePanel";
+import AdminMyHeatmapPanel from "./AdminMyHeatmapPanel";
 import AdminDevicesPanel from "./AdminDevicesPanel";
 import LiveSessionsAndLog, { LiveStatus } from "./LiveSessionsAndLog";
 import "./adminLive.css";
@@ -29,13 +30,14 @@ import "./adminConsole.css";
  * 경고·오류 로그. 각 묶음은 따로 불러오고 따로 실패하며, 실패한 곳은 마지막 값과
  * 오류, 재시도를 보인다 — 하나가 늦어 화면 전체가 "로딩 중"에 머무는 일이 없게. */
 
-type Section = "overview" | "traffic" | "hotissue" | "exchange" | "live" | "ops" | "system" | "comments";
+type Section = "overview" | "traffic" | "hotissue" | "exchange" | "myheatmap" | "live" | "ops" | "system" | "comments";
 
 const SECTIONS: { key: Section; label: string; hint: string }[] = [
   { key: "overview", label: "개요", hint: "상태판" },
   { key: "traffic", label: "트래픽", hint: "방문·순위" },
   { key: "hotissue", label: "핫이슈", hint: "발행·조회 로그" },
   { key: "exchange", label: "증권 거래소", hint: "3D 방문·동작" },
+  { key: "myheatmap", label: "나만의 히트맵", hint: "방문·저장 데이터" },
   { key: "live", label: "실시간", hint: "세션·로그" },
   { key: "ops", label: "운영·배치", hint: "타임테이블·SNS·배치" },
   { key: "system", label: "시스템", hint: "DB·수집·오류" },
@@ -557,6 +559,7 @@ export default function AdminDashboardPage() {
         {section === "traffic" && <AdminTrafficSection />}
         {section === "hotissue" && <AdminHotIssuesPanel />}
         {section === "exchange" && <AdminExchangePanel />}
+        {section === "myheatmap" && <AdminMyHeatmapPanel />}
         {section === "live" && (
           <section className="admin-panel admin-panel--live">
             <div className="admin-panel-head">

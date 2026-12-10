@@ -12,6 +12,7 @@ import { RESEARCH_ACTIONS, ResearchAction } from "./markets/researchActions";
 const EVENT_ENDPOINT = "/api/activity/event";
 const CLICK_DEBOUNCE_MS = 500;
 const ATTRIBUTION_KEY = "traffic_attribution_v1";
+const LANDING_KEY = "traffic_landing_v1";
 
 type Attribution = {
   referrer: string;
@@ -49,8 +50,19 @@ function acquisitionAttribution(): Attribution {
   // The platform hostname and www/apex variants are this site, not an external link.
   else if (host && !host.includes(window.location.hostname) && !/kospimap\.com$|onrender\.com$/.test(host)) source_channel = "referral";
   const result = { referrer, source_channel, source_name, utm_source: utmSource, utm_medium: utmMedium, utm_campaign: utmCampaign };
-  try { sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(result)); } catch { /* best effort */ }
+  try {
+    sessionStorage.setItem(ATTRIBUTION_KEY, JSON.stringify(result));
+    sessionStorage.setItem(LANDING_KEY, window.location.pathname.slice(0, 200));
+  } catch { /* best effort */ }
   return result;
+}
+
+/** The session's acquisition record plus the first page it opened (for /my-heatmap's visit evidence). */
+export function sessionAttribution(): Attribution & { landing_path: string } {
+  const attribution = acquisitionAttribution();
+  let landing = "";
+  try { landing = sessionStorage.getItem(LANDING_KEY) || ""; } catch { /* storage unavailable */ }
+  return { ...attribution, landing_path: landing };
 }
 
 /** A route's display name in the admin statistics.
