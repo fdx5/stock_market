@@ -19,7 +19,9 @@ from app.services.indicators import compute_indicators
 from app.services.market_map import (
     LONG_TAIL_TTL_SECONDS,
     SPARKLINE_DETAIL_TTL_SECONDS,
+    CUSTOM_MAP_LIMIT,
     SECTOR_PEER_LIMIT,
+    get_custom_map,
     get_kosdaq_map,
     get_kospi_map,
     get_returns_for_codes,
@@ -90,6 +92,24 @@ def kospi_map(response: Response, limit: int = Query(500, ge=1, le=800), fresh: 
 def kosdaq_map(response: Response, limit: int = Query(200, ge=1, le=500), fresh: bool = Query(False)):
     response.headers["Cache-Control"] = "no-store"
     items = get_kosdaq_map(limit, fresh=fresh)
+    return {
+        "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
+        "count": len(items),
+        "items": items,
+    }
+
+
+_CUSTOM_CODE = re.compile(r"^[0-9A-Z]{6}$")
+
+
+@router.get("/custom-map")
+def custom_map(response: Response, market: str = Query(..., pattern="^(kospi|kosdaq)$"),
+               codes: str = Query("", max_length=CUSTOM_MAP_LIMIT * 7)):
+    """A visitor's own KOSPI or KOSDAQ heatmap (/my-heatmap). The selection lives in
+    the visitor's browser; the server only quotes the codes it is sent."""
+    response.headers["Cache-Control"] = "no-store"
+    wanted = [code for code in codes.upper().split(",") if _CUSTOM_CODE.match(code)][:CUSTOM_MAP_LIMIT]
+    items = get_custom_map(market, wanted)
     return {
         "generated_at": dt.datetime.now(KST).isoformat(timespec="seconds"),
         "count": len(items),

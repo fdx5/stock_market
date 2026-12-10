@@ -51,7 +51,7 @@ const MONEY_RAIL_PATHS = new Set(["/desk", "/global", "/kospi-100", "/kosdaq-100
 const MAP_DESTINATIONS = [
   ["/map", "코스피", "KOSPI"], ["/kosdaq-map", "코스닥", "KOSDAQ"],
   ["/sp500-map", "S&P 500", "S&P 500"], ["/nasdaq-map", "나스닥", "NASDAQ"], ["/nasdaq100-map", "나스닥100", "NASDAQ 100"],
-  ["/dow-map", "다우 30", "DOW 30"], ["/realestate-map", "부동산", "Property"],
+  ["/dow-map", "다우 30", "DOW 30"], ["/my-heatmap", "나만의 맵", "My map"], ["/realestate-map", "부동산", "Property"],
 ] as const;
 /** US benchmarks on the belt, each opening its own index page. */
 const PULSE_US = [["^DJI", "DOW", "/dow"], ["^GSPC", "S&P 500", "/sp500"], ["^IXIC", "NASDAQ", "/nasdaq"], ["^NDX", "NASDAQ 100", "/nasdaq100"]] as const;

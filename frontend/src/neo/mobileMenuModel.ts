@@ -2,7 +2,7 @@ import { NEO_GROUPS } from "./navigation";
 
 // Major destinations reuse the site's canonical URLs and bilingual labels.
 const routes: Record<string, string[]> = {
-  maps: ["/map", "/kosdaq-map", "/sp500-map", "/nasdaq-map", "/nasdaq100-map", "/dow-map", "/realestate-map"],
+  maps: ["/map", "/kosdaq-map", "/sp500-map", "/nasdaq-map", "/nasdaq100-map", "/dow-map", "/my-heatmap", "/realestate-map"],
   markets: ["/", "/desk", "/global", "/world-markets", "/themes", "/pulse-board", "/exchange", "/wave-zone", "/hot-issues", "/stocks", "/kospi", "/kosdaq", "/dow", "/sp500", "/nasdaq", "/nasdaq100", "/movers"],
   etfs: ["/etf/kr", "/etf/us"],
   intelligence: ["/market-brief", "/news", "/ai-prediction", "/ai-prediction/grading", "/investors", "/investment-videos", "/dram-price", "/guides"],

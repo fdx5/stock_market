@@ -232,6 +232,19 @@ export interface MarketMapPageProps {
   marcapLabel?: string;
   /** Show the period selector and sector detail on hover. */
   enhancedSectorView?: boolean;
+  /** Data owned by the caller (the /my-heatmap page builds its own selection): the
+   * page then skips its own fetching and polling and renders exactly these items. */
+  externalData?: {
+    items: MarketMapItem[];
+    generatedAt: string | null;
+    session?: MarketSession;
+    loading: boolean;
+    error: string | null;
+  };
+  /** Rendered between the header and the map (the /my-heatmap editor). */
+  workbench?: ReactNode;
+  /** Shown over the map canvas when there is nothing to draw. */
+  emptyContent?: ReactNode;
 }
 
 // Shared by KospiMapPage and KosdaqMapPage — both are a Finviz-style sector treemap over
@@ -251,6 +264,9 @@ export default function MarketMapPage({
   market = "kr",
   marcapLabel = "시가총액",
   enhancedSectorView = false,
+  externalData,
+  workbench,
+  emptyContent,
 }: MarketMapPageProps) {
   const { lang } = useLanguage();
   // On screen the tiles follow the site tone; exported images keep the night palette.
@@ -276,13 +292,20 @@ export default function MarketMapPage({
     setHoveredSector(null);
     setHoveredSectorRect(null);
   }, []);
-  const [items, setItems] = useState<MarketMapItem[]>([]);
-  const [generatedAt, setGeneratedAt] = useState<string | null>(null);
+  const [ownItems, setItems] = useState<MarketMapItem[]>([]);
+  const [ownGeneratedAt, setGeneratedAt] = useState<string | null>(null);
   // Which US session the whole snapshot came from — the KR maps never send it, so it
   // stays undefined there and the badge below never renders.
-  const [session, setSession] = useState<MarketSession | undefined>(undefined);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [ownSession, setSession] = useState<MarketSession | undefined>(undefined);
+  const [ownLoading, setLoading] = useState(true);
+  const [ownError, setError] = useState<string | null>(null);
+  const items = externalData ? externalData.items : ownItems;
+  const generatedAt = externalData ? externalData.generatedAt : ownGeneratedAt;
+  const session = externalData ? externalData.session : ownSession;
+  const loading = externalData ? externalData.loading : ownLoading;
+  const error = externalData ? externalData.error : ownError;
+  const external = Boolean(externalData);
+  const showEmpty = Boolean(emptyContent) && !loading && items.length === 0;
   const [view, setView] = useBrowsingChoice<"map" | "table">(`view:${navigationSnapshot().entry}`, "map", (v): v is "map" | "table" => v === "map" || v === "table");
   // The map always opens on today's change: the period is never stored or restored (a stored
   // 1-week return looked like today's change: 삼성전자 +5.42% on a −5% day). The sector filter
@@ -398,6 +421,7 @@ export default function MarketMapPage({
   const FULL_REFRESH_MS = 60_000;
 
   useEffect(() => {
+    if (external) return;
     let cancelled = false;
     let fullInFlight = false;
     let hasFullSnapshot = false;
@@ -476,7 +500,7 @@ export default function MarketMapPage({
       stopTier2();
       stopFull();
     };
-  }, [fetchMap, tier1Limit, tier2Limit, fullLimit, market]);
+  }, [external, fetchMap, tier1Limit, tier2Limit, fullLimit, market]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -497,7 +521,7 @@ export default function MarketMapPage({
     // data arrives, so size is already known by the time the real treemap is ready to
     // draw - no extra measure-then-render round trip standing between "data landed"
     // and "tiles visible".
-  }, [view, mapExpanded, error]);
+  }, [view, mapExpanded, error, showEmpty]);
 
   // Sector options are derived from the loaded data (not the fixed backend keyword
   // list) so the dropdown only ever offers sectors that actually have stocks in the
@@ -913,6 +937,8 @@ export default function MarketMapPage({
       </header>
 
 
+      {workbench}
+
       {error && <div className="error-state">{t(error)}</div>}
       {loading && (
         <span className="sr-only" role="status">
@@ -948,7 +974,8 @@ export default function MarketMapPage({
           <div className="kospi-map-workspace-main">
             {mapExpanded && <div className="kospi-map-legend">{legendInfo}{mapActions}</div>}
 
-          {(view === "map" || mapExpanded) && (
+          {(view === "map" || mapExpanded) && showEmpty && <div className="kospi-map-empty">{emptyContent}</div>}
+          {(view === "map" || mapExpanded) && !showEmpty && (
             <StockMapViewport ref={zoomRef} scale={zoomScale} setScale={commitZoom} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>
             <div className="card kospi-map-canvas map-canvas-night" ref={containerRef} data-scroll-start="map" data-scroll-ready={!loading}>
               {loading &&

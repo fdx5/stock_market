@@ -34,6 +34,7 @@ const DESTINATIONS: Destination[] = [
   { key: "nasdaq-map", label: "NASDAQ 지도 (상위 500)", hint: "지도", to: "/nasdaq-map" },
   { key: "nasdaq100-map", label: "NASDAQ 100 지도", hint: "지도", to: "/nasdaq100-map" },
   { key: "dow-map", label: "다우 30 지도", hint: "지도", to: "/dow-map" },
+  { key: "my-heatmap", label: "나만의 히트맵", hint: "지도", to: "/my-heatmap" },
   { key: "dow", label: "다우 지수", hint: "지수", to: "/dow" },
   { key: "sp500", label: "S&P 500 지수", hint: "지수", to: "/sp500" },
   { key: "nasdaq", label: "나스닥 지수", hint: "지수", to: "/nasdaq" },

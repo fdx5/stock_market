@@ -5,6 +5,7 @@
     "leaflet": "1.9.4",
     "lightweight-charts": "^5.2.0",
     "n8ao": "2.0.1",
+    "openseadragon": "^6.1.1",
     "postprocessing": "6.39.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -101,6 +102,7 @@
     "/movers/",
     "/movers/us",
     "/movers/us/",
+    "/my-heatmap",
     "/nasdaq",
     "/nasdaq-100",
     "/nasdaq-map",
@@ -133,6 +135,7 @@
     "/sp500",
     "/sp500-map",
     "/sp500-orbit",
+    "/space",
     "/stock-compare",
     "/stock-context",
     "/stock-screener",
@@ -153,7 +156,7 @@
     "/world-markets",
     "/yield-curve-lab"
   ],
-  "source_files": 1140,
+  "source_files": 1155,
   "workers": [
     "frontend/src/components/budgetForestWorker.ts",
     "frontend/src/components/coastGeometryWorker.ts",
@@ -526,6 +529,15 @@
       ]
     },
     {
+      "file": "frontend/src/neo/spaceGallery.ts",
+      "hosts": [
+        "assets.science.nasa.gov",
+        "schemas.microsoft.com",
+        "science.nasa.gov",
+        "stsci-opo.org"
+      ]
+    },
+    {
       "file": "frontend/src/neo/waveZone/WaveHotNewsLed.tsx",
       "hosts": [
         "i.ytimg.com",
@@ -702,8 +714,10 @@
         "0 22 * * 1-5",
         "0 3 * * 1-5",
         "30 0 * * 1-5",
+        "15 3 * * 1-5",
         "40 3 * * 1-5",
         "15 7 * * 1-5",
+        "0 5 * * 1-5",
         "10 12 * * 1-5",
         "50 15 * * 1-5",
         "50 21 * * 1-5",

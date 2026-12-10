@@ -1759,6 +1759,10 @@ export const api = {
   dowMap: (limit = 30, fresh = false, signal?: AbortSignal) =>
     fresh ? getJSONFresh<MarketMapResponse>(`${BASE}/market/dow-map?limit=${limit}&fresh=true`, signal)
       : mapDelta(`${BASE}/market/dow-map?limit=${limit}&fresh=false`),
+  /** A visitor's own KOSPI/KOSDAQ selection (/my-heatmap), quoted live; codes outside
+   * that market are dropped by the server. */
+  customMap: (market: "kospi" | "kosdaq", codes: string[], signal?: AbortSignal) =>
+    getJSONFresh<MarketMapResponse>(`${BASE}/market/custom-map?market=${market}&codes=${encodeURIComponent(codes.join(","))}`, signal),
   stockBoard: (market: "kospi" | "kosdaq" | "nasdaq", fresh = false) =>
     getJSONFresh<StockBoard>(`${BASE}/market/board?market=${market}&fresh=${fresh}`),
   /** The same board without its sparkline history — for a page that already has one.

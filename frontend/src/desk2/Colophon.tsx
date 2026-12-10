@@ -28,6 +28,7 @@ const DIRECTORY: { ko: string; en: string; links: { to: string; ko: string; en: 
       { to: "/nasdaq-map", ko: "나스닥 맵", en: "NASDAQ map" },
       { to: "/nasdaq100-map", ko: "나스닥 100 맵", en: "NASDAQ 100 map" },
       { to: "/dow-map", ko: "다우 30 맵", en: "Dow 30 map" },
+      { to: "/my-heatmap", ko: "나만의 히트맵", en: "My heatmap" },
       { to: "/realestate-map", ko: "부동산 맵 (아파트 실거래가)", en: "Real estate map" },
       { to: "/market-bubbles", ko: "증시 버블", en: "Market bubbles" },
       { to: "/kospi-orbit", ko: "증시 궤도", en: "Market orbit" },

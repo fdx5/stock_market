@@ -47,3 +47,25 @@ def get_map_quotes(market: str, codes: list[str]) -> dict[str, dict]:
             pass
     with _lock:
         return {code: dict(_latest[code]) for code in codes if code in _latest}
+
+
+CUSTOM_QUOTE_TTL = 15
+
+
+def get_custom_quotes(market: str, codes: list[str]) -> dict[str, dict]:
+    """Quotes for a visitor's own selection (the /my-heatmap page). Prints any map
+    request fetched within the last CUSTOM_QUOTE_TTL seconds are reused, so codes that
+    already sit on the KOSPI/KOSDAQ maps cost nothing; only the rest go upstream, as
+    one cached batch shared by everyone asking for the same set."""
+    now = time.time()
+    with _lock:
+        missing = [code for code in codes
+                   if now - (_latest.get(code, {}).get("quote_received_at") or 0) > CUSTOM_QUOTE_TTL]
+    if missing:
+        key = f"custom_quotes:v1:{market}:{','.join(sorted(missing))}"
+        try:
+            cache.get_or_set(key, CUSTOM_QUOTE_TTL, lambda: _remember(get_stock_quotes_bulk(missing)), allow_stale=False)
+        except Exception:
+            pass  # keep the last known prints, as get_map_quotes does
+    with _lock:
+        return {code: dict(_latest[code]) for code in codes if code in _latest}

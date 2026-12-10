@@ -8,8 +8,8 @@ import pandas as pd
 from app.data import krx_listing
 from app.data.naver_price_fetcher import NAVER_PAGE_SIZE, fetch_market_cap_page
 from app.data.sparkline_fetcher import get_kr_sparklines, get_us_sparklines
-from app.services.market_map_quotes import get_map_quotes
-from app.data.universe import get_stock_market
+from app.services.market_map_quotes import get_custom_quotes, get_map_quotes
+from app.data.universe import get_stock_market, get_universe
 from app.services.cache import cache
 
 logger = logging.getLogger(__name__)
@@ -330,6 +330,36 @@ def get_sector_name(code: str) -> dict:
     market = get_stock_market(code) or "KOSPI"
     sector = _resolve_sector(code, _get_industry_map())
     return {"code": code, "market": market, "sector": sector}
+
+
+CUSTOM_MAP_LIMIT = 200
+_CUSTOM_FIELDS = ("close", "change", "change_pct", "marcap", "volume", "turnover", "quote_time", "quote_received_at",
+                  "quote_source", "session", "regular_close", "regular_change_pct", "extended_price", "extended_change",
+                  "extended_change_pct", "extended_time", "extended_venue", "extended_headline")
+
+
+def get_custom_map(market: str, codes: list[str]) -> list[dict]:
+    """Map tiles for a visitor-chosen set of KOSPI or KOSDAQ stocks, in the same shape
+    as get_kospi_map's items. Codes outside that market's listing are dropped, so a
+    heatmap built on one index can only hold that index's stocks."""
+    df = get_universe()
+    df = df[df["Market"] == market.upper()]
+    names = dict(zip(df["Code"].astype(str), df["Name"].astype(str)))
+    codes = [code for code in dict.fromkeys(codes) if code in names][:CUSTOM_MAP_LIMIT]
+    if not codes:
+        return []
+    industry_by_code = _get_industry_map()
+    quotes = get_custom_quotes(market, codes)
+    items = []
+    for code in codes:
+        quote = quotes.get(code)
+        if not quote or not quote.get("marcap"):
+            continue
+        item = {"code": code, "name": names[code], "sector": _resolve_sector(code, industry_by_code)}
+        item.update({field: quote.get(field) for field in _CUSTOM_FIELDS})
+        items.append(item)
+    items.sort(key=lambda it: it["marcap"], reverse=True)
+    return items
 
 
 def get_kospi_map(limit: int = 500, fresh: bool = False) -> list[dict]:
