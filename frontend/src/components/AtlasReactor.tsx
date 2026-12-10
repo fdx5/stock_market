@@ -1,47 +1,135 @@
-import { CSSProperties, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import type { AdminHealth } from '../adminApi';
-import type { AtlasArchitecture, AtlasSnapshot, AtlasNode } from './systemAtlasApi';
-import type { MonitorView } from './AtlasMonitoring';
-import { ReactorScene } from '../monitor/reactorScene';
-import './atlasReactor.css';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import type { AdminHealth } from "../adminApi";
+import { HoloPanel } from "../neo/NeoComponents";
+import type { AtlasArchitecture, AtlasEvent, AtlasSnapshot } from "./systemAtlasApi";
+import type { MonitorView } from "./AtlasMonitoring";
+import AtlasSessionWatch from "./AtlasSessionWatch";
+import { OpticalMap, SignalMatrix } from "./AtlasOpticalMap";
+import { clock, duration, nameOf, numberOf, signalNetwork, unassigned } from "./atlasSignalModel";
+import { SignalSpectrum, TransmissionSamples } from "./AtlasSignalTelemetry";
+import Icon from "./SystemAtlasIcon";
+import "./atlasOptics.css";
 
-const DeepExplorer = lazy(() => import('./SynapseObservatory'));
-interface Props { graph: AtlasArchitecture; live: AtlasSnapshot | null; health: AdminHealth | null; selected: string; onSelect:(id:string)=>void; onView:(v:MonitorView, filter?:string)=>void; paused:boolean; stale:boolean; healthStale:boolean }
-const fmt=(v?:number|null)=>v==null?'—':v.toLocaleString('ko-KR');
-const latency=(v?:number|null)=>v==null?'—':`${Math.round(v)} ms`;
-const tint=(color:string)=>({'--reactor-tint':color} as CSSProperties);
-export function reactorStats(n:AtlasNode,live:AtlasSnapshot|null){return n.id==='gateway'?live?.api:n.kind==='service'?live?.api.groups[n.id]:live?.external.groups[n.id];}
+const DeepExplorer = lazy(() => import("./SynapseObservatory"));
+interface Props {
+  graph: AtlasArchitecture; live: AtlasSnapshot | null; health: AdminHealth | null;
+  selected: string; onSelect: (id: string) => void; onView: (view: MonitorView, filter?: string) => void;
+  paused: boolean; stale: boolean; healthStale: boolean;
+}
 
-export default function AtlasReactor(props:Props){
-  const {graph,live,health,selected,onSelect,onView,paused,stale,healthStale}=props;
-  const [query,setQuery]=useState(''),[kind,setKind]=useState('all'),[motion,setMotion]=useState(true),[explore,setExplore]=useState(false);
-  const [speed,setSpeed]=useState(1),[fps,setFps]=useState(0),[focused,setFocused]=useState(false),[fullError,setFullError]=useState('');
-  const [reduced,setReduced]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const [sceneError,setSceneError]=useState(false);
-  const canvas=useRef<HTMLCanvasElement>(null),root=useRef<HTMLElement>(null),world=useRef<ReactorScene|null>(null);
-  const selectRef=useRef(onSelect);selectRef.current=onSelect;
-  const visible=useMemo(()=>new Set(graph.nodes.filter(n=>(kind==='all'||n.kind===kind)&&`${n.label} ${n.subtitle} ${n.modules.join(' ')}`.toLowerCase().includes(query.toLowerCase())).map(n=>n.id)),[graph,kind,query]);
-  const node=graph.nodes.find(n=>n.id===selected)||graph.nodes[0],stats=node?reactorStats(node,live):undefined;
-  const neighbors=graph.edges.filter(e=>e.source===node?.id||e.target===node?.id);
-  const timeline=live?.api.breakdown?.timeline||[],maximum=Math.max(1,...timeline.map(t=>t.count));
-  const events=useMemo(()=>[...(live?.api.recent||[]).map(e=>({...e,channel:'API'})),...(live?.external.recent||[]).map(e=>({...e,channel:'HTTP'}))].sort((a,b)=>b.ts-a.ts).slice(0,12),[live]);
-  useEffect(()=>{const media=matchMedia('(prefers-reduced-motion: reduce)');const update=()=>setReduced(media.matches);media.addEventListener('change',update);return()=>media.removeEventListener('change',update);},[]);
-  useEffect(()=>{if(!canvas.current||explore)return;let scene:ReactorScene;try{scene=new ReactorScene(canvas.current,graph,id=>selectRef.current(id),setFps);world.current=scene;setSceneError(false);}catch{setSceneError(true);return;}return()=>{scene.dispose();world.current=null;};},[graph,explore]);
-  useEffect(()=>{world.current?.update({live,selected,visible,motion:motion&&!reduced&&!paused&&!stale,speed,focused});},[live,selected,visible,motion,reduced,paused,stale,speed,focused,explore]);
-  const fullscreen=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await root.current?.requestFullscreen();setFullError('');}catch{setFullError('전체화면을 사용할 수 없는 브라우저입니다.');}};
-  if(explore)return <div className="ar-explorer"><button className="ar-return" onClick={()=>setExplore(false)}>← REACTOR 관제실</button><Suspense fallback={<p>심층 탐색을 불러오는 중…</p>}><DeepExplorer {...props}/></Suspense></div>;
-  return <section ref={root} className={`ar-reactor ${!motion||reduced||paused||stale?'ar-still':''}`} aria-label="ATLAS REACTOR 시스템 관제실">
-    <header className="ar-heading"><div><p className="ar-kicker"><span/> SYSTEM ATLAS / METROPOLIS</p><h1>빛으로 짓는 <em>시스템.</em></h1><p className="ar-description">데이터가 흐르는 도시. 모든 연결이 살아 움직입니다.</p></div><div className="ar-heading-meta"><b className={stale?'ar-danger':''}>{paused?'OBSERVATION PAUSED':stale?'SIGNAL DELAYED':live?'OBSERVATION ONLINE':'AWAITING SIGNAL'}</b><span>구조 {graph.nodes.length} · 연결 {graph.edges.length} · API {graph.endpoints.length}</span><button onClick={()=>setExplore(true)}>시냅스 심층 탐색 ↗</button></div></header>
-    <div className="ar-metrics">
-      {([{label:'REQUESTS',sub:`최근 ${live?.api.window_s??60}초 API 표본`,value:fmt(live?.api.count),unit:'건',view:'api'}, {label:'LATENCY',sub:'관측 요청 평균',value:latency(live?.api.avg_ms),unit:'',view:'api'}, {label:'FAILURES',sub:'5xx · 전송 실패',value:fmt(live?.api.errors),unit:'건',view:'traces'}, {label:'EXTERNAL',sub:'외부 HTTP 표본',value:fmt(live?.external.count),unit:'건',view:'external'}, {label:'MEMORY',sub:healthStale?'점검 지연 · 마지막 값':'현재 프로세스',value:fmt(health?.memory_mb),unit:'MB',view:'overview'}] as const).map((m,i)=><button className={i===2&&live?.api.errors?'ar-danger':''} key={m.label} onClick={()=>onView(m.view)}><span className="ar-metric-label"><i>0{i+1}</i>{m.label}<b>↗</b></span><strong>{m.value}<small>{m.unit}</small></strong><span className="ar-metric-sub">{m.sub}</span></button>)}
+export default function AtlasReactor(props: Props) {
+  const { graph, live, health, selected, onSelect, onView, paused, stale, healthStale } = props;
+  const root = useRef<HTMLElement>(null);
+  const [display, setDisplay] = useState<"map" | "matrix" | "sessions">("map"), [explore, setExplore] = useState(false);
+  const [session, setSession] = useState<string | null>(null);
+  const matrix = display === "matrix";
+  const [pinned, setPinned] = useState<{ ids: Set<string>; ts: number; label: string } | null>(null);
+  const [focus, setFocus] = useState(false), [observedOnly, setObservedOnly] = useState(false);
+  const [query, setQuery] = useState(""), [picked, setPicked] = useState<string | null>(null);
+  const [motion, setMotion] = useState(true), [speed, setSpeed] = useState(1);
+  const [canAnimate, setCanAnimate] = useState(false), [fullscreenError, setFullscreenError] = useState("");
+  useEffect(() => {
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setCanAnimate(!media.matches && !document.hidden);
+    update(); media.addEventListener("change", update); document.addEventListener("visibilitychange", update);
+    return () => { media.removeEventListener("change", update); document.removeEventListener("visibilitychange", update); };
+  }, []);
+  const network = useMemo(() => signalNetwork(graph, live), [graph, live]);
+  const node = network.byId.get(selected) ?? network.byId.get("gateway") ?? network.nodes[0];
+  const neighbors = network.edges.filter(e => e.source === node?.id || e.target === node?.id);
+  const term = query.trim().toLowerCase();
+  const matches = useMemo(() => new Set(network.nodes.filter(n => !term || [n.id, n.label, n.subtitle, ...n.modules, ...(n.hosts ?? [])].some(s => s.toLowerCase().includes(term))).map(n => n.id)), [network, term]);
+  const trace = pinned && live && live.at - pinned.ts <= live.api.window_s ? pinned : null;
+  const links = network.edges.filter(e => (!trace || trace.ids.has(e.id)) && (!term || matches.has(e.source) || matches.has(e.target)) &&
+    (!focus || e.source === node?.id || e.target === node?.id) && (!observedOnly || e.count > 0));
+  const linkIds = new Set(links.map(e => e.id));
+  const visible = new Set(links.flatMap(e => [e.source, e.target]));
+  if (!focus && !observedOnly && !trace) for (const id of matches) visible.add(id);
+  const edge = links.find(e => e.id === picked);
+  const state = paused ? "관측 정지" : stale ? "수신 지연" : live ? "관측 중" : "표본 대기";
+  const stats = node?.kind === "service" ? live?.api.groups[node.id] : node?.kind === "gateway" ? live?.api : node ? live?.external.groups[node.id] : undefined;
+  const selectNode = (id: string) => { onSelect(id); setPicked(null); setPinned(null); };
+  const selectEdge = (id: string) => {
+    const chosen = network.edges.find(e => e.id === id);
+    if (!chosen) return;
+    if (!focus) onSelect(chosen.source);
+    setPicked(id);
+  };
+  const toNode = (id: string) => { selectNode(id); setQuery(""); };
+  const showPath = (request: AtlasEvent, calls: AtlasEvent[], external: boolean) => {
+    const group = graph.endpoints.find(e => e.path === request.route)?.group;
+    const ids = new Set<string>();
+    if (!external && group) ids.add("gateway:" + group);
+    for (const call of external ? [request] : calls) {
+      if (call.target) ids.add((group ?? unassigned) + ":" + call.target);
+    }
+    setPinned({ ids, ts: request.ts, label: (external ? request.host : request.route) ?? request.method });
+    setPicked(null); setQuery(""); setFocus(false); setObservedOnly(false); setDisplay("map");
+    if (group) onSelect(group);
+    root.current?.querySelector(".ao-board")?.scrollIntoView({ block: "start" });
+  };
+  const fullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await root.current?.requestFullscreen();
+      setFullscreenError("");
+    } catch { setFullscreenError("이 브라우저에서 전체 화면을 사용할 수 없습니다."); }
+  };
+  if (explore) return <section className="ao-room"><button className="ao-return" onClick={() => setExplore(false)}>← 신호 관제실</button>
+    <Suspense fallback={<p className="ao-empty">심층 탐색을 불러오는 중…</p>}><DeepExplorer {...props} selected={graph.nodes.some(n => n.id === selected) ? selected : "gateway"}/></Suspense></section>;
+  return <section className="ao-room" ref={root} aria-label="시스템 신호 관제실">
+    <header className="ao-heading"><div><div className="ao-kicker"><i/> SYSTEM ATLAS <span>/</span> SIGNAL OBSERVATORY</div>
+      <h1>빛으로 짓는 <em>시스템</em></h1>
+      <p>클라이언트에서 서비스와 외부망까지, 신호가 지나가는 경로를 따라가세요.</p></div>
+      <div className="ao-stamp"><b data-online={!!live && !paused && !stale}><i/>{state}</b><time>{live ? clock(live.at) + " KST" : "—"}</time><span>마지막 표본 수신</span></div>
+    </header>
+    <div className="ao-metrics">
+      {([
+        ["API 요청", numberOf(live?.api.count), "건 / 60초", "gateway", "api"],
+        ["응답 지연 P95", duration(live?.api.p95_ms), "API", "operations", "api"],
+        ["외부 HTTP", numberOf(live?.external.count), "건 / 60초", "external", "external"],
+        ["API 실패", numberOf(live?.api.errors), "건 / 60초", "trace", "traces"],
+        ["프로세스 메모리", numberOf(health?.memory_mb), healthStale ? "MB · 점검 지연" : "MB", "cache", "overview"],
+      ] as const).map(([label, value, unit, icon, view]) => <button key={label} onClick={() => onView(view)}><span><Icon name={icon} size={15}/>{label}</span>
+        <strong data-danger={label === "API 실패" && !!live?.api.errors}>{value}</strong><small>{unit}</small></button>)}
     </div>
-    <div className="ar-command"><div className="ar-filters" aria-label="노드 분류">{[['all','전체'],['service','서비스'],['storage','저장소'],['external','외부']].map(([id,label])=><button key={id} aria-pressed={kind===id} onClick={()=>setKind(id)}>{label}</button>)}</div><label className="ar-search"><span>⌕</span><input aria-label="노드 검색" placeholder="서비스 · 모듈 탐색" value={query} onChange={e=>setQuery(e.target.value)}/></label><div className="ar-controls"><button aria-pressed={focused} onClick={()=>setFocused(!focused)}>연결 집중</button><button aria-pressed={motion&&!reduced} disabled={reduced} onClick={()=>setMotion(!motion)}>{motion&&!reduced?'모션 ON':'모션 OFF'}</button><select aria-label="시각 효과 속도" value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={.5}>0.5×</option><option value={1}>1× FLOW</option><option value={2}>2× FLOW</option></select><button onClick={fullscreen} aria-label="관제실 전체화면">⛶</button></div></div>
-    {fullError&&<p role="status">{fullError}</p>}
-    {sceneError&&<p role="status">그래픽을 시작할 수 없습니다. 노드 목록과 상세 분석에서 관측을 계속할 수 있습니다.</p>}
-    <div className="ar-main"><aside className="ar-index"><div className="ar-panel-label">01 / SYSTEM DIRECTORY <span>{visible.size}</span></div><div className="ar-node-list">{graph.nodes.filter(n=>visible.has(n.id)).map(n=>{const s=reactorStats(n,live);return <button key={n.id} style={tint(n.color)} aria-pressed={selected===n.id} onClick={()=>onSelect(n.id)}><i className={s?.errors?'is-error':''}/><span><b>{n.label}</b><small>{n.kind.toUpperCase()}</small></span><em>{s?.count==null?'—':fmt(s.count)}</em></button>;})}{!visible.size&&<p className="ar-empty">일치하는 노드가 없습니다.</p>}</div><footer><span>표시 노드를 선택해<br/>연결과 관측 상태를 확인하세요.</span><b>↗</b></footer></aside>
-    <div className="ar-stage"><div className="ar-stage-top"><span><i/> LUMINOUS CIRCUIT CITY</span><b>{motion&&!reduced&&!paused&&!stale?`${fps||'—'} FPS`:'STILL'} <small>RENDER</small></b></div><canvas ref={canvas} aria-label="시스템 구조 회로 도시. 왼쪽 노드 목록으로도 모든 노드를 선택할 수 있습니다."/><div className="ar-stage-bottom"><span>DRAG TO ORBIT · SCROLL TO ZOOM</span><button onClick={()=>world.current?.reset()}>시점 초기화 ↺</button></div><div className="ar-stage-legend"><span>● 구조 노드</span><span>━━ 선언된 연결</span><span>◆ 관측 흐름</span></div></div>
-    <aside className="ar-inspector" style={tint(node?.color||'#bf85ff')}><div className="ar-panel-label">02 / NODE INSPECTOR <span>↗</span></div><div className="ar-inspector-title"><span>{node?.kind.toUpperCase()}</span><h2>{node?.label||'노드 선택'}</h2><p>{node?.description}</p></div><div className="ar-readouts"><div><span>관측 요청</span><b>{fmt(stats?.count)}</b></div><div><span>평균 응답</span><b>{latency(stats?.avg_ms)}</b></div><div><span>5xx / 실패</span><b className={stats?.errors?'ar-danger':''}>{fmt(stats?.errors)}</b></div><div><span>선언 API</span><b>{fmt(node?.endpoint_count)}</b></div></div><h3>CONNECTED PATHS <span>{neighbors.length}</span></h3><div className="ar-connections">{neighbors.map(e=>{const other=graph.nodes.find(n=>n.id===(e.source===node?.id?e.target:e.source));return <button key={e.id} onClick={()=>onSelect(other?.id||'gateway')}><span>{e.source===node?.id?'↗':'↙'} {other?.label}</span><small>{e.protocol}</small></button>;})}{!neighbors.length&&<p>선언된 연결 없음</p>}</div><button className="ar-inspect-link" onClick={()=>onView(node?.kind==='external'?'external':node?.kind==='storage'?'storage':'api',node?.id)}>상세 분석 열기 ↗</button></aside></div>
-    <div className="ar-bottom"><section className="ar-spectrum"><div className="ar-panel-label">03 / TRAFFIC SPECTRUM <span>실제 표본</span></div><header><h2>60초의 흐름</h2><b>{fmt(live?.api.count)}<small> REQUESTS</small></b></header><div className="ar-bars">{timeline.length?timeline.map((t,i)=><div key={i} title={`${t.count}건 · 오류 ${t.errors}`}><i style={{height:`${Math.max(2,t.count/maximum*100)}%`,background:t.errors?'var(--market-up)':undefined}}/></div>):<p className="ar-empty">시간대별 표본 수신 대기</p>}</div><div className="ar-axis"><span>−60 SEC</span><span>−30</span><span>NOW</span></div><p>건축물 높이·배경 스캔은 구조를 표현하는 시각 효과입니다. 연결 위 신호는 관측 표본의 압축 재생이며 실제 패킷이나 전송 속도가 아닙니다.</p></section><section className="ar-events"><div className="ar-panel-label">04 / SIGNAL STREAM <button onClick={()=>onView('traces')}>요청 추적 ↗</button></div><div className="ar-event-head"><span>TIME / TYPE</span><span>ROUTE / HOST</span><span>STATUS</span><span>LATENCY</span></div><div className="ar-event-list">{events.map(e=><button key={`${e.channel}-${e.id}`} onClick={()=>onView(e.channel==='API'?'traces':'external')}><span>{new Date(e.ts*1000).toLocaleTimeString('en-GB',{timeZone:'Asia/Seoul'})}<small>{e.channel}</small></span><code>{e.route||e.host||'—'}</code><b className={e.status>=400||!e.status?'ar-danger':''}>{e.status||'ERR'}</b><em>{latency(e.ms)}</em></button>)}{!events.length&&<p className="ar-empty">아직 관측된 요청이 없습니다.</p>}</div></section></div>
-    <footer className="ar-foot"><span>ATLAS / METROPOLIS <b>구조와 실제 관측의 교차점</b></span><span>{live?.api.window_truncated||live?.external.window_truncated?'버퍼 한도로 일부 표본 생략 · ':''}{stale?'수신 지연 · 마지막 표본':paused?'관측 정지':live?`마지막 수신 ${new Date(live.at*1000).toLocaleTimeString('ko-KR')}`:'표본 대기'} · <button onClick={()=>onView('stack')}>관측 범위 ↗</button></span></footer>
+    <HoloPanel className="ao-board" title="시스템 신호 지도">
+      <header className="ao-board-head"><div><small>SIGNAL ROUTING</small><h2>신호 경로</h2></div>
+        <div className="ao-switch">{([["map", "광로 지도"], ["matrix", "연결 행렬"], ["sessions", "화면 여정"]] as const).map(([key, label]) =>
+          <button key={key} aria-pressed={display === key} onClick={() => setDisplay(key)}>{label}</button>)}</div>
+      </header>
+      {display === "sessions" ? <AtlasSessionWatch live={live} selected={session} onSelect={setSession} paused={paused} stale={stale}/> : <>
+      <div className="ao-toolbar"><label><Icon name="search" size={15}/><input placeholder="노드 · 모듈 · 호스트 검색" aria-label="신호 경로 검색" value={query} onChange={e => setQuery(e.target.value)}/></label>
+        <button aria-pressed={observedOnly} onClick={() => setObservedOnly(!observedOnly)}>관측 경로만</button>
+        <button aria-pressed={focus} onClick={() => setFocus(!focus)}>선택 노드 집중</button>
+        <span className="ao-spacer"/><button aria-label="광로 애니메이션" aria-pressed={motion && canAnimate} disabled={!canAnimate || matrix} onClick={() => setMotion(!motion)}><Icon name={motion && canAnimate ? "pause" : "play"} size={14}/></button>
+        <select aria-label="광로 재생 속도" disabled={!motion || !canAnimate || matrix} value={speed} onChange={e => setSpeed(Number(e.target.value))}><option value=".5">0.5×</option><option value="1">1×</option><option value="2">2×</option></select>
+        <button onClick={fullscreen} aria-label="관제실 전체화면"><Icon name="expand" size={15}/></button>
+      </div>
+      {trace && <div className="ao-pin"><span>선택 표본 · {clock(trace.ts)} KST</span><code>{trace.label}</code><button onClick={() => setPinned(null)}>전체 경로 복귀 ×</button></div>}
+      {fullscreenError && <p role="status">{fullscreenError}</p>}
+      {matrix ? <SignalMatrix network={network} selected={selected} picked={edge?.id ?? null} edgeVisible={e => linkIds.has(e.id)} onEdge={selectEdge}/> :
+        <OpticalMap network={network} selected={selected} picked={edge?.id ?? null} visible={visible} edgeVisible={e => linkIds.has(e.id)} onNode={selectNode} onEdge={selectEdge}
+          moving={motion && canAnimate && !paused && !stale} speed={speed}/>}
+      <div className="ao-legend"><span><i/>구조 연결</span><span><i/>최근 60초 관측</span><b>{links.length} / {network.edges.length} 경로</b></div>
+      {!matrix && !links.length && <p className="ao-empty">현재 조건에 맞는 경로가 없습니다.</p>}
+      <div className="ao-inspector">
+        <div className="ao-detail"><small>{edge ? "PATH INSPECTOR" : "NODE INSPECTOR"}</small>
+          {edge ? <><h3>{nameOf(network.byId.get(edge.source)!)} <em>→</em> {nameOf(network.byId.get(edge.target)!)}</h3>
+            <p>{edge.evidence}</p><div className="ao-chips"><span>{edge.protocol}</span><span>{live ? numberOf(edge.count) + "건 관측" : "표본 대기"}</span></div></> :
+            node && <><h3>{node.label}</h3><p>{node.description}</p><div className="ao-chips"><span>연결 {neighbors.length}개</span>{stats && <span>관측 {numberOf(stats.count)}건</span>}{node.endpoint_count > 0 && <span>API {numberOf(node.endpoint_count)}개</span>}</div></>}
+        </div>
+        <div className="ao-detail-links"><label>노드 탐색<select aria-label="관제 노드 선택" value={node?.id ?? ""} onChange={e => toNode(e.target.value)}>
+          {network.nodes.map(n => <option key={n.id} value={n.id}>{n.label}</option>)}</select></label>
+          <div className="ao-neighbors">{(edge ? [edge.source, edge.target].map(id => <button key={id} onClick={() => toNode(id)}>{nameOf(network.byId.get(id)!)} 상세 ↗</button>) :
+            neighbors.map(e => <button key={e.id} onClick={() => { setPinned(null); setObservedOnly(false); setQuery(""); selectEdge(e.id); }}>{e.source === node?.id ? "→ " : "← "}{nameOf(network.byId.get(e.source === node?.id ? e.target : e.source)!)}{e.count > 0 && <b>{numberOf(e.count)}</b>}</button>))}</div>
+        </div>
+      </div>
+      </>}
+    </HoloPanel>
+    <div className="ao-bottom"><SignalSpectrum live={live}/><TransmissionSamples live={live} openTraces={() => onView("traces")} showPath={showPath}/></div>
+    <footer className="ao-footer"><p>현재 서버 프로세스의 60초 표본입니다. 빛의 이동은 관측된 호출 방향을 재생합니다.
+      {(live?.api.window_truncated || live?.external.window_truncated) && <strong> 버퍼 한도로 일부 표본이 생략됐습니다.</strong>}</p>
+      <button onClick={() => onView("stack")}>관측 범위 ↗</button><button onClick={() => setExplore(true)}>세션 · 시냅스 탐색 ↗</button></footer>
   </section>;
 }

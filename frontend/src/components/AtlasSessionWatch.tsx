@@ -101,10 +101,10 @@ export default function AtlasSessionWatch({ live, selected, onSelect, paused, st
   const choose = (id: string | null) => { onSelect(id); setPicked(null); };
   return <section className="aw-watch" aria-label="접속 세션 행동 관찰" data-mode={selected ? "session" : "all"}>
     <header className="aw-head"><div><span className="aw-eyebrow">SESSION / LIVE JOURNEYS</span><h2>접속 세션 행동 관찰<i className={paused || stale ? "is-stale" : ""}/></h2>
-      <p>{selected ? `${sessionLabel(selected)} 고정 관찰 · 도표, 거미, 로그가 이 세션을 따라갑니다.` : "활동이 있는 세션을 최근 행동 순으로 표시합니다. 90초간 행동이 없는 세션은 접으며, 클릭하면 펼쳐 관찰합니다."}</p></div>
+      <p>{selected ? `${sessionLabel(selected)} 고정 관찰 · 이 세션의 화면 이동과 행동을 시간순으로 표시합니다.` : "활동이 있는 세션을 최근 행동 순으로 표시합니다. 90초간 행동이 없는 세션은 접으며, 클릭하면 펼쳐 관찰합니다."}</p></div>
       <div className="aw-tools"><button onClick={() => choose(null)} aria-pressed={!selected}><SystemAtlasIcon name="client" size={15}/>전체 세션</button>
         <label>시간 범위<select aria-label="세션 행동 시간 범위" value={seconds} onChange={e => setSeconds(Number(e.target.value))}><option value={60}>1분</option><option value={300}>5분</option><option value={900}>15분</option></select></label>
-        <span className={`aw-live ${paused || stale ? "is-stale" : ""}`}><i/>{paused ? "관측 정지" : stale ? "갱신 지연" : "실시간 갱신"}</span></div></header>
+        <span className={`aw-live ${paused || stale ? "is-stale" : ""}`}><i/>{paused ? "관측 정지" : stale ? "갱신 지연" : live?.behavior ? "실시간 갱신" : "수신 대기"}</span></div></header>
     <div className="aw-summary"><span><SystemAtlasIcon name="client" size={22}/><div><b>{live?.behavior?.online_count ?? "—"}</b><small>접속 확인 <em>최근 120초</em></small></div></span>
       <span><SystemAtlasIcon name="cache" size={22}/><div><b>{live?.behavior?.active_count ?? "—"}</b><small>활동 세션 <em>최근 90초</em></small></div></span>
       <span><SystemAtlasIcon name="trace" size={22}/><div><b>{live?.behavior?.event_count ?? "—"}</b><small>관측 행동 <em>최근 15분</em></small></div></span>
