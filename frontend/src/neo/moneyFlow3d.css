@@ -42,7 +42,8 @@
 .mf3[data-reduced="true"] .mf3-prism{transition:none}
 
 /* phone deck: the board slides in from the right with a turn, the old one leaves left */
-.mf3-deck{display:grid;perspective:900px}
+/* the waiting/leaving boards sit 58% to the right: clip them so phones get no sideways scroll (12-10) */
+.mf3-deck{display:grid;perspective:900px;overflow:hidden;overflow:clip}
 .mf3--deck .mf3-side{grid-area:1/1;min-width:0;transform-origin:50% 50%;transition:transform .62s var(--mf3-ease),opacity .5s ease,visibility 0s .62s}
 .mf3--deck .mf3-side[data-pos="cur"]{transform:none;opacity:1;visibility:visible;transition:transform .62s var(--mf3-ease),opacity .45s ease .06s,visibility 0s}
 .mf3--deck .mf3-side[data-pos="off"]{transform:translateX(58%) rotateY(-34deg) scale(.86);opacity:0;visibility:hidden;pointer-events:none;transition:none}
