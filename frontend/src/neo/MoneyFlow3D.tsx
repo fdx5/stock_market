@@ -20,6 +20,9 @@ import "./moneyFlow3d.css";
  * Desktop / tablet: the prism (`variant="cube"`) above the right-hand ad.
  * Phone: a full-width deck (`variant="deck"`) — four tabs that are also the timer,
  * the board swiped in from the right, larger type for the price.
+ * Laptops & tablets (768–1679px): a full-width band (`variant="band"`) — the same
+ * deck laid out sideways (#1 · ranks 2–10 in columns · movers), about 220px tall,
+ * instead of a 760px column beside a short section (12-11).
  *
  * Cost: every motion is a transform or opacity on a few layers (compositor only);
  * the 5 s timer is a CSS animation, not a JS loop. The feed polls only while the
@@ -153,7 +156,7 @@ function useReducedMotion() {
   return reduced;
 }
 
-export default function MoneyFlow3D({ variant }: { variant: "cube" | "deck" }) {
+export default function MoneyFlow3D({ variant }: { variant: "cube" | "deck" | "band" }) {
   const { lang } = useLanguage();
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const root = useRef<HTMLElement>(null);

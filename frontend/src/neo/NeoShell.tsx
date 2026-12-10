@@ -305,7 +305,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const sceneCovers = useMediaQuery("(pointer: coarse), (max-width: 1024px)") || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const topAdPage = commandHome || stockDetail || (TOP_AD_PATHS.has(routePath) && !(waveZone && sceneCovers)) || path.startsWith("/pulse-board") || /^\/(movers|market-brief|themes)\//.test(path);
   // "지금 돈이 몰린 곳" above the right rail ad (same panel as the command home).
-  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/(themes|market-brief)(\/|$)/.test(path);
+  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/(themes|market-brief|hot-issues)(\/|$)/.test(path);
   const homeAdDesktop = useMediaQuery("(min-width: 900px)") && topAdPage;
   const homeAdRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -330,6 +330,8 @@ export default function NeoShell({ path, children }: { path: string; children: R
      shows, the pages' in-content breaks stand down; if it stays unfilled,
      the column folds away and the breaks come back. */
   const wide = useMediaQuery(SHELL_RAIL_MEDIA);
+  // Laptops & tablets have no right rail: 돈이 몰린 곳 becomes a full-width band at the end of the page.
+  const midWidth = useMediaQuery("(min-width: 768px) and (max-width: 1679px)");
   const [railState, setRailState] = useState<"pending" | "filled" | "empty">("pending");
   useEffect(() => setRailState("pending"), [path]);
   const rail = wide && path !== "/" && family !== "map" && family !== "immersive" && !path.startsWith("/pulse-board") && adRoute(path);
@@ -403,6 +405,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
           <div>{MAP_DESTINATIONS.map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{L(ko, en)}</Link>)}</div>
         </nav>}
         <AdRailContext.Provider value={railActive}>{children}</AdRailContext.Provider>
+        {moneyRail && !rail && midWidth && <div className="ng-money-band"><Suspense fallback={null}><MoneyFlow3D variant="band" /></Suspense></div>}
         {rail && <aside className="ng-ad-rail" data-state={railState} data-money={moneyRail ? "" : undefined}>{moneyRail && <Suspense fallback={null}><MoneyFlow3D variant="cube" /></Suspense>}<AdZone key={path} kind="rail" onState={setRailState} /></aside>}
       </div>
       {family !== "immersive" && family !== "map" && !path.startsWith("/pulse-board") && <div className="ng-footer d2"><Colophon home="/" /><div className="ng-footer-extras"><a href="https://voltaris-nyyo.onrender.com/" target="_blank" rel="noopener noreferrer">VOLTARIS ↗</a><Link to="/support">{L("커피 한 잔 후원", "Support this project")} ↗</Link><button type="button" onClick={() => window.print()}>{L("인쇄 / PDF", "Print / PDF")}</button></div></div>}
