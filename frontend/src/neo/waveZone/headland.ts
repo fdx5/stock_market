@@ -1,7 +1,10 @@
-import canopyUrl from "./finishes/headland-canopy.webp";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
+import { cdn } from "../../staticCdn";
 import { buildBeacon } from "./lighthouse";
+
+// Finish textures come from the CDN (WAVE_STATIC_PIN), like the rest of Wave Zone.
+const canopyUrl = cdn("/3d/wave-zone/finishes/headland-canopy.webp");
 
 /**
  * Forested headland closing the bay on the left: a long dark ridge that runs down into the

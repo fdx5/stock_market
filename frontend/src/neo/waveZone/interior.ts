@@ -7,14 +7,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildLuxuryLoungeSuite } from './luxurySuite';
 
 import { plantLounge, planterBounds } from './loungePlanting';
-import leafUrl from './finishes/strelitzia-leaf.webp';
-import stoneUrl from './finishes/vein-cut-travertine.webp';
-import quartzUrl from './finishes/tidal-quartzite.webp';
-import rugUrl from './finishes/contour-wool.webp';
 import { buildGalleryArcade, buildWindowDrapes } from './galleryArchitecture';
 import { buildDiningRoom, diningBounds } from './diningRoom';
-import artUrl from './finishes/basalt-tide.webp';
 import { buildObservatory, observatorySeats } from './observatory';
+
+// Finish textures come from the CDN (WAVE_STATIC_PIN), like the rest of Wave Zone.
+const leafUrl = cdn('/3d/wave-zone/finishes/strelitzia-leaf.webp');
+const stoneUrl = cdn('/3d/wave-zone/finishes/vein-cut-travertine.webp');
+const quartzUrl = cdn('/3d/wave-zone/finishes/tidal-quartzite.webp');
+const rugUrl = cdn('/3d/wave-zone/finishes/contour-wool.webp');
+const artUrl = cdn('/3d/wave-zone/finishes/basalt-tide.webp');
 
 type Bounds = [number, number, number, number];
 

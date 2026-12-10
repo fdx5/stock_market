@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import coastalNightUrl from './finishes/coastal-night.webp';
 import { cdn } from '../../staticCdn';
 import { beaconSeaGlsl, beaconUniforms } from './lighthouse';
+
+// Finish textures come from the CDN (WAVE_STATIC_PIN), like the rest of Wave Zone.
+const coastalNightUrl = cdn('/3d/wave-zone/finishes/coastal-night.webp');
 
 const moonDirection = new THREE.Vector3(.18, .25, -1).normalize();
 

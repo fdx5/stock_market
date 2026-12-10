@@ -11,7 +11,7 @@ const SCENE_FILES = new Set(['/3d/trees-compact.bin','/3d/trees-compact.json','/
 /** Wave Zone's files alone, on the branch asset/wave-zone-20261202. jsDelivr refuses (403, at random)
  * files it has not cached yet from a commit over 50 MB, and the whole repository is; that small commit is not.
  * A new or changed Wave Zone file goes on a new asset commit, and this pin moves to it. */
-export const WAVE_STATIC_PIN = "c83c3c95c37b1c37dedfb9d4eba6586299b8c4ad";
+export const WAVE_STATIC_PIN = "a3e87bcb79fa1660bed2ab1be248b53d3efbbf90";
 /** The reef slam videos live on their own asset branch (asset/reef-splash-20261204):
  * together with the rest of the Wave Zone they would pass jsDelivr's 50 MB package limit. */
 export const REEF_STATIC_PIN = "cf37d867d8dbe525e5733dfba9f9f9c16157cefc";
