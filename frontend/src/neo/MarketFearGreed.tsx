@@ -9,7 +9,6 @@ const MARKETS: { key: AtlasMarket; ko: string; en: string; to: string }[] = [
   { key: "kospi", ko: "코스피", en: "KOSPI", to: "/map" },
   { key: "kosdaq", ko: "코스닥", en: "KOSDAQ", to: "/kosdaq-map" },
   { key: "nasdaq", ko: "나스닥", en: "NASDAQ", to: "/nasdaq-map" },
-  { key: "dow", ko: "다우", en: "DOW", to: "/dow-map" },
 ];
 const LABELS: Record<Mood, [string, string]> = { "extreme-fear": ["극단적 공포", "EXTREME FEAR"], fear: ["공포", "FEAR"], neutral: ["중립", "NEUTRAL"], greed: ["탐욕", "GREED"], "extreme-greed": ["극단적 탐욕", "EXTREME GREED"] };
 const COLORS = ["#ff6c83", "#f5ad6d", "#d9c7f4", "#65cfff", "#35e6ad"];
