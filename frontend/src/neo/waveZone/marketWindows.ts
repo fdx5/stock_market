@@ -2,7 +2,7 @@
 import { windowFace } from "./roomDimensions";
 import { api, type MarketMapItem, type MarketMapResponse } from "../../api/client";
 import { startVisibilityAwareInterval } from "../../pollVisibility";
-import { squarify } from "../../treemap";
+import { squarify, type TreemapRect } from "../../treemap";
 import { hasReturn, quotePct } from "../marketQuote";
 import type { BoardMarket } from "../pulseBoardData";
 
@@ -275,6 +275,86 @@ function paintTile(ctx: CanvasRenderingContext2D, item: MarketMapItem, rect: { x
   }
 }
 
+type SectorZone = { sector: string; rect: TreemapRect; headerH: number; avg: number };
+const ZONE_GAP = 3;
+const ZONE_HEADER = 36;
+
+/**
+ * The website heatmap's layout: sectors squarified by their total cap, each
+ * with a header strip, and its stocks squarified inside. Returns the tile
+ * rects (for picking) with the zones alongside.
+ */
+function sectorLayout(rows: MarketMapItem[], x: number, y: number, w: number, h: number) {
+  const groups = new Map<string, MarketMapItem[]>();
+  for (const item of rows) {
+    const sector = item.sector?.trim() || "기타";
+    const list = groups.get(sector);
+    if (list) list.push(item); else groups.set(sector, [item]);
+  }
+  const inputs = Array.from(groups, ([sector, list]) => ({ sector, list, total: list.reduce((sum, it) => sum + it.marcap, 0) }))
+    .sort((a, b) => b.total - a.total);
+  const zones: SectorZone[] = [];
+  const tiles: TreemapRect[] = [];
+  for (const rect of squarify(inputs.map(g => ({ id: g.sector, value: g.total })), x, y, w, h)) {
+    const group = inputs.find(g => g.sector === rect.id)!;
+    const inner = { x: rect.x + ZONE_GAP, y: rect.y + ZONE_GAP, w: rect.w - ZONE_GAP * 2, h: rect.h - ZONE_GAP * 2 };
+    const headerH = inner.h > ZONE_HEADER * 2.6 && inner.w > 72 ? ZONE_HEADER : 0;
+    const known = group.list.filter(hasReturn);
+    const knownCap = known.reduce((sum, it) => sum + it.marcap, 0);
+    zones.push({ sector: group.sector, rect: { ...rect, ...inner }, headerH,
+      avg: knownCap > 0 ? known.reduce((sum, it) => sum + it.change_pct * it.marcap, 0) / knownCap : NaN });
+    tiles.push(...squarify(group.list.map(it => ({ id: it.code, value: it.marcap })),
+      inner.x, inner.y + headerH, Math.max(0, inner.w), Math.max(0, inner.h - headerH)));
+  }
+  return Object.assign(tiles, { zones });
+}
+
+/** A sector's frame and header strip; `rect` is the zone in the target canvas's pixels. */
+function paintZone(ctx: CanvasRenderingContext2D, zone: SectorZone, rect: { x: number; y: number; w: number; h: number }, scale: number, us: boolean, dense: boolean) {
+  const r = Math.min(10, rect.w * .08, rect.h * .08);
+  roundedRectPath(ctx, rect.x, rect.y, rect.w, rect.h, r);
+  ctx.fillStyle = "rgba(120,196,236,0.045)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(150,222,255,0.34)";
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  const headerH = zone.headerH * scale;
+  if (!headerH) return;
+  ctx.save();
+  roundedRectPath(ctx, rect.x, rect.y, rect.w, rect.h, r);
+  ctx.clip();
+  ctx.fillStyle = "rgba(96,186,232,0.24)";
+  ctx.fillRect(rect.x, rect.y, rect.w, headerH);
+  ctx.fillStyle = "rgba(170,236,255,0.42)";
+  ctx.fillRect(rect.x, rect.y + headerH - 1, rect.w, 1);
+  const ink = makeInk(ctx, dense);
+  const px = Math.max(11, Math.min(40, Math.round(headerH * .66)));
+  const mid = rect.y + headerH * .5 + px * .36;
+  let avg = Number.isFinite(zone.avg) ? quotePct(zone.avg) : "";
+  ctx.font = `700 ${px}px ${FONT}`;
+  const avgW = avg ? ctx.measureText(avg).width : 0;
+  let room = rect.w - px * 1.2 - (avg ? avgW + px * .8 : 0);
+  // The sector's name matters more than its average: drop the average first.
+  if (avg && room < px * 3) { avg = ""; room = rect.w - px * 1.2; }
+  let label = zone.sector;
+  ctx.font = `650 ${px}px ${FONT}`;
+  if (ctx.measureText(label).width > room) {
+    let end = label.length - 1;
+    while (end > 0 && ctx.measureText(label.slice(0, end) + "…").width > room) end--;
+    label = end > 0 ? label.slice(0, end) + "…" : "";
+  }
+  ctx.textAlign = "left";
+  if (label) ink(label, rect.x + px * .6, mid, px, "rgba(236,250,255,0.96)", 650, "rgba(2,8,20,0.92)", 5);
+  if (avg && avgW < rect.w - px * 1.2) {
+    const color = zone.avg === 0 ? "rgba(216,238,248,0.86)"
+      : us ? (zone.avg > 0 ? "rgba(150,254,204,0.98)" : "rgba(255,172,186,0.98)")
+      : (zone.avg > 0 ? "rgba(255,188,204,0.98)" : "rgba(160,226,255,0.98)");
+    ctx.textAlign = "right";
+    ink(avg, rect.x + rect.w - px * .6, mid, px, color, 700, "rgba(2,8,20,0.92)", 5);
+  }
+  ctx.restore();
+}
+
 function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string, indices: WaveIndexQuote[] = [], dense = false) {
   const us = isUsBoard(spec.name);
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -396,8 +476,9 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   // --- Jewel-Glass Treemap Facets ---
   const mapX = MAP_X, mapY = MAP_Y, mapW = MAP_W, mapH = MAP_H;
   const byCode = new Map(rows.map(item => [item.code, item]));
-  const rects = squarify(rows.map(item => ({ id: item.code, value: item.marcap })), mapX, mapY, mapW, mapH);
+  const rects = sectorLayout(rows, mapX, mapY, mapW, mapH);
 
+  for (const zone of rects.zones) paintZone(ctx, zone, zone.rect, 1, us, dense);
   for (const rect of rects) {
     paintTile(ctx, byCode.get(rect.id)!, rect, { us, codeLabel: US_MARKETS.has(spec.name), dense });
   }
@@ -753,7 +834,7 @@ export function panoramaBoard(name: PanoramaMarket, anisotropy: number) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = anisotropy;
   let snapshot: MarketSnapshot = { rows: [], stamp: "", status: "시세 연결 중", updatedAt: 0 };
-  let rects: ReturnType<typeof drawPanel> = [];
+  let rects: ReturnType<typeof drawPanel> = Object.assign([], { zones: [] });
   let request: AbortController | undefined;
   const paint = () => {
     rects = drawPanel(ctx, spec, snapshot.rows, snapshot.stamp, snapshot.status, [], true);
@@ -810,9 +891,14 @@ export function panoramaBoard(name: PanoramaMarket, anisotropy: number) {
       target.rect((mx - x0) * scale, (my - y0) * scale, (mr - mx) * scale, (mb - my) * scale);
       target.clip();
       const byCode = new Map(snapshot.rows.map(item => [item.code, item]));
-      const shown = rects.filter(r => r.x < x1 && r.y < y1 && r.x + r.w > x0 && r.y + r.h > y0);
+      const overlaps = (r: { x: number; y: number; w: number; h: number }) => r.x < x1 && r.y < y1 && r.x + r.w > x0 && r.y + r.h > y0;
+      const shown = rects.filter(overlaps);
       // Text glow costs a blur per label; skip it while hundreds of tiles are in view.
       const style: TileStyle = { us: isUsBoard(name), codeLabel: US_MARKETS.has(name), dense: shown.length > 140, maxFont: 64, minFont: 10, price: true };
+      for (const zone of rects.zones) if (overlaps(zone.rect)) {
+        const z = zone.rect;
+        paintZone(target, zone, { x: (z.x - x0) * scale, y: (z.y - y0) * scale, w: z.w * scale, h: z.h * scale }, scale, style.us, style.dense);
+      }
       for (const r of shown) {
         const item = byCode.get(r.id);
         if (item) paintTile(target, item, { x: (r.x - x0) * scale, y: (r.y - y0) * scale, w: r.w * scale, h: r.h * scale }, style);
@@ -925,7 +1011,7 @@ export function buildMarketWindows(
   const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
   let market = initial, request: AbortController | undefined, disposed = false;
   let indices: WaveIndexQuote[] = [], indexKey = "";
-  let layout: ReturnType<typeof drawPanel> = [];
+  let layout: ReturnType<typeof drawPanel> = Object.assign([], { zones: [] });
   const spec = () => markets.find(m => m.name === market)!;
   const paint = () => {
     const data = cache.get(market);
