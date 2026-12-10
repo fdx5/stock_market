@@ -16,6 +16,9 @@ def isolated(monkeypatch):
     monkeypatch.setattr(night, "_backup", None)
     monkeypatch.setattr(night, "_bases", {})
     monkeypatch.setattr(night, "_base_attempted", {})
+    monkeypatch.setattr(night, "_tertiary_attempted", None)
+    monkeypatch.setattr(night, "_tertiary", None)
+    monkeypatch.setattr(night, "_tertiary_points", [])
     monkeypatch.setattr(night.calendar, "now_kst", lambda: dt.datetime(2026, 11, 6, 21, 48, tzinfo=night.KST))
 
 def body(price=803.45, stamp="2026-11-06 21:47:18"):
@@ -23,7 +26,7 @@ def body(price=803.45, stamp="2026-11-06 21:47:18"):
         "updated": stamp, "live": True, "sessionDate": "2026-11-06",
         "points": [{"t": 1793969238000, "v": price}]}}
 
-def mock_get(monkeypatch, payload, calls, day_rows=(), backup_rows=(), backup_calls=None):
+def mock_get(monkeypatch, payload, calls, day_rows=(), backup_rows=(), backup_calls=None, tertiary_rows=()):
     class Response:
         def __init__(self, data): self.data = data
         def raise_for_status(self): pass
@@ -32,6 +35,8 @@ def mock_get(monkeypatch, payload, calls, day_rows=(), backup_rows=(), backup_ca
         assert kwargs["timeout"] == (3, 5)
         if url == night.BASE_URL:
             return Response(list(day_rows))
+        if url == night.TERTIARY_FEED_URL:
+            return Response(list(tertiary_rows))
         if url == night.BACKUP_FEED_URL:
             if backup_calls is not None:
                 backup_calls.append(url)
@@ -208,3 +213,26 @@ def test_missing_or_implausible_day_close_keeps_source_baseline(monkeypatch, row
     mock_get(monkeypatch, body(), [], rows)
     quote = night.get_quote()
     assert quote["prev_close"] == 783.25 and quote["base_source"] == "source_prev_close"
+
+
+def test_expired_contract_in_both_feeds_uses_rolled_tertiary_source(monkeypatch):
+    """2026-12-10 expiry night: primary and backup kept the 12-09 session; the third feed had the new contract."""
+    now = dt.datetime(2026, 12, 10, 21, 3, 30, tzinfo=night.KST)
+    monkeypatch.setattr(night.calendar, "now_kst", lambda: now)
+    old = {"stale": False, "night": {"price": 829.85, "prevClose": 808.73, "updated": "2026-12-10 06:00:00",
+           "live": False, "sessionDate": "2026-12-09", "points": [{"t": 1796850000000, "v": 829.85}]}}
+    tertiary = [{"code": "KOSPI", "current": 5351.09, "change": 90.21, "updated_at": "2026-12-10 21:03:08.0"},
+                {"code": night.TERTIARY_CODE, "current": 817.7, "change": -1.35, "updated_at": "2026-12-10 21:03:08.0"}]
+    mock_get(monkeypatch, old, [], tertiary_rows=tertiary)
+    quote = night.get_quote()
+    assert quote["close"] == 817.7 and quote["prev_close"] == 819.05 and quote["change_pct"] == -0.16
+    assert quote["session_date"] == "2026-12-10" and quote["session_state"] == "open" and not quote["stale"]
+    assert quote["source_url"] == night.TERTIARY_SOURCE_URL and quote["points"][-1]["close"] == 817.7
+
+
+def test_tertiary_source_is_ignored_outside_the_night_session(monkeypatch):
+    now = dt.datetime(2026, 12, 10, 16, 0, tzinfo=night.KST)
+    monkeypatch.setattr(night.calendar, "now_kst", lambda: now)
+    tertiary = [{"code": night.TERTIARY_CODE, "current": 817.7, "change": -1.35, "updated_at": "2026-12-10 16:00:00.0"}]
+    mock_get(monkeypatch, body(), [], tertiary_rows=tertiary)
+    assert night.get_quote().get("source_url") != night.TERTIARY_SOURCE_URL

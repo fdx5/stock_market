@@ -12,6 +12,14 @@ SOURCE_URL = "https://kospi.donkiugi.com/"
 FEED_URL = "https://kospi.donkiugi.com/api/quotes.php?action=dashboard"
 BACKUP_SOURCE_URL = "https://stockhub.kr/markets"
 BACKUP_FEED_URL = "https://stockhub.kr/api/markets/tomorrow-preview"
+# Third source. On 2026-12-10 (December contract expiry) both feeds above kept
+# serving the expired contract's 12-09 session all night; this one rolled to the
+# March contract. It carries price and change against the traded contract's own
+# day close, but no chart, so the chart is built from our own polls.
+TERTIARY_SOURCE_URL = "https://apt2.me/global_index.jsp"
+TERTIARY_FEED_URL = "https://apt2.me/apt/get_realtime_indices.jsp"
+TERTIARY_CODE = "EUREX_FBK1"
+TERTIARY_REFRESH_SECONDS = 15
 REFRESH_SECONDS = 10
 BACKUP_REFRESH_SECONDS = 60
 LIVE_MAX_AGE = 180
@@ -31,6 +39,9 @@ _latest: dict | None = None
 _failed = False
 _backup_attempted: float | None = None
 _backup: dict | None = None
+_tertiary_attempted: float | None = None
+_tertiary: dict | None = None
+_tertiary_points: list[dict] = []
 _bases: dict[str, float] = {}
 _base_attempted: dict[str, float] = {}
 
@@ -176,6 +187,43 @@ def _backup_quote(now: dt.datetime, session: dt.date, night_open: bool) -> dict 
     return None
 
 
+def _tertiary_quote(now: dt.datetime, session: dt.date, night_open: bool) -> dict | None:
+    """Live print from the third source, only while the night session is open: its
+    timestamp is the poll time, so outside the session it cannot be trusted as a trade."""
+    global _tertiary_attempted, _tertiary, _tertiary_points
+    if not night_open:
+        return None
+    clock = time.monotonic()
+    if _tertiary_attempted is None or clock - _tertiary_attempted >= TERTIARY_REFRESH_SECONDS:
+        _tertiary_attempted = clock
+        try:
+            response = requests.get(TERTIARY_FEED_URL, headers={
+                "User-Agent": "Mozilla/5.0", "Cache-Control": "no-cache", "Referer": TERTIARY_SOURCE_URL}, timeout=(3, 5))
+            response.raise_for_status()
+            row = next(row for row in response.json() if row.get("code") == TERTIARY_CODE)
+            price, change = _number(row["current"]), _number(row["change"])
+            stamp = dt.datetime.strptime(str(row["updated_at"])[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=KST)
+            start, end = _night_bounds(session)
+            if not (start <= stamp <= min(end, now + dt.timedelta(minutes=2))):
+                raise ValueError("Tertiary quote outside the expected session")
+            stamp = min(stamp, now)  # a source clock slightly ahead of ours is not a future trade
+            if _tertiary_points and _tertiary_points[0]["date"] < start.isoformat():
+                _tertiary_points = []
+            point = {"date": stamp.isoformat(), "close": round(price, 4)}
+            if not _tertiary_points or _tertiary_points[-1]["date"] < point["date"]:
+                _tertiary_points = (_tertiary_points + [point])[-1500:]
+            quote = _parse({"night": {"price": price, "prevClose": price - change, "updated": stamp.isoformat(),
+                                      "sessionDate": session.isoformat(), "live": True, "points": []}})
+            _tertiary = {**quote, "base_source": "source_day_close", "points": list(_tertiary_points),
+                         "source_url": TERTIARY_SOURCE_URL}
+        except (requests.RequestException, ValueError, TypeError, KeyError, AttributeError, StopIteration, OverflowError):
+            pass
+    if _tertiary and _quote_session(_tertiary, now) == session \
+            and now.timestamp() - _tertiary["quote_time"] <= LIVE_MAX_AGE:
+        return dict(_tertiary)
+    return None
+
+
 def get_quote() -> dict:
     global _attempted, _latest, _failed
     # One server-wide crawl per 10 seconds, including failures. Concurrent visitors
@@ -209,10 +257,16 @@ def get_quote() -> dict:
                 primary_current = (not primary["source_live"]
                                    and primary["quote_time"] >= (end - dt.timedelta(hours=1)).timestamp())
             backup = None if primary_current else _backup_quote(now_kst, expected, night_open)
+            backup_current = backup is not None and (
+                not night_open or now_kst.timestamp() - backup["quote_time"] <= LIVE_MAX_AGE)
+            tertiary = None if primary_current or backup_current else _tertiary_quote(now_kst, expected, night_open)
             candidate = primary
             if backup and (primary is None or backup["quote_time"] > primary["quote_time"]):
                 candidate = backup
-            _failed = not primary_current and backup is None
+            if tertiary and (candidate is None or tertiary["quote_time"] >= candidate["quote_time"]
+                             or candidate["session_date"] != expected.isoformat()):
+                candidate = tertiary
+            _failed = not primary_current and backup is None and tertiary is None
             if candidate is not None:
                 if _latest is None or candidate["quote_time"] >= _latest["quote_time"]:
                     _latest = candidate
