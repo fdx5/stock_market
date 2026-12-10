@@ -194,4 +194,3 @@ html:has(.mh-editor.is-open) .reading-tools{display:none}
 @keyframes mh-sheet{from{transform:translateY(40px);opacity:.4}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.mh-editor-panel{animation:none}.mh-index-card,.d2 .mh-index-card{transition:none}}
 
-.mh-privacy,.d2 .mh-privacy{margin:14px auto 0;max-width:560px;color:var(--text-muted);font-size:12px;line-height:1.55;opacity:.85}

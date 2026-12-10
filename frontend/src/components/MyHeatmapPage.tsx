@@ -623,7 +623,6 @@ export default function MyHeatmapPage() {
         <h2>{L("1. 지수 고르기", "1. Choose an index")}</h2>
         <p>{L("지수를 누르면 새 히트맵이 생기고 바로 종목을 담을 수 있어요.", "Pick an index to start a heatmap and add stocks right away.")}</p>
         {indexChooser(false)}
-        <p className="mh-privacy">{L("히트맵은 이 기기(브라우저)에 저장됩니다. 서비스 개선을 위해 만든 히트맵의 지수·종목 구성과 방문 기록을 익명 ID로 집계하며, 이름·연락처 같은 개인정보는 받지 않습니다.", "Heatmaps are saved in this browser. To improve the service we count heatmap indices, stocks and visits under an anonymous ID; no name or contact details are collected.")}</p>
       </div>
     );
   } else if (!active.stocks.length) {
