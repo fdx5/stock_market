@@ -371,7 +371,11 @@ export function enterRoom(
       const [a, b] = Array.from(pointers.values());
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       if (lastPinchDist > 8 && dist > 8) {
-        if (viewing) panorama.magnify(dist / lastPinchDist);
+        if (viewing) {
+          const box = canvas.getBoundingClientRect();
+          panorama.magnify(dist / lastPinchDist, box.width ? (a.x + b.x - 2 * box.left) / box.width - 1 : 0,
+            box.height ? 1 - (a.y + b.y - 2 * box.top) / box.height : 0);
+        }
         else setTargetZoom(targetZoom * (dist / lastPinchDist));
       }
       lastPinchDist = dist;
@@ -410,7 +414,14 @@ export function enterRoom(
 
   // Mouse wheel / trackpad zoom toward cursor when seated on the sofa!
   canvas.addEventListener("wheel", e => {
-    if (viewing) { e.preventDefault(); panorama.magnify(Math.exp(-THREE.MathUtils.clamp(e.deltaY, -250, 250) * .002)); return; }
+    if (viewing) {
+      e.preventDefault();
+      // Like a web heatmap: the tile under the cursor stays under it while zooming.
+      const box = canvas.getBoundingClientRect();
+      panorama.magnify(Math.exp(-THREE.MathUtils.clamp(e.deltaY, -250, 250) * .002),
+        box.width ? 2 * (e.clientX - box.left) / box.width - 1 : 0, box.height ? 1 - 2 * (e.clientY - box.top) / box.height : 0);
+      return;
+    }
     if (!seated) return;
     e.preventDefault();
     const prevZoom = targetZoom;
@@ -433,6 +444,7 @@ export function enterRoom(
 
   // Double-click while seated smoothly resets zoom back to full panoramic view
   canvas.addEventListener("dblclick", () => {
+    if (viewing) { panorama.resetZoom(); return; }
     if (!seated) return;
     setTargetZoom(1);
     camera.rotation.copy(seatedCenterRot);
@@ -580,8 +592,9 @@ export function enterRoom(
     const x = THREE.MathUtils.clamp((.5 + projectedControls.x * .5) * cssWidth, inset, cssWidth - inset);
     const rawY = (.5 - projectedControls.y * .5) * cssHeight;
     const dockTop = dock?.offsetTop ?? cssHeight;
-    const y = Math.min(rawY, dockTop - controls.offsetHeight / 2 - 8);
-    const transform = visible ? `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)` : "";
+    // The panel's top edge meets the LED's bottom edge, so the buttons read as part of the screen.
+    const y = Math.min(rawY - 1, dockTop - controls.offsetHeight - 8);
+    const transform = visible ? `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translateX(-50%)` : "";
     if (transform !== lastAnchor) {
       lastAnchor = transform;
       controls.style.visibility = visible ? "visible" : "hidden";
@@ -692,6 +705,7 @@ export function enterRoom(
     setPlaying(value: boolean) { playing = value; },
     setStockOpen(value: boolean) { stockOpen = value; },
     faceMarket: panorama.face,
+    zoomPanorama(ratio: number) { if (ratio === 1) panorama.resetZoom(); else panorama.magnify(ratio); },
     visitOtherRoom() { clear(); arrive(!west); canvas.focus({ preventScroll: true }); },
     setLed: windows.setEnabled,
     setLedFrame(on: boolean) {

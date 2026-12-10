@@ -56,7 +56,7 @@ html:has(.wz[data-expanded]) :is(.ng-header,.ng-sidebar,.ng-mobile-nav,.ng-conte
 @media(max-width:679px){.wz .pbp{left:12px;right:12px;width:auto;bottom:76px;max-height:min(52vh,380px);overflow-y:auto}}
 .wz[data-expanded] .pbp{bottom:24px}
 
-.wz-window-controls{position:absolute;left:0;top:0;z-index:2;display:flex;align-items:center;gap:4px;padding:3px;max-width:calc(100vw - 16px);visibility:hidden;background:#061017c9;border:1px solid #87baae6b;border-radius:6px;box-shadow:0 0 18px #a6e8da19}
+.wz-window-controls{position:absolute;left:0;top:0;z-index:2;display:flex;align-items:center;gap:4px;padding:3px;max-width:calc(100vw - 16px);visibility:hidden;background:#061017c9;border:1px solid #87baae6b;border-top:0;border-radius:0 0 8px 8px;box-shadow:0 8px 18px #a6e8da19}
 .wz-window-controls[hidden]{display:none}
 .wz-window-controls button{min-height:34px;padding:0 10px;border:0;border-radius:4px;color:#c5e3de;background:#152730d9;font-size:11px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .wz-window-controls button[aria-pressed=true]{color:#d9fff3;background:#286253d9;box-shadow:inset 0 -2px #86dfbc}
@@ -504,6 +504,8 @@ html:has(.wz[data-expanded]) .ng-audio-toolbar{width:100%;min-height:42px!import
 .wz-pan-controls p{display:table;margin:0 auto 8px;padding:3px 9px;border-radius:5px;color:#e1eeec;background:#09151be3;font-size:12px}
 .wz-pan-controls nav{display:inline-flex;gap:4px;border:1px solid #74949166;border-radius:12px;padding:4px;background:#07151bf5}
 .wz-pan-controls button{border-color:transparent}
+.wz-pan-zoom{display:inline-flex;gap:2px;padding:0 4px;border-inline:1px solid #74949144}
+.wz-pan-zoom button{min-width:34px;padding:0 8px;font-size:18px;line-height:1}
 .wz-pan-controls button[aria-pressed=true]{background:#224c50;color:#effff9;box-shadow:inset 0 -2px #83d2be}
 .wz[data-panorama] .pbp{bottom:98px;max-height:calc(100% - 158px);overflow-y:auto}
 @media(max-width:540px){.wz-pan-controls button,.wz-pan-head button{padding:0 9px;font-size:12px}.wz-dock{max-width:calc(100% - 12px)}.wz-dock button{padding:0 7px;font-size:12px;gap:5px}}

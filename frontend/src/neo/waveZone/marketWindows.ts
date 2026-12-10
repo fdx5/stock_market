@@ -11,6 +11,12 @@ const HEIGHT = 1350;
 const ASPECT = WIDTH / HEIGHT;
 const FRAME_PAD = 22;
 const FRAME_RADIUS = 24;
+/** The treemap field inside the frame, header and footer of every board. */
+const MAP_X = FRAME_PAD + 22;
+const MAP_Y = FRAME_PAD + 92 + 14;
+const MAP_W = WIDTH - FRAME_PAD * 2 - 44;
+const MAP_H = HEIGHT - FRAME_PAD * 2 - 92 - 74 - 28;
+export const BOARD_SIZE = { width: WIDTH, height: HEIGHT } as const;
 const FONT = '"Pretendard", "SUIT", "Inter", "Malgun Gothic", "Noto Sans KR", sans-serif';
 const clock = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
@@ -116,6 +122,159 @@ function drawWaveEmblem(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.restore();
 }
 
+type TileStyle = {
+  us: boolean;
+  /** US boards label tiles by ticker; KR boards by name. */
+  codeLabel: boolean;
+  dense: boolean;
+  maxFont?: number;
+  /** Shrink names down to this size before truncating them (zoomed detail layer). */
+  minFont?: number;
+  /** Add the last price when the tile is tall enough (zoomed detail layer). */
+  price?: boolean;
+};
+
+function makeInk(ctx: CanvasRenderingContext2D, dense: boolean) {
+  return (text: string, x: number, y: number, px: number, color: string, weight = 500, glow = "rgba(2,8,20,0.92)", blur = 8) => {
+    ctx.font = `${weight} ${px}px ${FONT}`;
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = dense ? 0 : blur;
+    ctx.shadowOffsetY = 1.2;
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+  };
+}
+
+/** One treemap facet. The rect is in the target canvas's pixels, so the same
+ * label thresholds give more labels when a zoomed window is drawn larger. */
+function paintTile(ctx: CanvasRenderingContext2D, item: MarketMapItem, rect: { x: number; y: number; w: number; h: number }, style: TileStyle) {
+  const { us, dense } = style;
+  const ink = makeInk(ctx, dense);
+  const known = hasReturn(item);
+  const pct = item.change_pct;
+  const strength = Math.min(1, Math.sqrt(Math.abs(pct) / 4.2));
+
+  // Jewel-toned nocturnal crystal palette (KR: rose-ruby up / glacial-sapphire down; US: emerald-jade up / ruby-rose down)
+  const tone = !known || pct === 0
+    ? "94,144,174"
+    : us ? (pct > 0 ? "34,214,140" : "244,74,102")
+    : pct > 0
+      ? "244,78,114"
+      : "44,166,252";
+  const borderTone = !known || pct === 0
+    ? "166,214,236"
+    : us ? (pct > 0 ? "138,254,204" : "255,156,174")
+    : pct > 0
+      ? "255,160,186"
+      : "136,226,255";
+
+  const x = Math.round(rect.x) + 2.5;
+  const y = Math.round(rect.y) + 2.5;
+  const w = Math.max(0, Math.round(rect.x + rect.w) - x - 2.5);
+  const h = Math.max(0, Math.round(rect.y + rect.h) - y - 2.5);
+  if (w < 2 || h < 2) return;
+
+  const r = Math.min(9, w * 0.14, h * 0.14);
+
+  // 1. Subtle uniform smoked crystal glass backing so laser-etched text stays razor-crisp over bright waves
+  roundedRectPath(ctx, x, y, w, h, r);
+  ctx.fillStyle = `rgba(4,14,28,${(0.09 + 0.06 * strength).toFixed(3)})`;
+  ctx.fill();
+
+  // 2. Clean uniform translucent jewel-glass fill (no gradient across tile area)
+  const fillAlpha = known ? 0.18 + 0.23 * strength : 0.11;
+  ctx.fillStyle = `rgba(${tone},${fillAlpha.toFixed(3)})`;
+  ctx.fill();
+
+  // 4. Precision luminous crystal rim
+  ctx.strokeStyle = `rgba(${borderTone},${(known ? 0.36 + 0.44 * strength : 0.28).toFixed(3)})`;
+  ctx.lineWidth = w > 120 && h > 80 ? 1.45 : 1.15;
+  ctx.stroke();
+
+  // 5. Delicate top specular glass bevel highlight (clipped cleanly to rounded facet)
+  if ((!dense || w > 120) && w > 22 && h > 16) {
+    ctx.save();
+    roundedRectPath(ctx, x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1), Math.max(0, r - 0.5));
+    ctx.clip();
+    const specGrad = ctx.createLinearGradient(x, y, x + w, y);
+    specGrad.addColorStop(0.0, "rgba(235,252,255,0.05)");
+    specGrad.addColorStop(0.28, `rgba(242,253,255,${(known ? 0.34 + 0.26 * strength : 0.22).toFixed(3)})`);
+    specGrad.addColorStop(0.72, `rgba(${borderTone},${(known ? 0.22 + 0.18 * strength : 0.12).toFixed(3)})`);
+    specGrad.addColorStop(1.0, "rgba(235,252,255,0.04)");
+    ctx.fillStyle = specGrad;
+    ctx.fillRect(x, y + 0.5, w, 1.8);
+
+    // Hairline left glass catchlight on flagship tiles
+    if (w > 110 && h > 72) {
+      const leftCatch = ctx.createLinearGradient(x, y, x, y + h * 0.55);
+      leftCatch.addColorStop(0, `rgba(238,252,255,${(0.24 + 0.14 * strength).toFixed(3)})`);
+      leftCatch.addColorStop(1, "rgba(238,252,255,0)");
+      ctx.fillStyle = leftCatch;
+      ctx.fillRect(x + 0.5, y + 1, 1.3, h * 0.55);
+    }
+    ctx.restore();
+  }
+
+  // 6. Micro corner reticle jewel on flagship top-cap tiles
+  if (w > 190 && h > 120) {
+    ctx.fillStyle = `rgba(${borderTone},0.68)`;
+    ctx.fillRect(x + 8, y + 8, 9, 1.4);
+    ctx.fillRect(x + 8, y + 8, 1.4, 9);
+    ctx.fillRect(x + w - 17, y + h - 9.4, 9, 1.4);
+    ctx.fillRect(x + w - 9.4, y + h - 17, 1.4, 9);
+  }
+
+  if (w < 30 || h < 20) return;
+  ctx.textAlign = "center";
+  let label = style.codeLabel ? item.code : item.name || item.code;
+  let font = Math.min(style.maxFont ?? 56, Math.max(12, Math.floor(Math.min(h * 0.28, w * 0.20))));
+  ctx.font = `650 ${font}px ${FONT}`;
+  const available = w - 12;
+  const labelWidth = ctx.measureText(label).width;
+  if (labelWidth > available) {
+    font = Math.max(style.minFont ?? 12, Math.floor(font * Math.max(style.minFont ? .55 : .8, available / labelWidth)));
+    ctx.font = `650 ${font}px ${FONT}`;
+  }
+  if (ctx.measureText(label).width > available) {
+    let end = label.length - 1;
+    while (end > 1 && ctx.measureText(label.slice(0, end) + "…").width > available) end--;
+    label = label.slice(0, end) + "…";
+  }
+  const center = x + w * 0.5;
+  const twoLines = h > 2.55 * font;
+  const baseline = y + h * 0.5 + (twoLines ? -0.10 : 0.34) * font;
+  if (ctx.measureText(label).width <= available) {
+    ink(label, center, baseline, font, "#f8feff", 650, "#030d18", Math.min(5, font * 0.18));
+  }
+  if (twoLines) {
+    const prefix = known && w > 110 && pct !== 0 ? (pct > 0 ? "▲ " : "▼ ") : "";
+    const change = known ? prefix + quotePct(pct) : "—";
+    const size = Math.max(style.minFont ?? 12, Math.floor(font * 0.72));
+    ctx.font = `600 ${size}px ${FONT}`;
+    const pctColor = !known || pct === 0
+      ? "rgba(216,238,248,0.82)"
+      : us
+        ? (pct > 0 ? "rgba(156,255,212,0.96)" : "rgba(255,176,190,0.96)")
+        : (pct > 0 ? "rgba(255,190,206,0.96)" : "rgba(164,228,255,0.96)");
+    const trimmedChange = ctx.measureText(change).width <= available ? change : (known ? quotePct(pct) : "—");
+    if (ctx.measureText(trimmedChange).width <= available) {
+      ink(trimmedChange, center, baseline + font * 0.96, size, pctColor, 600, "rgba(2,8,20,0.92)", 7);
+    }
+    // Zoomed-in boards have room for the last price beneath the change.
+    const priceSize = Math.max(12, Math.floor(font * 0.56));
+    if (style.price && Number.isFinite(item.close) && item.close > 0 && h > font * 2.55 + priceSize * 2.6) {
+      const price = us ? "$" + item.close.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : item.close.toLocaleString("ko-KR") + "원";
+      ctx.font = `500 ${priceSize}px ${FONT}`;
+      if (ctx.measureText(price).width <= available) {
+        ink(price, center, baseline + font * 0.96 + priceSize * 1.45, priceSize, "rgba(214,236,246,0.86)", 500, "rgba(2,8,20,0.92)", 6);
+      }
+    }
+  }
+}
+
 function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketMapItem[], stamp: string, status: string, indices: WaveIndexQuote[] = [], dense = false) {
   const us = isUsBoard(spec.name);
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -159,16 +318,7 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
     ctx.fillRect(x, fy + fh - 2 - hTick, 1.2, hTick);
   }
 
-  const ink = (text: string, x: number, y: number, px: number, color: string, weight = 500, glow = "rgba(2,8,20,0.92)", blur = 8) => {
-    ctx.font = `${weight} ${px}px ${FONT}`;
-    ctx.shadowColor = glow;
-    ctx.shadowBlur = dense ? 0 : blur;
-    ctx.shadowOffsetY = 1.2;
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y);
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-  };
+  const ink = makeInk(ctx, dense);
 
   // --- Editorial Luxury Header ---
   const headMidY = fy + 58;
@@ -244,126 +394,12 @@ function drawPanel(ctx: CanvasRenderingContext2D, spec: PanelSpec, rows: MarketM
   ctx.fillRect(fx + 20, divY, fw - 40, 1.6);
 
   // --- Jewel-Glass Treemap Facets ---
-  const mapX = fx + 22;
-  const mapY = divY + 14;
-  const mapW = fw - 44;
-  const mapH = fh - headerH - footerH - 28;
+  const mapX = MAP_X, mapY = MAP_Y, mapW = MAP_W, mapH = MAP_H;
   const byCode = new Map(rows.map(item => [item.code, item]));
   const rects = squarify(rows.map(item => ({ id: item.code, value: item.marcap })), mapX, mapY, mapW, mapH);
 
   for (const rect of rects) {
-    const item = byCode.get(rect.id)!;
-    const known = hasReturn(item);
-    const pct = item.change_pct;
-    const strength = Math.min(1, Math.sqrt(Math.abs(pct) / 4.2));
-
-    // Jewel-toned nocturnal crystal palette (KR: rose-ruby up / glacial-sapphire down; US: emerald-jade up / ruby-rose down)
-    const tone = !known || pct === 0
-      ? "94,144,174"
-      : us ? (pct > 0 ? "34,214,140" : "244,74,102")
-      : pct > 0
-        ? "244,78,114"
-        : "44,166,252";
-    const borderTone = !known || pct === 0
-      ? "166,214,236"
-      : us ? (pct > 0 ? "138,254,204" : "255,156,174")
-      : pct > 0
-        ? "255,160,186"
-        : "136,226,255";
-
-    const x = Math.round(rect.x) + 2.5;
-    const y = Math.round(rect.y) + 2.5;
-    const w = Math.max(0, Math.round(rect.x + rect.w) - x - 2.5);
-    const h = Math.max(0, Math.round(rect.y + rect.h) - y - 2.5);
-    if (w < 2 || h < 2) continue;
-
-    const r = Math.min(9, w * 0.14, h * 0.14);
-
-    // 1. Subtle uniform smoked crystal glass backing so laser-etched text stays razor-crisp over bright waves
-    roundedRectPath(ctx, x, y, w, h, r);
-    ctx.fillStyle = `rgba(4,14,28,${(0.09 + 0.06 * strength).toFixed(3)})`;
-    ctx.fill();
-
-    // 2. Clean uniform translucent jewel-glass fill (no gradient across tile area)
-    const fillAlpha = known ? 0.18 + 0.23 * strength : 0.11;
-    ctx.fillStyle = `rgba(${tone},${fillAlpha.toFixed(3)})`;
-    ctx.fill();
-
-    // 4. Precision luminous crystal rim
-    ctx.strokeStyle = `rgba(${borderTone},${(known ? 0.36 + 0.44 * strength : 0.28).toFixed(3)})`;
-    ctx.lineWidth = w > 120 && h > 80 ? 1.45 : 1.15;
-    ctx.stroke();
-
-    // 5. Delicate top specular glass bevel highlight (clipped cleanly to rounded facet)
-    if ((!dense || w > 120) && w > 22 && h > 16) {
-      ctx.save();
-      roundedRectPath(ctx, x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1), Math.max(0, r - 0.5));
-      ctx.clip();
-      const specGrad = ctx.createLinearGradient(x, y, x + w, y);
-      specGrad.addColorStop(0.0, "rgba(235,252,255,0.05)");
-      specGrad.addColorStop(0.28, `rgba(242,253,255,${(known ? 0.34 + 0.26 * strength : 0.22).toFixed(3)})`);
-      specGrad.addColorStop(0.72, `rgba(${borderTone},${(known ? 0.22 + 0.18 * strength : 0.12).toFixed(3)})`);
-      specGrad.addColorStop(1.0, "rgba(235,252,255,0.04)");
-      ctx.fillStyle = specGrad;
-      ctx.fillRect(x, y + 0.5, w, 1.8);
-
-      // Hairline left glass catchlight on flagship tiles
-      if (w > 110 && h > 72) {
-        const leftCatch = ctx.createLinearGradient(x, y, x, y + h * 0.55);
-        leftCatch.addColorStop(0, `rgba(238,252,255,${(0.24 + 0.14 * strength).toFixed(3)})`);
-        leftCatch.addColorStop(1, "rgba(238,252,255,0)");
-        ctx.fillStyle = leftCatch;
-        ctx.fillRect(x + 0.5, y + 1, 1.3, h * 0.55);
-      }
-      ctx.restore();
-    }
-
-    // 6. Micro corner reticle jewel on flagship top-cap tiles
-    if (w > 190 && h > 120) {
-      ctx.fillStyle = `rgba(${borderTone},0.68)`;
-      ctx.fillRect(x + 8, y + 8, 9, 1.4);
-      ctx.fillRect(x + 8, y + 8, 1.4, 9);
-      ctx.fillRect(x + w - 17, y + h - 9.4, 9, 1.4);
-      ctx.fillRect(x + w - 9.4, y + h - 17, 1.4, 9);
-    }
-
-    if (w < 30 || h < 20) continue;
-    ctx.textAlign = "center";
-    let label = US_MARKETS.has(spec.name) ? item.code : item.name || item.code;
-    let font = Math.min(56, Math.max(12, Math.floor(Math.min(h * 0.28, w * 0.20))));
-    ctx.font = `650 ${font}px ${FONT}`;
-    const available = w - 12;
-    const labelWidth = ctx.measureText(label).width;
-    if (labelWidth > available) {
-      font = Math.max(12, Math.floor(font * Math.max(.8, available / labelWidth)));
-      ctx.font = `650 ${font}px ${FONT}`;
-    }
-    if (ctx.measureText(label).width > available) {
-      let end = label.length - 1;
-      while (end > 1 && ctx.measureText(label.slice(0, end) + "…").width > available) end--;
-      label = label.slice(0, end) + "…";
-    }
-    const center = x + w * 0.5;
-    const twoLines = h > 2.55 * font;
-    const baseline = y + h * 0.5 + (twoLines ? -0.10 : 0.34) * font;
-    if (ctx.measureText(label).width <= available) {
-      ink(label, center, baseline, font, "#f8feff", 650, "#030d18", Math.min(5, font * 0.18));
-    }
-    if (twoLines) {
-      const prefix = known && w > 110 && pct !== 0 ? (pct > 0 ? "▲ " : "▼ ") : "";
-      const change = known ? prefix + quotePct(pct) : "—";
-      const size = Math.max(12, Math.floor(font * 0.72));
-      ctx.font = `600 ${size}px ${FONT}`;
-      const pctColor = !known || pct === 0
-        ? "rgba(216,238,248,0.82)"
-        : us
-          ? (pct > 0 ? "rgba(156,255,212,0.96)" : "rgba(255,176,190,0.96)")
-          : (pct > 0 ? "rgba(255,190,206,0.96)" : "rgba(164,228,255,0.96)");
-      const trimmedChange = ctx.measureText(change).width <= available ? change : (known ? quotePct(pct) : "—");
-      if (ctx.measureText(trimmedChange).width <= available) {
-        ink(trimmedChange, center, baseline + font * 0.96, size, pctColor, 600, "rgba(2,8,20,0.92)", 7);
-      }
-    }
+    paintTile(ctx, byCode.get(rect.id)!, rect, { us, codeLabel: US_MARKETS.has(spec.name), dense });
   }
 
   // Ultra-delicate transparent-OLED micro-mesh scanlines across the map field
@@ -683,7 +719,8 @@ export const panelWidth = 16.2;
 export const panelHeight = panelWidth * HEIGHT / WIDTH;
 const panelBottom = 1.52;
 export const panelCenter = (scale: number) => panelBottom + panelHeight * scale * .5;
-export const windowControlsAnchor = new THREE.Vector3(0, 1.04, panelZ);
+/** The market buttons hang from the middle of the LED's bottom edge. */
+export const windowControlsAnchor = new THREE.Vector3(0, panelBottom, panelZ);
 
 type MarketSnapshot = {
   rows: MarketMapItem[];
@@ -749,6 +786,42 @@ export function panoramaBoard(name: PanoramaMarket, anisotropy: number) {
       }
       paint();
     },
+    /**
+     * Redraw the board's window [x0, x0 + canvas.width / scale) × [y0, …) in
+     * board texels into `target` at `scale` canvas pixels per texel. Tiles keep
+     * their place but labels are sized in canvas pixels, so zooming in reveals
+     * names and changes on tiles too small to carry them on the whole board.
+     * Only the treemap field is painted; the rest stays transparent.
+     */
+    paintDetail(target: CanvasRenderingContext2D, x0: number, y0: number, scale: number) {
+      const { width, height } = target.canvas;
+      target.setTransform(1, 0, 0, 1, 0, 0);
+      target.clearRect(0, 0, width, height);
+      const x1 = x0 + width / scale, y1 = y0 + height / scale;
+      const mx = Math.max(MAP_X, x0), my = Math.max(MAP_Y, y0);
+      const mr = Math.min(MAP_X + MAP_W, x1), mb = Math.min(MAP_Y + MAP_H, y1);
+      if (mr <= mx || mb <= my) return false;
+      target.fillStyle = "#07151d";
+      target.fillRect((mx - x0) * scale, (my - y0) * scale, (mr - mx) * scale, (mb - my) * scale);
+      target.fillStyle = "rgba(4,13,25,0.23)";
+      target.fillRect((mx - x0) * scale, (my - y0) * scale, (mr - mx) * scale, (mb - my) * scale);
+      target.save();
+      target.beginPath();
+      target.rect((mx - x0) * scale, (my - y0) * scale, (mr - mx) * scale, (mb - my) * scale);
+      target.clip();
+      const byCode = new Map(snapshot.rows.map(item => [item.code, item]));
+      const shown = rects.filter(r => r.x < x1 && r.y < y1 && r.x + r.w > x0 && r.y + r.h > y0);
+      // Text glow costs a blur per label; skip it while hundreds of tiles are in view.
+      const style: TileStyle = { us: isUsBoard(name), codeLabel: US_MARKETS.has(name), dense: shown.length > 140, maxFont: 64, minFont: 10, price: true };
+      for (const r of shown) {
+        const item = byCode.get(r.id);
+        if (item) paintTile(target, item, { x: (r.x - x0) * scale, y: (r.y - y0) * scale, w: r.w * scale, h: r.h * scale }, style);
+      }
+      target.restore();
+      return true;
+    },
+    /** Changes whenever the board repaints with new quotes. */
+    get version() { return snapshot.updatedAt; },
     pick(u: number, v: number): MarketSelection | null {
       const x = u * WIDTH, y = (1 - v) * HEIGHT;
       const cell = rects.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);

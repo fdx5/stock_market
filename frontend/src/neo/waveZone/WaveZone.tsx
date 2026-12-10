@@ -349,9 +349,13 @@ export default function WaveZone() {
       />
     )}
     {panorama && <div className="wz-pan-controls">
-      <p>{L("드래그로 둘러보기 · 휠/핀치로 확대 · 종목 선택", "Drag to look · Scroll or pinch to zoom · Select a stock")}</p>
+      <p>{L("드래그로 둘러보기 · 휠/핀치로 확대하면 작은 종목도 이름·등락률 표시 · 더블클릭 원래대로", "Drag to look · Scroll or pinch to zoom into smaller stocks · Double-click to reset")}</p>
       <nav aria-label={L("파노라마 시장", "Panorama markets")}>
         {panoramaMarkets.map(name => <button key={name} aria-pressed={frontMarket === name} onClick={() => { selectStock(null); scene.current?.faceMarket(name); }}>{name}</button>)}
+        <span className="wz-pan-zoom" role="group" aria-label={L("확대·축소", "Zoom")}>
+          <button aria-label={L("축소", "Zoom out")} onClick={() => scene.current?.zoomPanorama(1 / 1.6)}>−</button>
+          <button aria-label={L("확대", "Zoom in")} onClick={() => scene.current?.zoomPanorama(1.6)}>+</button>
+        </span>
         <button aria-pressed={playing} onClick={() => setPlaying(v => !v)}>{playing ? L("Ⅱ 정지", "Ⅱ Pause") : L("▷ 회전", "▷ Play")}</button>
       </nav>
     </div>}
