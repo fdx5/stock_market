@@ -22,7 +22,9 @@ export function adRoute(path: string) {
   const isBrief = /^\/market-brief\/(?:latest\/(?:kospi|kosdaq|samsung|hynix|hyundai|sksquare|semco)|\d{4}-\d{2}-\d{2}\/(?:kospi|kosdaq|samsung|hynix|hyundai|sksquare|semco|\d{6}))\/?$/i.test(path);
   const isMovers = /^\/movers(?:\/us)?(?:\/\d{4}-\d{2}-\d{2}\/\d{4})?\/?$/.test(path);
   const isTheme = /^\/themes(?:\/[a-z-]{1,40})?\/?$/.test(path);
-  return bannerRoutes.has(path) || isTheme || isStockDetail || isBrief || isMovers;
+  // 오늘의 핫이슈 판별 페이지 (/hot-issues/2026-12-10/2200) carry the same ads as /hot-issues.
+  const isHotIssue = /^\/hot-issues(?:\/\d{4}-\d{2}-\d{2}\/(?:0700|1200|2200))?\/?$/.test(path);
+  return bannerRoutes.has(path) || isTheme || isStockDetail || isBrief || isMovers || isHotIssue;
 }
 
 type BannerOptions = { labelled?: boolean; contentReady?: boolean };
