@@ -8,6 +8,7 @@ import { buildLuxuryLoungeSuite } from './luxurySuite';
 
 import { plantLounge, planterBounds } from './loungePlanting';
 import { buildGalleryArcade, buildWindowDrapes } from './galleryArchitecture';
+import { buildSalon, salonBounds } from './salon';
 import { buildDiningRoom, diningBounds } from './diningRoom';
 import { buildObservatory, observatorySeats } from './observatory';
 
@@ -35,6 +36,7 @@ const seatBounds: Bounds[] = [
 export const furnitureBounds: Bounds[] = [
   ...[-5.68, 5.68].map(z => [-10.43,-9.56,z-.37,z+.37].map(n=>n*floorScale) as Bounds),
   ...diningBounds,
+  ...salonBounds,
   ...observatorySeats.map(b => b.map(n => n * floorScale) as Bounds),
   ...planterBounds,
   ...seatBounds.map(([x0, x1, z0, z1]): Bounds => {
@@ -275,16 +277,16 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   // ================= FULL PBR ARCHITECTURAL & FURNITURE MATERIALS =================
   const walnutArm = texture('smoked_walnut_veneer_arm', false);
   const veneer = new THREE.MeshPhysicalMaterial({
-    color: '#b29b88',
+    color: '#bc9b7e',
     map: texture('smoked_walnut_veneer_diff', true),
     normalMap: texture('smoked_walnut_veneer_nor', false),
-    normalScale: new THREE.Vector2(.36, .36),
+    normalScale: new THREE.Vector2(.49, .49),
     roughnessMap: walnutArm,
     aoMap: walnutArm,
     aoMapIntensity: .68,
     roughness: .66,
-    clearcoat: .15,
-    clearcoatRoughness: .44,
+    clearcoat: .24,
+    clearcoatRoughness: .34,
     envMapIntensity: .78,
   });
 
@@ -332,10 +334,11 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   });
 
   const velvetArm = texture('velour_velvet_arm', false);
+  const velvetPileNor = texture('velour_velvet_nor', false);
   const velvetSlate = new THREE.MeshPhysicalMaterial({
     color: '#4c5968',
     map: texture('velour_velvet_diff', true),
-    normalMap: texture('velour_velvet_nor', false),
+    normalMap: velvetPileNor,
     roughnessMap: velvetArm,
     aoMap: velvetArm,
     aoMapIntensity: .72,
@@ -363,7 +366,6 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   });
 
   // Woven wool and silk catch light differently along the contour-patterned pile.
-  const velvetPileNor = texture('velour_velvet_nor', false);
   const rug = new THREE.MeshPhysicalMaterial({
     color: '#c8ccd4',
     map: pile,
@@ -404,22 +406,22 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     sheenRoughness: .55,
   });
 
-  // ambientCG Marble 016 (CC0)
-  const stoneAsset = (name: string, srgb = false) => {
-    const map = textureLoader.load(cdn('/3d/wave-zone/' + name + '.webp'));
+  // Vein color and surface relief share the same mineral field.
+  const finishAsset = (name: string, srgb = false) => {
+    const map = textureLoader.load(cdn('/3d/wave-zone/finishes/' + name + '.webp'));
     map.wrapS = map.wrapT = THREE.RepeatWrapping;
     map.anisotropy = 8;
     if (srgb) map.colorSpace = THREE.SRGBColorSpace;
     return map;
   };
-  const stoneColor = stoneAsset('marble-color', true);
-  const stoneRoughness = stoneAsset('marble-roughness');
+  const stoneColor = finishAsset('nocturne', true);
+  const stoneRoughness = finishAsset('nocturne-grain');
   const floor = new THREE.MeshPhysicalMaterial({
     map: stoneColor,
     roughnessMap: stoneRoughness,
-    normalMap: stoneAsset('marble-normal'),
-    color: '#746f71',
-    normalScale: new THREE.Vector2(.32, .32),
+    bumpMap: stoneRoughness,
+    bumpScale: .0018,
+    color: '#969192',
     roughness: .98,
     specularIntensity: .42,
     clearcoat: .08,
@@ -525,8 +527,8 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     color: '#8f847a',
     map: stoneColor,
     roughnessMap: stoneRoughness,
-    normalMap: floor.normalMap,
-    normalScale: new THREE.Vector2(.22, .22),
+    bumpMap: stoneRoughness,
+    bumpScale: .0025,
     roughness: .30,
     metalness: .02,
     clearcoat: .36,
@@ -711,14 +713,15 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     const geometry = new RoundedBoxGeometry(...size, 2, .005);
     const uv = geometry.getAttribute('uv'), vertices = geometry.getAttribute('position');
     const flip = index % 2 === 0 ? 1 : -1;
+    const pair = Math.floor(index / 2);
     for (let i = 0; i < uv.count; i++) {
       const horizontal = longWall ? vertices.getZ(i) : vertices.getX(i);
       const vertical = vertices.getY(i);
       // True vertical architectural walnut veneer grain with bookmatched mirror rhythm
       uv.setXY(
         i,
-        .24 + vertical * .26 + .08 * Math.sin(index * 1.47),
-        .50 + flip * horizontal * .62 + .17 * Math.sin(index * 2.31),
+        .24 + vertical * .26 + .16 * Math.sin(pair * 1.47),
+        .50 + flip * horizontal * .38 + .31 * Math.sin(pair * 2.31),
       );
     }
     add(veneer, geometry, position);
@@ -813,7 +816,13 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   for (let bay = 0; bay < 5; bay++) {
     for (let rib = 0; rib < 12; rib++) {
       const x = -7.1 + bay * 3.55 + (rib - 5.5) * .27;
-      box(veneer, [x, top - .13, 0], [.085, .14, 9.36], 0, [0, 0, 0], [.12, 6]);
+      const drop = .07 * (1 + Math.cos((rib - 5.5) * .52 + bay * .84));
+      // Rotate the cut so the long grain runs along each ceiling blade.
+      box(veneer, [x, top - .13 - drop/2, 0], [9.36, .14 + drop, .085], 0, [0, Math.PI/2, 0], [2.8, .12]);
+      if (rib === 2 || rib === 9) {
+        box(bronze, [x, top - .212 - drop, 0], [.089,.026,9.36]);
+        box(amber, [x, top - .227 - drop, 0], [.016,.008,9.04]);
+      }
     }
   }
 
@@ -948,6 +957,13 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   for (const x of [-.38, 7.40]) box(boundEdge, [x, .034, .75], [.056, .018, 4.78], .006, [0, 0, 0], [1, 5.2]);
   for (const z of [-1.62, 3.12]) box(boundEdge, [3.51, .034, z], [7.84, .018, .056], .006, [0, 0, 0], [7.5, 1]);
 
+  // Inset the binding into the pile with a double stitched border.
+  for (const inset of [.082,.122]) {
+    for (const side of [-1,1]) {
+      box(thread,[3.51+side*(3.92-inset),.046,.75],[.012,.003,4.78-2*inset]);
+      box(thread,[3.51,.046,.75+side*(2.39-inset)],[7.84-2*inset,.003,.012]);
+    }
+  }
   const rugY = .045;
   groundShadow(-.68, .35, 1.18, 1.18, .006); // tighter, subtle chair contact shadow
 
@@ -985,6 +1001,9 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       velvetNor: velvetPileNor,
       velvetArm,
       travertine,
+      boucle: finishAsset('oat-boucle', true),
+      pile: finishAsset('boucle-pile'),
+      jacquard: finishAsset('tidal-jacquard', true),
       slabColor: stoneColor,
       slabRoughness: stoneRoughness,
     },
@@ -1081,6 +1100,18 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     cylinder(darkBronze, [x, topY + .522 * scale, z], .026 * scale, .030 * scale, .012 * scale, 20);
   }
 
+  // Recessed shelf framed by a pair of ribbed walnut cabinets.
+  box(veneer, [4.01,.161,3.18], [3.65,.051,.34], .011);
+  box(amber, [4.01,.599,3.292], [3.59,.013,.022]);
+  for (const x of [2.65,5.37]) {
+    box(darkBronze,[x,.39,3.18],[.847,.438,.312]);
+    for (let j=-7;j<=7;j++) box(veneer,[x+j*.056,.39,3.344],[.035,.424,.032]);
+    box(bronze,[x,.172,3.358],[.845,.019,.014]);
+    lamp(x + Math.sign(x-4)*.23,.691,3.17,.82);
+  }
+  for (let i=0;i<3;i++) {
+    box(i%2 ? paperPages : bookCoverB,[3.57,.221+i*.067,3.19],[.594,.064,.304],.006,[0,.06-i*.055,0]);
+  }
   buildingSeating = false;
 
   // Suspended waveguide. The bronze spine and opal inserts follow parallel
@@ -1172,14 +1203,10 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   box(honedStone, [9.39, .919, 2.2], [1.01, .095, 4.79], .020, [0, 0, 0], [1.1, 3.2]);
   for (let i = 0; i < 4; i++) box(bronze, [8.973, .64, .54 + i * 1.12], [.026, .022, .31], .005);
 
-  // Parametric bronze acoustic wave relief sculpture along the walnut wall
-  for (let i = 0; i < 95; i++) {
-    const t = i / 94;
-    const envelope = Math.sin(Math.PI * t) ** .65;
-    const height = .05 + envelope * (.27 + .54 * Math.pow(Math.sin(6.7 * t + .5), 2));
-    const center = 2.08 + envelope * (.20 * Math.sin(10 * t) + .13 * Math.sin(17 * t));
-    box(bronze, [9.87, center, -.1 + 4.65 * t], [.062, height, .020], .004);
-  }
+  buildSalon({ add, box, cylinder, groundShadow }, {
+    wood: veneer, bronze, dark: darkBronze, velvet: seaVelvet, linen: cloth, stone: quartzite,
+    rug, opal: silk, amber, ice: opalEdge, marble, ceramic: stoneware, book: bookCoverA, pages: paperPages,
+  });
 
   // Museum-framed gallery paintings with linen matboard, canvas texture, and brass picture lights
   function framedArt(file: string, x: number, y: number, z: number, w: number, h: number, side: boolean) {

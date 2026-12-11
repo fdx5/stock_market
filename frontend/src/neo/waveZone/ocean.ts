@@ -68,9 +68,25 @@ const nightPhoto = `
   vec3 sampleNightSky(sampler2D pano, vec3 d){
     float a = atan(d.x, -d.z);
     float latitude = asin(clamp(d.y, -1., 1.));
-    // Two mirrored bays meet at the zenith and behind the viewer.
-    vec2 uv = vec2(.5 + a * .42, .068 + latitude * 1.11);
-    vec3 plate = texture2D(pano, uv).rgb;
+    // Two complete turns of the plate around the sphere. Both sides of
+    // atan's rear cut now land on the same texel with the same derivative.
+    float turn = .5 + a * .31830988618 + .068 * sin(2.*a) + .026 * sin(a);
+    float u = fract(turn);
+    float v = .068 + latitude * 1.11;
+    vec2 dx = dFdx(vec2(u,v)), dy = dFdy(vec2(u,v));
+    // Remove the integer wrap before selecting a mip, including on rough water.
+    dx.x = (dx.x - floor(dx.x+.5))*.90;
+    dy.x = (dy.x - floor(dy.x+.5))*.90;
+    vec2 uv = vec2(.05 + .90*u, v);
+    vec3 plate = textureGrad(pano,uv,dx,dy).rgb;
+    // The source is a wide photograph. Overlap the shoulders in the side
+    // bays rather than reflecting a mountain back onto its own silhouette.
+    float edge = min(u,1.-u)*.90;
+    if (edge < .05) {
+      float shift = u < .5 ? .90 : -.90;
+      vec3 other = textureGrad(pano,uv+vec2(shift,0.),dx,dy).rgb;
+      plate = mix(plate,other,.5*(1.-smoothstep(0.,.05,edge)));
+    }
     float horizon = exp(-4.4 * max(latitude, 0.));
     vec3 twilight = vec3(.66,.155,.052) * horizon * horizon + vec3(.065,.018,.09) * horizon;
     vec3 color = plate * mix(vec3(.65,.77,.94),vec3(1.34,.92,.78),skyMood.y);
@@ -138,7 +154,8 @@ void main() {
 
   // Smooth Mie & Rayleigh moonlight halo with subtle nocturnal cyan atmosphere
   float separation = length(d - moon);
-  float horizonGlow = exp(-6.2 * altitude) * exp(-2.2 * abs(a - atan(moon.x, -moon.z)));
+  float moonAzimuth = abs(a - atan(moon.x, -moon.z));
+  float horizonGlow = exp(-6.2 * altitude - 2.2 * min(moonAzimuth, 6.2831853-moonAzimuth));
   col += vec3(.018, .062, .098) * exp(-4.0 * separation);
   col += vec3(.076, .158, .235) * exp(-13.2 * separation);
   col += vec3(.28, .42, .54) * exp(-50. * separation);
@@ -205,6 +222,8 @@ void main() {
     lamps += lamp * smoothstep(.35, .66, cluster) * smoothstep(.34, .7, seed) * glimmer;
   }
   float band = exp(-580. * abs(d.y - shoreLine));
+  nearCoast *= 1.-smoothstep(2.5,3.12,abs(a));
+  farCoast *= 1.-smoothstep(2.5,3.12,abs(a));
   col += vec3(.38, .14, .028) * band * max(0., cluster - .34) * nearCoast * .42;
   col += vec3(1.42, .78, .30) * lamps * max(farCoast * .72, nearCoast);
 
@@ -1466,7 +1485,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   const skyMood = { value: new THREE.Vector2(1, 0) };
   const targetMood = new THREE.Vector2(1, 0);
   panorama.colorSpace = THREE.SRGBColorSpace;
-  panorama.wrapS = THREE.MirroredRepeatWrapping;
+  panorama.wrapS = THREE.ClampToEdgeWrapping;
 
   const waterNormal = loader.load(cdn('/3d/wave-zone/water-detail.webp'));
   const whitewater = loader.load(cdn('/3d/wave-zone/coastal-whitewater.webp'));

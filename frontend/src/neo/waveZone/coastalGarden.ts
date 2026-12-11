@@ -22,7 +22,9 @@ function height(x: number, z: number) {
   const upperBeach = THREE.MathUtils.smoothstep(shoreDepth, .9, 4.3);
   const dune = .65 + .26 * Math.sin(.30*x + .37*z) + .24 * Math.cos(.14*x - .48*z);
   const perimeter = 1 - THREE.MathUtils.smoothstep(Math.max(Math.abs(x)/80,(z-16)/30), .91, 1);
-  return sand + perimeter * (west * front * (ridge + irregular) + upperBeach * dune);
+  const inland = THREE.MathUtils.smoothstep(z,4,19) * (2.4 + 1.3*Math.sin(x*.29+z*.17)
+    + .58*Math.sin(x*.67-z*.13) + .32*Math.cos(x*1.71+z*.28));
+  return sand + perimeter * (west * front * (ridge + irregular) + upperBeach * dune + inland);
 }
 
 // The garden is drawn at seaScale and moved by -seaPush; nothing grows under the building.

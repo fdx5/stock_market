@@ -35,15 +35,21 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
 
   // Footprint: the ridge runs from far left-back toward a point in the bay on the right.
   const x0 = -640, x1 = -70, z0 = -620, z1 = -150;
+  const inlandEnd = -860;
+  const spine = (x: number) => z0 + (z1-z0)*(.30 + .42*Math.max(0,(x-x0)/(x1-x0)))
+    + 65*THREE.MathUtils.smoothstep(x0-x,0,210) + 9*Math.sin((x+206)*.037);
   function ridgeHeight(x: number, z: number) {
     const u = (x - x0) / (x1 - x0);
     // Ridge spine: a diagonal line; height falls off across it and toward the seaward tip.
-    const along = u;                       // 0 = inland end, 1 = tip in the bay
-    const spineZ = z0 + (z1 - z0) * (.30 + .42 * along);
+    const along = Math.max(0,u);                       // 0 = inland end, 1 = tip in the bay
+    const spineZ = spine(x);
     const across = Math.abs(z - spineZ) / (150 - 70 * along);
     const shoulder = Math.max(0, 1 - across * across);
     const ridge = 118 * Math.pow(1 - along, .55) * (.55 + .45 * fbm(x * .006, z * .006));
-    let h = ridge * Math.pow(shoulder, .8);
+    // Carry the inland shoulder through a second saddle, then taper it
+    // below the sea so there is no exposed mesh edge from the west windows.
+    const slope = THREE.MathUtils.smoothstep(x+32*noise(x*.018,z*.023),inlandEnd+36,x0+68);
+    let h = ridge * Math.pow(shoulder, .8) * slope;
     // Rounded tree canopy bumps along the surface, strongest near the skyline.
     h += (fbm(x * .09, z * .09) - .5) * 9 * Math.min(1, h / 12);
     // The margins dive steeply under the water: the foot meets the sea as a slope, never a
@@ -52,7 +58,7 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
     return waterY + h;
   }
   for (let i = 0; i < pos.count; i++) {
-    const x = x0 + (x1 - x0) * (pos.getX(i) + .5);
+    const x = inlandEnd + (x1 - inlandEnd) * (pos.getX(i) + .5);
     const z = z0 + (z1 - z0) * (pos.getZ(i) + .5);
     pos.setXYZ(i, x, ridgeHeight(x, z), z);
   }
@@ -124,9 +130,8 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
     const pose = new THREE.Object3D(), color = new THREE.Color();
     let used = 0;
     for (let i = 0; i < count * 6 && used < count; i++) {
-      const x = -570 + 460 * hash(i, 12);
-      const spine = z0 + (z1 - z0) * (.30 + .42 * (x - x0) / (x1 - x0));
-      const z = spine + (hash(i, 14) - .19) * 133;
+      const x = -770 + 660 * hash(i, 12);
+      const z = spine(x) + (hash(i, 14) - .19) * 133;
       const y = ridgeHeight(x, z), high = y - waterY;
       if (trees ? high < 9 || Math.hypot(x+206,z+325) < 15 : high > 12 || high < -3) continue;
       const size = 3 + hash(i, 16) * 6;

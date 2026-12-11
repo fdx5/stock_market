@@ -137,6 +137,16 @@ export function buildObservatory({ add, box, cylinder }: Drawing, m: Finishes) {
   rim(eyeWidth,eyeDepth,.45,.095,.035,m.light);
   rim(eyeWidth+.37,eyeDepth+.30,.02,.07,.19,m.wood);
 
+  // Brass hour marks echo the court dial without crossing the clear aperture.
+  for (let i=0;i<96;i++) {
+    const a=i*tau/96, major=i%8===0;
+    const x=eyeX+eyeWidth*Math.cos(a), z=eyeDepth*Math.sin(a);
+    const yaw=-Math.atan2(eyeWidth*Math.sin(a),eyeDepth*Math.cos(a));
+    const h=major ? .38 : .16;
+    box(major ? m.amber : m.bronze,[x,roofHeight(z)-.485-h*.5,z],
+      [major ? .122 : .074,h,major ? .065 : .032],0,[0,yaw,0]);
+  }
+
   // Forked limestone piers spring from both façades. Two tapered arms
   // branch off each pier and carry the roof to the edge of the oculus.
   for (const side of [-1,1]) for (const x of [-31,-26,-20.5,-15,-10.5]) {
@@ -184,6 +194,8 @@ export function buildObservatory({ add, box, cylinder }: Drawing, m: Finishes) {
     }
     box(m.bronze,[x,.16,5.36],[3.33,.28,.56],.025);
     box(m.wood,[x,.335,5.36],[3.75,.13,.82],.035,[0,0,0],[1.9,.42]);
+    box(m.amber,[x,.265,5.057],[3.302,.014,.016]);
+    for (let j=-19;j<=19;j++) box(m.wood,[x+.084*j,.131,5.069],[.042,.207,.038]);
     for (const offset of [-.925,.925]) {
       box(m.linen,[x+offset,.465,5.36],[1.83,.19,.78],.065,[0,0,0],[2.3,1.2]);
     }

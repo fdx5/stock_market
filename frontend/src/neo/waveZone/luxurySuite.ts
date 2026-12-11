@@ -83,6 +83,9 @@ export interface LuxurySuiteContext {
     velvetNor: THREE.Texture;
     velvetArm: THREE.Texture;
     travertine: THREE.Texture;
+    boucle: THREE.Texture;
+    pile: THREE.Texture;
+    jacquard: THREE.Texture;
     slabColor: THREE.Texture;
     slabRoughness: THREE.Texture;
   };
@@ -102,117 +105,17 @@ export interface LuxurySuiteHandle {
   dispose: () => void;
 }
 
-/** Fast deterministic integer bit-mix hash (<25ms for all maps combined!). */
-function hash2(x: number, y: number) {
-  let h = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function pnoise(x: number, y: number, period: number) {
-  const ix = Math.floor(x), iy = Math.floor(y);
-  const fx = x - ix, fy = y - iy;
-  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-  const x0 = ((ix % period) + period) % period;
-  const y0 = ((iy % period) + period) % period;
-  const x1 = (x0 + 1) % period;
-  const y1 = (y0 + 1) % period;
-  const a = hash2(x0, y0), b = hash2(x1, y0);
-  const c = hash2(x0, y1), d = hash2(x1, y1);
-  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
-}
-
-/**
- * 512x512 Seamless Tileable Italian Woven Cashmere-Bouclé / Linen Upholstery PBR Maps
- * (Poliform / Minotti Warm Stone-Ivory & Greige melange yarn — 100% tactile, realistic matte weave, ZERO seams!).
- */
-function buildItalianBoucleWeaveMaps() {
-  const S = 512;
-  const diffCanvas = document.createElement('canvas');
-  diffCanvas.width = S;
-  diffCanvas.height = S;
-  const dCtx = diffCanvas.getContext('2d')!;
-  const dImg = dCtx.createImageData(S, S);
-
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = S;
-  bumpCanvas.height = S;
-  const bCtx = bumpCanvas.getContext('2d')!;
-  const bImg = bCtx.createImageData(S, S);
-
-  const dData = dImg.data, bData = bImg.data;
-  const YARN = 64; // 64 woven slub threads across each tile (~0.65m => realistic ~1cm multi-ply bouclé slub!)
-
-  for (let y = 0; y < S; y++) {
-    const ny = y / S;
-    const wy = ny * YARN;
-    const iy = Math.floor(wy);
-    const fy = wy - iy;
-    for (let x = 0; x < S; x++) {
-      const nx = x / S;
-      const wx = nx * YARN;
-      const ix = Math.floor(wx);
-      const fx = wx - ix;
-
-      // Authentic alternating basket/twill warp & weft yarn intersection
-      const isWarp = ((ix + iy) & 1) === 0;
-      const threadProfile = isWarp
-        ? Math.sin(fx * Math.PI) * (0.72 + 0.28 * Math.sin(fy * Math.PI))
-        : Math.sin(fy * Math.PI) * (0.72 + 0.28 * Math.sin(fx * Math.PI));
-
-      // Subtle organic bouclé slub thickness & melange yarn color variation (ivory + warm greige + oatmeal threads)
-      const yarnTone = hash2(isWarp ? ix : iy + 311, isWarp ? 17 : 97);
-      const slub = pnoise(nx * 32, ny * 32, 32) * 0.55 + pnoise(nx * 96 + 7.1, ny * 96 + 2.3, 96) * 0.45;
-      const softCloud = pnoise(nx * 6, ny * 6, 6);
-
-      // Warm Stone-Ivory / Cashmere-Greige palette (reads unmistakably refined & bright against dark walnut!)
-      const mixWarm = (yarnTone - 0.5) * 18 + (slub - 0.5) * 14 + (softCloud - 0.5) * 10;
-      const weaveShade = 0.86 + threadProfile * 0.17;
-      const r = (212 + mixWarm) * weaveShade;
-      const g = (204 + mixWarm * 0.94) * weaveShade;
-      const b = (192 + mixWarm * 0.86) * weaveShade;
-
-      const i = (y * S + x) * 4;
-      dData[i] = Math.min(255, Math.max(0, r));
-      dData[i + 1] = Math.min(255, Math.max(0, g));
-      dData[i + 2] = Math.min(255, Math.max(0, b));
-      dData[i + 3] = 255;
-
-      const bv = Math.min(255, Math.max(0, 75 + threadProfile * 135 + (slub - 0.5) * 50));
-      bData[i] = bData[i + 1] = bData[i + 2] = bv;
-      bData[i + 3] = 255;
-    }
-  }
-  dCtx.putImageData(dImg, 0, 0);
-  bCtx.putImageData(bImg, 0, 0);
-
-  const mk = (c: HTMLCanvasElement, srgb: boolean) => {
-    const t = new THREE.CanvasTexture(c);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 8;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  return { diff: mk(diffCanvas, true), bump: mk(bumpCanvas, false) };
-}
-
-/** Clean metric Box/Triplanar UV projection -> ZERO polar pinching anywhere! */
-function applyBoxTriplanarUVs(geo: THREE.BufferGeometry, tileMeters = 0.55) {
+// Keep an entire rounded face on the same fabric cut. Switching the projection
+// per vertex stretches the weave diagonally across the curved cushion edges.
+function applyUpholsteryUVs(geo: RoundedBoxGeometry, tileMeters: number) {
   const pos = geo.getAttribute('position');
-  const norm = geo.getAttribute('normal');
   const uv = geo.getAttribute('uv');
-  const inv = 1 / tileMeters;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const ax = Math.abs(norm.getX(i)), ay = Math.abs(norm.getY(i)), az = Math.abs(norm.getZ(i));
-    if (ay >= ax && ay >= az) {
-      uv.setXY(i, x * inv, z * inv);
-    } else if (az >= ax && az >= ay) {
-      uv.setXY(i, x * inv, y * inv);
-    } else {
-      uv.setXY(i, z * inv, y * inv);
-    }
+  for (let i=0; i<pos.count; i++) {
+    const axis = Math.floor(i * 3 / pos.count);
+    const u = axis === 0 ? pos.getZ(i) : pos.getX(i);
+    const v = axis === 1 ? pos.getZ(i) : pos.getY(i);
+    uv.setXY(i, u/tileMeters, v/tileMeters);
   }
-  uv.needsUpdate = true;
 }
 
 /** Soft-stadium extruded slab with chamfered bevels & planar marble UV mapping. */
@@ -257,18 +160,15 @@ function createRoundedStadiumSlab(w: number, d: number, thickness: number, corne
  */
 export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHandle {
   const { scene, seatPoint, add, box, cylinder, path, groundShadow, registerShadow, rugY, materials } = ctx;
-  const disposableTextures: THREE.Texture[] = [];
   const disposableMaterials: THREE.Material[] = [];
 
-  const boucleMaps = buildItalianBoucleWeaveMaps();
-  disposableTextures.push(boucleMaps.diff, boucleMaps.bump);
 
   // 1. Flagship Warm Stone-Ivory / Cashmere-Greige Italian Bouclé-Linen Upholstery (ZERO plastic glare!)
   const stoneBoucle = new THREE.MeshPhysicalMaterial({
     color: '#ece6dc',
-    map: boucleMaps.diff,
-    bumpMap: boucleMaps.bump,
-    bumpScale: 0.011,
+    map: materials.boucle,
+    bumpMap: materials.pile,
+    bumpScale: 0.005,
     roughness: 0.92,
     metalness: 0.0,
     clearcoat: 0.0,
@@ -281,7 +181,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   // Subtle tonal piping seam in matching slightly deeper stone-greige (never black rubber hoses!)
   const tonalPiping = new THREE.MeshStandardMaterial({
     color: '#b8afa2',
-    bumpMap: boucleMaps.bump,
+    bumpMap: materials.pile,
     bumpScale: 0.006,
     roughness: 0.90,
     metalness: 0.0,
@@ -302,11 +202,11 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   });
 
   // 3. Curated Quiet-Luxury Accent Pillow Textiles (Charcoal-Taupe Cashmere, Warm Sand Linen, Deep Espresso Velvet)
-  const charcoalCashmere = new THREE.MeshPhysicalMaterial({
-    color: '#464341',
-    map: boucleMaps.diff,
-    bumpMap: boucleMaps.bump,
-    bumpScale: 0.009,
+  const jacquardPillow = new THREE.MeshPhysicalMaterial({
+    color: '#fff8e9',
+    map: materials.jacquard,
+    bumpMap: materials.pile,
+    bumpScale: 0.004,
     roughness: 0.92,
     sheen: 0.90,
     sheenColor: new THREE.Color('#8e8983'),
@@ -314,7 +214,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
     envMapIntensity: 0.38,
   });
 
-  const warmTaupeVelvet = new THREE.MeshPhysicalMaterial({
+  const seaVelvet = new THREE.MeshPhysicalMaterial({
     color: '#426968',
     normalMap: materials.velvetNor,
     normalScale: new THREE.Vector2(0.42, 0.42),
@@ -326,11 +226,11 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
     envMapIntensity: 0.46,
   });
 
-  const darkThrowCashmere = new THREE.MeshPhysicalMaterial({
-    color: '#304544',
-    map: boucleMaps.diff,
-    bumpMap: boucleMaps.bump,
-    bumpScale: 0.010,
+  const wovenThrow = new THREE.MeshPhysicalMaterial({
+    color: '#efe6cf',
+    map: materials.jacquard,
+    bumpMap: materials.pile,
+    bumpScale: 0.004,
     roughness: 0.94,
     sheen: 0.84,
     sheenColor: new THREE.Color('#a49b90'),
@@ -390,10 +290,10 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   });
 
   disposableMaterials.push(
-    stoneBoucle, tonalPiping, smokedBronze, charcoalCashmere, warmTaupeVelvet,
-    darkThrowCashmere, neroCalacattaMarble, romanTravertine, smokedGlass, alabaster,
+    stoneBoucle, tonalPiping, smokedBronze, jacquardPillow, seaVelvet,
+    wovenThrow, neroCalacattaMarble, romanTravertine, smokedGlass, alabaster,
   );
-  for (const m of [stoneBoucle, smokedBronze, charcoalCashmere, warmTaupeVelvet, darkThrowCashmere, neroCalacattaMarble, romanTravertine, alabaster]) {
+  for (const m of [stoneBoucle, smokedBronze, jacquardPillow, seaVelvet, wovenThrow, neroCalacattaMarble, romanTravertine, alabaster]) {
     registerShadow(m, true, true);
   }
   registerShadow(tonalPiping, false, true);
@@ -464,7 +364,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
       pos.setXYZ(i, x, y, z);
     }
     g.computeVertexNormals();
-    applyBoxTriplanarUVs(g, 0.56);
+    applyUpholsteryUVs(g, 0.56);
     add(mat, g, p, yxzToXyz(tilt, yaw, 0), [1, 1]);
 
     // Delicate recessed tonal fabric welt seam ONLY along upper perimeter (clean couture tailoring!)
@@ -506,25 +406,25 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   // ---- B. Continuous Sculpted Low-Profile Upholstered Architectural Body (Poliform Saint-Germain / Minotti!) ----
   // Generous plush upholstered lower deck wrapping the entire 'ㄱ' silhouette cleanly
   const deckMain = new RoundedBoxGeometry(5.26, 0.255, 1.62, 6, 0.082);
-  applyBoxTriplanarUVs(deckMain, 0.58);
+  applyUpholsteryUVs(deckMain, 0.58);
   add(stoneBoucle, deckMain, [4.02, 0.255, 2.13], [0, 0, 0], [1, 1]);
 
   const deckChaise = new RoundedBoxGeometry(1.30, 0.255, 2.64, 6, 0.082);
-  applyBoxTriplanarUVs(deckChaise, 0.58);
+  applyUpholsteryUVs(deckChaise, 0.58);
   add(stoneBoucle, deckChaise, [6.00, 0.255, 0.08], [0, 0, 0], [1, 1]);
 
   // Continuous Low Sculpted Upholstered Backrest Shell (clean unbroken organic horizon at y=0.76m!)
   const backMain = new RoundedBoxGeometry(5.26, 0.56, 0.29, 8, 0.105);
-  applyBoxTriplanarUVs(backMain, 0.58);
+  applyUpholsteryUVs(backMain, 0.58);
   add(stoneBoucle, backMain, [4.02, 0.525, 2.81], [0.05, 0, 0], [1, 1]);
 
   const backChaise = new RoundedBoxGeometry(0.29, 0.56, 4.02, 8, 0.105);
-  applyBoxTriplanarUVs(backChaise, 0.58);
+  applyUpholsteryUVs(backChaise, 0.58);
   add(stoneBoucle, backChaise, [6.56, 0.525, 0.80], [0, 0, -0.05], [1, 1]);
 
   // Wide Sculpted Low Curved Left Armrest (classic plush Minotti architectural arm!)
   const leftArm = new RoundedBoxGeometry(0.36, 0.51, 1.62, 8, 0.115);
-  applyBoxTriplanarUVs(leftArm, 0.58);
+  applyUpholsteryUVs(leftArm, 0.58);
   add(stoneBoucle, leftArm, [1.56, 0.495, 2.13], [0, 0, 0], [1, 1]);
 
   // Subtle recessed dark-walnut architectural shadow trim strip ONLY at the very base of the upholstered frame
@@ -584,7 +484,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
         const drapeFold = (0.010 * Math.sin(u * 17 + v * 4.0) + 0.005 * Math.cos(u * 29 - v * 6.5)) * (0.3 + 0.7 * v);
         const x = 5.95 + xLocal + 0.025 * Math.sin(v * 2.8) + drapeFold * 0.42;
         verts.push(x, y + Math.abs(drapeFold) * (v < 0.54 ? 0.55 : 0.2), z + drapeFold * (v >= 0.54 ? 0.85 : 0.22));
-        uvs.push(u * 2.2, v * 3.2);
+        uvs.push(u, v * 1.72);
       }
     }
     for (let iv = 0; iv < segV; iv++) {
@@ -597,7 +497,19 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
     clothGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     clothGeo.setIndex(indices);
     clothGeo.computeVertexNormals();
-    add(darkThrowCashmere, clothGeo, [0, 0, 0]);
+    add(wovenThrow, clothGeo, [0, 0, 0]);
+    // Bind the edges along the actual folds. Short twisted tassels stop above the rug.
+    for (const side of [0,segU]) {
+      const edge = Array.from({length:segV+1},(_,j) =>
+        new THREE.Vector3().fromArray(verts,3*(j*(segU+1)+side)));
+      path(tonalPiping,edge,.005,false,5);
+    }
+    for (let j=0;j<=segU;j++) {
+      const start = new THREE.Vector3().fromArray(verts,3*(segV*(segU+1)+j));
+      const length = .075+.014*Math.cos(j*3.72);
+      cylinder(j%3 ? tonalPiping : seaVelvet,[start.x,start.y-length/2,start.z],.003,.007,length,5,
+        [.1*Math.cos(j),0,.09*Math.sin(j)]);
+    }
   }
 
   // ---- E. 4 Tasteful Understated Designer Throw Pillows (Natural Stylist Arrangement, ZERO polar UV!) ----
@@ -628,14 +540,14 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
       pos.setXYZ(i, x, y, z);
     }
     g.computeVertexNormals();
-    applyBoxTriplanarUVs(g, 0.42);
+    applyUpholsteryUVs(g, 0.76);
     add(m, g, p, yxzToXyz(tilt, yaw, roll), [1, 1]);
   }
 
-  designerPillow(charcoalCashmere, [2.00, 0.78, 2.24], 0.54, 0.52, 0.18, -0.10, -0.26, 0.26, 0.7);
-  designerPillow(warmTaupeVelvet, [2.42, 0.73, 2.12], 0.46, 0.42, 0.16, 0.08, 0.18, 0.30, 2.3);
-  designerPillow(charcoalCashmere, [5.86, 0.78, 2.22], 0.56, 0.52, 0.18, 0.12, 0.24, 0.25, 4.1);
-  designerPillow(warmTaupeVelvet, [6.04, 0.74, 1.54], 0.50, 0.46, 0.17, -0.08, Math.PI / 2 - 0.18, 0.30, 6.2);
+  designerPillow(jacquardPillow, [2.00, 0.78, 2.24], 0.54, 0.52, 0.18, -0.10, -0.26, 0.26, 0.7);
+  designerPillow(seaVelvet, [2.42, 0.73, 2.12], 0.46, 0.42, 0.16, 0.08, 0.18, 0.30, 2.3);
+  designerPillow(jacquardPillow, [5.86, 0.78, 2.22], 0.56, 0.52, 0.18, 0.12, 0.24, 0.25, 4.1);
+  designerPillow(seaVelvet, [6.04, 0.74, 1.54], 0.50, 0.46, 0.17, -0.08, Math.PI / 2 - 0.18, 0.30, 6.2);
 
   // =========================================================================
   // 2. HARMONIOUS QUIET-LUXURY DUAL-LEVEL ARCHITECTURAL COFFEE TABLE
@@ -835,7 +747,6 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
     candleLight,
     cushion: tailoredCushion,
     dispose() {
-      disposableTextures.forEach(t => t.dispose());
       disposableMaterials.forEach(m => m.dispose());
     },
   };

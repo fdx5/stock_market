@@ -6,7 +6,7 @@ import { Reflector } from "three/addons/objects/Reflector.js";
  * Honed marble slab planar reflection:
  *  - Replaces the 5-tap X kernel (which stamped X artifacts under point lights)
  *    with a smooth 8-tap Vogel-disc blur rotated per pixel by interleaved gradient noise.
- *  - Modulates reflection clarity and strength by marble-roughness.webp and the exact
+ *  - Modulates reflection clarity and strength by nocturne-grain.webp and the exact
  *    recessed slab grout grid so reflections break naturally across stone joints.
  */
 export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRenderer, roughnessMap: THREE.Texture) {
@@ -61,7 +61,7 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
 
           float offset = mod(slabCell.y * 11. + slabCell.x * 7., 13.) / 24.;
           float flip = mod(slabCell.x + slabCell.y, 2.);
-          vec2 stoneUV = vec2(offset + mix(slabFrac.x, 1. - slabFrac.x, flip) * .55, .31 + slabFrac.y * .46 + offset * .53);
+          vec2 stoneUV = vec2(offset + mix(slabFrac.x, 1. - slabFrac.x, flip) * .55, .31 + (1. - slabFrac.y) * .46 + offset * .53);
           float rough = texture2D(tRoughness, stoneUV).g;
 
           // Slight surface micro-undulation bends reflection rays subtly across veins
