@@ -331,7 +331,8 @@ export default function GlobalCapPage() {
     : "";
 
   return (
-    <div className="d2 gc" lang={lang}>
+    // The whole board is read the American way (green rise, red fall), whatever the listing (12-11).
+    <div className="d2 gc" lang={lang} data-quote="us">
       <a className="d2-skip" href="#gc-list">
         {L("본문 바로가기", "Skip to content")}
       </a>
