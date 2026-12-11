@@ -51,7 +51,10 @@ def _parse_rows(html: str) -> list[dict]:
         code_el = tr.select_one(".company-code")
         logo_el = tr.select_one("img.company-logo")
         flag_el = tr.select_one("img.flag")
-        country_el = tr.select_one(".responsive-hidden")
+        # Since 2026-12 the rank-change badge carries "responsive-hidden" too
+        # (<span class="mover up responsive-hidden">1</span>) and comes first, so a
+        # company that moved read its country as "1" or "2".
+        country_el = tr.select_one(".responsive-hidden:not(.mover)")
         detail_link_el = tr.select_one(".name-div a")
         # The rank cell also carries the "td-right" class, so market cap is the
         # *second* td-right cell in the row (rank, then market cap, then price).

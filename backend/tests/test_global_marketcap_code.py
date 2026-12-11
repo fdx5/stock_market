@@ -30,3 +30,13 @@ def test_rank_change_badge_is_not_part_of_the_rank():
         '<td class="rank-td td-right" data-sort="12"><span class="mover down"><i class="arrow"></i>2</span> 12</td>')
     rows = _parse_rows(html)
     assert [(r["rank"], r["code"]) for r in rows] == [(12, "TSLA")]
+
+
+def test_rank_change_badge_is_not_the_country():
+    # Since 2026-12 the mover badge also carries "responsive-hidden" and comes before the country.
+    html = ROW.format(rank=2, slug="alphabet-google", name="Alphabet (Google)", code_cell='<span class="rank">2</span> GOOG').replace(
+        '<div class="company-code">',
+        '<span class="mover up responsive-hidden"><i class="arrow"></i> 1</span><div class="company-code">').replace(
+        '<td class="td-right" data-sort="4000000000000">',
+        '<td><span class="responsive-hidden">USA</span></td><td class="td-right" data-sort="4000000000000">')
+    assert [r["country"] for r in _parse_rows(html)] == ["USA"]
