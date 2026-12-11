@@ -47,7 +47,7 @@ import { adRoute } from "./AdSenseBanner";
 const Finder = lazy(() => import("../desk2/Finder"));
 const MoneyFlow3D = lazy(() => import("./MoneyFlow3D"));
 const TOP_AD_PATHS = new Set(["/space", "/desk", "/global", "/world-markets", "/themes", "/wave-zone", "/movers", "/market-brief", "/ai-prediction", "/ai-prediction/grading", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
-const MONEY_RAIL_PATHS = new Set(["/desk", "/global", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
+const MONEY_RAIL_PATHS = new Set(["/desk", "/global", "/world-markets", "/kospi-100", "/kosdaq-100", "/nasdaq-100"]);
 const MAP_DESTINATIONS = [
   ["/map", "코스피", "KOSPI"], ["/kosdaq-map", "코스닥", "KOSDAQ"],
   ["/sp500-map", "S&P 500", "S&P 500"], ["/nasdaq-map", "나스닥", "NASDAQ"], ["/nasdaq100-map", "나스닥100", "NASDAQ 100"],
@@ -305,7 +305,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const sceneCovers = useMediaQuery("(pointer: coarse), (max-width: 1024px)") || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const topAdPage = commandHome || stockDetail || (TOP_AD_PATHS.has(routePath) && !(waveZone && sceneCovers)) || path.startsWith("/pulse-board") || /^\/(movers|market-brief|themes|hot-issues)(\/|$)/.test(path);
   // "지금 돈이 몰린 곳" above the right rail ad (same panel as the command home).
-  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/(themes|market-brief|hot-issues)(\/|$)/.test(path);
+  const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/(themes|market-brief|hot-issues|movers)(\/|$)/.test(path);
   const homeAdDesktop = useMediaQuery("(min-width: 900px)") && topAdPage;
   const homeAdRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
