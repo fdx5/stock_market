@@ -5993,9 +5993,29 @@ thead .weekly-foreign-amount-col {
 /* 금속 아이콘의 반짝임. 별마다 다른 지연을 inline style로 받아 제각기 깜빡이므로,
    여섯 줄이 한 박자에 함께 번쩍이는 일이 없다. transform-box가 있어야 SVG 안에서
    transform-origin: center가 도형 자신의 중심을 가리킨다. */
+.commodity-icon {
+  position: relative;
+  display: inline-flex;
+}
+
+/* 움직이는 별과 빛줄기는 아이콘 위에 겹친 별도 SVG 층이다. SVG 안쪽 도형을 움직이면
+   매 프레임 메인 스레드가 그 SVG를 다시 배치·페인트하지만, 층(HTML span)의 transform/opacity는
+   합성기(GPU)에서만 돈다(크롬은 SVG 요소 애니메이션을 합성하지 않는다). 모양·위치·박자는 그대로다. */
+.commodity-icon .ci-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.commodity-icon .ci-layer > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 .commodity-icon .ci-spark {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: ci-twinkle 2.8s ease-in-out infinite;
 }
 
@@ -6018,8 +6038,6 @@ thead .weekly-foreign-amount-col {
 /* 잉곳 면을 훑고 지나가는 빛. 대부분의 시간 동안 꺼져 있다가 잠깐 지나간다 —
    계속 빛나면 장식이 되고, 가끔 지나가야 금속으로 보인다. */
 .commodity-icon .ci-sheen {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: ci-sheen-sweep 4.2s ease-in-out infinite;
 }
 
@@ -6028,7 +6046,7 @@ thead .weekly-foreign-amount-col {
   62%,
   100% {
     opacity: 0;
-    transform: translateX(-3px);
+    transform: translateX(-12.5%);
   }
   74% {
     opacity: 0.85;
@@ -6036,7 +6054,7 @@ thead .weekly-foreign-amount-col {
   }
   86% {
     opacity: 0;
-    transform: translateX(3px);
+    transform: translateX(12.5%);
   }
 }
 

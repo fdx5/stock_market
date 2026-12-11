@@ -10,8 +10,11 @@
 .mf3-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
 .mf3-title{min-width:0}
 .mf3-kicker{display:flex;align-items:center;gap:7px;font:700 10px/1 var(--f-num,ui-monospace);letter-spacing:.18em;color:var(--acc);transition:color .6s}
-.mf3-live{width:7px;height:7px;border-radius:50%;background:var(--acc);box-shadow:0 0 0 0 var(--acc);animation:mf3-live 1.8s ease-out infinite;transition:background .6s}
-@keyframes mf3-live{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--acc) 70%,transparent)}100%{box-shadow:0 0 0 8px transparent}}
+.mf3-live{position:relative;width:7px;height:7px;border-radius:50%;background:var(--acc);transition:background .6s}
+/* The ripple is a disc that scales (7px -> 7+2*8px) and fades: the same ring as the old
+   box-shadow spread animation, but compositor-only instead of a repaint per frame. */
+.mf3-live::before{content:"";position:absolute;inset:0;border-radius:50%;background:color-mix(in srgb,var(--acc) 70%,transparent);animation:mf3-live 1.8s ease-out infinite;will-change:transform,opacity}
+@keyframes mf3-live{0%{transform:scale(1);opacity:1}100%{transform:scale(3.2857);opacity:0}}
 .mf3-head h2{margin:6px 0 0;font:800 18px/1.15 var(--f-sans);letter-spacing:-.02em}
 .mf3 .mf3-hold{flex:none;display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid #ffffff22;border-radius:8px;background:#ffffff08;color:var(--text-secondary,#b6a5c0);cursor:pointer}
 .mf3 .mf3-hold svg{width:14px;height:14px;fill:currentColor}
@@ -181,5 +184,5 @@
 .mf3--deck .mf3-movers>button>b,.mf3--deck .mf3-movers>button>em{font-size:12.5px}
 .mf3--deck .mf3-more{font-size:12.5px;padding:8px 2px}
 
-@media(prefers-reduced-motion:reduce){.mf3-live{animation:none}}
+@media(prefers-reduced-motion:reduce){.mf3-live::before{animation:none;opacity:0}}
 

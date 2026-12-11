@@ -236,17 +236,26 @@ html:has(#adsense-loader[data-failed=true]) :is(.ng-adsense-slot,.ng-adsense-pai
   .ng-footer .d2-colophon-top{display:grid;row-gap:0}
 }
 /* Featured destinations (관제 홈·코스피 맵·코스닥 맵·S&P 500 맵·나스닥 100 맵): glowing gold label. */
-a.ng-gold-link>span:first-child{font-weight:700;color:#ffd76a;background-image:linear-gradient(100deg,#f6c445 0%,#fff1b8 22%,#ffcf4d 45%,#e9a923 70%,#fff1b8 100%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 4px #ffc23d8c) drop-shadow(0 0 10px #ff9f1a40);animation:ng-gold-sheen 5.5s linear infinite}
+a.ng-gold-link>span:first-child{font-weight:700;color:#ffd76a}
 a.ng-gold-link{border-left-color:#e9b54a66}
-a.ng-gold-link:hover>span:first-child{filter:drop-shadow(0 0 6px #ffd05acc) drop-shadow(0 0 14px #ffa82466)}
+/* Gold label (see GoldLabel.tsx): the two drop-shadow blurs used to be re-rendered with
+   every frame of the sheen. They now sit on a static copy underneath; only the
+   gradient text itself moves, exactly as before. */
+.ng-gold-text{position:relative;display:inline-block;white-space:nowrap}
+.ng-gold-glow{position:absolute;inset:0;color:#ffd76a;-webkit-text-fill-color:#ffd76a;filter:drop-shadow(0 0 4px #ffc23d8c) drop-shadow(0 0 10px #ff9f1a40);pointer-events:none}
+a.ng-gold-link:hover .ng-gold-glow{filter:drop-shadow(0 0 6px #ffd05acc) drop-shadow(0 0 14px #ffa82466)}
+.ng-gold-face{position:relative;display:inline-block;vertical-align:top;background-image:linear-gradient(100deg,#f6c445 0%,#fff1b8 22%,#ffcf4d 45%,#e9a923 70%,#fff1b8 100%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:ng-gold-sheen 5.5s linear infinite}
 @keyframes ng-gold-sheen{from{background-position:0% 0}to{background-position:-220% 0}}
-@media (prefers-reduced-motion:reduce){a.ng-gold-link>span:first-child{animation:none}}
-/* Rainbow-star emblem after the 코스피 맵 / 나스닥 100 맵 labels. Sits outside the gold text clip (its own fill). */
-.ng-rainbow-star{display:inline-block;width:16px;height:16px;margin-left:6px;vertical-align:-3px;flex:none;overflow:visible;-webkit-text-fill-color:initial;filter:drop-shadow(0 0 3px #ff9ad566) drop-shadow(0 0 6px #7cc4ff40);animation:ng-rainbow-hue 7s linear infinite}
-.ng-rainbow-star__body{transform-origin:12px 11px;animation:ng-rainbow-breathe 3.2s ease-in-out infinite}
-.ng-rainbow-star__glint{transform-origin:18.6px 3.4px;opacity:0;animation:ng-rainbow-glint 3.2s ease-in-out infinite}
-a:hover>span>.ng-rainbow-star{filter:drop-shadow(0 0 4px #ffb3e6aa) drop-shadow(0 0 9px #7cc4ff66)}
-@keyframes ng-rainbow-hue{to{filter:drop-shadow(0 0 3px #ff9ad566) drop-shadow(0 0 6px #7cc4ff40) hue-rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ng-gold-face{animation:none}}
+/* Rainbow-star emblem after the 코스피 맵 / 나스닥 100 맵 labels: three stacked SVG layers;
+   every animation is transform/opacity/filter on a whole layer (compositor-driven). */
+.ng-rainbow-star{position:relative;display:inline-block;width:16px;height:16px;margin-left:6px;vertical-align:-3px;flex:none;-webkit-text-fill-color:initial;animation:ng-rainbow-hue 7s linear infinite;will-change:filter}
+.ng-rainbow-star__glow{position:absolute;inset:0;filter:drop-shadow(0 0 3px #ff9ad566) drop-shadow(0 0 6px #7cc4ff40)}
+.ng-rainbow-star__glow>span{position:absolute;inset:0}.ng-rainbow-star__glow>span>svg{display:block;width:100%;height:100%;overflow:visible}
+.ng-rainbow-star__body{transform-origin:50% 45.8333%;animation:ng-rainbow-breathe 3.2s ease-in-out infinite;will-change:transform}
+.ng-rainbow-star__glint{transform-origin:77.5% 14.1667%;opacity:0;animation:ng-rainbow-glint 3.2s ease-in-out infinite;will-change:transform,opacity}
+a:hover>span>.ng-rainbow-star>.ng-rainbow-star__glow{filter:drop-shadow(0 0 4px #ffb3e6aa) drop-shadow(0 0 9px #7cc4ff66)}
+@keyframes ng-rainbow-hue{from{filter:hue-rotate(0deg)}to{filter:hue-rotate(360deg)}}
 @keyframes ng-rainbow-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
 @keyframes ng-rainbow-glint{0%,55%,100%{opacity:0;transform:scale(.3) rotate(0)}70%{opacity:1;transform:scale(1) rotate(45deg)}85%{opacity:0;transform:scale(.4) rotate(90deg)}}
 @media (prefers-reduced-motion:reduce){.ng-rainbow-star,.ng-rainbow-star__body,.ng-rainbow-star__glint{animation:none}.ng-rainbow-star__glint{opacity:.9}}

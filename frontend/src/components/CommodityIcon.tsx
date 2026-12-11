@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 /* 선물 종목 아이콘 — 27개 상품 계약의 인라인 SVG 글리프.
  *
@@ -71,14 +71,18 @@ const EDGE = { stroke: "currentColor", strokeOpacity: 0.32, strokeWidth: 0.9, fi
  * points taper the way a glint does instead of reading as a plus sign. */
 function Spark({ x, y, r, delay, tone }: { x: number; y: number; r: number; delay: number; tone: string }) {
   const d = `M0 ${-r} Q${r * 0.18} ${-r * 0.18} ${r} 0 Q${r * 0.18} ${r * 0.18} 0 ${r} Q${-r * 0.18} ${r * 0.18} ${-r} 0 Q${-r * 0.18} ${-r * 0.18} 0 ${-r} Z`;
+  // Its own <svg> layer over the icon: animating an element inside an SVG re-lays out
+  // and repaints that SVG every frame on the main thread, while transform/opacity on
+  // an HTML layer runs on the compositor (Chrome never composites SVG elements). Same shape, origin and timing as before.
   return (
-    <path
-      className="ci-spark"
-      d={d}
-      fill={tone}
-      transform={`translate(${x} ${y})`}
-      style={{ animationDelay: `${delay}s` }}
-    />
+    <span
+      className="ci-layer ci-spark"
+      style={{ animationDelay: `${delay}s`, transformOrigin: `${(x / 24) * 100}% ${(y / 24) * 100}%` }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d={d} fill={tone} transform={`translate(${x} ${y})`} />
+      </svg>
+    </span>
   );
 }
 
@@ -128,6 +132,17 @@ export default function CommodityIcon({ icon, size = 20 }: { icon: string; size?
   const precious = icon === "gold" || icon === "silver" || icon === "platinum" || icon === "palladium";
   const metal = precious || icon === "copper" || icon === "aluminum";
 
+  // Animated parts are drawn as layers above the icon (see Spark), in paint order.
+  const overlays: ReactNode[] = [];
+  const spark = (x: number, y: number, r: number, delay: number, tone: string) => {
+    overlays.push(<Spark key={overlays.length} x={x} y={y} r={r} delay={delay} tone={tone} />);
+    return null;
+  };
+  const sheenLayer = (d: string) => {
+    overlays.push(<span key={overlays.length} className="ci-layer ci-sheen"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={d} fill={url("sheen")} /></svg></span>);
+    return null;
+  };
+
   function glyph() {
     switch (icon) {
       case "gold":
@@ -146,12 +161,12 @@ export default function CommodityIcon({ icon, size = 20 }: { icon: string; size?
             <path d="M4.6 9.8h14.8l-2 8.4H6.6z" {...EDGE} />
             <path d="M7 6.2h10l2.4 3.6H4.6z" {...EDGE} />
             {/* 면을 가로지르는 빛. 잉곳을 잉곳으로 보이게 하는 건 결국 이 한 줄이다. */}
-            <path className="ci-sheen" d="M8.4 10.4h3.4l-3 7.2H5.4z" fill={url("sheen")} />
+            {sheenLayer("M8.4 10.4h3.4l-3 7.2H5.4z")}
             {precious && (
               <>
-                <Spark x={18.4} y={5.6} r={2.6} delay={0} tone={p.light} />
-                <Spark x={5.4} y={12.6} r={1.7} delay={0.9} tone="#fff" />
-                <Spark x={15.2} y={15.8} r={1.9} delay={1.7} tone={p.light} />
+                {spark(18.4, 5.6, 2.6, 0, p.light)}
+                {spark(5.4, 12.6, 1.7, 0.9, "#fff")}
+                {spark(15.2, 15.8, 1.9, 1.7, p.light)}
               </>
             )}
           </>
@@ -405,7 +420,7 @@ export default function CommodityIcon({ icon, size = 20 }: { icon: string; size?
             <path d="M11 6.6 15.4 4.2l4.4 2.4-4.4 2.4z" fill={url("face")} />
             <path d="M11 6.6 15.4 4.2l4.4 2.4v5.2l-4.4 2.4-4.4-2.4z" {...EDGE} />
             <path d="M15.4 9v5.2" {...EDGE} />
-            <Spark x={19.6} y={3.4} r={1.8} delay={0.4} tone="#fff" />
+            {spark(19.6, 3.4, 1.8, 0.4, "#fff")}
           </>
         );
 
@@ -528,23 +543,19 @@ export default function CommodityIcon({ icon, size = 20 }: { icon: string; size?
     }
   }
 
+  const art = glyph();
   return (
-    <svg
-      className="commodity-icon"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      role="presentation"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <defs>
-        {body}
-        {face}
-        {gloss}
-        {metal && sheen}
-      </defs>
-      {glyph()}
-    </svg>
+    <span className="commodity-icon" style={{ width: size, height: size }} aria-hidden="true">
+      <svg width={size} height={size} viewBox="0 0 24 24" role="presentation" aria-hidden="true" focusable="false">
+        <defs>
+          {body}
+          {face}
+          {gloss}
+          {metal && sheen}
+        </defs>
+        {art}
+      </svg>
+      {overlays}
+    </span>
   );
 }

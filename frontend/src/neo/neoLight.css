@@ -134,6 +134,8 @@
   filter:none;
   animation:none;
 }
+:root[data-tone="light"] .ng-gold-glow{display:none}
+:root[data-tone="light"] .ng-gold-face{-webkit-text-fill-color:currentColor;color:inherit;background:none;animation:none}
 :root[data-tone="light"] .ng-rainbow-star{
   --star-red:#c5224f;
   --star-orange:#d75b21;
@@ -144,9 +146,10 @@
   --star-pink:#a8389b;
   width:17px;
   height:17px;
-  filter:drop-shadow(0 1px 1px #35234c38);
+  filter:none;
   animation:none;
 }
+:root[data-tone="light"] .ng-rainbow-star__glow{filter:drop-shadow(0 1px 1px #35234c38)}
 :root[data-tone="light"] .ng-rainbow-star__body{
   stroke:#483057;
   stroke-width:1.25;

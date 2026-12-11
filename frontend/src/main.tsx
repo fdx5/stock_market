@@ -4,10 +4,12 @@ import App from "./App";
 import { LanguageProvider } from "./i18n/LanguageContext";
 import { installNavRowScroll } from "./navRowScroll";
 import { installResizeQuiet } from "./resizeQuiet";
+import { installOffscreenAnimations } from "./offscreenAnimations";
 import "./styles.css";
 import "./quoteTone.css";
 
 installResizeQuiet();
+installOffscreenAnimations();
 installNavRowScroll();
 
 const bootWindow = window as typeof window & { __KSTOCK_APP_BOOTED__?: boolean };
