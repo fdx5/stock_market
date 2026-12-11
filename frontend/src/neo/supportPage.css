@@ -123,3 +123,8 @@
   .d2.coffee-support-page .coffee-selected-amount strong { font-size: 28px; }
   .d2.coffee-support-page .coffee-amount-option { padding-inline: 6px; font-size: 12px; }
 }
+/* Desktop (wide screen + mouse): the Kakao Pay deep-link button only works on a phone,
+   so desktop shows the QR code (open by default at 900px+) instead. */
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  .d2 .coffee-pay-button.coffee-pay-button, .d2 .coffee-pay-help.coffee-pay-help { display: none; }
+}
