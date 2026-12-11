@@ -77,6 +77,9 @@ export function buildObservatory({ add, box, cylinder }: Drawing, m: Finishes) {
     const band = ellipse(court.x, court.rx * r - .042, court.rz * r - .042);
     band.holes.push(ellipse(court.x, court.rx * r - .065, court.rz * r - .065));
     slab(band, y + .0025, .003, m.bronze);
+    const reveal = ellipse(court.x, court.rx * r - .067, court.rz * r - .067);
+    reveal.holes.push(ellipse(court.x, court.rx * r - .084, court.rz * r - .084));
+    slab(reveal, y + .002, .003, step === court.steps ? m.light : m.amber);
   }
   const bottom = -court.steps * court.rise;
   // One quartzite slab, book-matched to the medallion: the whole sheet spans its long axis.
@@ -85,6 +88,14 @@ export function buildObservatory({ add, box, cylinder }: Drawing, m: Finishes) {
   const setting = ellipse(court.x, 2.60, 1.56);
   setting.holes.push(ellipse(court.x, 2.56, 1.52));
   slab(setting, bottom + .005, .006, m.bronze);
+
+  // Minute marks inlaid in the marble around the sea-glass medallion.
+  for (let i = 0; i < 120; i++) {
+    const angle = tau * i / 120, major = i % 10 === 0;
+    const x = Math.cos(angle), z = Math.sin(angle);
+    box(major ? m.light : m.bronze, [court.x + x*2.84, bottom+.006, z*1.75],
+      [major ? .24 : .106, .008, major ? .025 : .014], 0, [0, -Math.atan2(z*2.84,x*1.75), 0]);
+  }
 
   // Tessellate the barrel shell in strips following its section. Each strip
   // stops at the ellipse, so the central oculus opens directly onto the sky.

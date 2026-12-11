@@ -1,22 +1,16 @@
 import * as THREE from "three";
-import { cdn } from "../../staticCdn";
 import { floorScale, roomHalfDepth, roomHalfWidth } from "./roomDimensions";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
 /**
  * Honed marble slab planar reflection:
  *  - Replaces the 5-tap X kernel (which stamped X artifacts under point lights)
- *    with a smooth 12-tap Vogel-disc blur rotated per pixel by interleaved gradient noise.
+ *    with a smooth 8-tap Vogel-disc blur rotated per pixel by interleaved gradient noise.
  *  - Modulates reflection clarity and strength by marble-roughness.webp and the exact
  *    recessed slab grout grid so reflections break naturally across stone joints.
  */
-export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRenderer, manager?: THREE.LoadingManager) {
+export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRenderer, roughnessMap: THREE.Texture) {
   if (!renderer.extensions.has("EXT_color_buffer_float")) return () => {};
-
-  const loader = new THREE.TextureLoader(manager).setCrossOrigin("anonymous");
-  const roughnessMap = loader.load(cdn("/3d/wave-zone/marble-roughness.webp"));
-  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.anisotropy = 8;
 
   const floor = new Reflector(new THREE.PlaneGeometry(2 * roomHalfWidth, 2 * roomHalfDepth), {
     textureWidth: 512,
@@ -97,7 +91,7 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
           float ndv = clamp(normalize(cameraPosition - world).y, 0., 1.);
           float fresnel = pow(1. - ndv, 2.55);
           float polish = mix(.42, .95, 1. - smoothstep(.30, .78, rough));
-          float alpha = (.035 + .215 * fresnel) * polish * groutMask;
+          float alpha = (.065 + .36 * fresnel) * polish * groutMask;
 
           gl_FragColor = vec4(light, alpha);
           #include <tonemapping_fragment>
@@ -118,7 +112,7 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
   floor.onBeforeRender = function (...args) {
     const camera = args[2] as THREE.Camera | undefined;
     // Skip offscreen reflection pass when camera pitches high upward and floor slabs aren't in view
-    if (camera && camera.rotation.x > 0.44) return;
+    if (camera instanceof THREE.PerspectiveCamera && camera.rotation.x >= THREE.MathUtils.degToRad(camera.fov * .5)) return;
     const now = performance.now();
     if (now - last < 66) return;
     last = now;
@@ -129,7 +123,6 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
   return () => {
     scene.remove(floor);
     floor.geometry.dispose();
-    roughnessMap.dispose();
     floor.dispose();
   };
 }

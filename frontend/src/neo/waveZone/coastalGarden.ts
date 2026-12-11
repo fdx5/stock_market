@@ -399,6 +399,17 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const placePlants = async (species: string, planted: number[][]) => {
     const points = planted.filter(([x, z]) => !indoors(x, z));
+    // A species-wide bounding sphere intersects even a camera facing open
+    // water. Small cells allow Three to cull entire stands for each camera
+    // (including the floor reflection) without reducing plant density.
+    const cells = new Map<string, number[]>();
+    points.forEach(([x, z], i) => {
+      const key = Math.floor(x / 12) + "/" + Math.floor(z / 10);
+      const cell = cells.get(key);
+      if (cell) cell.push(i);
+      else cells.set(key, [i]);
+    });
+    if (!cells.size) return;
     const assetKey = "/3d/wave-zone/" + species + ".glb";
     manager?.itemStart(assetKey);
     try {
@@ -436,24 +447,27 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
           }
         }
         adjusted.multiplyMatrices(origin, node.matrixWorld);
-        const mesh = new THREE.InstancedMesh(node.geometry, node.material, points.length);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        points.forEach(([x, z, h], i) => {
-          const scale = h / modelHeight;
-          // Seat roots firmly into sloped coastal terrain so no trunk edge ever hovers above ground
-          object.position.set(x, height(x, z) - Math.min(.46, h * .095), z);
-          object.scale.set(scale * (.91 + .23 * Math.sin(i * 2.57 + 1)), scale, scale);
-          object.rotation.set(.019 * Math.cos(i * 2.8), i * 2.34 + species.length, .044 * Math.sin(i * 1.7));
-          object.updateMatrix();
-          mesh.setMatrixAt(i, instance.multiplyMatrices(object.matrix, adjusted));
-          // Slight shifts between individual crowns keep the repeated scans from reading as clones.
-          const tint = .5 + .5 * Math.sin(i * 3.71 + x * .29);
-          mesh.setColorAt(i, new THREE.Color().setRGB(.79 + .20 * tint, .86 + .12 * tint, .75 + .17 * tint));
-        });
-        mesh.computeBoundingSphere();
-        mesh.name = "Wave Zone " + species;
-        scene.add(mesh);
+        for (const cell of cells.values()) {
+          const mesh = new THREE.InstancedMesh(node.geometry, node.material, cell.length);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          cell.forEach((i, slot) => {
+            const [x, z, h] = points[i];
+            const scale = h / modelHeight;
+            // Seat roots firmly into sloped coastal terrain so no trunk edge ever hovers above ground
+            object.position.set(x, height(x, z) - Math.min(.46, h * .095), z);
+            object.scale.set(scale * (.91 + .23 * Math.sin(i * 2.57 + 1)), scale, scale);
+            object.rotation.set(.019 * Math.cos(i * 2.8), i * 2.34 + species.length, .044 * Math.sin(i * 1.7));
+            object.updateMatrix();
+            mesh.setMatrixAt(slot, instance.multiplyMatrices(object.matrix, adjusted));
+            // Slight shifts between individual crowns keep the repeated scans from reading as clones.
+            const tint = .5 + .5 * Math.sin(i * 3.71 + x * .29);
+            mesh.setColorAt(slot, new THREE.Color().setRGB(.79 + .20 * tint, .86 + .12 * tint, .75 + .17 * tint));
+          });
+          mesh.computeBoundingSphere();
+          mesh.name = "Wave Zone " + species;
+          scene.add(mesh);
+        }
         onShadowDirty?.();
       });
     } finally {

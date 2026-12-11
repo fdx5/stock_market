@@ -21,6 +21,7 @@ import AdminWorkspace from "./components/AdminWorkspace";
 const TreasuryDetailPage = lazy(() => import("./desk2/world/TreasuryDesk").then(module => ({ default: module.TreasuryDetailPage })));
 import { useDesignMode } from "./neo/settings";
 import { MARKET_ASSETS } from "./marketAssets";
+import { cdn as staticAsset } from "./staticCdn";
 import socialCards from "./neo/socialCards.json";
 import { updateWalkShare } from './walkmode/shareMeta';
 const SOCIAL_CARDS: Record<string, { title: string; description: string; image: string; alt: string; width?: number; height?: number }> = socialCards;
@@ -417,7 +418,7 @@ export default function App() {
     document.querySelector<HTMLMetaElement>('meta[name="twitter:description"]')?.setAttribute("content", description);
     const image = GROWTH_SEO[canonicalPath] ? `https://kospimap.com/market-card/${market}.png` : briefMatch
       ? `https://kospimap.com/market-brief/og/${briefMatch[1]}/${briefMatch[2].toLowerCase()}.png`
-      : social ? `https://kospimap.com${social.image}` : "https://kospimap.com/img/kospi-map-preview.png";
+      : social ? new URL(social.image === "/img/social/wave-zone-og-v1.png" ? staticAsset(social.image) : social.image, "https://kospimap.com").href : "https://kospimap.com/img/kospi-map-preview.png";
     document.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.setAttribute("content", image);
     document.querySelector<HTMLMetaElement>('meta[property="og:image:secure_url"]')?.setAttribute("content", image);
     document.querySelector<HTMLMetaElement>('meta[name="twitter:image"]')?.setAttribute("content", image);

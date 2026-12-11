@@ -2,187 +2,60 @@ import * as THREE from 'three';
 import { cdn } from '../../staticCdn';
 import { beaconSeaGlsl, beaconUniforms } from './lighthouse';
 
-// Finish textures come from the CDN (WAVE_STATIC_PIN), like the rest of Wave Zone.
-const coastalNightUrl = cdn('/3d/wave-zone/finishes/coastal-night.webp');
+export type SkyMode = 'aurora' | 'moon' | 'dusk';
 
-const moonDirection = new THREE.Vector3(.18, .25, -1).normalize();
+const moonDirection = new THREE.Vector3(.51, .24, -1).normalize();
 
 function randomSequence() {
-  let seed = 8191;
+  // Continue the sequence after the baked field's 65,536 samples.
+  let seed = 417406975;
   return () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
 }
 
-/**
- * High-resolution GPU-cache-friendly tileable ocean field (512x512 desktop / 256x256 mobile):
- *  R, G: filtered multi-octave capillary ripple normal slopes
- *  B:    multi-octave FBM turbulence / cloud density
- *  A:    crisp 3-scale warped frothy bubble-lace webbing (delicate spiderweb foam tendrils)
- */
-function oceanField(random: () => number, size: number, maxAniso: number) {
-  const pixels = new Uint8Array(size * size * 4);
-  const noiseSize = 256;
-  const noiseMask = noiseSize - 1;
-  const noise = Float32Array.from({ length: noiseSize * noiseSize }, random);
-
-  function sample(x: number, y: number, period: number) {
-    x *= period;
-    y *= period;
-    const i = Math.floor(x), j = Math.floor(y), m = period - 1;
-    const a = x - i, b = y - j;
-    const u = a * a * a * (a * (a * 6 - 15) + 10);
-    const v = b * b * b * (b * (b * 6 - 15) + 10);
-    const i0 = (i & m) & noiseMask, i1 = ((i + 1) & m) & noiseMask;
-    const j0 = (j & m) & noiseMask, j1 = ((j + 1) & m) & noiseMask;
-    const n00 = noise[j0 * noiseSize + i0];
-    const n10 = noise[j0 * noiseSize + i1];
-    const n01 = noise[j1 * noiseSize + i0];
-    const n11 = noise[j1 * noiseSize + i1];
-    return (n00 + (n10 - n00) * u) * (1 - v) + (n01 + (n11 - n01) * u) * v;
+// Keep the two four-channel maps byte-exact, including their independent alpha
+// channels. Image decoders may premultiply them and lose the slope variance.
+function loadFields(size: number, anisotropy: number, manager?: THREE.LoadingManager) {
+  const path = `/3d/wave-zone/ocean-${size}.bin`;
+  const bytes = size * size * 4;
+  const controller = new AbortController();
+  function tile() {
+    const t = new THREE.DataTexture(new Uint8Array([128,128,128,0]), 1, 1);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = anisotropy;
+    t.needsUpdate = true;
+    return t;
   }
-
-  const heights = new Float32Array(size * size);
-  const mask = size - 1;
-  const invSize = 1 / size;
-  const octaves = size >= 512 ? 7 : 6;
-  const slopeGain = size >= 512 ? 1680 : 1020;
-
-  for (let j = 0; j < size; j++) {
-    const y = j * invSize;
-    for (let i = 0; i < size; i++) {
-      const x = i * invSize, index = j * size + i;
-      let h = 0;
-      for (let k = 0; k < octaves; k++) h += sample(x, y, 4 << k) * Math.pow(0.54, k);
-      heights[index] = h;
-      pixels[index * 4 + 2] = Math.min(255, Math.round(h * 116));
-
-      // Ultra-crisp, organically warped 3-scale bubble-froth lace (delicate realistic sea-foam strands & micro-bubbles)
-      const warpX = sample(x + 0.13, y + 0.37, 8) * 0.72 + sample(x, y, 24) * 0.34;
-      const warpY = sample(y + 0.29, x + 0.71, 8) * 0.72 + sample(y, x, 24) * 0.34;
-      const microErode = sample(x + 0.41, y + 0.19, 32) * 0.60 + sample(x, y, 64) * 0.40;
-      let lace = 0;
-      for (let scaleIdx = 0; scaleIdx < 3; scaleIdx++) {
-        const freq = scaleIdx === 0 ? 10 : scaleIdx === 1 ? 21 : 38;
-        const warpAmt = scaleIdx === 0 ? 1.85 : scaleIdx === 1 ? 2.55 : 3.2;
-        const px = x * freq + warpX * warpAmt;
-        const py = y * freq + warpY * warpAmt;
-        const ix = Math.floor(px), iy = Math.floor(py);
-        let first = 20, second = 20;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            const cx = ((ix + dx) % freq + freq) % freq;
-            const cy = ((iy + dy) % freq + freq) % freq;
-            const id = ((cy * freq + cx) * 2 + scaleIdx * 541) & 65534;
-            const sx = ix + dx + noise[id] - px;
-            const sy = iy + dy + noise[id + 1] - py;
-            const d = sx * sx + sy * sy;
-            if (d < first) { second = first; first = d; }
-            else if (d < second) second = d;
-          }
-        }
-        const sharp = scaleIdx === 0 ? 7.8 : scaleIdx === 1 ? 11.4 : 14.2;
-        const weight = scaleIdx === 0 ? 0.56 : scaleIdx === 1 ? 0.42 : 0.26;
-        const edge = Math.exp(-sharp * (Math.sqrt(second) - Math.sqrt(first)));
-        lace += edge * weight;
-      }
-      const frothyLace = lace * (0.34 + 0.96 * microErode) * (0.46 + 0.72 * h);
-      pixels[index * 4 + 3] = Math.min(255, Math.round(frothyLace * 255));
-    }
+  const field = tile(), waveTile = tile();
+  function upload(t: THREE.DataTexture, pixels: Uint8Array) {
+    t.image = { data: pixels, width: size, height: size };
+    t.needsUpdate = true;
   }
-
-  for (let j = 0; j < size; j++) {
-    for (let i = 0; i < size; i++) {
-      const dx = heights[j * size + ((i + 1) & mask)] - heights[j * size + ((i + mask) & mask)];
-      const dy = heights[((j + 1) & mask) * size + i] - heights[((j + mask) & mask) * size + i];
-      const index = (j * size + i) * 4;
-      pixels[index] = THREE.MathUtils.clamp(Math.round(128 + dx * slopeGain), 0, 255);
-      pixels[index + 1] = THREE.MathUtils.clamp(Math.round(128 + dy * slopeGain), 0, 255);
-    }
-  }
-
-  const texture = new THREE.DataTexture(pixels, size, size);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = maxAniso;
-  texture.needsUpdate = true;
-  return texture;
-}
-
-/**
- * High-resolution Tidewater-inspired seamless 60-wave directional spectrum LEAN slope tile (512x512 desktop):
- *  R, G: linear-encoded wave slope (gx, gy) in [-3, +3]
- *  B, A: linear-encoded squared slopes (gx^2, gy^2) in [0, 12]
- * Hardware mipmaps linearly average both s and s^2, giving exact unresolved slope variance
- * E[s^2] - E[s]^2 (LEAN mapping) at any distance for razor-crisp liquid facets & alias-free moonlight GGX glints!
- */
-function tidewaterSlopeTile(size: number, maxAniso: number) {
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const raw: [number, number, number, number][] = [];
-  const waveCount = size >= 512 ? 60 : 44;
-  const maxK = size >= 512 ? 44 : 26;
-  for (let i = 0; i < waveCount; i++) {
-    const k = 2 + Math.floor(Math.pow(rnd(), 1.55) * maxK);
-    const spread = (rnd() - 0.5) * (rnd() < 0.78 ? 1.25 : 3.0);
-    const nx = Math.round(Math.cos(spread) * k);
-    const ny = Math.round(Math.sin(spread) * k);
-    if (!nx && !ny) continue;
-    raw.push([nx, ny, Math.pow(Math.hypot(nx, ny), -0.34) * (0.58 + rnd() * 0.84), rnd() * Math.PI * 2]);
-  }
-  const ms = raw.reduce((s, [, , a]) => s + a * a * 0.5, 0);
-  const invRms = 1 / Math.sqrt(ms);
-
-  const gx = new Float32Array(size * size);
-  const gy = new Float32Array(size * size);
-  const twoPiOverN = (Math.PI * 2) / size;
-
-  // Fast angle-addition recurrence (zero Math.sin inside the inner pixel loop)
-  for (let w = 0; w < raw.length; w++) {
-    const [nx, ny, amp0, ph] = raw[w];
-    const amp = amp0 * invRms;
-    const invK = -amp / Math.hypot(nx, ny);
-    const kx = nx * invK;
-    const ky = ny * invK;
-    const dx = nx * twoPiOverN;
-    const dy = ny * twoPiOverN;
-    const cdx = Math.cos(dx), sdx = Math.sin(dx);
-    for (let j = 0; j < size; j++) {
-      const rowPhase = ny * j * twoPiOverN + ph;
-      let s = Math.sin(rowPhase);
-      let c = Math.cos(rowPhase);
-      const row = j * size;
-      for (let i = 0; i < size; i++) {
-        gx[row + i] += kx * s;
-        gy[row + i] += ky * s;
-        const ns = s * cdx + c * sdx;
-        c = c * cdx - s * sdx;
-        s = ns;
-      }
-    }
-  }
-
-  const pixels = new Uint8Array(size * size * 4);
-  for (let idx = 0; idx < size * size; idx++) {
-    const sx = gx[idx], sy = gy[idx];
-    const o = idx * 4;
-    pixels[o]     = THREE.MathUtils.clamp(Math.round((sx / 6.0 + 0.5) * 255), 0, 255);
-    pixels[o + 1] = THREE.MathUtils.clamp(Math.round((sy / 6.0 + 0.5) * 255), 0, 255);
-    pixels[o + 2] = THREE.MathUtils.clamp(Math.round(((sx * sx) / 12.0) * 255), 0, 255);
-    pixels[o + 3] = THREE.MathUtils.clamp(Math.round(((sy * sy) / 12.0) * 255), 0, 255);
-  }
-
-  const texture = new THREE.DataTexture(pixels, size, size);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = maxAniso;
-  texture.needsUpdate = true;
-  return texture;
+  let disposed = false;
+  const timer = window.setTimeout(() => controller.abort(), 9000);
+  manager?.itemStart(path);
+  void fetch(cdn(path), { signal: controller.signal }).then(async response => {
+    if (!response.ok) throw Error('Ocean field unavailable');
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength !== 2 * bytes) throw Error('Invalid ocean field');
+    if (disposed) return;
+    upload(field, new Uint8Array(buffer, 0, bytes));
+    upload(waveTile, new Uint8Array(buffer, bytes));
+  }).catch(async () => {
+    if (disposed) return;
+    const maps = await import('./oceanFields');
+    if (disposed) return;
+    upload(field, maps.oceanField(maps.randomSequence(), size));
+    upload(waveTile, maps.tidewaterSlopeTile(size));
+  }).catch(() => {
+    if (!disposed) manager?.itemError(path);
+  }).finally(() => { clearTimeout(timer); manager?.itemEnd(path); });
+  return { field, waveTile, cancel() { disposed = true; controller.abort(); } };
 }
 
 const finishColor = `
@@ -191,36 +64,39 @@ const finishColor = `
 `;
 
 const nightPhoto = `
-  vec2 skyUV(vec3 direction){
-    return vec2(fract(.60+(atan(direction.x,-direction.z)-.18)*.15915494),
-                clamp(.65+.355*asin(clamp(direction.y,0.,1.)),.505,.995));
-  }
-  vec3 sampleNightSky(sampler2D pano, vec3 direction){
-    vec2 uv = skyUV(direction);
-    vec3 primary = texture2D(pano, uv).rgb;
-    float moonPatch = 1. - smoothstep(.022, .078, length((uv - vec2(.600, .668)) * vec2(2.6, 1.0)));
-    if (moonPatch > .001) {
-      vec3 donorA = texture2D(pano, vec2(fract(uv.x + .095), uv.y)).rgb;
-      vec3 donorB = texture2D(pano, vec2(fract(uv.x - .095), uv.y)).rgb;
-      primary = mix(primary, .5 * (donorA + donorB), moonPatch);
-    }
-    return primary;
+  uniform vec2 skyMood; // auroral intensity, twilight
+  vec3 sampleNightSky(sampler2D pano, vec3 d){
+    float a = atan(d.x, -d.z);
+    float latitude = asin(clamp(d.y, -1., 1.));
+    // Two mirrored bays meet at the zenith and behind the viewer.
+    vec2 uv = vec2(.5 + a * .42, .068 + latitude * 1.11);
+    vec3 plate = texture2D(pano, uv).rgb;
+    float horizon = exp(-4.4 * max(latitude, 0.));
+    vec3 twilight = vec3(.66,.155,.052) * horizon * horizon + vec3(.065,.018,.09) * horizon;
+    vec3 color = plate * mix(vec3(.65,.77,.94),vec3(1.34,.92,.78),skyMood.y);
+    color += twilight * skyMood.y * smoothstep(.005,.062,plate.b);
+    return mix(color, vec3(.002,.005,.017), smoothstep(.78,1.,uv.y));
   }
 `;
 
-// A folded curtain in angular coordinates, shared by the sky and its reflection.
+// The reflection uses the same angular folds as the sky. The blue field channel
+// already stores filtered, tileable fractal noise so no ray marching is needed.
 const polarLight = `
 vec3 aurora(vec3 ray, float t) {
   float a = atan(ray.x, -ray.z);
-  float fold = a + .11 * sin(5. * a + .05 * t) + .035 * sin(12. * a - .028 * t);
-  float hem = .24 + .10 * sin(2.8 * fold + .24) + .045 * sin(7. * fold);
+  float mask = smoothstep(.08,.31,ray.y) * (1. - smoothstep(1.08,1.66,abs(a))) * skyMood.x;
+  float fold = a + .115 * sin(6. * a + .065*t) + .032 * sin(15.*a - .052*t);
+  float beam = fold - ray.y * (.18 + .22*a);
+  vec3 threads = texture2D(field, vec2(beam*.88 - .006*t, .34 + .002*t)).rgb;
+  float hem = .34 + .105*sin(3.7*fold+.24) + .055*sin(8.*fold+.046*t) + .05*(threads.b-.5);
   float h = ray.y - hem;
-  float envelope = smoothstep(-.025, .012, h) * exp(-max(h, 0.) * 14.);
-  float fibres = texture2D(field, vec2(fold * 1.75 + h * .24, .43 + t * .002)).g;
-  float coast = smoothstep(.01, .15, ray.y) * (1. - smoothstep(1.1, 2.35, abs(a + .46)));
-  vec3 emission = mix(vec3(.035,.61,.41), vec3(.35,.13,.56), smoothstep(.028,.16,h));
-  float folds = .55 + .45 * sin(fold * 6. + .14 * sin(t * .07));
-  return emission * envelope * coast * (.12 + fibres * fibres * 1.32) * (.52 + .48 * folds);
+  float core = smoothstep(-.035,.02,h)*exp(-max(h,0.)*11.);
+  float veil = smoothstep(-.12,.06,h)*exp(-max(h,0.)*5.);
+  float energy = (.24 + 1.34*threads.b*threads.b + .23*threads.g) * (.65 + .35*sin(7.*fold+.18*t));
+  vec3 tint = mix(vec3(.014,.54,.34), vec3(.19,.05,.48), smoothstep(-.02,.17,h));
+  float fibres = texture2D(field, vec2(beam * 2.35 + .014*t, .73 + .002*t)).g;
+  float pleat = .43 + 2.35*fibres*fibres;
+  return mask * energy * (tint*core*pleat + vec3(.041,.094,.25)*veil);
 }
 `;
 
@@ -235,7 +111,8 @@ void main() {
 const skyFragment = `
 uniform sampler2D field;
 uniform sampler2D lunarDisc;
-uniform sampler2D coastalNight;
+uniform sampler2D panorama;
+${nightPhoto}
 uniform vec3 moon;
 uniform float clock;
 varying vec3 bearing;
@@ -244,27 +121,12 @@ ${polarLight}
 // Living night clouds: a deck that drifts on the wind while its shapes slowly
 // re-form (wisps, puffy banks and clear gaps come and go), silver-rimmed on the side
 // facing the moon and thin enough to veil, never hide, the moon as they pass.
-float cHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float cNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3. - 2. * f);
-  return mix(mix(cHash(i), cHash(i + vec2(1., 0.)), f.x), mix(cHash(i + vec2(0., 1.)), cHash(i + vec2(1., 1.)), f.x), f.y);
-}
-float cFbm(vec2 p) {
-  float sum = 0., amp = .5;
-  mat2 turn = mat2(.8, -.6, .6, .8);
-  for (int i = 0; i < CLOUD_OCTAVES; i++) { sum += amp * cNoise(p); p = turn * p * 2.03 + vec2(1.7, 9.2); amp *= .5; }
-  return sum;
-}
 float cloudDensity(vec2 uv, float t) {
-  vec2 wind = vec2(.016, .006) * t;
-  // A slowly evolving warp: the same patch of sky keeps changing its shape.
-  vec2 q = vec2(cFbm(uv * .8 + wind * .5 + vec2(0., t * .011)),
-                cFbm(uv * .8 - wind * .3 + vec2(5.2, 1.3) - t * .009));
-  float base = cFbm(uv * 1.35 + 1.7 * q + wind);
-  // Coverage wanders across the sky and over time: clear spells, scattered puffs, banks.
-  float cover = .47 + .07 * sin(t * .021 + uv.x * .45) + .12 * (cNoise(uv * .22 + t * .004) - .5);
-  return smoothstep(cover, cover + .24, base);
+  vec2 wind = vec2(.003,.001) * t;
+  vec2 warp = texture2D(field, uv*.13 - wind*.34).rg;
+  float mass = texture2D(field, uv*.21 + warp*.043 + wind).b;
+  float detail = texture2D(field, uv*.52 - wind*.6).b;
+  return smoothstep(.50,.76,mass*.76 + detail*.24);
 }
 
 void main() {
@@ -272,12 +134,7 @@ void main() {
   float altitude = max(0., d.y);
   float a = atan(d.x, -d.z);
   float sideBay = smoothstep(.18, .94, abs(a));
-  // The photographed ridges rise along the flanks and dip below the open, central horizon.
-  float latitude = asin(clamp(d.y, -1., 1.));
-  vec2 plateUV = vec2(.44 + a / 3.14159265, mix(.29, .075, sideBay) + latitude * 1.30);
-  vec3 captured = texture2D(coastalNight, plateUV).rgb;
-  captured = mix(captured, vec3(dot(captured, vec3(.2126, .7152, .0722))), .24);
-  vec3 col = mix(captured * vec3(.67, .73, .77), vec3(.002, .006, .019), smoothstep(.84, 1.20, plateUV.y));
+  vec3 col = sampleNightSky(panorama, d);
 
   // Smooth Mie & Rayleigh moonlight halo with subtle nocturnal cyan atmosphere
   float separation = length(d - moon);
@@ -287,6 +144,19 @@ void main() {
   col += vec3(.28, .42, .54) * exp(-50. * separation);
   col += vec3(.012, .054, .084) * horizonGlow;
   col += aurora(d, clock);
+  // Short meteor with a fading trail, never painted into the static plate.
+  float cycle = floor(clock / 23.);
+  float age = mod(clock, 23.) - 6.;
+  if (age > 0. && age < 1.65 && d.z < 0.) {
+    vec2 start = vec2(.14 + .64*fract(cycle*.618 + .4), .62 + .21*fract(cycle*.72));
+    vec2 dir = vec2(-.8,-.6);
+    vec2 delta = vec2(a,d.y) - start;
+    float tail = age*.52 - dot(delta, dir);
+    float width = max(.00085, fwidth(d.y)*.55);
+    float dist = abs(dot(delta,vec2(-dir.y,dir.x)));
+    float light = exp(-dist/width - 13.*abs(tail))*smoothstep(-.006,.0,tail);
+    col += vec3(1.55,1.85,2.4)*light*smoothstep(0.,.16,age)*(1.-smoothstep(.75,1.65,age));
+  }
 
   if (separation < .024) {
     vec3 east = normalize(cross(moon, vec3(0., 1., 0.)));
@@ -296,7 +166,7 @@ void main() {
     float r = separation / .0214;
     float limb = sqrt(max(0., 1. - r * r * .72));
     float rim = 1. - smoothstep(.0198, .0216, separation);
-    vec3 lunarSurface = vec3(1.16, 1.30, 1.48) * (.56 + disc.r * 1.48) * (.74 + .26 * limb);
+    vec3 lunarSurface = vec3(1.16, 1.30, 1.48) * (.24 + disc.r * 1.86) * (.74 + .26 * limb);
     col = mix(col, lunarSurface, rim);
   }
 
@@ -313,7 +183,7 @@ void main() {
       vec3 cloudCol = vec3(.085, .110, .155) * (.70 + .45 * altitude)
                     + vec3(.34, .42, .54) * lit * (.38 + 1.4 * moonNear)
                     + vec3(.26, .33, .42) * moonNear * (1. - .6 * dens) * (.55 + .45 * lit);
-      float alpha = dens * .82 * deck * mix(1., .62, exp(-40. * separation));
+      float alpha = dens * .48 * deck * mix(1., .62, exp(-40. * separation));
       col = mix(col, cloudCol, alpha);
     }
   }
@@ -779,7 +649,7 @@ void main() {
   float elevation = max(0., refl.y);
   vec3 skyRefl = mix(vec3(.009, .056, .088), vec3(.0014, .010, .024), smoothstep(0., .56, elevation));
   vec3 panoRefl = sampleNightSky(panorama, vec3(refl.x, max(.01, refl.y), refl.z));
-  skyRefl = mix(skyRefl, panoRefl * vec3(.18, .44, .62), .52);
+  skyRefl = mix(skyRefl, panoRefl * vec3(.74, .86, .94), .75);
   skyRefl += aurora(refl, clock) * .75;
   skyRefl += vec3(.005, .086, .128) * exp(-5.6 * elevation);
   skyRefl += vec3(.085, .24, .34) * exp(-5.6 * length(refl - moon));
@@ -1016,7 +886,13 @@ void main() {
   col += vec3(.10, .86, 1.28) * (meniscusSpec * .58 + distantShoreGlow * .82 * pulse);
 
   float fog = smoothstep(95., 315., range);
-  col = mix(col, vec3(.009, .042, .066), fog * .80);
+  // Long, broken reflections of the warm fishing villages at grazing angles.
+  float coastLight = texture2D(panorama, vec2(.5 + .42*atan(refl.x,-refl.z), .075)).r;
+  float glints = smoothstep(.18,.72,coastLight) * smoothstep(.3,.88,fresnel);
+  col += vec3(1.02,.42,.12)*glints;
+  col *= mix(vec3(.74,.75,.89),vec3(.99,.71,.74),skyMood.y);
+  vec3 haze = mix(vec3(.014,.039,.075),vec3(.27,.093,.082),skyMood.y);
+  col = mix(col, haze, fog * .80);
 
   // Crisp frothy shore-impact lip edge (stays bold & visible when slamming in, dissolves organically on retreat!)
   float edgeNoise = (fizzMicro - .5) * .022 + (irregularFine - .5) * .014;
@@ -1048,6 +924,7 @@ function coast(
   sandArm: THREE.Texture,
   shoreFoam: THREE.Texture,
   panorama: THREE.Texture,
+  skyMood: { value: THREE.Vector2 },
   density: { value: THREE.Texture },
 ) {
   // Deep enough inland to carry the beach all the way back under the raised lounge.
@@ -1062,6 +939,7 @@ function coast(
       sandArm: { value: sandArm },
       shoreFoam: { value: shoreFoam },
       panorama: { value: panorama },
+      skyMood,
       density,
     },
     vertexShader: `
@@ -1557,7 +1435,10 @@ function stars(random: () => number, dpr: number) {
 
 export type OceanHandle = {
   (timeSeconds: number): void;
+  setSky(mode: SkyMode): void;
+  setActive(active: boolean): void;
   resources: {
+    mood: THREE.Vector2;
     field: THREE.DataTexture;
     shoreFoam: THREE.Texture;
     whitewater: THREE.Texture;
@@ -1569,16 +1450,23 @@ export type OceanHandle = {
 export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mobile: boolean, manager?: THREE.LoadingManager): OceanHandle {
   const random = randomSequence();
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-  const field = oceanField(random, mobile ? 256 : 512, maxAniso);
-  const waveTile = tidewaterSlopeTile(mobile ? 256 : 512, maxAniso);
+  const { field, waveTile, cancel } = loadFields(mobile ? 256 : 512, maxAniso, manager);
   const loader = new THREE.TextureLoader(manager).setCrossOrigin('anonymous');
 
   const lunarDisc = loader.load(cdn('/3d/moon.webp'));
   lunarDisc.colorSpace = THREE.SRGBColorSpace;
 
-  const panorama = loader.load(cdn('/3d/wave-zone/night-panorama.webp'));
+  const panorama = loader.load(cdn('/3d/wave-zone/fjord.webp'), undefined, undefined, () => {
+    // Retain a night sky even if this particular CDN package is unavailable.
+    new THREE.ImageLoader(manager).load(cdn('/3d/wave-zone/finishes/coastal-night.webp'), image => {
+      panorama.image = image;
+      panorama.needsUpdate = true;
+    });
+  });
+  const skyMood = { value: new THREE.Vector2(1, 0) };
+  const targetMood = new THREE.Vector2(1, 0);
   panorama.colorSpace = THREE.SRGBColorSpace;
-  panorama.wrapS = THREE.RepeatWrapping;
+  panorama.wrapS = THREE.MirroredRepeatWrapping;
 
   const waterNormal = loader.load(cdn('/3d/wave-zone/water-detail.webp'));
   const whitewater = loader.load(cdn('/3d/wave-zone/coastal-whitewater.webp'));
@@ -1627,25 +1515,20 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
 
   const clock = { value: 0 };
   const carried = foamTransport(renderer, field, clock, mobile);
-  const shared = { clock, field: { value: field }, moon: { value: moonDirection }, panorama: { value: panorama } };
+  const shared = { clock, skyMood, field: { value: field }, moon: { value: moonDirection }, panorama: { value: panorama } };
 
-  // Independent sky plate: water and wet sand continue sampling their original environment.
-  const coastalNight = loader.load(coastalNightUrl);
-  coastalNight.colorSpace = THREE.SRGBColorSpace;
-  coastalNight.wrapS = THREE.MirroredRepeatWrapping;
   const skyMaterial = new THREE.ShaderMaterial({
-    uniforms: { ...shared, coastalNight: { value: coastalNight }, lunarDisc: { value: lunarDisc } },
+    uniforms: { ...shared, lunarDisc: { value: lunarDisc } },
     vertexShader: skyVertex,
     fragmentShader: skyFragment,
-    // Phones draw the cloud deck one octave coarser: the finest detail is sub-pixel there anyway.
-    defines: { CLOUD_OCTAVES: mobile ? 4 : 5 },
     side: THREE.BackSide,
     depthWrite: false,
   });
   skyMaterial.addEventListener('dispose', () => {
-    for (const map of [coastalNight, field, waveTile, lunarDisc, panorama, waterNormal, whitewater, shoreFoam, sandColor, sandNormal, sandArm]) {
+    for (const map of [field, waveTile, lunarDisc, panorama, waterNormal, whitewater, shoreFoam, sandColor, sandNormal, sandArm]) {
       map.dispose();
     }
+    cancel();
     carried.dispose();
     foamLoop.dispose();
     foamVideo.pause();
@@ -1680,7 +1563,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   );
   sea.renderOrder = -7;
 
-  const beach = coast(field, sandColor, sandNormal, sandArm, shoreFoam, panorama, carried.density);
+  const beach = coast(field, sandColor, sandNormal, sandArm, shoreFoam, panorama, skyMood, carried.density);
   // Dramatic plunging 3D spray-lip curls: offshore breaker + mid breaker + dedicated SHORE-IMPACT crashing bore!
   const breakerShore = rollingSurf(clock, field, shoreFoam, whitewater, -0.45, 0.72, 1.0, 0.60, true);
   const breakerNear  = rollingSurf(clock, field, shoreFoam, whitewater, 0.0, 1.12, 1.0, 0.60, false);
@@ -1690,11 +1573,18 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   scene.add(sea, beach, breakerShore, breakerNear, breakerMid, spray);
 
   const update = ((seconds: number) => {
+    skyMood.value.lerp(targetMood, 1 - Math.exp(-4 * (seconds - clock.value)));
     clock.value = seconds;
     starField.clockUniform.value = seconds;
     carried.tick(seconds);
   }) as OceanHandle;
+  update.setSky = mode => targetMood.set(mode === 'aurora' ? 1 : 0, mode === 'dusk' ? 1 : 0);
+  update.setActive = active => {
+    if (active) foamVideo.play().catch(() => {});
+    else foamVideo.pause();
+  };
   update.resources = {
+    mood: skyMood.value,
     field,
     shoreFoam,
     whitewater,

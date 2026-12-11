@@ -57,9 +57,10 @@ export function enterRoom(
   const mobile = matchMedia("(pointer:coarse)").matches;
   const maxDpr = mobile ? 1.6 : 2.0;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+  renderer.info.autoReset = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1;
   // Static shadow-map caching: crisp 2048px soft shadows baked once + on GLB load = 0ms per-frame shadow cost!
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -77,7 +78,7 @@ export function enterRoom(
       camera.position.set(-16.8, STAND_EYE, -3.15);
       camera.lookAt(ringCenter);
     } else {
-      camera.position.set(1.85, STAND_EYE, 4.65);
+      camera.position.set(1.22, STAND_EYE, 5.32);
       camera.lookAt(0, panelCenter(LED_WINDOW_SCALE) - .4, panelZ);
     }
     camera.updateMatrixWorld();
@@ -86,9 +87,10 @@ export function enterRoom(
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
-  scene.add(new THREE.HemisphereLight(0xaecee9, 0x635149, 0.58));
-  const moon = new THREE.DirectionalLight(0xc9daff, 0.92);
-  moon.position.set(6.5, 11.5, -24);
+  scene.add(new THREE.HemisphereLight(0x99bfed, 0x785441, 0.39));
+  const nightLight = new THREE.Color(0x9ecbff), sunsetLight = new THREE.Color(0xffbf9a);
+  const moon = new THREE.DirectionalLight(0x9ecbff, 0.62);
+  moon.position.set(12, 8.8, -24);
   moon.castShadow = true;
   moon.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
   moon.shadow.camera.near = 2;
@@ -186,7 +188,7 @@ export function enterRoom(
   const headlandClock = { value: 0 };
   const stopHeadland = buildHeadland(scene, -0.96 * seaScale - seaDrop, headlandClock, loadingManager);
   const interior = buildInterior(scene, renderer, markShadowDirty, loadingManager);
-  const disposeReflection = floorReflection(scene, renderer, loadingManager);
+  const disposeReflection = floorReflection(scene, renderer, interior.floorRoughness);
   const windows = buildMarketWindows(scene, status, "KOSPI", renderer);
   windows.setDisplayScale(LED_WINDOW_SCALE);
   const atrium = buildMediaAtrium(scene, mobile, onTide);
@@ -209,11 +211,11 @@ export function enterRoom(
         mipmapBlur: true,
         luminanceThreshold: 0.96,
         luminanceSmoothing: 0.36,
-        intensity: 0.72,
+        intensity: 0.54,
         radius: 0.74,
       });
       const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-      const vignette = new VignetteEffect({ offset: 0.36, darkness: 0.28 });
+      const vignette = new VignetteEffect({ offset: 0.36, darkness: 0.38 });
       comp.addPass(new EffectPass(camera, bloom, tone, vignette));
 
       composer = comp;
@@ -222,6 +224,15 @@ export function enterRoom(
     } catch (err) {
       console.warn("Wave Zone postprocessing fallback", err);
     }
+  }
+
+  // Queue the room and ocean programs while network requests are still in
+  // flight. The final compile below also picks up asynchronous GLB materials.
+  if (renderer.extensions.has("KHR_parallel_shader_compile")) {
+    const target = renderer.getRenderTarget();
+    if (composer) renderer.setRenderTarget(composer.inputBuffer);
+    try { renderer.compile(scene, camera); }
+    finally { renderer.setRenderTarget(target); }
   }
 
   // Prime materials outside the entry view while the loading overlay is up. Match the
@@ -267,24 +278,34 @@ export function enterRoom(
   const events = new AbortController();
   const { signal } = events;
   const pressed = new Set<string>();
-  let seated = false, stickX = 0, stickY = 0;
+  let scenic = false, seated = false, stickX = 0, stickY = 0;
   let zoom = 1, targetZoom = 1, reportedZoom = 1;
   const seatedCenterRot = new THREE.Euler(0, 0, 0, "YXZ");
-  // Seated with the LED on, the whole board must fit in one look: the sofa is only ~4.7 m from
-  // the 16 m glass, so the board shrinks to a readable cinema size and the view frames it.
-  let ledShown = false, fitX = 0, fitY = 0;
+  // The sofa is 4.7 m from the glass. Fit the entire LED before applying user zoom.
+  let ledShown = false, fitX = 0, fitY = 0, lensRise = 0;
   const frameCorner = new THREE.Vector3();
 
-  const baseFov = () => seated && fitY > 0
-    ? THREE.MathUtils.clamp(2 * Math.atan(Math.max(fitY, fitX / Math.max(.35, camera.aspect)) * 1.07) * 180 / Math.PI, 40, 104)
-    : THREE.MathUtils.clamp(
-    2 * Math.atan((seated ? .95 : .66) / Math.max(.35, camera.aspect)) * 180 / Math.PI,
-    seated ? 82 : 76,
-    102,
-  );
+  const baseFov = () => {
+    if (scenic) return camera.aspect < .85 ? 84 : 66;
+    const aspect = Math.max(.35, camera.aspect);
+    if (seated && fitY > 0) {
+      // Leave space for the top instruments and both rows of market controls.
+      const available = Math.max(.54, 1 - (cssHeight < 540 ? 146 : 218) / cssHeight);
+      const half = Math.max(fitY / available, 1.07 * fitX / aspect);
+      return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(half)), 40, 102);
+    }
+    const angle = 2 * Math.atan((seated ? .95 : .66) / aspect);
+    return THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(angle), seated ? 82 : 76, 102);
+  };
   const setFov = () => {
     camera.fov = THREE.MathUtils.clamp(baseFov() / zoom, 18, 102);
     camera.updateProjectionMatrix();
+    // Off-axis projection keeps the LED's verticals parallel from the low sofa.
+    // Raycasting, news corners and the floor mirror all use the same matrix.
+    if (seated && fitY > 0) {
+      camera.projectionMatrix.elements[9] = lensRise * camera.projectionMatrix.elements[5] - .055;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
   };
   const reportZoom = (next: number) => {
     const rounded = Math.round(next * 10) / 10;
@@ -328,6 +349,7 @@ export function enterRoom(
     pointers.clear();
     primaryId = -1;
     viewing = next;
+    ocean.setActive(!viewing && !pageUnseen());
     if (next) { panorama.setNear(true); panorama.open(); }
     canvas.style.cursor = "";
     select(null);
@@ -461,7 +483,8 @@ export function enterRoom(
     if (composer) composer.setSize(width, height, false);
     panorama.resize(width, height);
     camera.aspect = width / height;
-    setFov();
+    if (seated && ledShown && !scenic) aimSeated();
+    else setFov();
   });
   resize.observe(canvas);
 
@@ -510,6 +533,7 @@ export function enterRoom(
     // The opaque entry screen covers the room until its assets settle. Drawing
     // partial batches here would upload and shadow the same room repeatedly.
     if (!assetsDone || !cssWidth || !cssHeight) return;
+    renderer.info.reset();
     const rawMs = previous ? now - previous : 16.67;
     const timeScale = import.meta.env.DEV ? (window as unknown as { __waveZoneTimeScale?: number }).__waveZoneTimeScale ?? 1 : 1;
     const dt = previous ? Math.min(.05, rawMs * .001) * timeScale : 0;
@@ -552,6 +576,7 @@ export function enterRoom(
     if (west !== inWest) { west = inWest; panorama.setNear(west); onWest(west); }
     if (!preparedViews) prepareViews();
     ocean(elapsed);
+    moon.color.copy(nightLight).lerp(sunsetLight, ocean.resources.mood.y);
     headlandClock.value = elapsed;
     interior.update(elapsed);
     windows.update(elapsed);
@@ -585,6 +610,7 @@ export function enterRoom(
 
     updateMetrics(now);
 
+    if (controls.hidden && (!newsOverlay || newsOverlay.hidden)) { lastNewsTransform = ""; return; }
     cameraSpace.copy(windowControlsAnchor).applyMatrix4(camera.matrixWorldInverse);
     projectedControls.copy(windowControlsAnchor).project(camera);
     const visible = cameraSpace.z < 0 && Math.abs(projectedControls.x) < .99 && Math.abs(projectedControls.y) < .93;
@@ -664,6 +690,7 @@ export function enterRoom(
 
   const visibility = () => {
     clear(); previous = 0;
+    ocean.setActive(!viewing && !pageUnseen() && !contextLost);
     renderer.setAnimationLoop(pageUnseen() || contextLost ? null : render);
   };
   let contextLost = false;
@@ -678,18 +705,25 @@ export function enterRoom(
 
   function aimSeated() {
     camera.position.copy(seatedEye);
-    windows.setDisplayScale(LED_WINDOW_SCALE);
-    placeLedCorners(LED_WINDOW_SCALE);
-    if (ledShown) {
+    // Reserve the full horizontal extent at default zoom, including portrait.
+    const scale = Math.min(LED_WINDOW_SCALE, .61 * camera.aspect);
+    windows.setDisplayScale(scale);
+    placeLedCorners(scale);
+    if (scenic) {
+      camera.position.set(0, 2.36, windowFace + .46);
+      camera.lookAt(camera.aspect < .85 ? 13 : 0, 1.1, -60);
+      fitX = fitY = 0;
+    } else if (ledShown) {
       // Aim a little below the board's middle so the surf line under it stays in the frame.
-      camera.lookAt(0, panelCenter(LED_WINDOW_SCALE) - .45, panelZ);
+      camera.rotation.set(0, 0, 0);
+      lensRise = (panelCenter(scale) - camera.position.y) / (camera.position.z - panelZ);
       camera.updateMatrixWorld(true);
       fitX = fitY = 0;
       for (const c of ledWorldCorners) {
         frameCorner.copy(c).applyMatrix4(camera.matrixWorldInverse);
         const depth = Math.max(.1, -frameCorner.z);
         fitX = Math.max(fitX, Math.abs(frameCorner.x) / depth);
-        fitY = Math.max(fitY, Math.abs(frameCorner.y) / depth);
+        fitY = Math.max(fitY, Math.abs(frameCorner.y / depth - lensRise));
       }
     } else {
       // Seated: look out over the glass and down onto the breaking surf and the bay.
@@ -716,15 +750,18 @@ export function enterRoom(
     setMarket: windows.setMarket,
     setIndices: windows.setIndices,
     setStick(x: number, y: number) { stickX = x; stickY = y; },
-    setSeated(value: boolean) {
-      if (seated === value) return;
+    setSky: ocean.setSky,
+    setSeated(value: boolean, oceanView = false) {
+      if (seated === value && scenic === oceanView) return;
+      const wasSeated = seated;
+      scenic = oceanView;
       seated = value;
       zoom = 1;
       setTargetZoom(1);
       setFov();
       clear();
       if (seated) {
-        returnPoint.copy(camera.position); returnRotation.copy(camera.rotation);
+        if (!wasSeated) { returnPoint.copy(camera.position); returnRotation.copy(camera.rotation); }
         aimSeated();
       } else {
         camera.position.copy(returnPoint); camera.rotation.copy(returnRotation);
@@ -771,6 +808,7 @@ export function enterRoom(
         if (typeof ImageBitmap !== "undefined" && t.image instanceof ImageBitmap) t.image.close();
       });
       geometries.forEach(g => g.dispose());
+      moon.shadow.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

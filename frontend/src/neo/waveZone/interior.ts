@@ -108,7 +108,6 @@ function buildArchitecturalEnvironment(renderer: THREE.WebGLRenderer) {
   panel(new THREE.Color(0.05, 0.06, 0.08), 28, 28, [0, -0.5, 0], [-Math.PI / 2, 0, 0]); // dark stone floor
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
   const rt = pmrem.fromScene(envScene, 0.032, 0.1, 60);
   pmrem.dispose();
   envScene.traverse(o => {
@@ -240,7 +239,11 @@ function bookPagesTexture() {
 export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer, onShadowDirty?: () => void, manager?: THREE.LoadingManager) {
   if (!scene.environment) scene.environment = buildArchitecturalEnvironment(renderer);
 
-  const batches = new Map<Material, THREE.BufferGeometry[]>();
+  // Shared finishes should not force an entire second room through the GPU
+  // when its geometry is behind the viewer.
+  const lounge = new Map<Material, THREE.BufferGeometry[]>();
+  const west = new Map<Material, THREE.BufferGeometry[]>();
+  let batches = lounge;
   const shadowCasters = new Set<Material>();
   const shadowReceivers = new Set<Material>();
   const textureLoader = new THREE.TextureLoader(manager).setCrossOrigin('anonymous');
@@ -415,12 +418,13 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     map: stoneColor,
     roughnessMap: stoneRoughness,
     normalMap: stoneAsset('marble-normal'),
-    color: '#a29894',
+    color: '#746f71',
     normalScale: new THREE.Vector2(.32, .32),
-    roughness: .82,
-    clearcoat: .14,
-    clearcoatRoughness: .28,
-    envMapIntensity: .55,
+    roughness: .98,
+    specularIntensity: .42,
+    clearcoat: .08,
+    clearcoatRoughness: .36,
+    envMapIntensity: .38,
   });
 
   // Refined architectural board-formed concrete (warmer mid-tone so upper cove wash glows like concept art!)
@@ -1090,9 +1094,20 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
       const a = i * Math.PI / 40;
       return new THREE.Vector3(
         -2.1 + (3.85 - band * .31) * Math.cos(a),
-        5.14 + .48 * Math.sin(a * 2 + .35) + .39 * Math.cos(a) + band * .17,
+        5.46 + .48 * Math.sin(a * 2 + .35) + .39 * Math.cos(a) + band * .17,
         -1.65 + (1.19 - band * .13) * Math.sin(a) - .32 * Math.cos(a * 2),
       );
+    });
+    // Vertical facets and bronze ferrules ride the crest of the outer contour.
+    // All inserts share existing batches, even when seen in the floor mirror.
+    if (band === 0) contour.forEach((p, i) => {
+      const phase = i * Math.PI / 40;
+      const height = .16 + .54 * (.5 + .5*Math.cos(phase*3 - .7))
+        + .22 * (.5 + .5*Math.sin(phase*5));
+      cylinder(bronze, [p.x, p.y + height*.5, p.z], .013, .013, height, 6);
+      cylinder(i % 4 === 0 ? opalEdge : frostedDiffuser,
+        [p.x, p.y + height*.84, p.z], .017, .027, height*.62, 6);
+      cylinder(bronze, [p.x, p.y + height*1.15, p.z], .022, .022, .034, 6);
     });
     path(bronze, contour, .048, true);
     path(opalEdge, contour.map(p => p.clone().add(new THREE.Vector3(0, -.04, 0))), .021, true);
@@ -1119,15 +1134,17 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   const limestone = honedStone.clone();
   limestone.color.set("#c2b6a2");
   shadowReceivers.add(limestone);
+  batches = west;
   buildObservatory({add, box, cylinder}, {
     stone:limestone, marble:floor, bronze:bronze, wood:veneer,
     glass:observatoryGlass, light:opalEdge, quartz:quartzite,
     linen:velvetSlate, art:lightbox, amber,
   });
-  const oculusLight = new THREE.PointLight(0xd0e9f6, 155, 26, 1.85);
+  batches = lounge;
+  const oculusLight = new THREE.PointLight(0x83d9ff, 112, 26, 1.85);
   oculusLight.position.set(-21.2 * floorScale, 6.8 * heightScale, -.8);
   scene.add(oculusLight);
-  const galleryBounce = new THREE.PointLight(0xffce9e, 52, 18, 2);
+  const galleryBounce = new THREE.PointLight(0xffac6a, 41, 18, 2);
   galleryBounce.position.set(-23 * floorScale, 3.7 * heightScale, 4.8 * floorScale);
   scene.add(galleryBounce);
   const seaVelvet = velvetSlate.clone();
@@ -1282,7 +1299,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   // dramatically improves chiaroscuro luxury depth AND cuts per-pixel PBR light evaluation overhead!
 
   // 1. Hero Chandelier Down-Spot: warm 2700K pool sculpted onto marble coffee table, leather sofa & wool rug
-  const chandelierSpot = new THREE.SpotLight(0xffd4aa, 65, 24, 0.94, 0.78, 1.55);
+  const chandelierSpot = new THREE.SpotLight(0xffc088, 48, 24, 0.94, 0.78, 1.55);
   chandelierSpot.position.set(pendantOriginX * floorScale, 8.2 * heightScale, pendantOriginZ * floorScale);
   chandelierSpot.target.position.copy(seatPoint(3.9, 0.45, 0.65));
   scene.add(chandelierSpot, chandelierSpot.target);
@@ -1295,7 +1312,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   // 3. Intimate Frosted Glass Orb Reading Lamp (static-cached 1024px soft shadow)
   const readingLampPos = seatPoint(7.38, 0.94, 1.45);
-  const readingLight = new THREE.PointLight(0xffb46a, 11, 11, 2);
+  const readingLight = new THREE.PointLight(0xffaa59, 7, 11, 2);
   readingLight.position.copy(readingLampPos);
   readingLight.castShadow = true;
   readingLight.shadow.mapSize.set(1024, 1024);
@@ -1315,7 +1332,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   scene.add(rearGalleryLight);
 
   // Merge static batches cleanly and enable shadow casting/receiving
-  for (const [material, parts] of batches) {
+  for (const [material, parts] of [...lounge, ...west]) {
     const combined = mergeGeometries(parts);
     if (!combined) throw new Error('Wave Zone interior geometry merge failed');
     parts.forEach(g => g.dispose());
@@ -1385,16 +1402,18 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   });
 
   return {
+    floorRoughness: stoneRoughness,
     update(elapsed: number) {
       // Gentle organic candle flame shimmer + ultra-subtle chandelier luxury warmth breathing
       const flicker = 0.92 + 0.08 * Math.sin(elapsed * 9.3) + 0.05 * Math.sin(elapsed * 17.7 + 1.2);
-      candleLight.intensity = 2.6 * flicker;
+      candleLight.intensity = 1.24 * flicker;
       candleFlame.scale.set(0.95 + 0.07 * Math.sin(elapsed * 12.1), 0.92 + 0.14 * flicker, 0.95 + 0.07 * Math.cos(elapsed * 11.4));
       frostedDiffuser.emissiveIntensity = 1.48 + 0.08 * Math.sin(elapsed * 0.85);
       beamMat.uniforms.uOpacity.value = 0.064 + 0.008 * Math.sin(elapsed * 0.65);
     },
     dispose() {
       controller.abort();
+      readingLight.shadow.dispose();
       brushedRough.dispose();
       stonewareDiff.dispose();
       pageTex.dispose();

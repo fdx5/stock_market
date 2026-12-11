@@ -15,6 +15,14 @@ export const WAVE_STATIC_PIN = "a3e87bcb79fa1660bed2ab1be248b53d3efbbf90";
 /** The reef slam videos live on their own asset branch (asset/reef-splash-20261204):
  * together with the rest of the Wave Zone they would pass jsDelivr's 50 MB package limit. */
 export const REEF_STATIC_PIN = "cf37d867d8dbe525e5733dfba9f9f9c16157cefc";
+// asset/wave-fjord-20261212 is separate to keep both packages under 50 MB.
+export const FJORD_STATIC_PIN = "6b22ff287d9515013f0303dfe9a7c4f551be4491";
+const FJORD_FILES = new Set([
+  '/3d/wave-zone/fjord.webp',
+  '/3d/wave-zone/ocean-256.bin',
+  '/3d/wave-zone/ocean-512.bin',
+  '/img/social/wave-zone-og-v1.png',
+]);
 const WAVE_SHARED_FILES = new Set([
   '/3d/exchange-floor/art/starry-night-1k.webp',
   '/3d/exchange-floor/art/water-lilies-1k.webp',
@@ -62,11 +70,13 @@ const ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://
 const SCENE_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${SCENE_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
 
 const WAVE_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${WAVE_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
+const FJORD_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${FJORD_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
 const REEF_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${REEF_STATIC_PIN}/frontend/public`).replace(/\/$/, "");
 
 /** The URL a site path ("/3d/trees.bin") is fetched from: the CDN in production. */
 export function cdn(path: string): string {
   if (import.meta.env.DEV || !path.startsWith("/")) return path;
+  if (FJORD_FILES.has(path)) return FJORD_ROOT + path;
   if (OVER_CDN_LIMIT.has(path)) return path;
   if (path.startsWith("/3d/wave-zone/reef-splash-")) return REEF_ROOT + path;
   if (path.startsWith("/3d/wave-zone/") || WAVE_SHARED_FILES.has(path)) return WAVE_ROOT + path;

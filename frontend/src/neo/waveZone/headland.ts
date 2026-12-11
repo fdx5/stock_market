@@ -97,9 +97,9 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
         float above = wp.y - waterY;
         // Glowing surf line where the bay laps the foot of the headland
         float flick = .55 + .45 * vnoise(vec2(wp.x * .05 - clock * .4, wp.z * .05 + clock * .3));
-        float line = exp(-pow(above / .9, 2.)) * flick;
+        float line = exp(-above * above / .81) * flick;
         float spray = exp(-max(0., above) / 2.6) * smoothstep(-.4, .4, above) * vnoise(wp.xz * .18 + clock * .2) * .45;
-        col += vec3(.06, .72, 1.15) * line * 1.6 + vec3(.05, .40, .65) * spray;
+        col += vec3(.06, .72, 1.15) * line * .64 + vec3(.04, .22, .39) * spray;
         // Distance haze toward the night sky
         float d = distance(cameraPosition, wp);
         col = mix(col, vec3(.020, .035, .060), smoothstep(250., 900., d) * .65);
@@ -110,8 +110,40 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
       }`,
   });
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
+  geometry.computeBoundingSphere();
   scene.add(mesh);
+  // Break the silhouette at actual terrain height. One instanced stand of
+  // tiered firs and one of fractured granite share the ridge's light and haze.
+  const fir = mergeGeometries([0,1,2].map(i =>
+    new THREE.ConeGeometry(.24 - i*.042, .58, 7).translate(0, .24 + i*.23, 0)
+  ))!;
+  const crag = new THREE.DodecahedronGeometry(1);
+  function scatter(shape: THREE.BufferGeometry, trees: boolean, count: number) {
+    const finish = new THREE.MeshLambertMaterial({ flatShading: true, emissive: trees ? 0x0c1924 : 0x102031 });
+    const patch = new THREE.InstancedMesh(shape, finish, count);
+    const pose = new THREE.Object3D(), color = new THREE.Color();
+    let used = 0;
+    for (let i = 0; i < count * 6 && used < count; i++) {
+      const x = -570 + 460 * hash(i, 12);
+      const spine = z0 + (z1 - z0) * (.30 + .42 * (x - x0) / (x1 - x0));
+      const z = spine + (hash(i, 14) - .19) * 133;
+      const y = ridgeHeight(x, z), high = y - waterY;
+      if (trees ? high < 9 || Math.hypot(x+206,z+325) < 15 : high > 12 || high < -3) continue;
+      const size = 3 + hash(i, 16) * 6;
+      pose.position.set(x, y - (trees ? 1.4 : 1), z);
+      pose.rotation.set(.12 * hash(i,18), i * 2.4, (hash(i,21) - .5) * (trees ? .18 : 1.2));
+      pose.scale.set(trees ? size : size*1.42, trees ? size*.78 : size*.62, size);
+      pose.updateMatrix();
+      patch.setMatrixAt(used, pose.matrix);
+      color.setHex(trees ? 0x203e4a : 0x536076).multiplyScalar(.65 + .72*hash(i,25));
+      patch.setColorAt(used++, color);
+    }
+    patch.count = used;
+    scene.add(patch);
+    return () => { scene.remove(patch); patch.dispose(); shape.dispose(); finish.dispose(); };
+  }
+  const stopFirs = scatter(fir, true, 3200);
+  const stopCrags = scatter(crag, false, 330);
   // A working light station gives the far ridge a readable scale from the lounge.
   const station = new THREE.Group();
   const towerX = -206, towerZ = -325;
@@ -148,6 +180,8 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
   const stopBeacon = buildBeacon(scene, station.position.clone().add(new THREE.Vector3(0, 12.8, 0)), clock);
   return () => {
     stopBeacon();
+    stopFirs();
+    stopCrags();
     scene.remove(mesh, station);
     for (const child of station.children) (child as THREE.Mesh).geometry.dispose();
     for (const finish of [masonry, metal, beacon, material]) finish.dispose();

@@ -853,6 +853,8 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         title = f"{catalog_title} | KOSPIMAP"
         description = f"{catalog_title}에서 종목코드와 이름을 확인하고 시세·차트로 이동하세요."
     page_image = f'{SITE}{social["image"]}' if social else IMAGE
+    if social and social["image"] == "/img/social/wave-zone-og-v1.png":
+        page_image = "https://cdn.jsdelivr.net/gh/fdx5/stock_market@6b22ff287d9515013f0303dfe9a7c4f551be4491/frontend/public" + social["image"]
     image_alt = social["alt"] if social else ""
     hot_data = hot_edition
     if canonical_path == "/hot-issues":

@@ -5,6 +5,8 @@ import { useMarketIndices } from "../../useMarketIndices";
 import { useMarketTicker } from "../../useMarketTicker";
 import { tickerChangePct } from "../marketQuote";
 import PulseStockPanel from "../PulseStockPanel";
+import { cdn } from "../../staticCdn";
+import type { SkyMode } from "./ocean";
 import { enterRoom, type WaveLoadProgress, type WaveLoadStage } from "./scene";
 import { TIDE_SIGNALS, type TideEvent, type TideSignal } from "./tideSignals";
 import { marketNames, panoramaMarkets, type PanoramaMarket, type MarketSelection, type WaveMarket } from "./marketWindows";
@@ -15,6 +17,9 @@ type WavePanelMode = WaveMarket | "HOT_NEWS";
 
 const paths = {
   wave: "M1 10c4 0 4-6 8-6s4 6 8 6 5-5 7-5M1 16c4 0 4-6 8-6s4 6 8 6 5-5 7-5M1 22c4 0 4-6 8-6s4 6 8 6 5-5 7-5",
+  horizon: "M2 15h20M6 12a6 6 0 0 1 12 0M4 18h16M8 21h8M12 1v2M3 4l2 2m16-2-2 2",
+  observatory: "M2 20h20M4 20v-7a8 8 0 1 1 16 0v7M3 13h18M10 20v-4h4v4M12 5v8",
+  moon: "M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12ZM17 3v6m-3-3h6",
   screen: "M3 5h18v13H3zM8 21h8M12 18v3M6 9h3m2 0h2m2 0h3M6 13h6m2 0h4",
   seat: "M5 12V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5M5 11H2v7h20v-7h-3v4H5zM5 18v3m14-3v3",
   expand: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
@@ -44,6 +49,9 @@ export default function WaveZone() {
   const [stock, selectStock] = useState<MarketSelection | null>(null);
   const [tide, setTide] = useState<TideEvent>({ found: [], complete: false });
   const [tideCard, showTideCard] = useState<{ signal: TideSignal; complete: boolean } | null>(null);
+  const [scenic, setScenic] = useState(false);
+  const [sky, setSky] = useState<SkyMode>("aurora");
+  const [skyOpen, showSky] = useState(false);
   const [mode, setMode] = useState<WavePanelMode>("KOSPI");
   const [panorama, setPanorama] = useState(false), [west, setWest] = useState(false);
   const [frontMarket, setFrontMarket] = useState<PanoramaMarket>("KOSPI");
@@ -55,7 +63,8 @@ export default function WaveZone() {
   const [loaderPhase, setLoaderPhase] = useState<"loading" | "leaving" | "done">("loading");
   const targetProgressRef = useRef(0.06);
   const readyRef = useRef(false);
-  const hotNewsActive = led && !failure && !west && !panorama && mode === "HOT_NEWS";
+  const ledVisible = led && !scenic;
+  const hotNewsActive = ledVisible && !failure && !west && !panorama && mode === "HOT_NEWS";
   const { lang } = useLanguage();
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const indices = useMarketIndices();
@@ -147,14 +156,18 @@ export default function WaveZone() {
   }, [version, failure, loaderPhase]);
   useEffect(() => { scene.current?.setPlaying(playing); }, [playing, version]);
   useEffect(() => { scene.current?.setStockOpen(Boolean(stock)); }, [stock, version]);
-  useEffect(() => { scene.current?.setLed(led && mode !== "HOT_NEWS"); }, [led, mode, version]);
-  useEffect(() => { scene.current?.setLedFrame(led && !failure); }, [led, failure, version]);
+  useEffect(() => { scene.current?.setLed(ledVisible && mode !== "HOT_NEWS"); }, [ledVisible, mode, version]);
+  useEffect(() => { scene.current?.setLedFrame(ledVisible && !failure); }, [ledVisible, failure, version]);
   useEffect(() => { if (mode !== "HOT_NEWS") scene.current?.setMarket(mode); }, [mode, version]);
   useEffect(() => { scene.current?.setIndices(benchmarks); }, [benchmarks, version]);
-  useEffect(() => { scene.current?.setSeated(seated); if (!seated) setZoom(1); }, [seated, version]);
+  useEffect(() => { scene.current?.setSeated(seated || scenic, scenic); setZoom(1); }, [seated, scenic, version]);
+  useEffect(() => { scene.current?.setSky(sky); }, [sky, version]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (skyOpen) { showSky(false); return; }
+      if (guide) { showGuide(false); return; }
+      if (scenic) { setScenic(false); return; }
       if (stock) { selectStock(null); canvas.current?.focus(); return; }
       if (panorama) { scene.current?.setViewing(false); return; }
       if (focusNews) { setFocusNews(false); return; }
@@ -162,7 +175,7 @@ export default function WaveZone() {
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [focusNews, panorama, stock]);
+  }, [focusNews, panorama, stock, scenic, skyOpen, guide]);
   const stick = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const r = event.currentTarget.getBoundingClientRect();
@@ -184,7 +197,7 @@ export default function WaveZone() {
   const pct = Math.min(100, Math.max(0, Math.round(displayProgress * 100)));
 
   return <section className="wz" data-expanded={expanded || panorama || undefined} data-panorama={panorama || undefined} aria-label="Wave Zone">
-    <div ref={viewport} className="wz-viewport" aria-label={L("파도 라운지 3D 탐험. WASD 이동, 드래그로 둘러보기, 착석 시 스크롤·핀치 확대", "Wave lounge. WASD to walk, drag to look, scroll or pinch to zoom while seated.")} />
+    <div onPointerDown={() => showSky(false)} ref={viewport} className="wz-viewport" aria-label={L("파도 라운지 3D 탐험. WASD 이동, 드래그로 둘러보기, 착석 시 스크롤·핀치 확대", "Wave lounge. WASD to walk, drag to look, scroll or pinch to zoom while seated.")} />
     {loaderPhase !== "done" && !failure && (
       <div
         className={`wz-loader${loaderPhase === "leaving" ? " is-leaving" : ""}`}
@@ -193,6 +206,7 @@ export default function WaveZone() {
         aria-label={L("Wave Zone 3D 라운지 로딩 중", "Loading Wave Zone 3D lounge")}
       >
         <div className="wz-loader-bg" aria-hidden="true">
+          <img crossOrigin="anonymous" src={cdn("/3d/wave-zone/fjord.webp")} alt="" />
           <i className="wz-loader-mullion is-l" />
           <i className="wz-loader-mullion is-r" />
           <span className="wz-loader-moon-glow" />
@@ -292,7 +306,7 @@ export default function WaveZone() {
         lang={lang}
       />
     </div>
-    <div className="wz-window-controls" ref={controls} hidden={!led || failure || west || panorama} role="group" aria-label={L("중앙창 시장 및 핫 뉴스 선택", "Select a market or hot news on the center window")}>
+    <div className="wz-window-controls" ref={controls} hidden={!ledVisible || failure || west || panorama} role="group" aria-label={L("중앙창 시장 및 핫 뉴스 선택", "Select a market or hot news on the center window")}>
       {marketNames.map(name => (
         <button
           type="button"
@@ -317,7 +331,18 @@ export default function WaveZone() {
           <i aria-hidden="true" />{L("조수 신호", "Tide signals")} <b>{tide.found.length}/{TIDE_SIGNALS.length}</b>
         </span>}
       </div>
-      <div className="wz-options"><button aria-label={L("탐험 도움말", "Controls")} aria-expanded={guide} onClick={() => showGuide(!guide)}><Icon name="info" /></button><button aria-label={expanded ? L("기본 화면", "Exit immersive view") : L("몰입 화면", "Immersive view")} aria-pressed={expanded} onClick={() => expand(!expanded)}><Icon name="expand" /></button></div>
+      <div className="wz-options">
+        <button className="wz-sky-toggle" aria-label={L("하늘 선택", "Choose sky")} aria-expanded={skyOpen}
+          onClick={() => { showSky(!skyOpen); showGuide(false); }}>
+          <Icon name="moon" /><span>{sky === "aurora" ? L("오로라", "Aurora") : sky === "moon" ? L("달빛", "Moonlight") : L("노을", "Dusk")}</span>
+        </button>
+        {skyOpen && <div className="wz-sky-list" role="group" aria-label={L("하늘 선택", "Choose sky")}>
+          {(["aurora", "moon", "dusk"] as const).map((key, i) => <button key={key} data-sky={key} aria-pressed={sky === key}
+            onClick={() => { setSky(key); showSky(false); canvas.current?.focus(); }}>
+            <i />{[L("오로라", "Aurora"), L("달빛", "Moonlight"), L("노을", "Dusk")][i]}
+          </button>)}
+        </div>}
+        <button aria-label={L("탐험 도움말", "Controls")} aria-expanded={guide} onClick={() => { showGuide(!guide); showSky(false); }}><Icon name="info" /></button><button aria-label={expanded ? L("기본 화면", "Exit immersive view") : L("몰입 화면", "Immersive view")} aria-pressed={expanded} onClick={() => expand(!expanded)}><Icon name="expand" /></button></div>
     </header>}
     {panorama && <header className="wz-pan-head"><h1>{L("360° 히트맵", "360° heatmap")}</h1><button onClick={() => scene.current?.setViewing(false)}>{L("관측실로 돌아가기", "Back to observatory")} ×</button></header>}
     {tideCard && !panorama && <div className="wz-tide-card" role="status" data-complete={tideCard.complete || undefined} key={tideCard.signal.id}>
@@ -328,6 +353,7 @@ export default function WaveZone() {
     {guide && !panorama && <aside className="wz-guide">
       <strong>{L("라운지 탐험", "Lounge controls")}</strong>
       <p>{L("WASD, 방향키 또는 왼쪽 터치 스틱으로 이동합니다. 소파에 앉아 마우스 휠·드래그 또는 두 손가락 핀치로 LED 맵 곳곳을 확대해 볼 수 있으며, 종목을 클릭하면 상세 패널이 열립니다.", "Walk with WASD, arrow keys or the touch stick. While seated, scroll or pinch to zoom and drag to pan the LED map. Click any stock tile to open its detail panel.")}</p>
+      <p>{L("바다 보기에서 창가로 이동합니다. 달 아이콘을 눌러 오로라, 달빛, 노을을 바꿔 보세요.", "Choose Ocean view to move to the window. Use the moon icon to switch between Aurora, Moonlight and Dusk.")}</p>
       <p>{L("서쪽 관측실과 라운지에 숨은 조수 신호 7개를 찾아보세요. 관측실 중앙의 링을 누르면 세 시장의 360° 히트맵이 열립니다.", "Seven tide signals hide in the west observatory and the lounge. Select the ring in the observatory court to explore the three markets in 360°.")}</p>
       <small>{status}</small>
       <p className="wz-material-credit">
@@ -335,7 +361,7 @@ export default function WaveZone() {
       </p>
     </aside>}
     {failure && <div className="wz-failure" role="alert"><strong>{L("3D 화면을 열 수 없습니다", "3D rendering is unavailable")}</strong><p>{L("브라우저의 하드웨어 가속을 확인해 주세요.", "Check hardware acceleration in your browser.")}</p><button onClick={() => { fail(false); retry(n => n + 1); }}>{L("다시 열기", "Try again")}</button></div>}
-    {!seated && !panorama && <div className="wz-stick" aria-label={L("이동 스틱", "Movement stick")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { scene.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}
+    {!seated && !scenic && !panorama && <div className="wz-stick" aria-label={L("이동 스틱", "Movement stick")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { scene.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}
     {stock && (led || panorama) && (
       <PulseStockPanel
         key={`${stock.market}-${stock.item.code}`}
@@ -360,11 +386,16 @@ export default function WaveZone() {
       </nav>
     </div>}
     <div className="wz-dock" hidden={panorama}>
-      <button disabled={failure} aria-pressed={led} onClick={() => { setLed(!led); selectStock(null); canvas.current?.focus(); }}><Icon name="screen" /><span>LED</span><b className="wz-switch" /></button>
-      <button disabled={failure} aria-pressed={seated} onClick={() => { sit(!seated); canvas.current?.focus(); }}><Icon name="seat" /><span>{seated ? L("일어서기", "Stand up") : L("소파에 앉기", "Take a seat")}</span></button>
-      {!seated && <button disabled={failure} onClick={() => { selectStock(null); scene.current?.visitOtherRoom(); }}>{west ? L("LED 라운지", "LED lounge") : L("관측실", "Observatory")}</button>}
-      {west && !seated && <button disabled={failure} onClick={() => scene.current?.setViewing(true)}>{L("360° 히트맵", "360° map")}</button>}
-      {seated && zoom > 1.05 && (
+      {!scenic && <>
+        <button disabled={failure} aria-pressed={led} onClick={() => { setLed(!led); selectStock(null); canvas.current?.focus(); }}><Icon name="screen" /><span>LED</span><b className="wz-switch" /></button>
+        <button disabled={failure} aria-pressed={seated} onClick={() => { sit(!seated); canvas.current?.focus(); }}><Icon name="seat" /><span>{seated ? L("일어서기", "Stand up") : L("소파에 앉기", "Take a seat")}</span></button>
+        {!seated && <button disabled={failure} onClick={() => { selectStock(null); scene.current?.visitOtherRoom(); }}><Icon name="observatory" />{west ? L("LED 라운지", "LED lounge") : L("관측실", "Observatory")}</button>}
+        {west && !seated && <button disabled={failure} onClick={() => scene.current?.setViewing(true)}><Icon name="expand" />{L("360° 히트맵", "360° map")}</button>}
+      </>}
+      {!west && <button disabled={failure} aria-pressed={scenic} className="wz-ocean-view" onClick={() => {
+        setScenic(!scenic); selectStock(null); setFocusNews(false); showSky(false); canvas.current?.focus();
+      }}><Icon name="horizon" />{scenic ? L("돌아가기", "Return") : L("바다 보기", "Ocean view")}</button>}
+      {(seated || scenic) && zoom > 1.05 && (
         <button disabled={failure} onClick={() => { scene.current?.resetZoom(); canvas.current?.focus(); }} title={L("확대 초기화 (더블클릭)", "Reset zoom (double-click)")}>
           <Icon name="zoomReset" /><span>{zoom.toFixed(1)}×</span>
         </button>
