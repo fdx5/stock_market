@@ -18,8 +18,10 @@ test('dividend amounts retain their own currency and fractional precision withou
   assert.equal(ui.dividendAmount(null, 'USD'), '—');
 });
 
-test('the catalog has all 36 unique executable service paths and six menu groups', () => {
-  assert.equal(catalog.SERVICES.length, 36); assert.equal(new Set(catalog.SERVICES.map(s => s.path)).size, 36); assert.equal(catalog.SERVICE_GROUPS.length, 6);
+test('only 판단 근거 한 장 remains; the 35 retired pages each move to a live page', () => {
+  assert.deepEqual(catalog.SERVICES.map(s => s.path), ['/decision-brief']); assert.equal(catalog.SERVICE_GROUPS.length, 6);
+  assert.equal(Object.keys(catalog.RETIRED_SERVICES).length, 35); assert.ok(!('/decision-brief' in catalog.RETIRED_SERVICES));
+  assert.ok(Object.values(catalog.RETIRED_SERVICES).every(to => to.startsWith('/') && !(to in catalog.RETIRED_SERVICES)));
   assert.ok(catalog.SERVICES.every(s => s.isNew && s.question && s.criteria));
 });
 test('public context links carry stock and market but reject arbitrary identifiers', () => {

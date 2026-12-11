@@ -33,8 +33,6 @@ PAGES = {
 }
 
 RELATED_MARKET_LINKS = {
-    "/session-planner": (("/today", "코스피 오늘 시황"), ("/today?market=kosdaq", "코스닥 오늘 시황"),
-                         ("/today?market=nasdaq100", "나스닥 100 오늘 시황")),
     "/prices/usd-krw": (("/today", "코스피 오늘 시황"), ("/map", "코스피 히트맵"),
                        ("/nasdaq100-map", "나스닥 100 히트맵")),
 }

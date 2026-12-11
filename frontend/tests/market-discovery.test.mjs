@@ -8,7 +8,6 @@ async function load(name) {
   return import(`data:text/javascript;base64,${Buffer.from(result.outputFiles[0].text).toString('base64')}`);
 }
 const model = await load('discoveryModel');
-const insights = await load('insightModel');
 const row = (overrides = {}) => ({ id: 'kospi:005930', market: 'kospi', currency: 'KRW', code: '005930', name: '삼성전자', sector: '반도체', close: 90, change: 1, cap: 100, volume: 10, amount: 900, per: 10, roe: 15, high: 100, low: 60, highGap: -10, w1: 2, m1: 4, m3: 8, ytd: 12, ...overrides });
 const filters = (overrides = {}) => ({ market: 'kospi', q: '', sector: '', preset: 'all', sort: 'change', minChange: null, maxPer: null, ...overrides });
 
@@ -32,26 +31,6 @@ test('missing metrics sort last even in ascending order', () => {
 test('sector weighting uses only valid cap/move pairs and reports incomplete coverage', () => {
   const sectors = model.sectorStrength([row({ cap: 300, change: 2 }), row({ cap: 100, change: -2 }), row({ cap: null, change: 20 }), row({ cap: 100, change: null })], 'kospi');
   assert.equal(sectors[0].move, 1); assert.equal(sectors[0].count, 4); assert.equal(sectors[0].known, 3); assert.equal(sectors[0].weightedCount, 2);
-});
-test('the inside-market experiment uses one complete-case universe and discloses missing rows', () => {
-  const result = insights.marketInside([row({ cap: 500, change: 10 }), row({ cap: 250, change: 0 }), row({ cap: 150, change: 0 }), row({ cap: 100, change: -10 }), row({ cap: null, change: -99 })]);
-  assert.equal(result.count, 4); assert.equal(result.total, 5); assert.equal(result.weighted, 4); assert.equal(result.equal, 0); assert.equal(result.withoutTop3, -10); assert.equal(result.topShare, 90); assert.equal(result.contribution, 5); assert.equal(result.divergence, true); assert.equal(result.signFlip, true);
-});
-test('excluding top three cannot fabricate a remainder when only three rows exist', () => {
-  assert.equal(insights.marketInside([row(), row(), row()]).withoutTop3, null);
-});
-test('loss recovery is asymmetric, finite, and rejects a total loss', () => {
-  assert.equal(insights.recoveryScenario(50).recovery, 100); assert.equal(insights.recoveryScenario(0).recovery, 0);
-  assert.ok(Math.abs(insights.recoveryScenario(30).recovery - 42.857142857) < 1e-6);
-  for (const loss of [-1, 100, 101, NaN, Infinity]) assert.equal(insights.recoveryScenario(loss), null);
-  assert.equal(insights.targetDistance(80, 100), 25); assert.equal(insights.targetDistance(0, 100), null);
-});
-test('tradeoff deltas reject cross-sector or cross-market comparisons and retain missing values', () => {
-  const base = row(); const candidate = row({ id: 'kospi:000660', per: 15, roe: null });
-  const deltas = insights.peerTradeoffs(base, candidate);
-  assert.equal(deltas[0].delta, 5); assert.equal(deltas[1].delta, null);
-  assert.deepEqual(insights.peerTradeoffs(base, { ...candidate, market: 'nasdaq' }), []);
-  assert.deepEqual(insights.peerTradeoffs(base, { ...candidate, sector: '금융' }), []);
 });
 test('shared URLs validate numeric bounds, market names, duplicate codes and four-stock maximum', () => {
   const result = model.readFilters(new URLSearchParams('market=bad&min=Infinity&per=-1&sort=bad'));

@@ -239,7 +239,6 @@ function RegionalBreadth({rows, active, choose}: {rows: IndexRow[]; active: Regi
         </span>
       </button>;
     })}
-    <Link className="wm-session-link" to="/session-planner">시장별 거래 시간 확인 ↗</Link>
   </HoloPanel>;
 }
 

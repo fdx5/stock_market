@@ -12,12 +12,12 @@ def test_research_counts_and_filter_use_existing_events_without_mutation(tmp_pat
     conn = sqlite3.connect(tmp_path / 'brand-new-research.sqlite')
     conn.execute('CREATE TABLE page_views (session_id TEXT,path TEXT,created_at TEXT,event_type TEXT,is_bot INTEGER,object_key TEXT,stock_code TEXT,stock_name TEXT)')
     rows = [
-        ('a','/stock-context','2026-10-25T01:00:00+00:00','page_view',0,None,None,None),
-        ('a','/stock-context','2026-10-25T02:00:00+00:00','page_view',0,None,None,None),
-        ('a','/stock-context','2026-10-25T02:01:00+00:00','click',0,'research:symbol_select','AAPL','Apple'),
-        ('a','/stock-context','2026-10-25T02:02:00+00:00','click',0,'research:symbol_apply','AAPL',None),
-        ('bot','/stock-context','2026-10-25T02:03:00+00:00','page_view',1,None,None,None),
-        ('b','/etf-overlap','2026-10-25T02:00:00+00:00','page_view',0,None,None,None),
+        ('a','/decision-brief','2026-10-25T01:00:00+00:00','page_view',0,None,None,None),
+        ('a','/decision-brief','2026-10-25T02:00:00+00:00','page_view',0,None,None,None),
+        ('a','/decision-brief','2026-10-25T02:01:00+00:00','click',0,'research:symbol_select','AAPL','Apple'),
+        ('a','/decision-brief','2026-10-25T02:02:00+00:00','click',0,'research:symbol_apply','AAPL',None),
+        ('bot','/decision-brief','2026-10-25T02:03:00+00:00','page_view',1,None,None,None),
+        ('b','/decision-brief','2026-10-25T02:00:00+00:00','page_view',0,None,None,None),
         ('b','/desk','2026-10-25T02:00:00+00:00','page_view',0,None,None,None),
     ]
     conn.executemany('INSERT INTO page_views VALUES (?,?,?,?,?,?,?,?)', rows)
@@ -26,14 +26,14 @@ def test_research_counts_and_filter_use_existing_events_without_mutation(tmp_pat
     namespace={'HUMAN':'is_bot IS NOT 1','_with_connection':lambda fn:fn(conn)}
     exec(compile(ast.Module(body=[node],type_ignores=[]),'research_stats','exec'),namespace)
     data=namespace['research_stats']('2026-10-24T00:00:00+00:00')
-    assert len(data['pages']) == 36
-    stock=next(r for r in data['pages'] if r['path']=='/stock-context')
-    assert (stock['views'],stock['sessions'],stock['actions']) == (2,1,2)
+    assert len(data['pages']) == 1  # 35 research pages retired 2026-12-11
+    stock=next(r for r in data['pages'] if r['path']=='/decision-brief')
+    assert (stock['views'],stock['sessions'],stock['actions']) == (3,2,2)
     assert len(data['actions']) == 2 and len(data['recent']) == 2
     assert data['trend'][0]['views'] == 3
-    selected=namespace['research_stats']('2026-10-24T00:00:00+00:00','/etf-overlap')
-    assert len(selected['pages'])==1 and selected['pages'][0]['views']==1
-    assert not selected['recent']
+    selected=namespace['research_stats']('2026-10-24T00:00:00+00:00','/decision-brief')
+    assert len(selected['pages'])==1 and selected['pages'][0]['views']==3
+    assert len(selected['recent']) == 2
     assert all(sql.lstrip().upper().startswith('SELECT') for sql in statements)
     assert conn.execute('SELECT * FROM page_views').fetchall() == before
     conn.close()

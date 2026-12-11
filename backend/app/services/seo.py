@@ -726,7 +726,7 @@ PAGES: dict[str, tuple[str, str]] = {
     "/index/kosdaq": ("코스닥 지수 차트와 기술적 지표 | K-Stock Hub", "코스닥 지수의 기간별 차트와 이동평균, RSI 등 보조지표를 확인하세요."),
 }
 
-from app.services.discovery_catalog import SERVICES as DISCOVERY_PAGES
+from app.services.discovery_catalog import RETIRED as RETIRED_SERVICES, SERVICES as DISCOVERY_PAGES
 PAGES.update({path: (name + " | K-Stock Hub", description) for path, name, description in DISCOVERY_PAGES})
 PAGES.update(market_guides.PAGES)
 PAGES.update(public_markets.PAGES)
@@ -743,7 +743,10 @@ def legacy_redirect(path: str, query: dict[str, str]) -> str | None:
     clean = path.rstrip("/") or "/"
     rest = dict(query)
     target = ""
-    if clean == "/wave-zone" and path != clean:
+    if clean in RETIRED_SERVICES:
+        # Retired research pages (2026-12-11): their state queries mean nothing elsewhere.
+        target, rest = RETIRED_SERVICES[clean], {}
+    elif clean == "/wave-zone" and path != clean:
         target = clean
     elif clean == "/news" and "code" in rest:
         code = re.sub(r"[^A-Za-z0-9.-]", "", rest.pop("code"))[:16].upper()

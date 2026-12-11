@@ -15,8 +15,7 @@ import { isBrowsingPage, ReadingRestoration } from "./browsingMemory";
 import ReadingTools from "./components/ReadingTools";
 import "./components/marketBriefPrint.css";
 import NeoShell from "./neo/NeoShell";
-import { SERVICES, serviceForPath } from "./markets/catalog";
-const MarketDiscoveryPage = lazy(() => import("./markets/MarketDiscoveryPage"));
+import { RETIRED_SERVICES, SERVICES, serviceForPath } from "./markets/catalog";
 const ServiceWorkspacePage = lazy(() => import("./markets/ServiceWorkspacePage"));
 import AdminWorkspace from "./components/AdminWorkspace";
 const TreasuryDetailPage = lazy(() => import("./desk2/world/TreasuryDesk").then(module => ({ default: module.TreasuryDetailPage })));
@@ -169,6 +168,13 @@ function DashboardRedirect() {
   useEffect(() => {
     navigate(`/desk${window.location.search}`);
   }, []);
+  return null;
+}
+
+/** Retired research pages (2026-12-11): the server already answers their URLs with a
+ *  301; in-app history that still holds one is replaced by the closest live page. */
+function RetiredRedirect({ to }: { to: string }) {
+  useEffect(() => { window.location.replace(to); }, [to]);
   return null;
 }
 
@@ -432,8 +438,7 @@ export default function App() {
   const investorMatch = path.match(/^\/investor\/([^/]+)\/?$/);
   const indexMatch = path.match(/^\/index\/(kospi|kosdaq)\/?$/i);
   const marketAsset = MARKET_ASSETS.find(asset => path.replace(/\/$/, "") === `/prices/${asset.key}`);
-  const discoveryModes = {"/markets":"hub", "/market-inside":"inside", "/stock-tradeoffs":"tradeoffs", "/recovery-lab":"recovery", "/market-radar":"radar", "/stock-screener":"screener", "/stock-compare":"compare", "/sector-strength":"sectors"} as const;
-  const discoveryMode = discoveryModes[path as keyof typeof discoveryModes];
+  const retiredTarget = RETIRED_SERVICES[path.replace(/\/$/, "")];
   const guideRoute = path.replace(/\/$/, "");
   if (facilityFrame && ["/walk", "/drive", "/drone-explore", "/realestate-map"].includes(guideRoute)) {
     page = <div style={{ padding: "12vh 8vw", color: "#b6f8ff", background: "#07141f", minHeight: "70vh" }}><h1>3D 화면은 새 탭에서 이용해 주세요</h1><p>컴퓨터 화면과 3D 장면이 함께 실행되지 않도록 새 탭으로 엽니다.</p><a href={window.location.href.replace(/([?&])inframe=1&?/, "$1")} target="_blank" rel="noopener noreferrer">새 탭에서 열기 ↗</a></div>;
@@ -441,8 +446,8 @@ export default function App() {
     page = <MarketPulsePage key={guideRoute} sharing={guideRoute === "/share-market"} />;
   } else if (GUIDE_SEO[guideRoute]) {
     page = <GuidesPage key={guideRoute} path={guideRoute} />;
-  } else if (discoveryMode) {
-    page = <MarketDiscoveryPage key={path} mode={discoveryMode} />;
+  } else if (retiredTarget) {
+    page = <RetiredRedirect to={retiredTarget} />;
   } else if (serviceForPath(path)) {
     page = <ServiceWorkspacePage key={path} path={path} />;
   } else if (marketAsset) {

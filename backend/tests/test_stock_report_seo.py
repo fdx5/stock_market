@@ -36,6 +36,8 @@ def renderer():
     env['public_markets'] = SimpleNamespace(MARKETS={'kospi': {'name': 'KOSPI'}}, PAGES={}, seo_content=lambda *_args: '')
     env['market_guides'] = SimpleNamespace(GUIDES={}, PAGES={})
     env['index_landing'] = SimpleNamespace(BY_PATH={}, PAGES={})
+    from app.services.discovery_catalog import RETIRED
+    env['RETIRED_SERVICES'] = RETIRED
     env['hot_issues'] = SimpleNamespace(PAGE=('', ''), render_content=lambda: '', structured_data=lambda _site: {})
     exec(compile(ast.Module(body=funcs,type_ignores=[]),'seo-fixture','exec'), env)
     page_catalog = next(node.value for node in source.body if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == 'PAGES')
@@ -249,3 +251,11 @@ def test_stock_page_falls_back_to_the_latest_move_until_the_history_is_indexed(r
     renderer['movers'] = SimpleNamespace(history_for_stock=lambda *_a, **_k: [], for_stock=lambda _code: MOVES[0])
     detail = renderer['render_spa_shell']('<html><head><title>Home</title></head><body><div id="root"></div></body></html>', '/stock/005930', {})
     assert '2026-11-27 16:00 급등 +4.73%' in detail and '포함됐습니다' not in detail
+
+
+def test_retired_research_pages_move_to_a_live_page(renderer):
+    move = renderer['legacy_redirect']
+    assert move('/stock-screener', {}) == '/kospi-100'
+    assert move('/session-planner/', {}) == '/world-markets'
+    assert move('/crypto-inside', {'market': 'kospi', 'code': '005930'}) == '/prices/bitcoin'
+    assert move('/decision-brief', {}) is None

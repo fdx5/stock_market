@@ -103,7 +103,7 @@ export default function AssetPricePage({ asset }: { asset: MarketAsset }) {
     </section>
     {history && <nav className="ap-group-switch" aria-label={L("관련 시장 분석", "Related market analysis")}>
       <Link to="/market-brief">{L("오늘 시장 브리핑", "Daily market briefing")} <span aria-hidden="true">↗</span></Link>
-      <Link to="/session-planner">{L("한국·미국 거래 일정", "Korea and U.S. trading hours")} <span aria-hidden="true">↗</span></Link>
+      <Link to="/world-markets">{L("전세계 증시", "World markets")} <span aria-hidden="true">↗</span></Link>
     </nav>}
     <AdZone kind="break" ready={history !== null} />
     <section className="ap-daily-panel" aria-labelledby="ap-daily-title"><div className="ap-section-head"><div><span className="ng-kicker">DAILY RECORD</span><h2 id="ap-daily-title">{L("일자별 시세 · 변동", "Daily prices & changes")}</h2></div><span>{points.length} {L("거래일", "daily records")}</span></div>

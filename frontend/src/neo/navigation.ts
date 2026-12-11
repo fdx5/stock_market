@@ -32,11 +32,7 @@ export const NEO_FEATURED = new Set(["/", "/themes", "/hot-issues", "/map", "/sp
 export const NEO_EMBLEM = new Set(["/", "/themes", "/map", "/nasdaq100-map", "/my-heatmap", "/ai-prediction"]);
 /** Menu labels that carry the "N" (new) badge. */
 export const NEO_NEW = new Set(["/exchange", "/wave-zone", "/my-heatmap"]);
-const RESEARCH_SECTION: Record<string,string> = {
-  "/markets":"markets", "/market-inside":"markets", "/stock-context":"markets", "/etf-overlap":"markets", "/etf-tradeoffs":"markets", "/dividend-reality":"markets",
-  "/stock-tradeoffs":"rankings", "/recovery-lab":"rankings", "/market-radar":"rankings", "/stock-screener":"rankings", "/stock-compare":"rankings", "/sector-strength":"rankings", "/global-peers":"rankings", "/sector-replay":"rankings",
-  "/currency-lens":"assets", "/rate-paths":"assets", "/commodity-impact":"assets", "/macro-context":"assets", "/yield-curve-lab":"assets", "/bond-tradeoffs":"assets", "/crypto-inside":"assets", "/crypto-liquidity":"assets", "/derivatives-context":"assets",
-};
+const RESEARCH_SECTION: Record<string,string> = {};
 export const NEO_GROUPS = BASE_NEO_GROUPS.map(group => ({...group, links:[...group.links, ...SERVICES.filter(s => (RESEARCH_SECTION[s.path] ?? "intelligence") === group.id).map(s => [s.path,s.name,s.name] as const)]}));
 export function routeLabel(path: string, lang: "ko" | "en") {
   if (GUIDE_SEO[path]) return lang === "ko" ? GUIDE_SEO[path].title.replace(/ \| K-Stock Hub$/, "") : "Market reading guides";
