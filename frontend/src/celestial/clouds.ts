@@ -5,10 +5,10 @@ import type { Uniforms } from "./land";
 // rolling cloud bank. One upload per context instead of evaluating noise in
 // every fragment of every layer.
 export function atmosphere() {
-  const n = 256,
+  const n = 512,
     base = new Float32Array(n * n);
   let seed = 382;
-  for (let f = 4; f <= 128; f *= 2) {
+  for (let f = 4; f <= 256; f *= 2) {
     const lattice = new Float32Array(f * f);
     for (let i = 0; i < lattice.length; i++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -42,7 +42,7 @@ export function atmosphere() {
 }
 
 export function cloudDeck(uniforms: Uniforms) {
-  const geo = new T.PlaneGeometry(190, 190, 96, 96).rotateX(-Math.PI / 2);
+  const geo = new T.PlaneGeometry(190, 190, 156, 156).rotateX(-Math.PI / 2);
   const mat = new T.ShaderMaterial({
     uniforms,
     transparent: true,
@@ -57,9 +57,11 @@ export function cloudDeck(uniforms: Uniforms) {
      varying vec3 pt;
      void main(){
        pt=position;
+       pt.xz+=mod(vec2(road,-channel.y),190./156.);
        uvw=vec2(pt.x-road,pt.z+channel.y)/60.;
-       float height=texture2D(clouds,uvw).r;
-       float ridges=smoothstep(4.,23.,abs(pt.z));
+       float height=textureLod(clouds,uvw,3.).r;
+       float ridges=smoothstep(4.,23.,abs(pt.z+channel.y));
+       height+=.33*(textureLod(clouds,uvw*3.,4.).r-.5);
        pt.y=-11.-channel.x+6.*(height-.5)+ridges*(3.+height*7.);
        gl_Position=projectionMatrix*viewMatrix*vec4(pt,1.);
      }`,
@@ -74,14 +76,21 @@ export function cloudDeck(uniforms: Uniforms) {
        float dist=length(D);
        vec2 uv=uvw+vec2(.003*t,.008*t);
        float f=texture2D(clouds,uvw).r;
-       float cloud=.52*f+.29*texture2D(clouds,uv*3.).r+.19*texture2D(clouds,uvw*9.+.015*t).r;
-       float crest=smoothstep(.42,.79,cloud);
-       float edge=abs(dot(normalize(D),normalize(cross(dFdx(pt),dFdy(pt)))));
-       float sunbeam=.5+.5*sin(uvw.x*13.+uvw.y*4.+t*.46);
-       vec3 col=mix(.24*mist+.034,.68*mist+.24*sun,crest);
-       col+=pow(crest,4.)*sun*(.29+.55*sunbeam);
-       col+=.16*dye*(1.-edge);
-       float alpha=smoothstep(.22,.63,cloud)*smoothstep(1.,9.,dist)*(1.-smoothstep(34.,80.,dist));
+       // Wind shears the small billows while the large banks keep their
+       // world position. Sample the sunward slope for self-shadowing.
+       vec2 warp=vec2(f,texture2D(clouds,uvw.yx+.31).r)-.5;
+       vec2 billows=uv*3.+warp*.56;
+       float mid=texture2D(clouds,billows).r;
+       float fine=texture2D(clouds,uvw*11.+warp*1.72+.012*t).r;
+       float lace=texture2D(clouds,billows*12.+mid*.8).r;
+       float cloud=.41*f+.31*mid+.20*fine+.08*lace;
+       float crest=smoothstep(.36,.77,cloud);
+       float shade=mid-texture2D(clouds,billows+vec2(-.023,.014)).r;
+       float lining=smoothstep(.0,.24,shade+.26*(fine-.48));
+       vec3 col=mix(.16*mist+.028,.66*mist+.23*sun,crest);
+       col+=(.19+.48*crest)*lining*sun+pow(crest,5.)*(sun+.1)*.54;
+       col+=.08*dye*(.37+fine);
+       float alpha=smoothstep(.31,.65,cloud)*smoothstep(1.,9.,dist)*(1.-smoothstep(34.,80.,dist));
        // Clear a soft sight line through foreground clouds on low passes.
        float gap=length(cross(normalize(D),cameraPosition));
        float front=dot(pt,normalize(cameraPosition));

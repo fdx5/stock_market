@@ -25,6 +25,10 @@ const shots = {
 } as const;
 type Shot = keyof typeof shots;
 export type Land =
+  | "pagoda"
+  | "sunTemple"
+  | "glacier"
+  | "observatory"
   | "aqueduct"
   | "schooner"
   | "crescent"
@@ -55,6 +59,7 @@ type Leg = {
   sky: number;
   haze: number;
   glint: number;
+  foreground: Land[];
   lands: Land[];
   fauna: Species[];
   rail: Shot[];
@@ -67,6 +72,7 @@ const scenes: Leg[] = [
     sky: 0,
     haze: 0x3269ac,
     glint: 0xffc477,
+    foreground: ["crescent", "lanterns", "schooner", "clock"],
     lands: ["spire", "schooner", "clock", "aqueduct", "orrery", "harp", "cascade", "arch", "crescent", "lanterns"],
     fauna: ["manta", "koi", "tern", "manta", "dragon"],
     rail: ["flank", "wake", "sweep", "eye", "drift", "gate", "opposite", "bank", "summit", "fin"],
@@ -78,9 +84,10 @@ const scenes: Leg[] = [
     sky: 1,
     haze: 0x246b81,
     glint: 0x67ffea,
-    lands: ["berg", "crescent", "crystal", "moon", "orrery", "cascade", "clock", "helix", "aqueduct", "schooner"],
+    foreground: ["moon", "berg", "helix", "crystal"],
+    lands: ["glacier", "crescent", "crystal", "moon", "orrery", "cascade", "clock", "helix", "aqueduct", "schooner"],
     fauna: ["tern", "manta", "jelly", "koi", "tern"],
-    rail: ["rise", "fin", "overhead", "gate", "dive", "flank", "reverse", "moon", "sweep", "chase"],
+    rail: ["drift", "fin", "overhead", "gate", "dive", "flank", "reverse", "moon", "sweep", "chase"],
     gates: [16, 31, 36, 69, 92],
   },
   {
@@ -89,9 +96,10 @@ const scenes: Leg[] = [
     sky: 4,
     haze: 0x11497d,
     glint: 0x4adfff,
+    foreground: ["lotus", "shell", "coral", "ruin"],
     lands: ["coral", "shell", "helix", "ruin", "cascade", "lotus", "schooner", "moon", "harp", "grove"],
     fauna: ["koi", "jelly", "manta", "jelly", "dragon"],
-    rail: ["descent", "opposite", "gate", "overhead", "fin", "eye", "rise", "dive", "wake", "far"],
+    rail: ["sweep", "opposite", "gate", "overhead", "fin", "eye", "rise", "dive", "wake", "far"],
     gates: [22, 57, 80],
   },
   {
@@ -100,7 +108,8 @@ const scenes: Leg[] = [
     sky: 5,
     haze: 0xb988ad,
     glint: 0xffb3df,
-    lands: ["garden", "lanterns", "crescent", "grove", "harp", "cascade", "aqueduct", "lotus", "arch", "shell"],
+    foreground: ["lanterns", "lotus", "garden", "crescent"],
+    lands: ["pagoda", "lanterns", "garden", "grove", "harp", "cascade", "aqueduct", "lotus", "arch", "shell"],
     fauna: ["tern", "koi", "tern", "dragon", "manta"],
     rail: ["flank", "glint", "summit", "wake", "chase", "bank", "far", "drift", "rise", "eye"],
     gates: [29, 40, 66, 89],
@@ -111,7 +120,19 @@ const scenes: Leg[] = [
     sky: 2,
     haze: 0xb25865,
     glint: 0xffb24b,
-    lands: ["arch", "sunwheel", "clock", "amphitheatre", "lava", "aqueduct", "harp", "spire", "lanterns", "orrery"],
+    foreground: ["sunwheel", "lanterns", "clock", "harp"],
+    lands: [
+      "sunTemple",
+      "sunwheel",
+      "clock",
+      "amphitheatre",
+      "lava",
+      "aqueduct",
+      "harp",
+      "spire",
+      "lanterns",
+      "orrery",
+    ],
     fauna: ["dragon", "tern", "koi", "dragon", "tern"],
     rail: ["reverse", "moon", "dive", "gate", "opposite", "chase", "fin", "summit", "wake", "gate"],
     gates: [14, 30, 64, 81, 93],
@@ -122,9 +143,10 @@ const scenes: Leg[] = [
     sky: 6,
     haze: 0x802942,
     glint: 0xff6126,
-    lands: ["lava", "helix", "ruin", "sunwheel", "cascade", "clock", "amphitheatre", "lanterns", "spire", "arch"],
+    foreground: ["lava", "sunwheel", "helix", "ruin"],
+    lands: ["lava", "sunTemple", "ruin", "sunwheel", "cascade", "clock", "amphitheatre", "lanterns", "spire", "arch"],
     fauna: ["dragon", "koi", "dragon", "tern", "manta"],
-    rail: ["bank", "descent", "wake", "fin", "far", "overhead", "chase", "gate", "dive", "flank"],
+    rail: ["sweep", "descent", "wake", "fin", "far", "overhead", "chase", "gate", "dive", "flank"],
     gates: [19, 21, 48, 69, 72, 75],
   },
   {
@@ -133,9 +155,10 @@ const scenes: Leg[] = [
     sky: 3,
     haze: 0x623581,
     glint: 0xff77ed,
-    lands: ["crystal", "helix", "moon", "harp", "shell", "crescent", "arch", "orrery", "lanterns", "clock"],
+    foreground: ["crystal", "moon", "helix", "crescent"],
+    lands: ["crystal", "helix", "observatory", "harp", "shell", "crescent", "arch", "orrery", "lanterns", "clock"],
     fauna: ["jelly", "manta", "koi", "jelly", "manta"],
-    rail: ["eye", "rise", "moon", "sweep", "gate", "bank", "opposite", "descent", "overhead", "drift"],
+    rail: ["opposite", "rise", "moon", "sweep", "gate", "bank", "opposite", "descent", "overhead", "drift"],
     gates: [8, 35, 41, 47, 78],
   },
   {
@@ -144,7 +167,8 @@ const scenes: Leg[] = [
     sky: 7,
     haze: 0x4664ab,
     glint: 0xa1cfff,
-    lands: ["berg", "arch", "schooner", "spire", "moon", "clock", "aqueduct", "crystal", "orrery", "harp"],
+    foreground: ["berg", "crystal", "crescent", "moon"],
+    lands: ["glacier", "arch", "schooner", "spire", "moon", "clock", "aqueduct", "crystal", "orrery", "harp"],
     fauna: ["manta", "dragon", "tern", "jelly", "tern"],
     rail: ["far", "wake", "fin", "glint", "flank", "summit", "gate", "descent", "chase", "opposite"],
     gates: [10, 26, 60, 79, 83],
@@ -155,9 +179,10 @@ const scenes: Leg[] = [
     sky: 8,
     haze: 0x0d5a65,
     glint: 0x58ffbe,
-    lands: ["amphitheatre", "aqueduct", "shell", "arch", "coral", "helix", "clock", "ruin", "cascade", "lotus"],
+    foreground: ["shell", "arch", "helix", "coral"],
+    lands: ["amphitheatre", "aqueduct", "coral", "arch", "shell", "helix", "clock", "ruin", "cascade", "lotus"],
     fauna: ["jelly", "koi", "dragon", "manta", "koi"],
-    rail: ["bank", "gate", "dive", "rise", "reverse", "eye", "overhead", "sweep", "chase", "wake"],
+    rail: ["drift", "gate", "dive", "rise", "reverse", "eye", "overhead", "sweep", "chase", "wake"],
     gates: [11, 43, 68, 90],
   },
   {
@@ -166,9 +191,10 @@ const scenes: Leg[] = [
     sky: 9,
     haze: 0xad5150,
     glint: 0xffdc83,
-    lands: ["sunwheel", "schooner", "aqueduct", "cascade", "spire", "clock", "garden", "harp", "orrery", "arch"],
+    foreground: ["schooner", "lanterns", "sunwheel", "orrery"],
+    lands: ["sunTemple", "schooner", "aqueduct", "cascade", "spire", "clock", "garden", "harp", "orrery", "arch"],
     fauna: ["tern", "dragon", "manta", "tern", "koi"],
-    rail: ["dive", "rise", "fin", "wake", "far", "chase", "opposite", "gate", "farewell", "far"],
+    rail: ["far", "rise", "fin", "wake", "far", "chase", "opposite", "gate", "farewell", "far"],
     gates: [7, 30, 55, 70, 74, 78],
   },
   {
@@ -177,9 +203,21 @@ const scenes: Leg[] = [
     sky: 10,
     haze: 0x42316a,
     glint: 0xafa0ff,
-    lands: ["moon", "orrery", "crescent", "helix", "amphitheatre", "crystal", "sunwheel", "harp", "arch", "shell"],
+    foreground: ["orrery", "moon", "helix", "crescent"],
+    lands: [
+      "observatory",
+      "orrery",
+      "crescent",
+      "helix",
+      "amphitheatre",
+      "crystal",
+      "sunwheel",
+      "harp",
+      "arch",
+      "shell",
+    ],
     fauna: ["manta", "jelly", "dragon", "jelly", "dragon"],
-    rail: ["glint", "reverse", "moon", "drift", "fin", "bank", "gate", "overhead", "descent", "chase"],
+    rail: ["rise", "reverse", "moon", "drift", "fin", "bank", "gate", "overhead", "descent", "chase"],
     gates: [18, 39, 58, 62, 93],
   },
   {
@@ -188,8 +226,9 @@ const scenes: Leg[] = [
     sky: 11,
     haze: 0x895c9f,
     glint: 0xffdfa0,
+    foreground: ["lotus", "garden", "lanterns", "shell"],
     lands: [
-      "grove",
+      "pagoda",
       "schooner",
       "garden",
       "cascade",
@@ -201,7 +240,7 @@ const scenes: Leg[] = [
       "crescent",
     ],
     fauna: ["koi", "manta", "dragon", "tern", "manta"],
-    rail: ["opposite", "wake", "drift", "eye", "sweep", "gate", "fin", "bank", "chase", "far"],
+    rail: ["moon", "wake", "drift", "eye", "sweep", "gate", "fin", "bank", "chase", "far"],
     gates: [12, 32, 51, 55, 59, 80, 94],
   },
 ];

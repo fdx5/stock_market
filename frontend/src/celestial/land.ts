@@ -52,7 +52,7 @@ function outcrop(kind: Land) {
     ];
     const g = new T.LatheGeometry(
       profile.map(([radius, height]) => new T.Vector2(radius, height)),
-      48,
+      80,
     );
     const pos = g.attributes.position;
     for (let j = 0; j < pos.count; j++) {
@@ -60,11 +60,36 @@ function outcrop(kind: Land) {
         Y = pos.getY(j),
         Z = pos.getZ(j);
       const a = Math.atan2(Z, X);
-      const d = 1 + 0.09 * Math.sin(3 * a + k) + 0.053 * Math.sin(7 * a + 3 * Y) + 0.033 * Math.cos(13 * a + 2 * k + Y);
+      const d =
+        1 +
+        0.09 * Math.sin(3 * a + k) +
+        0.053 * Math.sin(7 * a + 3 * Y) +
+        0.049 * Math.cos(13 * a + 2 * k + Y) +
+        0.022 * Math.sin(29 * a + Y * 4);
       pos.setXYZ(j, X * d, Y + 0.053 * Math.sin(5 * a + k + Y) * Math.hypot(X, Z) + 0.03 * Math.sin(11 * a) * X, Z * d);
     }
     g.computeVertexNormals();
-    part(g, id, x, y, z, r, h, r * (0.64 + 0.2 * rand()));
+    const depth = 0.64 + 0.2 * rand();
+    part(g, id, x, y, z, r, h, r * depth);
+    // Hanging rock fins below the ledges.
+    for (let i = 0; i < Math.ceil(r * 4); i++) {
+      const a = i * 2.4 + k,
+        w = 0.062 + rand() * 0.12,
+        length = 0.34 + rand() * 0.79;
+      const tooth = new T.CylinderGeometry(1, 0.04, 1, 5, 1, false).toNonIndexed();
+      tooth.computeVertexNormals();
+      part(
+        tooth,
+        id,
+        x + r * 0.59 * Math.cos(a),
+        y - h * (0.31 + length * 0.5),
+        z + depth * r * 0.59 * Math.sin(a),
+        w * r,
+        h * length,
+        w * r,
+        0.19 * Math.sin(a),
+      );
+    }
   }
   function orb(x: number, y: number, z: number, w: number, h: number, id: number, detail = 12) {
     part(new T.SphereGeometry(1, detail, Math.max(5, detail / 2)), id, x, y, z, w, h, w);
@@ -90,31 +115,159 @@ function outcrop(kind: Land) {
         const w = 1 + 0.16 * Math.sin(p.getX(j) * 29 + 4 * a) * Math.cos(p.getY(j) * 15 + p.getZ(j) * 8);
         p.setXYZ(j, p.getX(j) * w, p.getY(j) * w, p.getZ(j) * w);
       }
+
+      for (let j = 0; j < 9; j++) {
+        const az = j * 2.4 + a,
+          r = 0.54 * size;
+        const bloom = new T.IcosahedronGeometry(1, 1);
+        part(
+          bloom,
+          petal,
+          x + dx + r * Math.sin(az),
+          top + size * (rand() - 0.57) * 0.54,
+          z + dz + r * Math.cos(az),
+          size * 0.27,
+          size * (0.12 + 0.19 * rand()),
+          size * 0.26,
+          0.34 * Math.sin(az),
+        );
+      }
       part(bush, petal, x + dx, top, z + dz, size * (0.52 + 0.23 * rand()), size * (0.37 + 0.12 * rand()), size * 0.57);
     }
   }
   function cascade(x: number, y: number, z: number, width: number) {
     for (let i = -2; i <= 2; i++) {
-      const fall = 6 + rand() * 6;
-      const stream = new T.CylinderGeometry(0.15, 0.1, 1, 7, 9);
+      const fall = 8 + rand() * 6;
+      const stream = new T.CylinderGeometry(0.15, 0.1, 1, 10, 26);
       const p = stream.attributes.position;
       for (let j = 0; j < p.count; j++) {
         const u = 0.5 - p.getY(j);
         p.setZ(j, p.getZ(j) + Math.sign(z) * (0.79 * Math.sin(Math.sqrt(u) * 1.64) + 0.3 * u));
         p.setX(j, p.getX(j) * (1 + 1.2 * u) + 0.065 * Math.sin(u * 13 + i) + i * 0.12 * u);
       }
+      stream.computeVertexNormals();
       part(stream, 10, x + i * width * 0.215, y - fall * 0.5 - 0.105, z, width, fall, 1);
       orb(x + i * width * 0.215, y - 0.028, z, 0.22, 0.082, 12);
     }
   }
-  function pavilion(x: number, z: number, r: number, h: number) {
-    pillar(x, 0.38, z, r, h, 1, 0.94);
-    for (let j = 0; j < 3; j++) pillar(x, 0.43 + h * (0.2 + j * 0.37), z, r * 1.05, 0.05, 2);
-    part(new T.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), 3, x, 0.38 + h, z, r, r * 1.27, r);
-    pillar(x, 0.38 + h, z, r * 1.11, 0.12, 2);
-    orb(x, 0.43 + h + r * 1.27, z, r * 0.14, r * 0.23, 14);
+  // High silhouettes read across the valley, smaller ribs and pendants
+  // become visible during a close fly-by. All parts use the island batch.
+  function needle(x: number, z: number, r: number, h: number) {
+    const crown = 0.36 + h;
+    pillar(x, 0.36, z, r, h, 1, 0.88);
+    for (const level of [0.12, 0.73, 1]) {
+      pillar(x, 0.35 + h * level, z, r * 1.1, 0.12, 2);
+      pillar(x, 0.21 + h * level, z, r * 1.04, 0.14, 9);
+    }
+    const roof = new T.LatheGeometry(
+      [
+        [1.19, 0],
+        [1.03, 0.24],
+        [0.72, 0.64],
+        [0.43, 1.16],
+        [0.18, 1.93],
+        [0.01, 3.45],
+      ].map(([a, b]) => new T.Vector2(a, b)),
+      24,
+    );
+    part(roof, 3, x, crown, z, r, r, r);
+    for (let j = 0; j < 8; j++) {
+      const a = (j * tau) / 8,
+        dx = Math.cos(a) * r,
+        dz = Math.sin(a) * r;
+      pillar(x + dx * 0.95, 0.33, z + dz * 0.95, 0.082 * r, h, 9, 0.68);
+      pillar(x + dx * 0.95, crown - 0.12, z + dz * 0.95, 0.124 * r, 0.96 * r, 2, 0.04);
+      if (r > 0.56)
+        bow(
+          [
+            v(x + dx * 1.19, crown, z + dz * 1.19),
+            v(x + dx * 0.69, crown + r * 0.75, z + dz * 0.69),
+            v(x + dx * 0.17, crown + r * 2, z + dz * 0.17),
+          ],
+          0.021,
+          2,
+        );
+    }
+    pillar(x, crown + 2.8 * r, z, r * 0.074, r * 1.33, 2, 0.08);
+    orb(x, crown + 3.88 * r, z, 0.114 * r, 0.18 * r, 14, 8);
   }
-  const ice = kind === "berg",
+  function pagoda() {
+    for (let j = 0; j < 5; j++) {
+      const y = 0.43 + j * 1.09,
+        r = 2.05 - j * 0.23;
+      pillar(0, y, 0, r * 0.58, 1.07, 1);
+      pillar(0, y, 0, r * 0.82, 0.14, 13);
+      const roof = new T.LatheGeometry(
+        [
+          [0.98, -0.11],
+          [1, 0],
+          [0.78, 0.03],
+          [0.43, 0.33],
+          [0.16, 0.66],
+          [0, 0.74],
+        ].map(([x, h]) => new T.Vector2(x * r, h)),
+        48,
+      );
+      const pos = roof.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        const x = pos.getX(k),
+          z = pos.getZ(k);
+        pos.setY(k, pos.getY(k) + 0.26 * Math.pow(Math.hypot(x, z) / r, 3) * Math.cos(6 * Math.atan2(z, x)));
+      }
+      roof.computeVertexNormals();
+      part(roof, 18, 0, y + 0.88, 0, 1, 1, 1);
+      for (let k = 0; k < 6; k++) {
+        const a = (k * tau) / 6,
+          x = r * Math.cos(a),
+          z = r * Math.sin(a);
+        pillar(x * 0.67, y, z * 0.67, 0.072, 0.94, 13);
+        pillar(x, y + 0.66, z, 0.018, 0.49, 2);
+        orb(x, y + 0.61, z, 0.113, 0.167, 17, 8);
+        bow([v(0, y + 1.61), v(x * 0.63, y + 1.13, z * 0.63), v(x, y + 1.15, z)], 0.03, 2);
+      }
+    }
+    pillar(0, 6.18, 0, 0.128, 1.61, 2, 0.06);
+    for (let j = 0; j < 5; j++) orb(0, 6.45 + j * 0.21, 0, 0.21 - j * 0.027, 0.088, 14, 8);
+  }
+  function reef(x: number, z: number, r: number, angle: number, id: number) {
+    // A branching sea fan in a tilted growth plane. Smaller branches
+    // lean toward the light instead of inheriting the trunk's angle.
+    function fork(start: T.Vector3, slope: number, length: number, depth: number) {
+      const dx = Math.sin(slope) * length;
+      const dir = v(
+        dx * Math.cos(angle),
+        length * Math.cos(slope),
+        dx * Math.sin(angle) + (rand() - 0.5) * length * 0.46,
+      );
+      const end = start.clone().add(dir);
+      const mid = start.clone().lerp(end, 0.5);
+      const rod = new T.CylinderGeometry(0.076, 0.129, 1, 6, 1, true).scale(length, dir.length() * 1.13, length);
+      rod.applyQuaternion(new T.Quaternion().setFromUnitVectors(v(0, 1), dir.normalize()));
+      part(rod, id, mid.x, mid.y, mid.z, 1, 1, 1);
+      if (depth === 0) orb(end.x, end.y, end.z, 0.069, 0.089, rand() < 0.29 ? 14 : id, 6);
+      else
+        for (const sign of [-1, 1])
+          fork(end, slope * 0.74 + sign * (0.35 + rand() * 0.54), length * (0.65 + rand() * 0.27), depth - 1);
+    }
+    fork(v(x, 0.25, z), 0.32 * Math.cos(angle), r, 4);
+  }
+  function prism(x: number, y: number, z: number, h: number, r: number, lean: number, a: number) {
+    const g = new T.LatheGeometry(
+      [
+        [0.01, 0],
+        [0.83, 0.02],
+        [1, 0.34],
+        [0.91, 0.79],
+        [0.47, 0.93],
+        [0, 1],
+      ].map(([w, b]) => new T.Vector2(w * r, b * h)),
+      6,
+    ).toNonIndexed();
+    g.computeVertexNormals();
+    g.rotateZ(lean).rotateY(a);
+    part(g, 19, x, y, z, 1, 1, 1);
+  }
+  const ice = kind === "berg" || kind === "glacier",
     lava = kind === "lava";
   // Individual landmarks, spaced along the route. Local axes let one
   // lathed column, a curving rib and a gilded edge form very different silhouettes.
@@ -231,7 +384,7 @@ function outcrop(kind: Land) {
     orb(0, 0.39, 0, 0.72, 1.82, 12);
   } else if (kind === "orrery" || kind === "sunwheel") {
     const isSun = kind === "sunwheel";
-    orb(0, 0, 0, isSun ? 1.87 : 1.08, isSun ? 1.87 : 1.08, isSun ? 14 : 8, 28);
+    orb(0, 0, 0, isSun ? 1.87 : 1.08, isSun ? 1.87 : 1.08, isSun ? 20 : 8, 48);
     for (let j = 0; j < 5; j++) {
       const r = 2.11 + 0.26 * j;
       part(
@@ -298,7 +451,7 @@ function outcrop(kind: Land) {
     for (const a of [-1.1, 0.56])
       part(
         new T.CylinderGeometry(0.034, 0.11, 2.13, 9),
-        2,
+        a < 0 ? 22 : 23,
         -1.06 * Math.sin(a),
         0.36 + 1.06 * Math.cos(a),
         0,
@@ -310,12 +463,24 @@ function outcrop(kind: Land) {
     orb(0, 0.36, 0, 0.36, 0.36, 14);
     for (let j = 0; j < 3; j++) disk(-1.76 + j * 1.68, -3.08 - 0.54 * (j % 2), 0, 0.88, 0.084, 2);
   } else if (kind === "shell") {
-    for (let j = 0; j < 38; j++) {
-      const r = 0.19 * Math.exp(0.075 * j),
-        a = j * 0.32;
-      orb(r * Math.cos(a), r * Math.sin(a), 0.035 * j, 0.1 + 0.38 * r, 0.11 + 0.4 * r, j % 4 === 0 ? 2 : 16);
+    // A continuous logarithmic shell with a flared, ribbed lip and
+    // a recessed mouth. The last section curls inward to close the rim.
+    const shell = new T.CylinderGeometry(1, 1, 1, 32, 192, true);
+    const positions = shell.attributes.position;
+    for (let j = 0; j < positions.count; j++) {
+      const t = 0.5 - positions.getY(j);
+      const u = t < 0.92 ? t / 0.92 : 1 - (t - 0.92) * 0.51;
+      const a = u * tau * 1.94;
+      const r = 0.135 * Math.exp(3.04 * u);
+      const mouth = T.MathUtils.smoothstep(u, 0.87, 1);
+      const radius =
+        r * (0.73 + 0.27 * mouth + 0.032 * Math.sin(54 * tau * u)) * (1 - T.MathUtils.smoothstep(t, 0.92, 1));
+      const d = r + radius * positions.getX(j);
+      positions.setXYZ(j, d * Math.cos(a), d * Math.sin(a), -radius * positions.getZ(j) * 1.23);
     }
-    orb(0, 0, 1.36, 0.6, 0.6, 14);
+    shell.computeVertexNormals();
+    part(shell, 21, 0, 0, 0, 1, 1, 1);
+    orb(2.88, -0.45, 0, 0.69, 0.69, 14, 28);
   } else if (kind === "moon") {
     orb(0, 0, 0, 2.28, 2.28, 8, 40);
     for (let j = 0; j < 3; j++)
@@ -357,14 +522,99 @@ function outcrop(kind: Land) {
       if (!ice && !lava) grove(x, y, z, 0.32 + rand() * 0.36, i % 2 ? 11 : 6);
     }
     if (kind === "spire") {
-      pavilion(0, 0, 0.94, 3.95);
-      for (let i = 0; i < 6; i++) {
-        const a = (i * tau) / 6;
-        pavilion(Math.cos(a) * 1.81, Math.sin(a) * 1.81, 0.48, 1.15 + rand() * 1.41);
+      needle(0, 0, 1.02, 5.77);
+      for (let i = 0; i < 9; i++) {
+        const a = (tau * i) / 9,
+          x = Math.cos(a) * 2.29,
+          z = Math.sin(a) * 1.72;
+        const h = 1.61 + rand() * 2.86;
+        needle(x, z, 0.38 + rand() * 0.19, h);
+        bow([v(x, h * 0.8, z), v(x * 0.78, h + 1, z * 0.78), v(x * 0.32, 5, z * 0.32)], 0.078, 9);
       }
-      rim(1.38, 4.29, 0.027, 14);
-      rim(1.58, 4.14, 0.019);
-      cascade(0, 0.45, 2.06, 0.67);
+      for (const side of [-1, 1]) {
+        const x = side * 4.82;
+        terrace(x, 0.34, 0.3, 1.18, 3.02, 0, side);
+        needle(x, 0.3, 0.43, 2.14);
+        part(new T.BoxGeometry(), 9, side * 3.58, 0.65, 0.3, 2.94, 0.23, 0.74);
+        part(new T.TorusGeometry(1.29, 0.12, 8, 32, Math.PI), 2, side * 3.47, -0.68, 0.3, 1, 1, 1);
+        cascade(side * 1.45, 0.41, 1.95, 0.6);
+      }
+      rim(1.48, 6.12, 0.032, 14);
+      rim(1.86, 5.84, 0.022);
+    }
+    if (kind === "pagoda") {
+      pagoda();
+      for (const s of [-1, 1]) grove(s * 2.13, 0.36, 0.83, 1.19, 6);
+      cascade(-0.67, 0.38, 2.16, 0.92);
+    }
+    if (kind === "sunTemple") {
+      for (let j = 0; j < 6; j++) {
+        const r = 2.74 - j * 0.32,
+          y = 0.39 + j * 0.49;
+        part(new T.BoxGeometry(), 9, 0, y + 0.24, 0, r * 2, 0.5, r * 1.54);
+        part(new T.BoxGeometry(), 2, 0, y + 0.48, 0, r * 2 + 0.11, 0.069, r * 1.57);
+      }
+      for (let j = 0; j < 16; j++) part(new T.BoxGeometry(), 9, 0, 0.35 + j * 0.18, 2.68 - j * 0.118, 1.23, 0.19, 0.41);
+      for (let i = -2; i <= 2; i++) pillar(i * 0.53, 3.31, 0, 0.104, 1.26, 2);
+      disk(0, 5.38, 0, 1.33, 0.098, 2);
+      orb(0, 5.38, 0, 1.01, 1.01, 20, 32);
+      for (let i = 0; i < 36; i++) {
+        const a = (i * tau) / 36;
+        part(
+          new T.ConeGeometry(0.119, i % 3 ? 0.66 : 1.21, 5),
+          i % 3 ? 2 : 14,
+          -1.59 * Math.sin(a),
+          5.38 + 1.59 * Math.cos(a),
+          0,
+          1,
+          1,
+          1,
+          a,
+        );
+      }
+    }
+    if (kind === "glacier") {
+      for (let j = 0; j < 31; j++) {
+        const a = j * 2.4,
+          r = 2.81 * Math.sqrt(j / 31);
+        prism(
+          r * Math.cos(a),
+          0.16,
+          r * Math.sin(a) * 0.74,
+          2.14 + rand() * 2.87 + 2.82 * (1 - r / 3),
+          0.34 + 0.39 * rand(),
+          -0.19 * r,
+          -a,
+        );
+      }
+      for (let j = 0; j < 16; j++) {
+        const a = (j * tau) / 16;
+        prism(2.76 * Math.cos(a), -0.24, 1.74 * Math.sin(a), 1.27 + rand() * 2.36, 0.33, Math.PI, -a);
+      }
+      cascade(-1.05, 0.49, 2.09, 1.04);
+    }
+    if (kind === "observatory") {
+      for (let j = 0; j < 4; j++) pillar(0, 0.39 + 0.31 * j, 0, 2.67 - j * 0.29, 0.34, j % 2 ? 9 : 2);
+      for (let j = 0; j < 8; j++) {
+        const a = (j * tau) / 8;
+        pillar(1.61 * Math.cos(a), 1.61, 1.61 * Math.sin(a), 0.13, 1.52, 9);
+      }
+      rim(1.61, 3.12, 0.18, 2);
+      for (let j = 0; j < 5; j++) {
+        const a = j * 1.31;
+        part(
+          new T.TorusGeometry(2.18 + j * 0.16, j % 2 ? 0.035 : 0.083, 8, 88).rotateY(a).rotateX(a * 0.56),
+          j % 2 ? 14 : 2,
+          0,
+          5.22,
+          0,
+          1,
+          1,
+          1,
+        );
+        orb(2.37 * Math.cos(a), 5.22 + 0.66 * Math.sin(a), -2.37 * Math.sin(a), 0.27, 0.27, 8, 16);
+      }
+      orb(0, 5.22, 0, 1.46, 1.46, 8, 44);
     }
     if (kind === "grove" || kind === "cascade" || kind === "garden") {
       const bloom = kind === "garden";
@@ -405,7 +655,7 @@ function outcrop(kind: Land) {
         orb(0, 3.39, 0, 0.72, 0.72, 14);
       } else grove(1.26, 0.38, -0.39, 1.32, 11);
     }
-    if (ice || lava) {
+    if (kind === "berg" || lava) {
       for (let j = 0; j < 4; j++) {
         const r = 2.65 - j * 0.57;
         terrace(j * 0.16, 0.59 + j * 0.65, 0.26, r, 1.05, base, 2 * j);
@@ -417,17 +667,17 @@ function outcrop(kind: Land) {
     if (kind === "crystal") {
       for (let i = 0; i < 8; i++) {
         const a = (i * tau) / 8;
-        const gem = new T.OctahedronGeometry().scale(0.56, 1.56, 0.56).rotateZ(-0.57).rotateY(a);
-        part(gem, 4, 1.83 * Math.cos(a), 1.68, -1.83 * Math.sin(a), 1, 1, 1);
+        prism(1.62 * Math.cos(a), 0.27, -1.62 * Math.sin(a), 2.43 + rand() * 1.98, 0.48, -0.51, a);
+        prism(2.31 * Math.cos(a), 0.23, -2.31 * Math.sin(a), 1.19 + rand(), 0.29, -0.78, a);
       }
-      orb(0, 2.24, 0, 0.86, 0.86, 14, 24);
+      orb(0, 2.24, 0, 0.86, 0.86, 20, 32);
       rim(2.45, 1.44);
     }
     if (kind === "coral") {
       for (let j = 0; j < 7; j++) {
         const a = (j * tau) / 7,
           r = 1.4 + rand();
-        grove(Math.cos(a) * r, 0.37, Math.sin(a) * r * 0.68, 0.68 + rand(), j % 2 ? 5 : 15);
+        reef(Math.cos(a) * r, Math.sin(a) * r * 0.68, 0.62 + rand() * 0.79, a * 0.39, j % 2 ? 5 : 15);
       }
     }
   }
@@ -437,6 +687,7 @@ function outcrop(kind: Land) {
 }
 
 const vs = `
+ uniform float t;
  attribute float surface;
  varying float mat;
  varying vec3 p,n,wp;
@@ -444,8 +695,15 @@ const vs = `
  void main(){
    localN=normal;
    p=position;mat=surface;
-   vec4 world=instanceMatrix*vec4(position,1.);
-   n=normalize(mat3(instanceMatrix)*normal);
+   vec3 oriented=normal;
+   if(mat>21.5){
+     float a=t*(mat<22.5?-.10472:-.008727);
+     mat2 turn=mat2(cos(a),sin(a),-sin(a),cos(a));
+     p.xy=turn*(p.xy-vec2(0.,.36))+vec2(0.,.36);
+     oriented.xy=turn*oriented.xy;
+   }
+   vec4 world=instanceMatrix*vec4(p,1.);
+   n=normalize(mat3(instanceMatrix)*oriented);
    wp=world.xyz;
    gl_Position=projectionMatrix*viewMatrix*world;
  }`;
@@ -482,42 +740,71 @@ const fs = `
      float moss=smoothstep(.27,.92,N.y+.52*(stoneColor.g-.42));
      float layers=.5+.5*sin(22.*p.y+5.*stoneColor.g);
      c=(stoneColor*vec3(.55,.72,.88)+mist*.12)*(.46+.76*tex);
-     c=mix(c,vec3(.069,.42,.26)*(.41+1.5*stoneColor.g),moss);
+     c=mix(c,vec3(.032,.27,.19)*(.41+1.5*stoneColor.g),moss);
      c+=smoothstep(.81,.93,stoneColor.g)*sun*layers;
      c+=vec3(.14,.73,.78)*pow(layers,8.)*rim*.41;
    }
    else if(mat<1.5){
-      vec2 win=fract(vec2((p.x+p.z)*6.,p.y*5.));
-      c+=vec3(.19,.26,.35)*tex+sun*.27;
-      c+=vec3(1.,.71,.32)*step(.45,win.x)*step(.39,win.y)*(.62+.29*sin(floor(uv.y*133.)));
+      vec2 grid=vec2((p.x+p.z*.83)*4.,p.y*2.7);
+      vec2 win=fract(grid)-.5;
+      float arch=max(abs(win.x)-.21,max(-win.y-.37,length(vec2(win.x,max(0.,win.y-.14)))-.21));
+      float glow=1.-smoothstep(-.01,.045,arch);
+      float lamp=.68+.31*sin(dot(floor(grid),vec2(19.19,38.73)));
+      c=vec3(.062,.093,.165)+vec3(.18,.24,.32)*tex;
+      c+=vec3(1.,.72,.34)*(glow*1.6+.11)*lamp;
    }else if(mat<2.5){
      float foil=.72+.22*sin(dot(N,normalize(eye))*18.+tex*3.)+.39*rim;
      c=vec3(1.,.67,.23)*foil+vec3(1.,.87,.43)*pow(lit,11.)+.24*sun;
    }
-   else if(mat<3.5) c=mix(mist,vec3(.14,.63,.91),.55)*(.7+tex)+vec3(1.,.65,.27)*pow(abs(sin(atan(p.z,p.x)*22.)),14.);
+   else if(mat<3.5)c=mix(vec3(.027,.071,.19),vec3(.18,.73,.81),tex)+rim*sun*.4;
    else if(mat<4.5)c=mix(mist,vec3(.52,.94,1.),.47)*(.22+stoneColor.b+.4*tex)+rim*.48;
    else if(mat<5.5) c=mix(sun,vec3(1.,.22,.53),.46+.32*sin(3.*p.x))*tex+rim*sun;
    else if(mat<6.5) c=mix(vec3(.57,.056,.32),vec3(1.,.88,.91),smoothstep(.22,.78,tex))*(.6+texture2D(stone,uv*4.).r);
    else if(mat<7.5) c=vec3(.063,.04,.08)+vec3(1.,.25,.02)*(1.-smoothstep(.18,.48,tex))*(1.+.3*sin(4.*p.y+t));
-   else if(mat<8.5) c=mix(mist*.32,sun,pow(tex,3.))+.16*dye;
+   else if(mat<8.5){
+     float turbulence=texture2D(stone,uv*.64+vec2(.014*t,0.)).r;
+     float band=.5+.5*sin(13.*p.y+8.*turbulence+tex*4.);
+     c=mix(.24*mist,vec3(.92,.67,.49),.15+.59*band)+.17*dye+rim*vec3(.14,.45,1.);
+   }
    else if(mat<9.5)c=vec3(.97,.82,.68)*(.55*stoneColor+.81*tex);
    else if(mat<10.5){
       float ribbon=texture2D(stone,vec2((p.x+p.z*.23)*2.,p.y*.074+t*.44)).r;
-      c=mix(vec3(.08,.4,.69),vec3(.73,1.,1.),ribbon)+.25*sun;
+      float threads=texture2D(cliff,vec2((p.x-p.z*.14)*3.4,p.y*.048+t*.32)).g;
+      c=mix(vec3(.04,.27,.54),vec3(.61,.99,1.),.53*ribbon+.52*threads)+.16*sun;
+      c+=vec3(.44,.86,1.)*pow(.5+.5*sin(87.*p.x+ribbon*3.+threads*4.),6.);
    }else if(mat<11.5)c=mix(vec3(.018,.123,.21),vec3(.21,.97,.59),smoothstep(.21,.83,tex))*(.49+.84*texture2D(stone,uv*4.).r);
    else if(mat<12.5)c=vec3(.05,.82,.98)*(.63+.47*sin(length(p.xz)*31.-t*3.));
    else if(mat<13.5)c=vec3(.33,.18,.12)*tex;
    else if(mat<14.5)c=mix(vec3(1.,.71,.23),sun,.31)*(1.21+.32*sin(t*2.+p.x));
    else if(mat<15.5)c=mix(vec3(.34,.11,.83),vec3(.12,.95,1.),tex)+.26*rim;
    else if(mat<16.5)c=mix(vec3(.61,.26,.15),vec3(1.,.96,.76),.18+tex)+.34*rim;
-   else c=vec3(1.,.16+.36*tex,.04)+vec3(.51,.41,.13)*lit;
+   else if(mat<17.5)c=vec3(1.,.16+.36*tex,.04)+vec3(.51,.41,.13)*lit;
+   else if(mat<18.5)c=mix(vec3(.013,.035,.107),vec3(.076,.53,.54),tex)+rim*.23;
+   else if(mat<19.5){
+     float facet=.5+.5*sin(9.*dot(N,normalize(eye))+.58*p.y);
+     c=mix(vec3(.089,.14,.46),vec3(.21,1.,.94),.17+.61*facet);
+     c+=.48*pow(tex,3.)+rim*vec3(.48,.71,.95)+.24*sun*smoothstep(2.,5.,p.y);
+   }else if(mat<20.5){
+     float fire=texture2D(stone,uv*.68+vec2(.02*t,.023*t)).r;
+     c=vec3(1.,.24,.042)+vec3(.44,.61,.34)*fire+rim*.47;
+   }
+   else if(mat<21.5){
+     float spiral=atan(p.y,p.x)-4.*log(.01+length(p.xy));
+     c=mix(vec3(.64,.26,.22),vec3(.97,.84,.68),.45+.39*cos(spiral*4.+tex));
+     c+=vec3(.32,.64,.85)*rim+.22*tex;
+   }else{
+     c=vec3(1.,.75,.26)*(.67+.45*tex);
+   }
    if(abs(mat-6.)<.5||abs(mat-11.)<.5){
+     lit*=.56;
      vec2 leaf=vec2(p.x-p.z*.61,p.y+.37*p.z);
      float under=texture2D(cliff,leaf*.86).g;
-     float floret=texture2D(clouds,leaf*.62).r;
+     float floret=texture2D(clouds,leaf*1.64).r;
      float crown=.29*tex+.43*under+.48*floret;
      float cover=smoothstep(.31,.78,crown+.17*N.y);
-     if(crown<.31+.13*rim) discard;
+     float leaves=texture2D(stone,leaf*3.7).r;
+     if(crown+.25*leaves<.47+.13*rim)discard;
+     cover=smoothstep(.21,.91,cover*.74+.47*leaves);
      c=mat<7.?mix(vec3(.28,.052,.19),vec3(1.,.71,.81),cover):
               mix(vec3(.013,.084,.14),vec3(.24,.67,.40),cover);
      c+=sun*pow(cover,7.)*.32;
@@ -538,7 +825,8 @@ const fs = `
    fade*=mix(smoothstep(2.2,6.,radial),1.,smoothstep(.9,1.04,dist/range));
    if(mat>9.5&&mat<10.5) fade*=smoothstep(-9.4,-2.,p.y)*.71;
    if(fade<.01) discard;
-   gl_FragColor=vec4(mix(c,mist,.8*smoothstep(9.,85.,dist)),fade);
+   c-=.73*max(c-.83,vec3(0.));
+   gl_FragColor=vec4(mix(c,mist,.12+.69*smoothstep(10.,90.,dist)),fade);
  }`;
 
 export class Archipelago extends T.Group {
@@ -552,6 +840,10 @@ export class Archipelago extends T.Group {
     const material = new T.ShaderMaterial({ uniforms, vertexShader: vs, fragmentShader: fs, transparent: true });
     for (const type of [
       "spire",
+      "pagoda",
+      "sunTemple",
+      "glacier",
+      "observatory",
       "berg",
       "coral",
       "arch",
@@ -600,7 +892,7 @@ export class Archipelago extends T.Group {
         const j = wrap(i, Math.round(6240 / spacing));
         const a = j * 134.41 + lane * 5.68,
           side = (lane === 1 ? Math.floor(j / 2) : Math.floor(j / 2) + 1) % 2 ? 1 : -1;
-        const x = (i + 0.24 * Math.sin(a)) * spacing;
+        const x = (i + 0.24 * Math.sin(a) - (lane === 1 && j % 4 === 0 ? 0.41 : 0)) * spacing;
         const near = lane === 2,
           far = lane === 0;
         // Stagger three complementary sets. Ten unique landmarks per 100s,
@@ -610,25 +902,26 @@ export class Archipelago extends T.Group {
         const slot = Math.floor((at % 100) / 10);
         const motif = chapter.lands[slot];
         const back = chapter.lands[(slot + 5) % 10];
-        const small = (["lotus", "shell", "lanterns", "crescent", "moon", "helix"] as const)[(j + slot) % 6];
+        const small = chapter.foreground[(Math.floor(j / 3) + slot) % chapter.foreground.length];
         if (near && j % 3 !== 1) continue;
         if (far && j % 2 === 0) continue;
         if (lane === 1 && j % 2 === 1) continue;
         const shape = far ? back : near ? small : j % 4 === 0 ? motif : chapter.lands[(slot + 3) % 10];
         const mesh = this.rocks.get(shape)!;
+        const highlight = lane === 1 && j % 4 === 0;
         const size = far
           ? 2.19 + 0.81 * Math.sin(a * 3)
           : near
             ? 0.18 + 0.13 * Math.cos(a)
-            : 0.86 + 0.29 * Math.sin(a * 0.74);
+            : (highlight ? 1.12 : 0.88) + 0.24 * Math.sin(a * 0.74);
         const off = far ? 32 + Math.cos(a) * 8 : near ? 3.7 + Math.sin(a) * 2 : 13 + Math.cos(a) * 3;
         const floor = far
           ? -7 + Math.sin(a * 4) * 8
           : near
             ? (j % 5 ? -4.5 : 6.7) + Math.sin(a) * 1.3
-            : -2.85 + Math.sin(a * 3) * 3.55;
+            : (highlight ? -0.47 : -2.85) + Math.sin(a * 3) * 3.55;
         m.position.set(s - x, routeY(x) - y + floor, routeZ(x) - z + side * off);
-        m.rotation.set(0.12 * Math.cos(a), 0.92 * Math.sin(a) + (side === 1 ? Math.PI : 0), 0.11 * Math.sin(a));
+        m.rotation.set(0.044 * Math.cos(a), 0.92 * Math.sin(a) + (side === 1 ? Math.PI : 0), 0.11 * Math.sin(a));
         m.scale.set(size, size * (1 + 0.32 * Math.sin(a * 7)), size);
         m.updateMatrix();
         // Cull individual islands before batching, including the outer ridge

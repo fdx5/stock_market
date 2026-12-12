@@ -95,7 +95,7 @@
 }
 .sky-caption strong {
   display: block;
-  font: 600 clamp(34px, 5cqw, 82px)/1.12 var(--f-num);
+  font: 600 clamp(34px, 5cqw, 82px) / 1.12 var(--f-num);
   letter-spacing: -0.045em;
 }
 .sky-caption span {
@@ -276,7 +276,7 @@
   text-overflow: ellipsis;
 }
 .sky-grid strong {
-  font: 650 clamp(17px, 1.5cqw, 25px)/1.12 var(--f-num);
+  font: 650 clamp(17px, 1.5cqw, 25px) / 1.12 var(--f-num);
   color: var(--tint);
 }
 .sky-grid small {
@@ -485,52 +485,6 @@ html.pb-cinema .sky-data {
     font-size: 10px;
   }
 }
-/* The existing cinema portal is attached to body. Scope tighter controls to this scene. */
-@media (max-width: 560px) {
-  html.pb-cinema:has(.sky-board) .pb-cinema-top {
-    gap: 6px;
-    padding-inline: 8px;
-  }
-  html.pb-cinema:has(.sky-board)
-    :is(.pb-cinema-brand-group, .pb-cinema-markets, .pb-cinema-controls, .pb-cinema-cam-pills) {
-    width: 100%;
-    justify-content: center;
-  }
-  html.pb-cinema:has(.sky-board) .pb-cinema-badge {
-    display: none;
-  }
-  html.pb-cinema:has(.sky-board) .pb-cinema-mkt {
-    flex: 1;
-    height: auto;
-    display: grid;
-    gap: 1px;
-    justify-content: center;
-    padding: 4px 1px;
-    white-space: nowrap;
-  }
-  html.pb-cinema:has(.sky-board) .pb-cinema-mkt strong {
-    font-size: 13px;
-  }
-  html.pb-cinema:has(.sky-board) .pb-cinema-cam-pills button {
-    flex: 1;
-    padding: 0 2px;
-    height: 32px;
-    font-size: 10px;
-  }
-}
-@media (max-height: 500px) and (orientation: landscape) {
-  html.pb-cinema:has(.sky-board) :is(.pb-cinema-spot, .pb-cinema-badge, .pb-cinema-future) {
-    display: none;
-  }
-  html.pb-cinema:has(.sky-board) .pb-cinema-top {
-    justify-content: center;
-    gap: 3px;
-  }
-  html.pb-cinema:has(.sky-board) .pb-cinema-cam-pills button {
-    padding-inline: 5px;
-  }
-}
-
 /* Route selector and film playhead */
 .voyage-panel {
   position: absolute;
@@ -633,15 +587,26 @@ html:has(.pb-cinema-layer.is-idle) .voyage-panel:not(:hover):not(:focus-within) 
   }
 }
 @container (max-width:730px) {
+  .sky-controls {
+    inset: auto 8px 8px auto;
+  }
+  .sky-controls button {
+    min-width: 42px;
+    min-height: 42px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
   .voyage-panel:not(.is-film) {
-    bottom: 9px;
+    bottom: 8px;
     left: 8px;
-    max-width: calc(100% - 218px);
+    max-width: calc(100% - 212px);
     padding: 0 4px;
   }
   .voyage-panel select {
-    font-size: 10px;
+    font-size: 11px;
     min-width: 0;
+    min-height: 42px;
+    text-overflow: ellipsis;
   }
   .voyage-cards {
     grid-template-columns: 1fr;
@@ -652,32 +617,233 @@ html:has(.pb-cinema-layer.is-idle) .voyage-panel:not(:hover):not(:focus-within) 
     font-size: 14px;
   }
 }
-@media (max-width: 960px) {
-  .voyage-panel.is-film {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
-    bottom: auto;
-    top: 154px;
-    min-width: min(315px, 92vw);
+@container (max-width:365px) {
+  .sky-controls button:last-child {
+    font-size: 0;
+    gap: 0;
+  }
+  .voyage-panel:not(.is-film) {
+    max-width: calc(100% - 176px);
+  }
+  .sky-tall .sky-caption {
+    gap: 5px;
+  }
+  .sky-tall .sky-caption strong {
+    font-size: 20px;
   }
 }
-@media (max-width: 960px) and (min-width: 561px) {
+
+/* Keep the flight controls and the cinema portal on the same safe-area
+   grid without changing the ship or deep-dive layouts. */
+@media (max-width: 960px), (max-height: 540px) and (orientation: landscape) {
+  html.pb-cinema:has(.sky-board) {
+    --film-left: max(8px, env(safe-area-inset-left));
+    --film-right: max(8px, env(safe-area-inset-right));
+    --film-top: max(6px, env(safe-area-inset-top));
+    --film-bottom: calc(50px + env(safe-area-inset-bottom));
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-top {
+    gap: 5px;
+    padding: var(--film-top) var(--film-right) 0 var(--film-left);
+    justify-content: center;
+  }
+  html.pb-cinema:has(.sky-board) :is(.pb-cinema-badge, .pb-cinema-future, .pb-cinema-keys) {
+    display: none;
+  }
+  html.pb-cinema:has(.sky-board) :is(.pb-cinema-controls, .pb-cinema-brand-group) {
+    width: 100%;
+    justify-content: center;
+    gap: 4px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-btn {
+    min-height: 36px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-clean-dock {
+    right: var(--film-right);
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-cam-pills button {
+    font-size: 11px;
+    height: 34px;
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-nav button {
+    min-width: 36px;
+    height: 36px;
+  }
   .voyage-panel.is-film {
-    top: 102px;
+    left: var(--film-left);
+    right: var(--film-right);
+    bottom: var(--film-bottom);
+    grid-template-columns: minmax(0, 1fr) 38px auto;
+    gap: 2px 8px;
+    padding: 4px 8px;
+  }
+  .voyage-panel.is-film button {
+    width: 38px;
+    height: 38px;
+  }
+  .voyage-panel.is-film select {
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
+  .voyage-panel.is-film input {
+    min-width: 0;
+    height: 26px;
+  }
+  .voyage-panel time {
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 960px) and (orientation: portrait), (max-width: 960px) and (min-height: 541px) {
+  html.pb-cinema:has(.sky-board) :is(.pb-cinema-markets, .pb-cinema-cam-pills) {
+    width: min(100%, 560px);
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-cam-pills button {
+    flex: 1;
+    padding: 0 2px;
+    font-size: clamp(10px, 2.85vw, 12px);
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-mkt {
+    flex: 1;
+    height: 54px;
+    display: grid;
+    gap: 0;
+    justify-content: center;
+    padding: 4px 1px;
+    white-space: nowrap;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-mkt strong {
+    font-size: 13px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot {
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+    bottom: var(--film-bottom);
+    width: min(560px, 100% - 16px);
+    padding: 7px 10px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-head {
+    margin-bottom: 3px;
+  }
+  .voyage-panel.is-film {
+    width: min(560px, 100% - 16px);
+    margin: auto;
+    top: calc(var(--film-top) + 156px);
+    bottom: auto;
+  }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  html.pb-cinema:has(.sky-board) .pb-cinema-controls > button {
+    flex: 1;
   }
 }
 @media (max-height: 540px) and (orientation: landscape) {
-  .voyage-panel.is-film {
-    top: auto;
-    bottom: 49px;
-    left: auto;
-    right: 12px;
-    transform: none;
+  html.pb-cinema:has(.sky-board) .pb-cinema-top {
+    gap: 3px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(4, auto);
+    max-width: 680px;
+    gap: 3px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-cam-pills {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-cam-pills button {
+    flex: 1;
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-controls > button {
+    padding-inline: 6px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot {
+    left: var(--film-left);
+    bottom: var(--film-bottom);
+    width: min(306px, 39vw);
+    padding: 4px 6px;
+    border-radius: 12px;
+  }
+  html.pb-cinema:has(.sky-board)
+    :is(.pb-cinema-spot-kicker, .pb-cinema-spot-meta, .pb-cinema-spot-logo, .pb-cinema-spot-title small) {
+    display: none;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-head {
+    margin: 0 0 6px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-info {
+    width: 100%;
+    align-items: center;
     display: flex;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-title {
     min-width: 0;
   }
-  .voyage-panel input {
-    width: 90px;
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-nums {
+    margin: 0;
+    gap: 4px;
+  }
+  html.pb-cinema:has(.sky-board) :is(.pb-cinema-spot-price, .pb-cinema-spot-pct, .pb-cinema-spot-title strong) {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .voyage-panel.is-film {
+    left: auto;
+    width: min(410px, 100% - min(306px, 39vw) - var(--film-left) - var(--film-right) - 6px);
+  }
+  .voyage-panel.is-film input {
+    height: 21px;
+  }
+  .voyage-panel.is-film button {
+    height: 36px;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 650px) {
+  .voyage-panel.is-film time span {
+    display: none;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot {
+    min-width: 0;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-mkt {
+    padding-inline: 4px;
+  }
+}
+@media (max-height: 650px) and (orientation: portrait) {
+  .voyage-panel.is-film {
+    grid-template-columns: minmax(0, 1fr) 38px minmax(58px, 0.7fr);
+    gap: 6px;
+  }
+  .voyage-panel.is-film input {
+    grid-column: auto;
+  }
+  .voyage-panel.is-film time {
+    display: none;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-nums {
+    flex: none;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-title strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  html.pb-cinema:has(.sky-board) .pb-cinema-spot-nav button:not(.pb-cinema-mood-link) {
+    flex: 1;
+    min-width: 28px;
   }
 }

@@ -150,7 +150,7 @@ export default function SkyBoard() {
           >
             {cam === "auto" ? L("자동 시점", "Auto") : L("자유 시점", "Free")}
           </button>
-          <button onClick={toggleCinema} title={L("시네마뷰 (C)", "Cinema (C)")}>
+          <button onClick={toggleCinema} aria-label={L("시네마뷰", "Cinema")} title={L("시네마뷰 (C)", "Cinema (C)")}>
             <svg viewBox="0 0 20 20">
               <path fill="none" stroke="currentColor" strokeWidth="1.6" d="M2 8V3H8M12 3H18V8M18 12V17H12M8 17H2V12" />
             </svg>

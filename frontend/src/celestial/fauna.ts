@@ -1,192 +1,163 @@
 import * as T from "three";
 import { leg, wrap, type Species } from "./route";
+import { animal } from "./animalGeometry";
 import type { Uniforms } from "./land";
 
-const { sin, cos, pow, PI } = Math;
-type P = [number, number, number];
-function animal(species: Species) {
-  const vertices: number[] = [],
-    indices: number[] = [],
-    styles: number[] = [];
-  function skin(n: number, m: number, style: number, at: (u: number, a: number) => P) {
-    const start = styles.length;
-    for (let i = 0; i <= n; i++)
-      for (let j = 0; j < m; j++) {
-        vertices.push(...at(i / n, (2 * PI * j) / m));
-        styles.push(style);
-        const a = start + i * m + j,
-          b = start + i * m + ((j + 1) % m);
-        if (i < n) indices.push(a, b, a + m, b, b + m, a + m);
-      }
-  }
-  function ellipsoid(center: P, r: P, style: number) {
-    skin(7, 10, style, (u, a) => [
-      center[0] - r[0] * cos(u * PI),
-      center[1] + r[1] * sin(u * PI) * cos(a),
-      center[2] + r[2] * sin(u * PI) * sin(a),
-    ]);
-  }
-  if (species === "jelly") {
-    skin(16, 28, 4, (u, a) => {
-      const w = sin(u * 2.04) * (0.85 + 0.04 * cos(12 * a));
-      return [w * cos(a), 0.18 + 0.76 * cos(u * 2.04) + 0.044 * sin(a * 12), w * sin(a)];
-    });
-    for (let j = 0; j < 13; j++) {
-      const b = j * 2.4,
-        r = 0.16 + 0.056 * j;
-      skin(15, 5, j % 3 ? 1 : 2, (u, a) => [
-        r * cos(b) + 0.15 * sin(b + 7 * u) + 0.04 * (1 - u) * cos(a),
-        0.08 - (1.64 + 0.68 * sin(b)) * u,
-        r * sin(b) + 0.03 * (1 - u) * sin(a),
-      ]);
-    }
-  } else if (species === "dragon") {
-    skin(54, 16, 0, (u, a) => {
-      const r = 0.38 * pow(1 - u, 0.64);
-      return [-3.8 + 8.5 * u, r * sin(a), r * cos(a)];
-    });
-    ellipsoid([-3.84, 0, 0], [0.61, 0.39, 0.44], 0);
-    ellipsoid([-4.3, -0.1, 0], [0.51, 0.21, 0.32], 0);
-    for (const side of [-1, 1]) {
-      ellipsoid([-4.1, 0.12, 0.34 * side], [0.14, 0.088, 0.053], 2);
-      skin(9, 6, 2, (u, a) => [
-        -3.86 + u * 0.97,
-        0.27 + u * u * 0.77 + 0.088 * cos(a) * (1 - u),
-        side * (0.27 + 0.19 * u + 0.074 * sin(a) * (1 - u)),
-      ]);
-      skin(24, 5, 2, (u, a) => [
-        -4.51 + u * 3,
-        -0.1 + 0.23 * sin(u * 7) + 0.025 * cos(a),
-        side * (0.22 + u * 0.98 + 0.022 * sin(a)),
-      ]);
-    }
-    for (let j = 0; j < 23; j++) {
-      const v = j / 23;
-      skin(3, 5, 2, (u, a) => [
-        -3.65 + v * 8 + u * 0.44 + 0.17 * cos(a) * (1 - u),
-        (0.23 + 0.5 * u) * (1 - v),
-        0.066 * sin(a) * (1 - u),
-      ]);
-    }
-  } else {
-    const bird = species === "tern",
-      ray = species === "manta";
-    const w = bird ? 0.19 : ray ? 0.44 : 0.3;
-    skin(22, 16, bird ? 1 : 0, (u, a) => {
-      const r = pow(sin(PI * u), 0.58) * (1.35 - 0.79 * u);
-      return [-1 + 2 * u, r * (ray ? 0.18 : bird ? 0.21 : 0.39) * sin(a), w * r * cos(a)];
-    });
-    if (bird) {
-      ellipsoid([-0.9, 0.138, 0], [0.24, 0.2, 0.18], 1);
-      skin(6, 7, 2, (u, a) => [-1.06 - 0.45 * u, 0.107 + 0.069 * (1 - u) * cos(a), 0.078 * (1 - u) * sin(a)]);
-    }
-    for (const side of [-1, 1]) {
-      const z = bird ? 0.154 : ray ? 0.414 : 0.218;
-      ellipsoid([bird ? -0.97 : -0.65, bird ? 0.178 : 0.076, side * z], [0.055, 0.058, 0.047], 3);
-      if (ray || bird) {
-        skin(23, 10, bird ? 1 : 0, (u, a) => {
-          const chord = (bird ? 0.47 : 0.82) * pow(1 - u, 0.62);
-          return [
-            -0.12 + (ray ? 0.56 : 0.38) * u + chord * cos(a),
-            0.104 * (1 - u) * sin(a) + 0.19 * sin(u * PI),
-            side * (0.09 + u * (ray ? 2.02 : 1.76)),
-          ];
-        });
-        if (bird)
-          for (let j = 0; j < 7; j++) {
-            skin(6, 5, j < 3 ? 3 : 1, (u, a) => [
-              0.04 + j * 0.069 + u * 0.48 + 0.078 * cos(a),
-              0.044 * sin(a) + 0.15 * (1 - u),
-              side * (1.32 - 0.084 * j + u * (0.64 - 0.046 * j)),
-            ]);
-          }
-        if (ray)
-          skin(12, 6, 1, (u, a) => [
-            -0.71 - 0.56 * u,
-            0.09 * u + 0.09 * (1 - u) * cos(a),
-            side * (0.26 + 0.069 * (1 - u) * sin(a)),
-          ]);
-      } else {
-        skin(9, 6, 2, (u, a) => [
-          -0.33 + 0.54 * u + 0.18 * (1 - u) * cos(a),
-          -0.08 - 0.26 * u + 0.05 * sin(a),
-          side * (0.23 + 0.43 * u),
-        ]);
-      }
-      if (!ray)
-        skin(10, 6, 2, (u, a) => [
-          0.68 + u * 0.71 + 0.16 * sin(u * PI) * cos(a),
-          bird ? 0.025 * sin(a) : side * u * 0.46,
-          bird ? side * 0.27 * u : 0.043 * sin(a),
-        ]);
-    }
-    if (ray) skin(18, 6, 2, (u, a) => [0.61 + 2.13 * u, 0.075 * (1 - u) * cos(a), 0.075 * (1 - u) * sin(a)]);
-  }
-  const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
-  g.setAttribute("pattern", new T.Float32BufferAttribute(styles, 1));
-  g.setIndex(indices);
-  g.computeVertexNormals();
-  return g;
-}
-
-const vs = `
+const { sin, cos, PI } = Math;
+const shared = /* glsl */ `
 uniform float t;
-attribute float pattern;
-varying vec3 p,n;
-varying float style,dist;
+varying vec3 p,n,eye;
+varying vec4 motif;
+varying float seed,dist;
+`;
+const vs =
+  shared +
+  /* glsl */ `
+attribute float phase;
+attribute vec4 pattern;
 void main(){
  p=position;
- vec3 v=p;
- float seed=float(gl_InstanceID)*1.76;
- float a=t+seed;
+ motif=pattern;
+ vec3 v=p, N=normal;
+ seed=phase;
+ float span=abs(p.z);
  #ifdef MANTA
-  v.y+=.47*pow(abs(p.z),1.22)*sin(2.3*t+seed-abs(p.z)*1.24)-.17*max(p.x,0.)*sin(a+p.x);
+  float w=2.16*t+seed-1.01*span+.51*p.x;
+  float wing=max(0.,span-.38);
+  float tail=max(0.,p.x-.75);
+  float beat=sin(w), bend=cos(w);
+  v.y+=.53*wing*beat-.14*tail*sin(t+seed+p.x);
+  N.z-=N.y*sign(p.z)*.53*(step(.38,span)*beat-1.01*wing*bend);
+  N.x-=N.y*.27*wing*bend;
  #endif
  #ifdef TERN
-  float angle=.64*sin(5.3*t+seed-.5*abs(p.z))+.17;
-  v.y+=abs(p.z)*sin(angle);v.z*=cos(angle);
+  float flap=5.51*t+seed-.53*span;
+  float lift=.55+.45*sin(1.27*t+seed);
+  float angle=.16+.88*lift*sin(flap);
+  float arm=max(0.,span-.18);
+  v.y+=arm*sin(angle);
+  v.z+=sign(p.z)*arm*(cos(angle)-1.);
+  N.z-=sign(p.z)*N.y*step(.18,span)*(sin(angle)-arm*.47*lift*cos(flap)*cos(angle));
  #endif
  #ifdef DRAGON
-  v.z+=.77*sin(1.1*p.x-2.*t+seed);
-  v.y+=.36*cos(.83*p.x-1.6*t+seed);
+  float a=.98*p.x-2.*t+seed, b=.81*p.x-1.61*t+seed;
+  float flex=smoothstep(-4.6,-2.9,p.x);
+  v.z+=.77*mix(sin(-4.-2.*t+seed),sin(a),flex);
+  v.y+=.38*cos(b);
+  N.x-=.75*flex*cos(a)*N.z-.31*sin(b)*N.y;
  #endif
  #ifdef KOI
-  v.z+=.31*max(0.,p.x+.31)*sin(4.8*t+seed-3.16*p.x);
+  float a=4.86*t+seed-2.84*p.x;
+  float tail=max(0.,p.x+.38);
+  v.z+=.29*tail*sin(a);
+  N.x-=N.z*.29*(step(-.38,p.x)*sin(a)-2.84*tail*cos(a));
  #endif
  #ifdef JELLY
-  v.xz*=1.+.17*sin(a*2.+p.y);
-  v.x+=max(-p.y,0.)*.25*sin(2.*a+3.*p.y);
+  float a=2.36*t+seed;
+  float skirt=max(-p.y,0.);
+  v.xz*=1.+.16*sin(a+p.y);
+  v.y+=.17*sin(a-1.1)*smoothstep(-.3,1.,p.y);
+  v.x+=skirt*.24*sin(a+2.8*p.y);
+  v.z+=skirt*.14*cos(1.24*a+2.6*p.y);
  #endif
- vec4 mv=modelViewMatrix*instanceMatrix*vec4(v,1.);
- n=normalize(mat3(instanceMatrix)*normal);
- style=pattern;dist=-mv.z;
+ vec4 world=instanceMatrix*vec4(v,1.);
+ eye=cameraPosition-world.xyz;
+ n=normalize(mat3(instanceMatrix)*N);
+ vec4 mv=viewMatrix*world;
+ dist=-mv.z;
  gl_Position=projectionMatrix*mv;
 }`;
-const fs = `
-varying vec3 p,n;
-varying float style,dist;
-uniform float t;
-uniform vec3 dye,mist,sun,skinTone;
+const fs =
+  shared +
+  /* glsl */ `
+uniform vec3 mist,sun,skinTone;
+uniform sampler2D stone;
+float line(float x,float w){
+ return 1.-smoothstep(w,w+max(.001,fwidth(x)),abs(x));
+}
 void main(){
- vec3 N=normalize(n);
- float key=.4+.6*abs(dot(N,normalize(vec3(-.55,.83,.52))));
- float edge=pow(1.-abs(dot(N,normalize(cameraPosition))),2.);
- vec3 color=skinTone*(.61+.45*sin(p.x*8.+p.z*3.))+sun*.16;
- if(style>.5)color=vec3(.88,.94,1.);
- if(style>1.5)color=vec3(1.,.69,.18)*1.31;
- if(style>2.5)color=vec3(.012,.019,.05);
- if(style>3.5)color=mix(skinTone,dye,.41)+.15+.24*cos(22.*atan(p.z,p.x));
- if(style<.5){
-   vec2 uv=fract(vec2(p.x+p.z*.43,p.y+p.z)*7.);
-   color+=smoothstep(.41,.47,length(uv-.5))*.24*sun;
- }
- color=color*key+edge*(.42+dye*.35);
- gl_FragColor=vec4(mix(color,mist,smoothstep(13.,55.,dist)),smoothstep(1.5,4.,dist)*(1.-smoothstep(31.,48.,dist)));
+ vec3 V=normalize(eye), N=normalize(n);
+ if(dot(N,V)<0.) N=-N;
+ vec3 L=normalize(vec3(-.55,.83,.42));
+ float light=.54+.46*dot(N,L);
+ float edge=pow(max(0.,1.-dot(N,V)),2.4);
+ float glint=pow(max(0.,dot(reflect(-V,N),L)),29.);
+ float style=motif.x,u=motif.y;
+ vec3 gold=vec3(1.,.69,.24), pearl=vec3(.92,.965,1.);
+ vec3 ink=vec3(.012,.029,.085);
+ vec3 c=skinTone, glow=vec3(0.);
+ float alpha=1.;
+ vec2 skin=vec2(p.x,abs(p.z)+p.y*.54);
+ float grain=texture2D(stone,skin*.81+seed).r;
+ if(style>.5)c=pearl;
+ if(style>1.5)c=gold;
+ if(style>2.5)c=ink;
+ #ifdef MANTA
+  if(style<.5||style>3.5){
+   float span=abs(p.z);
+   float border=style>3.5?abs(motif.z):0.;
+   float wave=p.x-.42*span+.13*sin(4.*span+seed);
+   float stripe=.5+.5*cos(wave*14.+2.*grain);
+   c=mix(vec3(.021,.079,.24),skinTone,.11+.39*stripe+.25*grain);
+   c=mix(c,pearl,.75*smoothstep(.03,.18,-p.y));
+   vec2 cell=vec2(wave*6.,span*8.);
+   cell.x+=.5*floor(cell.y);
+   float dots=line(length(fract(cell)-.5),.095)*(1.-smoothstep(.45,1.,fwidth(cell.x)));
+   glow=vec3(.44,.99,1.)*(dots*.74+.24*pow(stripe,8.));
+   glow+=gold*line(border-.917,.019);
+   c=mix(c,vec3(.56,.99,1.),smoothstep(.95,1.,border));
+  }
+ #endif
+ #if defined(KOI) || defined(DRAGON)
+  if(style<.5){
+   float angle=atan(motif.w,motif.z);
+   vec2 tiles=vec2(p.x*8.,angle*3.1831);
+   tiles.x+=floor(tiles.y)*.5;
+   vec2 q=fract(tiles)-.5;
+   float scale=line(q.x+q.y*q.y-.22,.036)*(1.-smoothstep(.38,1.,fwidth(tiles.x)));
+   #ifdef KOI
+    float pigment=sin(8.*p.x+1.9*sin(angle)+seed)+1.6*(grain-.5);
+    c=mix(pearl,skinTone,smoothstep(-.51,-.26,pigment));
+    c=mix(c,ink,smoothstep(.86,1.14,pigment)*step(.5,fract(seed)));
+    c=mix(c,gold,.54*step(.76,fract(seed*3.)));
+   #else
+    c=mix(vec3(.012,.148,.21),skinTone,.26+.55*grain+.17*sin(p.x*5.));
+    c=mix(c,gold,.74*smoothstep(.36,.84,-motif.w));
+   #endif
+   glow=gold*.49*scale+.18*skinTone*smoothstep(.32,.49,q.x);
+  }else if(style>3.5){
+   float ribs=.5+.5*cos(31.*motif.z+5.*u);
+   c=mix(skinTone,pearl,.12+.61*u);
+   glow=gold*(.32*ribs+.45*smoothstep(.86,.99,abs(motif.z)));
+  }
+ #endif
+ #ifdef TERN
+  if(style<.5)c=mix(pearl,ink,smoothstep(.155,.19,p.y+.08*(p.x+.92)));
+  if(style>3.5)c=mix(vec3(.46,.59,.74),pearl,.28+.72*abs(motif.z));
+ #endif
+ #ifdef JELLY
+  if(style<.5){
+   float a=atan(p.z,p.x);
+   float veins=pow(.5+.5*cos(a*12.+.55*sin(u*11.)),12.);
+   float fringe=line(u-.96,.019)+.55*line(u-.84,.006);
+   float pulse=pow(.5+.5*cos(12.*u-3.*t-seed),6.);
+   c=mix(skinTone,vec3(.21,.89,1.),u);
+   glow=c*(.21+.39*pulse)+vec3(1.,.72,.86)*(.48*veins+.77*fringe);
+   alpha=.39+.45*edge+.16*veins;
+  }else{
+   c=style>3.5?mix(skinTone,pearl,grain):mix(skinTone,gold,.54);
+   glow=c*(.34+.31*cos(14.*p.y+3.*t+seed));
+  }
+ #endif
+ vec3 color=c*(.41+.61*light)+glow+glint*(.58+.36*sun);
+ color+=edge*(.27*sun+.27*skinTone+.11);
+ float fade=smoothstep(1.8,5.,dist)*(1.-smoothstep(32.,48.,dist));
+ if(fade<.01)discard;
+ gl_FragColor=vec4(mix(color,mist,.8*smoothstep(15.,49.,dist)),alpha*fade);
 }`;
 const species: Species[] = ["manta", "koi", "tern", "jelly", "dragon"];
-const sizes = [1.15, 0.49, 0.69, 0.91, 1.18];
-const count = [5, 27, 12, 8, 2];
+const sizes = [1.14, 0.55, 0.74, 1.04, 1.22];
+const count = [4, 23, 12, 8, 2];
 const tints = [0x2cddff, 0xff5713, 0xffedde, 0xec76ff, 0x31f5a9];
 
 export class Migration extends T.Group {
@@ -205,6 +176,10 @@ export class Migration extends T.Group {
         uniforms: { ...uniforms, skinTone: { value: new T.Color(tints[i]).convertLinearToSRGB() } },
       });
       const mesh = new T.InstancedMesh(animal(type), material, count[i] * 5);
+      mesh.geometry.setAttribute(
+        "phase",
+        new T.InstancedBufferAttribute(new Float32Array(mesh.count), 1).setUsage(T.DynamicDrawUsage),
+      );
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.renderOrder = -1;
@@ -212,8 +187,14 @@ export class Migration extends T.Group {
       this.add(mesh);
     });
   }
-  update(time: number) {
+  private frustum = new T.Frustum();
+  private projection = new T.Matrix4();
+  private bounds = new T.Sphere();
+  update(time: number, camera: T.Camera) {
     for (const mesh of this.flocks) mesh.count = 0;
+    this.frustum.setFromProjectionMatrix(
+      this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    );
     // Encounters overlap. Some overtake the whale, others meet it head-on
     // or cross its bow. Positions depend on the playhead so seeks are stable.
     const cell = Math.floor(time / 10),
@@ -236,11 +217,22 @@ export class Migration extends T.Group {
           rank = Math.ceil(j / 2),
           wing = j % 2 ? 1 : -1;
         const size = sizes[k] * (1 + 0.24 * sin(a));
-        const dz = k === 2 ? wing * rank * 0.96 : sin(a * 3.1) * 2.35;
+        const ray = type === "manta",
+          dragon = type === "dragon";
+        const dz = ray ? 2.92 * wing * rank : dragon ? j * -4 : k === 2 ? wing * rank * 0.96 : sin(a * 3.1) * 2.35;
         const y =
-          (jelly ? 0.62 * age : 0) + side * (k === 2 ? 3.65 : 2.3) + sin(a * 0.4) * 1.15 + 0.53 * sin(time * 1.16 + a);
-        const z = -4.35 + dz + age * sin(cue * 2.3) * 1.36 + 1.55 * cos(a + time * 0.42);
-        m.position.set(x + (k === 2 ? rank * 0.95 : 4 * cos(a)), y, z);
+          (jelly ? 0.62 * age : 0) +
+          side * (k === 2 ? 3.65 : ray ? 2.85 : 2.3) +
+          (ray ? wing * 0.65 : sin(a * 0.4) * 1.15) +
+          0.53 * sin(time * 1.16 + a);
+        const z = (ray ? -6.15 : -4.35) + dz + age * sin(cue * 2.3) * 1.36 + 1.55 * cos(a + time * 0.42);
+        const stagger = ray ? j * 3.25 - 4.4 : dragon ? 6 * j - 2 : k === 2 ? rank * 0.95 : 4 * cos(a);
+        m.position.set(x + stagger, y, z);
+        // Cull before submitting high-detail meshes. The phase stays with
+        // each individual even when its index in the batch changes.
+        this.bounds.center.copy(m.position);
+        this.bounds.radius = size * (dragon ? 5.8 : 3.4);
+        if (!this.frustum.intersectsSphere(this.bounds)) continue;
         m.rotation.set(
           0.3 * sin(0.97 * time + a),
           (pass ? PI : 0) + 0.25 * sin(a + time * 0.54) + 0.18 * sin(cue),
@@ -248,12 +240,16 @@ export class Migration extends T.Group {
         );
         m.scale.setScalar(size * (1 - T.MathUtils.smoothstep(Math.abs(age), 14, 17)));
         m.updateMatrix();
+        mesh.geometry.attributes.phase.setX(mesh.count, a % (2 * PI));
         mesh.setMatrixAt(mesh.count++, m.matrix);
       }
     }
     for (const mesh of this.flocks) {
       mesh.visible = mesh.count > 0;
-      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.visible) {
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.geometry.attributes.phase.needsUpdate = true;
+      }
     }
   }
 }

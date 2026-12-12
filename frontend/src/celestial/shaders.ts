@@ -1,11 +1,11 @@
-// Colours are authored in display space. A single pass at native DPR, no bloom buffers.
+// Colours are authored in display space. A single pass at or above native DPR, no bloom buffers.
 const common = /* glsl */ `
 uniform float t, power, beat, burst, drift, ratio, direction, gain;
 uniform vec3 dye;
 uniform vec2 anchor;
 uniform sampler2D stone, sky, polar, ocean, dawn, clouds;
 uniform vec3 horizon, mist, sun;
-uniform float road, tilt, roll, crossing;
+uniform float road, tilt, roll, crossing, echo;
 `;
 
 export const backdrop = {
@@ -15,6 +15,9 @@ export const backdrop = {
     common +
     /* glsl */ `
     varying vec2 v;
+    float zoneWeight(float id){
+      return mix(1.-step(.5,abs(id-horizon.x)),1.-step(.5,abs(id-horizon.y)),horizon.z);
+    }
     vec3 vista(float zone,vec2 screen){
       float w=zone<.5?2.45:zone>6.5?3.33:3.;
       vec2 uv=screen*min(vec2(1.),vec2(ratio/w,w/ratio))*.78;
@@ -60,6 +63,23 @@ export const backdrop = {
       float ray=texture2D(clouds,vec2(1.7*air.x+.19*air.y-.095*t,.013*t)).r;
       float y=air.y-.61+.57*curtain;
       c+=mix(sun,vec3(.3,1.,.84),.38)*(.18+.25*ray)*exp(-15.*abs(y))*(.34+shafts);
+      // Thin curtains of polar light and converging shafts of sunlight
+      // are evaluated at the full output resolution, above the painted sky.
+      float polarLight=zoneWeight(1.)+zoneWeight(3.)+zoneWeight(7.);
+      float sea=zoneWeight(4.)+zoneWeight(8.);
+      float az=air.x+.21*sin(drift)+.13*air.y;
+      float folds=.22+.091*sin(az*5.+.38*t)+.044*sin(11.*az+1.7*curtain-.5*t);
+      float dy=air.y-folds;
+      float threads=texture2D(clouds,vec2(3.2*az+.26*curtain,.066*t)).r;
+      vec3 aurora=mix(vec3(.04,.88,.77),vec3(.59,.19,1.),smoothstep(-.02,.16,dy));
+      c+=aurora*(.12+.82*polarLight)*smoothstep(-.04,.013,dy)*exp(-8.*max(dy,0.))*(.22+1.55*threads*threads);
+      float beam=texture2D(clouds,vec2(.89*(air.x-.21)/(.94-air.y)+.02*t,t*.031)).r;
+      c+=mix(sun,vec3(.21,.93,1.),sea)*(.15+.71*sea)*pow(beam,3.)*smoothstep(-.35,.46,air.y);
+      if(echo>0.){
+        float band=length(p)-.12-echo*.97;
+        float pulse=sin(3.14159*echo)*exp(-10.*abs(band));
+        c+=mix(sun,dye,.35)*pulse*(.16+.48*pow(vapor,2.)+.15*sin(142.*band));
+      }
       // A pair of distant shooting stars cross the sky at different rates.
       vec2 space=(v-.5)*vec2(ratio,1.);
       for(int i=0;i<2;i++){
@@ -256,6 +276,11 @@ export const dial = {
       float arc=pow(.5+.5*cos(2.*a-t*.84),22.);
       col+=(dye+.48)*arc*(1.+beat)/ (1.+280.*abs(r-.72));
       col+=gold*.24/(1.+800.*gems*gems);
+      // A spinning rosette opens into a halo as the whale passes the rim.
+      float lobes=.5+.5*cos(12.*h+.26*sin(t));
+      float iris=r-.56-.14*lobes-.21*crossing;
+      col+=(sun+.17)*(.13+.38*crossing)*(trace(iris,.0016)+.39*exp(-72.*abs(iris)));
+      col+=mix(dye,sun,.46)*crossing*pow(lobes,5.)*exp(-13.*abs(r-.75));
       // Arc plasma: advect the mineral noise outwards, with wind reversing on a fall.
       if(r>.36 && r<.995){
         float phase=a+.19*t*direction;

@@ -115,7 +115,10 @@ export default function Scene({ tide, manual }: { tide: Tide; manual: () => void
               >
                 {stopped ? "▶" : "Ⅱ"}
               </button>
-              <time>{minutes(time)} / 20:00</time>
+              <time>
+                {minutes(time)}
+                <span> / 20:00</span>
+              </time>
               <input
                 aria-label={lang === "ko" ? "항해 시간" : "Voyage time"}
                 type="range"

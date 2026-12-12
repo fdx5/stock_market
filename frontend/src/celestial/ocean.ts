@@ -7,6 +7,7 @@ import { backdrop, dial, leviathan, lights, plume } from "./shaders";
 import { asset } from "./assets";
 import { Archipelago } from "./land";
 import { atmosphere, cloudDeck } from "./clouds";
+import { drift } from "./drift";
 import { valley } from "./valley";
 import { Migration } from "./fauna";
 import { leg, wrap, rail, routeY, routeZ, speed, duration } from "./route";
@@ -83,6 +84,7 @@ export class Ocean {
     channel: { value: new T.Vector2() },
     roll: { value: 0 },
     crossing: { value: 0 },
+    echo: { value: 0 },
     horizon: { value: new T.Vector3() },
     mist: { value: new T.Color() },
     sun: { value: new T.Color() },
@@ -132,7 +134,7 @@ export class Ocean {
     sky.renderOrder = -5;
     this.land = new Archipelago(this.u);
     this.animals = new Migration(this.u);
-    this.scene.add(sky, this.creature, this.land, this.animals, cloudDeck(this.u), valley(this.u));
+    this.scene.add(sky, this.creature, this.land, this.animals, cloudDeck(this.u), valley(this.u), drift(this.u));
     const disc = new T.PlaneGeometry(1, 1),
       material = this.glow(dial);
     for (let i = 0; i < 8; i++) {
@@ -238,6 +240,8 @@ export class Ocean {
       }
       target.image = img;
       target.wrapS = target.wrapT = T.RepeatWrapping;
+      if (target === this.u.cliff.value || target === this.u.relief.value || target === this.u.stone.value)
+        target.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
       target.needsUpdate = true;
       this.renderer.initTexture(target);
     };
@@ -268,11 +272,11 @@ export class Ocean {
     const w = this.canvas.clientWidth,
       h = this.canvas.clientHeight;
     if (!w || !h) return;
-    if (
-      this.canvas.width !== Math.floor(w * devicePixelRatio) ||
-      this.canvas.height !== Math.floor(h * devicePixelRatio)
-    )
-      this.renderer.setDrawingBufferSize(w, h, window.devicePixelRatio);
+    // Supersample smaller 1x canvases, retaining native pixels at every
+    // higher density. The extra samples never push a view beyond 1440p area.
+    const ratio = Math.max(window.devicePixelRatio, Math.min(1.5, Math.sqrt((2560 * 1440) / (w * h))));
+    if (this.canvas.width !== Math.floor(w * ratio) || this.canvas.height !== Math.floor(h * ratio))
+      this.renderer.setDrawingBufferSize(w, h, ratio);
     this.narrow = w <= 730;
     this.canvas.closest(".sky-world")?.classList.toggle("sky-tall", w / h < 1.78 || this.narrow);
     this.view.aspect = this.u.ratio.value = w / h;
@@ -374,7 +378,6 @@ export class Ocean {
       this.lastSecond = Math.floor(at);
       this.onClock(this.lastSecond);
     }
-    this.animals.update(at);
     rail(at, this.track);
     const u = this.u;
     u.horizon.value.set(nowChapter.sky, nextChapter.sky, transition);
@@ -443,6 +446,7 @@ export class Ocean {
     );
     this.view.setViewOffset(aspect, 1, aspect * (0.5 - center.x), center.y - 0.5, aspect, 1);
     this.land.update(s, y, z, this.view);
+    this.animals.update(at, this.view);
     u.drift.value = yaw + (s * Math.PI * 2) / 156;
     u.roll.value = this.bank;
     u.tilt.value = pitch;
@@ -450,12 +454,14 @@ export class Ocean {
     // and pass over the camera after the animal swims through them.
     let count = 0;
     u.crossing.value = 0;
+    u.echo.value = 0;
     for (let i = -1; i <= 1; i++) {
       const start = 100 * Math.floor(at / 100) + i * 100;
       for (const seconds of leg(start).gates) {
         const gap = (start + seconds - at) * speed;
         if (Math.abs(gap) > 86 || count === this.gates.length) continue;
         u.crossing.value = Math.max(u.crossing.value, Math.exp(-gap * gap * 0.19));
+        if (gap < 0 && gap > -10) u.echo.value = -gap / 10;
         const x = s + gap,
           g = this.gates[count++];
         g.visible = true;
