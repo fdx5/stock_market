@@ -28,9 +28,6 @@
   border-radius: inherit;
   background: #070e23 center/cover;
 }
-.sky-stage.is-still {
-  background-image: url(/3d/celestial/elysium.webp);
-}
 .sky-stage canvas {
   display: block;
   opacity: 0;

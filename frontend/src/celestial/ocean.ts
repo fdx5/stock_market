@@ -182,7 +182,7 @@ export class Ocean {
           float k=sin(3.14159*v.y)*sin(3.14159*v.x);
           float f=.55+.31*sin(17.*v.x-2.4*t+phase*2.);
           vec3 col=mix(dye,vec3(1.,.67,.25),step(.7,phase));
-          col=mix(col,mix(vec3(1.,.056,.008),vec3(1.,.62,.09),step(.54,phase))*(1.56+.6*burst),gain);
+          col=mix(col,mix(vec3(.1,.66,.78),vec3(1.,.66,.2),step(.36,phase))*(1.56+.6*burst),gain);
           gl_FragColor=vec4(col*k*(f+beat*.22)*(1.-.68*step(.89,phase)),1.);
         }`,
       }),

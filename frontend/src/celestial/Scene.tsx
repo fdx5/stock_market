@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../i18n/LanguageContext";
 import { chapters, duration, themes } from "./route";
 import { Ocean, type Tide } from "./ocean";
+import { remote } from "./assets";
 
 export default function Scene({ tide, manual }: { tide: Tide; manual: () => void }) {
   const { lang } = useLanguage();
@@ -44,7 +45,10 @@ export default function Scene({ tide, manual }: { tide: Tide; manual: () => void
     ocean.current?.set(tide);
   }, [tide]);
   return (
-    <div className={"pb2-deep sky-stage" + (failed ? " is-still" : "")}>
+    <div
+      className={"pb2-deep sky-stage" + (failed ? " is-still" : "")}
+      style={failed ? { backgroundImage: `url(${remote("/3d/celestial/elysium.webp")})` } : undefined}
+    >
       <canvas
         ref={canvas}
         aria-hidden="true"

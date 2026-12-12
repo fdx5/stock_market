@@ -52,10 +52,10 @@ export const backdrop = {
       float d=dot(p,p);
       float glow=1./(1.+d*6.);
       c=mix(c,c.b*dye,.045+.12*power);
-      c+=glow*(.064+.072*beat+.17*burst)*mix(dye,vec3(1.,.035,.008),gain);
-      // Crimson light diffuses around the animal, punctuated by a gold wave.
+      c+=glow*(.064+.072*beat+.17*burst)*mix(dye,vec3(1.,.62,.3),gain*.85);
+      // Champagne light diffuses around the animal, punctuated by a gold wave.
       float aura=exp(-dot(p*vec2(1.35,3.8),p*vec2(1.35,3.8))*2.7);
-      c+=gain*aura*vec3(.55,.045,.008)*(.74+.44*power+.88*burst);
+      c+=gain*aura*vec3(.3,.185,.085)*(.74+.44*power+.88*burst);
       float curtain=texture2D(clouds,vec2(air.x*.43-.021*t+air.y*.14,.016*t)).r;
       float ray=texture2D(clouds,vec2(1.7*air.x+.19*air.y-.095*t,.013*t)).r;
       float y=air.y-.61+.57*curtain;
@@ -181,17 +181,19 @@ export const leviathan = {
         c=vec3(1.,.91,.45)+.58*light;
       }
       if(kind<.5||kind>5.5) c+=rim*(.26+mix(cold,dye,.45))*(.69+.4*power+.35*beat);
-      // Preserve the original caustic detail and separate gilded inlays
-      // from the ruby skin, even on a small positive move.
+      // Preserve the original caustic detail: mother-of-pearl skin with lagoon
+      // blue in its shadows, so a rise reads warm yet never like a falling blue whale.
       if(kind<.5||kind>5.5||abs(kind-4.)<.5) {
         float luma=dot(c,vec3(.24,.54,.22));
-        vec3 ruby=vec3(.17,.003,.022)+vec3(1.26,.105,.085)*luma;
-        ruby+=vec3(.36,.12,.19)*pow(max(0.,luma-.29),1.7);
-        ruby+=rim*vec3(.57,.117,.025)+vec3(.56,.25,.055)*crest*luma;
-        ruby+=vec3(1.,.56,.19)*gleam+.23*max(0.,luma-.72);
-        c=mix(c,ruby,.94*gain);
+        vec3 pearl=mix(vec3(.045,.085,.25),vec3(.3,.145,.12),light)+vec3(1.22,.79,.56)*luma;
+        float sheen=.5+.5*sin(5.*rim+1.1*P.x+2.4*n.y+.5*t);
+        pearl+=(.06+.2*luma)*mix(vec3(.75,.16,.2),vec3(-.12,.28,.9),sheen);
+        pearl+=vec3(.36,.27,.24)*pow(max(0.,luma-.29),1.7);
+        pearl+=rim*vec3(.1,.27,.52)+vec3(.5,.28,.14)*crest*luma;
+        pearl+=vec3(1.,.9,.8)*gleam+.23*max(0.,luma-.72);
+        c=mix(c,pearl,.94*gain);
       }else if(kind<2.5) {
-        vec3 alloy=vec3(1.,.61,.09)*(.91+.4*light+.55*abs(sin(R.y*6.)));
+        vec3 alloy=vec3(1.,.53,.13)*(.78+.3*light+.36*abs(sin(R.y*6.)));
         c=mix(c,alloy,gain)+vec3(.72,.34,.09)*flare;
       }
       vec3 eyeDelta=vec3(P.x+2.4,P.y+.21,abs(P.z)-1.24);
