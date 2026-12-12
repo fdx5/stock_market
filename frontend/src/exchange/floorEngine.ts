@@ -287,6 +287,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
   const dense = (window.devicePixelRatio || 1) >= 2;
 
   // Determine initial mood upfront so we ONLY download ONE skyline before reveal (saves 8-10MB critical-path download!)
+  const warmMode = params.get("warm");
   const testChangeRaw = params.get("testChange");
   const testChange = testChangeRaw !== null && Number.isFinite(Number(testChangeRaw)) ? Number(testChangeRaw) : null;
   const bootDisplays = events.initialDisplays();
@@ -1555,8 +1556,9 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     }
     // Render only while someone can see it: tab visible and the view at least partly on screen.
     let onScreen = true, suspended = false;
+    let warming = true;   // no frame before warmFirstView(): it would create the remaining pipelines synchronously
     const visibility = () => {
-      if (document.hidden || !onScreen || suspended) { cancelAnimationFrame(frame); frame = 0; last = 0; pause(); }
+      if (document.hidden || !onScreen || suspended || warming) { cancelAnimationFrame(frame); frame = 0; last = 0; pause(); }
       else if (!disposed && !frame) frame = requestAnimationFrame(drawFrame);
     };
     const sight = new IntersectionObserver(entries => {
@@ -1613,14 +1615,98 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const initial = events.initialDisplays();
     if (initialMood === "night") fx.setMood("night");
     update(initial.snapshot, initial.series, initial.language);
+    // Helper: compile an object's WebGPU render pipeline asynchronously (device.createRenderPipelineAsync) in the exact
+    // active RenderTarget + MRT context so swapping/panning into it causes 0ms GPU stall!
+    // CRITICAL: restore renderTarget/MRT synchronously BEFORE awaiting the returned Promise so concurrent rAF frames
+    // never render post-processing passes with the scene's MRT still attached!
+    const compileObjectAsync = async (obj: Object3D) => {
+      if (disposed || signal.aborted || backend !== "webgpu") return;
+      const prevTarget = renderer.getRenderTarget();
+      const prevMrt = renderer.getMRT();
+      let promise: Promise<void> | undefined;
+      try {
+        if (pipeline && currentScenePass) {
+          renderer.setRenderTarget(currentScenePass.renderTarget);
+          renderer.setMRT(currentScenePass.getMRT());
+        }
+        // compileAsync skips whatever the camera cannot see. Its object list is collected synchronously,
+        // so lift the culling flag for just this call: props behind the visitor get their pipeline too.
+        const culled = obj.frustumCulled;
+        obj.frustumCulled = false;
+        try { promise = renderer.compileAsync(obj, camera, scene).then(() => undefined); }
+        finally { obj.frustumCulled = culled; }
+      } catch {
+        // Safe fallback: renderer compiles on demand if async precompile is unsupported
+      } finally {
+        renderer.setRenderTarget(prevTarget);
+        renderer.setMRT(prevMrt);
+      }
+      if (promise) {
+        try { await promise; } catch { /* safe fallback */ }
+      }
+    };
+    // One object per distinct pipeline (material x vertex layout).
+    const pipelineSamples = (roots: Iterable<Object3D>, seen: Set<string>, keep: (o: Mesh) => boolean = () => true) => {
+      const list: Mesh[] = [];
+      for (const root of roots) root.traverseVisible(child => {
+        const o = child as Mesh;
+        if (!o.geometry || !o.material || !keep(o)) return;
+        const layout = Object.keys(o.geometry.attributes).sort().join() + (o.geometry.index ? "i" : "") + ((o as unknown as { isInstancedMesh?: boolean }).isInstancedMesh ? "n" : "");
+        let fresh = false;
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+          const key = m.uuid + layout;
+          if (!seen.has(key)) { seen.add(key); fresh = true; }
+        }
+        if (fresh) list.push(o);
+      });
+      return list;
+    };
+    // Frame 1 used to create ~77 pipelines synchronously. The GPU process then compiled them one after another
+    // AFTER the loader had gone: a 5-6 s freeze on the first visit after every deploy. Create them with
+    // createRenderPipelineAsync, several at a time (the browser compiles those in parallel), behind the loader.
+    const compiledPipelines = new Set<string>();
+    const warmFirstView = async () => {
+      if (mobile || backend !== "webgpu" || warmMode === "0") return;
+      camera.position.set(state.x, eyeY + EYE, state.z);
+      camera.rotation.set(lookPitch, lookYaw, 0, "YXZ");
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+      if (currentScenePass) {
+        // What PassNode.setup/updateBefore set on its first render; pipelines are keyed by them.
+        const target = currentScenePass.renderTarget;
+        target.samples = renderer.samples;
+        target.texture.type = renderer.getOutputBufferType();
+        currentScenePass.setSize(canvas.width, canvas.height);
+      }
+      scene.updateMatrixWorld();
+      const queue = pipelineSamples([scene], compiledPipelines, o => warmMode === "all" || !o.frustumCulled || frustum.intersectsObject(o));
+      const total = queue.length;
+      const worker = async () => {
+        for (let o = queue.shift(); o && !disposed && !signal.aborted; o = queue.shift()) await compileObjectAsync(o);
+      };
+      const all = Promise.all(Array.from({ length: 8 }, worker));
+      await Promise.race([all, new Promise<void>(r => window.setTimeout(r, 12000))]);
+      if (measure) canvas.dataset.warmed = `${total - queue.length}/${total}`;
+    };
+    await warmFirstView();
+    warming = false;
+    signal.throwIfAborted();
+    if (disposed) throw new Error("Trading hall GPU context was lost");
     visibility();
     // Reveal as soon as Frame 1 renders + hero boards flush (max 450ms post-first-frame, never stuck at 99% for 3s!)
-    let firstRenderAt = 0;
+    let firstRenderAt = 0, drawn = false;
     await new Promise<void>(resolve => {
       const check = () => {
         if (disposed || signal.aborted) { resolve(); return; }
-        if (rendered && !firstRenderAt) firstRenderAt = performance.now();
-        if (rendered && (screens.settled() || performance.now() - firstRenderAt > 450)) resolve();
+        if (rendered && !firstRenderAt) {
+          firstRenderAt = performance.now();
+          // "Rendered" only means submitted. Keep the loader until the GPU has really drawn it.
+          const queue = (renderer.backend as unknown as { device?: { queue?: { onSubmittedWorkDone?: () => Promise<unknown> } } }).device?.queue;
+          if (queue?.onSubmittedWorkDone) void queue.onSubmittedWorkDone().then(() => { drawn = true; }, () => { drawn = true; });
+          else drawn = true;
+        }
+        const waited = performance.now() - firstRenderAt;
+        if (rendered && (drawn || waited > 10000) && (screens.settled() || waited > 450)) resolve();
         else requestAnimationFrame(check);
       };
       check();
@@ -1669,31 +1755,6 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         await new Promise<void>(r => requestAnimationFrame(() => r()));
         if (isUserBusy()) clean = 0;
         else clean++;
-      }
-    };
-    // Helper: compile an object's WebGPU render pipeline asynchronously (device.createRenderPipelineAsync) in the exact
-    // active RenderTarget + MRT context so swapping/panning into it causes 0ms GPU stall!
-    // CRITICAL: restore renderTarget/MRT synchronously BEFORE awaiting the returned Promise so concurrent rAF frames
-    // never render post-processing passes with the scene's MRT still attached!
-    const compileObjectAsync = async (obj: Object3D) => {
-      if (disposed || signal.aborted || backend !== "webgpu") return;
-      const prevTarget = renderer.getRenderTarget();
-      const prevMrt = renderer.getMRT();
-      let promise: Promise<void> | undefined;
-      try {
-        if (pipeline && currentScenePass) {
-          renderer.setRenderTarget(currentScenePass.renderTarget);
-          renderer.setMRT(currentScenePass.getMRT());
-        }
-        promise = renderer.compileAsync(obj, camera, scene).then(() => undefined);
-      } catch {
-        // Safe fallback: renderer compiles on demand if async precompile is unsupported
-      } finally {
-        renderer.setRenderTarget(prevTarget);
-        renderer.setMRT(prevMrt);
-      }
-      if (promise) {
-        try { await promise; } catch { /* safe fallback */ }
       }
     };
     // Lazy-load the other 2 inactive fallback skylines after reveal (or immediately on mood switch!)
@@ -1826,21 +1887,11 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       if (mobile || backend !== "webgpu" || disposed || signal.aborted) return;
       prewarming = true;
       try {
-        const seenMats = new Set<string>();
-        const queue: Mesh[] = [];
-        // Always include all sculptures (high-detail props around the hall) + any unique-material GLB mesh.
-        // Already-compiled pipelines are instant cache hits inside renderer.compileAsync!
-        const enqueue = (child: Object3D) => {
-          if (!(child instanceof Mesh) || !child.visible) return;
-          const mats = Array.isArray(child.material) ? child.material : [child.material];
-          let isNew = false;
-          for (const m of mats) {
-            if (m && !seenMats.has(m.uuid)) { seenMats.add(m.uuid); isNew = true; }
-          }
-          if (isNew) queue.push(child);
-        };
-        for (const sNode of sculptureNodes.values()) sNode.traverse(enqueue);
-        model.traverse(enqueue);
+        // Sculptures first (high-detail props around the hall), then everything else not compiled for the first view.
+        const queue = [
+          ...pipelineSamples(sculptureNodes.values(), compiledPipelines),
+          ...pipelineSamples([scene], compiledPipelines),
+        ];
         for (const mesh of queue) {
           if (disposed || signal.aborted) return;
           await waitIdleFrames(3);

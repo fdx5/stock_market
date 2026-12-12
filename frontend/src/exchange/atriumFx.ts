@@ -13,7 +13,7 @@ import {
   type Node, type WebGPURenderer,
 } from "three/webgpu";
 import {
-  abs, cameraPosition, clamp, cos, dFdx, dFdy, dot, equirectUV, float, Fn, fract, If, log2, max, min, mix,
+  abs, cameraPosition, cameraProjectionMatrix, modelViewMatrix, clamp, cos, dFdx, dFdy, dot, equirectUV, float, Fn, fract, If, log2, max, min, mix,
   mx_fractal_noise_float, mx_noise_float, normalView, normalWorld, normalize, positionLocal, positionViewDirection,
   atan, floor as tslFloor, fwidth, hash, positionWorld, pow, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4,
 } from "three/tsl";
@@ -437,6 +437,15 @@ export function createAtriumFX(
     return crispOut;
   };
 
+  // Keep the window UVs and silhouettes, but place them at sky depth behind real exterior
+  // geometry; interior mullions still occlude both. The depth is set on the vertex (z = k*w),
+  // not with depthNode: a fragment shader that writes depth turns off early depth rejection,
+  // and this is the hall's most expensive shader (16K panorama + live sea).
+  const skyDepthPosition = () => {
+    const clip = cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(positionLocal, 1.0)).toVar();
+    return vec4(clip.xy, clip.w.mul(.999995), clip.w);
+  };
+
   const makeParallaxSkylineWindow = (src?: MeshStandardMaterial, singleTex?: Texture) => {
     // Single-tex instant boot (only 1 skyline downloaded before reveal!) or full 3-mood crossfade material.
     const wm = new MeshStandardNodeMaterial({
@@ -494,9 +503,7 @@ export function createAtriumFX(
     })();
     if (src) disposables.push(src);
     disposables.push(wm);
-    // Keep the window UVs and silhouettes, but write sky depth behind
-    // real exterior geometry. Interior mullions still occlude both.
-    wm.depthNode = float(.999995);
+    wm.vertexNode = skyDepthPosition();
     return wm;
   };
 
@@ -581,9 +588,7 @@ export function createAtriumFX(
         return reflCol;
       }, seaCtx);
     })();
-    // Keep the window UVs and silhouettes, but write sky depth behind
-    // real exterior geometry. Interior mullions still occlude both.
-    wm.depthNode = float(.999995);
+    wm.vertexNode = skyDepthPosition();
     return wm;
   };
 
@@ -884,6 +889,7 @@ export function createAtriumFX(
           windowMatCache = makeParallaxSkylineWindow(m, hasAll3 ? undefined : skyline.initial);
         }
         if (!windowMeshes.includes(child)) windowMeshes.push(child);
+        child.renderOrder = 10;   // last of the opaque objects: only panes nothing covers are shaded
         return windowMatCache;
       }
       if (/daylight glazing/i.test(m.name)) {
