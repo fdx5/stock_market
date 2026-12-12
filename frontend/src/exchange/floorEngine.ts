@@ -529,8 +529,15 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
           const shellMap = await lightmap(bake.shell.file);
           const fixtureMap = await lightmap(bake.fixtures.file);
           const groundMap = bake.ground ? await lightmap(bake.ground.file) : undefined;
+          // Bind the small mobile HDR before the first render. Swapping in
+          // an environment after reveal recompiles every reflective material.
+          // Keep peak decode memory bounded by finishing the KTX maps first.
           const initialSkyTex = await loadSkylineFallback(`skyline-${initialSkyKey}-v7.webp`);
-          return { model, shellMap, fixtureMap, groundMap, initialSkyTex, initialEnvTex: undefined as Texture | undefined, initialPreviewMap: undefined as Texture | undefined };
+          const initialEnvTex = await new HDRLoader().loadAsync(ENV_MOBILE).then(t => {
+            t.mapping = EquirectangularReflectionMapping;
+            return t;
+          }).catch(() => undefined);
+          return { model, shellMap, fixtureMap, groundMap, initialSkyTex, initialEnvTex, initialPreviewMap: undefined as Texture | undefined };
         }
         const [model, shellMap, fixtureMap, groundMap, initialSkyTex, initialEnvTex, initialPreviewMap] = await Promise.all([
           loadModel(), lightmap(bake.shell.file), lightmap(bake.fixtures.file),
@@ -893,10 +900,11 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     scene.add(screens.group);
     // Live sea in the window panorama: desktop only (mouse/keyboard, not touch). ?sea=1 forces it on, ?sea=0 off.
     const liveSea = params.get("sea") === "1" || (params.get("sea") !== "0" && !touch && !appleTouch && !mobile);
-    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex }, camera, screens.group, initialEnvTex, liveSea, atelier.harbour);
+    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex }, camera, screens.group, initialEnvTex, liveSea);
     scene.add(fx.group);
     releases.push(fx.dispose);
-    releases.push(furnishAtrium(fx.group,atelier));
+    const fittings = furnishAtrium(fx.group, atelier, fx.lights.material);
+    releases.push(fittings.dispose);
     const tour = new ShowcaseTour();
     const stopTour = () => {
       if (!tour.isActive()) return;
@@ -1590,7 +1598,8 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const tCompileDone = performance.now();
     const update = (snapshot: FloorSnapshot, series: Captions, language: Language) => {
       fx.setConvention(snapshot.market === "sp500");
-      fx.setIndexChange(testChange ?? snapshot.index?.change ?? 0);
+      const change = testChange ?? snapshot.index?.change;
+      fx.setIndexChange(change);
       if (measure) {
         const c = fx.getCelebrationState();
         canvas.dataset.rallyTier = String(c.tier);
@@ -1844,7 +1853,8 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     };
 
     // Post-reveal progressive enhancement: on desktop, HDR env & preview atlas are ALREADY bound before Frame 1!
-    // Mobile still defers them lazily; desktop upgrades smoothly to 16K skyline, prewarms offscreen pipelines, then secondary moods.
+    // Mobile defers just the art preview; desktop upgrades smoothly to 16K skyline, prewarms offscreen pipelines, then secondary moods.
+    // Mobile waits for setMood to avoid fetching and compiling two unused skies.
     loadEnvironment();
     void loadPreview().catch(() => { /* nearby 1K pictures still load independently */ });
     if (!mobile) {
@@ -1853,8 +1863,6 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         await prewarmOffscreenPipelines();
         if (!disposed && !signal.aborted) window.setTimeout(() => void ensureAllFallbackSkylines(), 1200);
       });
-    } else {
-      window.setTimeout(() => { if (!disposed && !signal.aborted) void ensureAllFallbackSkylines(); }, 2500);
     }
     if (measure) {
       // Repeatable screenshots/timings: put the camera on an exact pose (only with ?exchangeMetrics).

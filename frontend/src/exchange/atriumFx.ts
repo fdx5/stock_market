@@ -17,6 +17,8 @@ import {
   mx_fractal_noise_float, mx_noise_float, normalView, normalWorld, normalize, positionLocal, positionViewDirection,
   atan, floor as tslFloor, fwidth, hash, positionWorld, pow, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4,
 } from "three/tsl";
+import { buildRiverBridge } from "./riverBridge";
+import { marketLights } from "./atelier";
 import { FLOOR } from "./market";
 import { createBullCelebrationFX } from "./bullCelebrationFx";
 import { blur4, createLiveSea, SEA_WATERLINE_V, type SeaPrep } from "./seaFx";
@@ -113,13 +115,8 @@ const MOODS: Record<AtriumMood, MoodSpec> = {
 
 export type TrackedLightmapMat = { mat: MeshStandardMaterial | MeshPhysicalNodeMaterial; base: number };
 type TrackedEmitMat = { mat: MeshStandardMaterial; kind: "skylight" | "cove"; base: number };
-type TrackedCoreMat = {
-  mat: MeshStandardMaterial | MeshPhysicalNodeMaterial;
-  role: "filament" | "filamentW" | "rod" | "well" | "accent" | "glass";
-  baseEmit: number;
-};
-
 export type AtriumFX = {
+  lights: ReturnType<typeof marketLights>;
   group: Group;
   setMood: (mood: AtriumMood) => void;
   getMood: () => AtriumMood;
@@ -239,7 +236,6 @@ export function createAtriumFX(
   initialEnv?: Texture,
   /** Desktop: replace the photo's frozen water with the live sea (seaFx). */
   liveSea = false,
-  harbour?: Texture,
 ): AtriumFX {
   const group = new Group();
   group.name = "AtriumV6FX";
@@ -260,7 +256,6 @@ export function createAtriumFX(
 
   // Live index-reactive central neon uniforms (Blue on drop <-> Ice-Cyan flat <-> Red on rise)
   const uCoreColor = uniform(new Color("#5ee4ff"));
-  const uCoreHighlight = uniform(new Color("#d2f8ff"));
   const uCoreIntensity = uniform(1.0);
   const uCoreStrength = uniform(0.0);
   const uCoveWarmMul = uniform(MOODS.daylight.coveMul);
@@ -302,6 +297,7 @@ export function createAtriumFX(
   const SKY_CITY_RADIUS = Math.max((FLOOR.radii?.wall ?? 26.6) + 35.4, 62.0);
   const SKY_WATER_Y = -6.0;
   const SKY_CYL_HEIGHT = (Math.PI * 0.5) * SKY_CITY_RADIUS * 0.96;
+  disposables.push(buildRiverBridge(group, uTime, uWindowGoldenMix, uWindowNightMix));
   const SKY_YAW_OFFSET = 0.54;
 
   const buildWindowSkyCoords = () => {
@@ -420,27 +416,6 @@ export function createAtriumFX(
     const disc = float(1).sub(smoothstep(.022,.024,sep));
     sceneCol.addAssign(glow.mul(skyMask).mul(disc.mul(7.).add(float(1).div(sep.mul(sep).mul(128.).add(1.)))));
 
-    // Project the bridge onto a closer plane at the river. The same ray
-    // drives the bridge and its reflection on both window pipelines.
-    if (harbour) {
-      const t = cameraPosition.z.add(43).div(max(viewDir.z.negate(),.01));
-      const hit = cameraPosition.add(viewDir.mul(t));
-      const x = hit.x.div(88).add(.5);
-      const h = hit.y.add(6.);
-      const below = float(1).sub(smoothstep(-.1,.06,h));
-      const jitter = sin(hit.y.mul(18.).add(uTime.mul(1.9)).add(hit.x.mul(3.7)));
-      const sx = x.add(below.mul(jitter).mul(.0017));
-      const sy = float(1).sub(abs(h).div(19.));
-      const detail = texture(harbour,vec2(sx,sy));
-      const wet = mix(float(1),float(.29).mul(float(1).add(jitter.mul(.38))),below);
-      const edgeMask = float(1).sub(smoothstep(.405,.50,abs(x.sub(.5))));
-      const mask = detail.a.mul(edgeMask).mul(wet).mul(step(.02,viewDir.z.negate())).mul(step(.0,sy));
-      const bulbs = smoothstep(.29,.59,detail.r.sub(detail.g));
-      const steel = mix(vec3(.75,.83,.92),vec3(.91,.53,.27),uWindowGoldenMix);
-      const paint = mix(steel,vec3(.104,.17,.31),uWindowNightMix);
-      const lights = bulbs.mul(uWindowNightMix.add(uWindowGoldenMix.mul(.67)));
-      sceneCol.assign(mix(sceneCol,detail.rgb.mul(paint).add(vec3(4.2,1.6,.37).mul(lights)),mask));
-    }
     // Architectural curtain-wall low-iron glazing integration:
     // - Subtle glass transmission tint & soft recessed bronze/stone reveal shading around window edges
     const ndv = clamp(abs(dot(normalView, positionViewDirection)), float(0.0), float(1.0));
@@ -519,6 +494,9 @@ export function createAtriumFX(
     })();
     if (src) disposables.push(src);
     disposables.push(wm);
+    // Keep the window UVs and silhouettes, but write sky depth behind
+    // real exterior geometry. Interior mullions still occlude both.
+    wm.depthNode = float(.999995);
     return wm;
   };
 
@@ -603,6 +581,9 @@ export function createAtriumFX(
         return reflCol;
       }, seaCtx);
     })();
+    // Keep the window UVs and silhouettes, but write sky depth behind
+    // real exterior geometry. Interior mullions still occlude both.
+    wm.depthNode = float(.999995);
     return wm;
   };
 
@@ -796,9 +777,18 @@ export function createAtriumFX(
 
   // Track architectural emitter & central neon core materials for smooth real-time transitions
   const trackedEmits: TrackedEmitMat[] = [];
-  const trackedCore: TrackedCoreMat[] = [];
+  const lights = marketLights();
+  const coreGlass = new Set<MeshPhysicalNodeMaterial>();
+  // A single shared shader graph drives both static strips and moving rods.
+  // No per-rod colour uploads or extra lights/passes.
+  const led = (intensity: number, bright = false) => {
+    const mat = new MeshBasicNodeMaterial();
+    mat.colorNode = (bright ? lights.highlight : lights.core).mul(uCoreIntensity).mul(uHoloBoost).mul(intensity);
+    disposables.push(mat);
+    return mat;
+  };
+  const primaryLED = led(2.8), highlightLED = led(3.3, true), accentLED = led(1.85);
   const seenEmit = new Set<string>();
-  const seenCore = new Set<string>();
   const coveNodeCache = new Map<string, MeshStandardNodeMaterial>();
   let windowMatCache: MeshStandardNodeMaterial | null = null;
   const ceilingNeonPts: number[] = [];
@@ -921,10 +911,7 @@ export function createAtriumFX(
       if (/core crystal glass/i.test(m.name)) {
         replaced = true;
         const gm = makeArchitecturalGlass(m, true);
-        if (!seenCore.has(gm.uuid)) {
-          seenCore.add(gm.uuid);
-          trackedCore.push({ mat: gm, role: "glass", baseEmit: 0 });
-        }
+        coreGlass.add(gm);
         return gm;
       }
       if (!seenEmit.has(m.uuid)) {
@@ -936,23 +923,11 @@ export function createAtriumFX(
           trackedEmits.push({ mat: m, kind: "cove", base: m.emissiveIntensity });
         }
       }
-      if (!seenCore.has(m.uuid)) {
-        if (/core cyan filament/i.test(m.name)) {
-          seenCore.add(m.uuid);
-          trackedCore.push({ mat: m, role: "filament", baseEmit: 2.6 });
-        } else if (/core white filament/i.test(m.name)) {
-          seenCore.add(m.uuid);
-          trackedCore.push({ mat: m, role: "filamentW", baseEmit: 3.4 });
-        } else if (/core energy rod/i.test(m.name)) {
-          seenCore.add(m.uuid);
-          trackedCore.push({ mat: m, role: "rod", baseEmit: 1.6 });
-        } else if (/core floor light well/i.test(m.name)) {
-          seenCore.add(m.uuid);
-          trackedCore.push({ mat: m, role: "well", baseEmit: 2.2 });
-        } else if (/cyan accent led/i.test(m.name)) {
-          seenCore.add(m.uuid);
-          trackedCore.push({ mat: m, role: "accent", baseEmit: 1.8 });
-        }
+      if (/core (cyan filament|white filament|energy rod|floor light well)|cyan accent led/i.test(m.name)) {
+        replaced = true;
+        disposables.push(m);
+        if (/white filament/i.test(m.name)) return highlightLED;
+        return /cyan filament|floor light well/i.test(m.name) ? primaryLED : accentLED;
       }
       return m;
     });
@@ -1043,7 +1018,7 @@ export function createAtriumFX(
     const cols = pow(sin(st.x.mul(76.0).add(uTime.mul(0.85).mul(uPulseSpeed))).mul(0.5).add(0.5), float(2.4));
     const pulse = pow(sin(st.y.mul(3.14159).sub(uTime.mul(0.75).mul(uPulseSpeed))).abs(), float(2.8));
     const edgeFade = smoothstep(float(0.0), float(0.14), st.y).mul(smoothstep(float(1.0), float(0.86), st.y));
-    const holoCol = mix(uCoreColor, uCoreHighlight, pulse.mul(0.55).add(fresnel.mul(0.30)));
+    const holoCol = mix(lights.core, lights.highlight, pulse.mul(0.55).add(fresnel.mul(0.30)));
     const alpha = edgeFade.mul(fresnel.mul(0.32).add(scanline.mul(cols).mul(0.18)).add(pulse.mul(0.14)).add(0.05)).mul(uHoloBoost).mul(uCoreIntensity);
     holoMat.colorNode = holoCol.mul(float(0.75).add(pulse.mul(0.32))).mul(uCoreIntensity);
     holoMat.opacityNode = clamp(alpha, 0.0, 0.52);
@@ -1084,22 +1059,8 @@ export function createAtriumFX(
     else primarySpecs.push(spec);
   }
   const rodGeo = new CylinderGeometry(0.017, 0.017, 1.0, 6, 1, false);
-  const rodMatPrimary = new MeshStandardMaterial({
-    color: new Color("#5ca6cc"),
-    emissive: new Color("#5ca6cc"),
-    emissiveIntensity: 2.8,
-    roughness: 0.20,
-    metalness: 0.0,
-  });
-  const rodMatHighlight = new MeshStandardMaterial({
-    color: new Color("#b8dce8"),
-    emissive: new Color("#b8dce8"),
-    emissiveIntensity: 3.6,
-    roughness: 0.20,
-    metalness: 0.0,
-  });
-  const rodsPrimary = new InstancedMesh(rodGeo, rodMatPrimary, primarySpecs.length);
-  const rodsHighlight = new InstancedMesh(rodGeo, rodMatHighlight, highlightSpecs.length);
+  const rodsPrimary = new InstancedMesh(rodGeo, primaryLED, primarySpecs.length);
+  const rodsHighlight = new InstancedMesh(rodGeo, highlightLED, highlightSpecs.length);
   rodsPrimary.matrixAutoUpdate = false;
   rodsPrimary.updateMatrix();
   rodsHighlight.matrixAutoUpdate = false;
@@ -1107,11 +1068,7 @@ export function createAtriumFX(
   rodsPrimary.frustumCulled = false;
   rodsHighlight.frustumCulled = false;
   group.add(rodsPrimary, rodsHighlight);
-  disposables.push(rodGeo, rodMatPrimary, rodMatHighlight);
-  trackedCore.push(
-    { mat: rodMatPrimary, role: "filament", baseEmit: 2.8 },
-    { mat: rodMatHighlight, role: "filamentW", baseEmit: 3.6 },
-  );
+  disposables.push(rodGeo);
   const rodPriArr = rodsPrimary.instanceMatrix.array as Float32Array;
   const rodHiArr = rodsHighlight.instanceMatrix.array as Float32Array;
   function writeRodMatrix(arr: Float32Array, idx: number, angle: number, r: number, y: number, sxz: number, sy: number) {
@@ -1147,7 +1104,7 @@ export function createAtriumFX(
   });
   const rUv = uv();
   const dash = smoothstep(float(0.25), float(0.65), sin(rUv.x.mul(36.0).add(uTime.mul(1.8).mul(uPulseSpeed))).mul(0.5).add(0.5));
-  ringMat.colorNode = mix(uCoreColor, uCoreHighlight, float(0.22)).mul(uHoloBoost).mul(uCoreIntensity);
+  ringMat.colorNode = mix(lights.core, lights.highlight, float(0.22)).mul(uHoloBoost).mul(uCoreIntensity);
   ringMat.opacityNode = clamp(dash.mul(0.34).add(0.10).mul(uCoreIntensity), 0.0, 0.85);
   disposables.push(ringMat);
 
@@ -1423,7 +1380,6 @@ export function createAtriumFX(
 
       uCoveWarmMul.value = curCoveMul;
       uCoreColor.value.copy(curCorePrimary);
-      uCoreHighlight.value.copy(curCoreHighlight);
       uCoreStrength.value = curCoreStrength;
       uPulseSpeed.value = 1.0 + curCoreStrength * 1.15;
       uGodRayColor.value.copy(curGodRay).lerp(curCorePrimary, curCoreStrength * (targetMood === "night" ? 0.65 : 0.25));
@@ -1445,25 +1401,8 @@ export function createAtriumFX(
     }
 
     const breath = 1.0 + Math.sin(nowSec * (1.8 + curCoreStrength * 2.4)) * (0.04 + curCoreStrength * 0.12);
-    const liveEmitMul = curCoreIntensity * curHolo * breath;
 
-    for (const item of trackedCore) {
-      if (item.role === "glass") {
-        if (colorsChanged) item.mat.color.copy(curCoreGlass);
-      } else if (item.role === "filamentW") {
-        if (colorsChanged) {
-          item.mat.color.copy(curCoreHighlight);
-          item.mat.emissive.copy(curCoreHighlight);
-        }
-        item.mat.emissiveIntensity = item.baseEmit * (0.9 + (liveEmitMul - 1.0) * 0.85);
-      } else {
-        if (colorsChanged) {
-          item.mat.color.copy(curCorePrimary);
-          item.mat.emissive.copy(curCorePrimary);
-        }
-        item.mat.emissiveIntensity = item.baseEmit * liveEmitMul;
-      }
-    }
+    if (colorsChanged) for (const mat of coreGlass) mat.color.copy(curCoreGlass);
 
     const spillBoost = 0.45 + curCoreStrength * 0.95;
     if (colorsChanged) coreLightLow.color.copy(curCorePrimary);
@@ -1503,7 +1442,7 @@ export function createAtriumFX(
   applyMood(1, 0);
 
   return {
-    group,
+    group, lights,
     setMood(mood: AtriumMood) {
       if (mood === targetMood) return;
       targetMood = mood;
@@ -1608,6 +1547,7 @@ export function createAtriumFX(
       uReflectStrength.value = mobile ? 0.0 : curReflectBoost * reflectTierMul;
     },
     tick(now: number, dt: number, reduced: boolean) {
+      lights.tick(dt, targetChangePct, usConvention, reduced);
       const nowSec = now * 0.001;
       if (!reduced) {
         uTime.value = nowSec;

@@ -337,7 +337,7 @@ stations = [
     station("clocks", "세계 시각", "World clocks", *pol(9, 45), *pol(21.5, 225), .5),
     {**station("gallery2", "2층 갤러리", "Gallery 2F", *pol(22.9, 60), 0, 0, -.05), "y": LEVELS[0]},
     {**station("gallery4", "4층 전망", "Top gallery 4F", 0.0, -22.26, 0, 0, -.29), "y": LEVELS[2]},
-    {**station("river", "강변 전망", "River view", 6.91, -24.03, 13.45, -43, -.045), "y": LEVELS[0]},
+    {**station("river", "강변 전망", "River view", 6.91, -24.03, 13.45, -43, -.127), "y": LEVELS[0]},
     {**station("elevator", "엘리베이터", "Glass elevator", *pol(16.6, 120), *pol(20.25, 120), .25)},
     {**station("stairs", "계단", "Stairs", *pol(16.8, 338), *pol(20.0, 336), .32)},
     station("art", "아트 갤러리", "Art walk", *pol(22.5, 30), *pol(24.2, 34), .02),

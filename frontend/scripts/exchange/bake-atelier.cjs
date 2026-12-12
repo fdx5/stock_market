@@ -68,30 +68,4 @@ async function textile(){
   }
   await save(raster(1024,1024,s),'brocade');
 }
-async function bridge(){
-  // Alpha plate on its own finite cylinder. The warm red channel also masks
-  // the pier beacons, suspended lanterns and sodium deck lights at night.
-  let s='<defs><linearGradient id="steel"><stop stop-color="#475a73"/><stop offset=".5" stop-color="#d6e1e9"/><stop offset="1" stop-color="#71859d"/></linearGradient></defs>';
-  const line=(x,y,a,b,w,c)=>'<path stroke="'+c+'" stroke-width="'+w+'" d="M'+x+' '+y+'L'+a+' '+b+'"/>';
-  const dot=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#ff9c34"/>';
-  for(const x of [200,600,1024,3072,3496,3896]){
-    s+='<path fill="url(#steel)" d="M'+(x-35)+' 1010v-90l-35-53h140l-35 53v90z"/>';
-    s+='<rect x="'+(x-69)+'" y="992" width="138" height="30" fill="#4c5868"/>';
-  }
-  for(const x of [1024,3072]){
-    for(let i=0;i<17;i++)for(const side of [-1,1]){
-      const y=186+i*19,end=x+side*(960-i*49);
-      s+=line(x,y,end,852,3.6,'#becbd8')+line(x+21,y+11,end+23,852,2.4,'#8e9da8')+dot(end,848,4);
-    }
-    s+='<path fill="url(#steel)" d="M'+(x-52)+' 865l38-724h39l30 724Z"/>';
-    s+=line(x-12,161,x-36,847,5,'#fff1d7')+line(x,144,x,108,4,'#9298ac')+dot(x,106,7);
-  }
-  s+='<rect y="853" width="4096" height="42" fill="#364256"/><rect y="857" width="4096" height="13" fill="#98a6af"/>';
-  for(let x=0;x<4096;x+=32) s+=line(x,871,x+16,893,3,'#b0bcc7')+line(x+16,893,x+32,871,3,'#adbfc4');
-  for(let x=4;x<4096;x+=64){
-    s+=line(x,852,x,826,3,'#586b84')+line(x,826,x+10,826,3,'#586b84')+dot(x+9,827,4);
-    if(random(x,3)>.35)s+=line(x+14,847,x+32,847,8,'#ff954e');
-  }
-  await save(raster(4096,1024,s),'harbour',95);
-}
-Promise.all([mineral(),dial(),textile(),bridge()]).catch(e=>{console.error(e);process.exitCode=1;});
+Promise.all([mineral(),dial(),textile()]).catch(e=>{console.error(e);process.exitCode=1;});

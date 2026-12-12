@@ -1,12 +1,15 @@
 import {
   BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group,
+  Float32BufferAttribute, OctahedronGeometry, Vector3, TubeGeometry, CatmullRomCurve3,
   Mesh, MeshStandardMaterial, RepeatWrapping, RingGeometry, SRGBColorSpace, Texture,
 } from 'three';
+import { MeshBasicNodeMaterial } from 'three/webgpu';
+import { attribute, mix, positionWorld, sin, smoothstep, uniform, varying, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cdn } from '../staticCdn';
 import { FLOOR } from './market';
 
-const names = ['arabescato','verde','brocade','meridian','harbour'] as const;
+const names = ['arabescato','verde','brocade','meridian'] as const;
 export type Atelier = Partial<Record<typeof names[number], Texture>>;
 
 // Limit concurrent bitmap decodes on touch devices. A delayed CDN gets one
@@ -32,7 +35,7 @@ export async function loadAtelier(signal: AbortSignal, mobile: boolean, anisotro
           const map = new Texture(bitmap);
           map.colorSpace = SRGBColorSpace;
           map.flipY = false;
-          if (key !== 'harbour' && key !== 'meridian') map.wrapS = map.wrapT = RepeatWrapping;
+          if (key !== 'meridian') map.wrapS = map.wrapT = RepeatWrapping;
           map.anisotropy = anisotropy;
           map.needsUpdate = true;
           textures[key] = map;
@@ -81,21 +84,90 @@ export function tailor(material:MeshStandardMaterial, maps:Atelier) {
 }
 
 const tau=2*Math.PI, rad=tau/360;
-type Finish=MeshStandardMaterial;
+type Finish=MeshStandardMaterial | MeshBasicNodeMaterial;
+
+// Scene-linear HDR stops. Shared by the core, sconces, desk lamps and pendants.
+// Interpolate four colours per frame regardless of the number of fixtures.
+const spectra = {
+  domesticUp: [new Color(4.6,.008,.025), new Color(4.9,.84,.009), new Color(4.6,.10,.28), new Color(3.9,.018,1.34)],
+  domesticDown: [new Color(.01,.70,4.9), new Color(.006,.04,3.45), new Color(.27,.025,4.5), new Color(1.6,.023,4.3)],
+  usUp: [new Color(1.52,3.95,.012), new Color(.038,3.4,.018), new Color(.003,1.95,.19), new Color(.001,.78,.105)],
+  usDown: [new Color(4.3,.012,1.36), new Color(4.8,.008,.019), new Color(4.9,.77,.004), new Color(4.2,2.6,.006)],
+};
+
+export function marketLights() {
+  const clock = uniform(0), active = uniform(0), strength = uniform(0);
+  const stops = spectra.domesticUp.map(c => uniform(c.clone()));
+  const spectrum = (t: import('three/webgpu').Node<'float'>) => {
+    const cycle = sin(t).mul(.5).add(.5);
+    const left = mix(stops[0], stops[1], smoothstep(.01,.34,cycle));
+    const right = mix(stops[2], stops[3], smoothstep(.67,.99,cycle));
+    return mix(left, right, smoothstep(.34,.67,cycle));
+  };
+  const lamp = attribute<'vec3'>('lamp','vec3');
+  const time = clock.mul(lamp.y);
+  const pulse = sin(time.mul(.73).add(lamp.x.mul(2))).mul(.135).add(.935);
+  const neutral = mix(vec3(3.45,2.05,.86),vec3(.45,2.25,2.52),lamp.z);
+  const energy = pulse.mul(strength.mul(.40).add(.88));
+  const emission = mix(neutral, spectrum(time.add(lamp.x)).mul(energy), active);
+  const material = new MeshBasicNodeMaterial({side:DoubleSide});
+  material.colorNode = varying(emission);
+
+  // World coordinates keep the gradient seamless over instanced and baked
+  // geometry. Use fragment interpolation along the full-height energy rod.
+  const phase = positionWorld.y.mul(1.04).add(positionWorld.x.mul(.82))
+    .add(positionWorld.z.mul(.51)).sub(clock.mul(1.18));
+  const core = mix(vec3(.30,.79,1), spectrum(phase).mul(.27), active);
+  const highlight = mix(vec3(.74,.94,1), spectrum(phase.add(1.05)).mul(.29), active);
+  let initialized = false;
+  return {
+    material, core, highlight,
+    tick(dt:number, change:number, us:boolean, reduced:boolean) {
+      const on = Math.abs(change) >= .01;
+      const colors = us ? (change > 0 ? spectra.usUp : spectra.usDown)
+                        : (change > 0 ? spectra.domesticUp : spectra.domesticDown);
+      const blend = reduced || !initialized ? 1 : 1-Math.exp(-dt*5);
+      if (on) {
+        for (let i=0;i<4;i++) stops[i].value.lerp(colors[i], active.value < .001 ? 1 : blend);
+      }
+      active.value += (Number(on)-active.value)*blend;
+      strength.value += (Math.min(1,Math.abs(change)/3.5)-strength.value)*blend;
+      if (!reduced) clock.value += dt*(.72+.64*strength.value);
+      initialized = true;
+    },
+  };
+}
 
 // The insert, ceiling lamps and desk trim are cut in hall coordinates and
 // joined by finish once. No new point lights, frame passes or screen meshes.
-export function furnishAtrium(group:Group, maps:Atelier) {
+export function furnishAtrium(group:Group, maps:Atelier, pearl:MeshBasicNodeMaterial) {
   const batches=new Map<Finish,BufferGeometry[]>();
   const brass=new MeshStandardMaterial({color:0xeac287,metalness:.82,roughness:.27,envMapIntensity:1.45,emissive:0x49321d});
   const onyx=new MeshStandardMaterial({map:maps.verde??null,color:maps.verde?0xffffff:0x134041,roughness:.25,metalness:.12});
-  const pearl=new MeshStandardMaterial({color:0xfff2d9,emissive:new Color(3.6,2.12,.93)});
-  const ice=new MeshStandardMaterial({color:0xdbffff,emissive:new Color(.53,2.65,2.72)});
+  // Marker for cool-white neutral lamps. They join the same light batch.
+  const ice=new MeshStandardMaterial();
   const crest=new MeshStandardMaterial({map:maps.meridian??null,color:0xfff3db,roughness:.31,metalness:.28,
     emissiveMap:maps.meridian??null,emissive:0x897659});
   const braid=new MeshStandardMaterial({map:maps.brocade??null,color:0xdecdb6,roughness:.91});
   const materials=[brass,onyx,pearl,ice,crest,braid];
+  let index=0;
   const add=(mat:Finish,g:BufferGeometry) => {
+    if(mat===pearl || mat===ice) {
+      g.computeBoundingBox();
+      const centre=g.boundingBox!.getCenter(new Vector3());
+      const phase=6*Math.atan2(centre.x,centre.z)+centre.y*.91+index*.19;
+      const rate=.84+.32*((index*37)%53)/53;
+      const count=g.attributes.position.count;
+      const values=new Float32Array(count*3);
+      for(let i=0;i<count;i++) {
+        values[i*3]=phase;
+        values[i*3+1]=rate;
+        values[i*3+2]=mat===ice ? 1 : 0;
+      }
+      g.setAttribute('lamp',new Float32BufferAttribute(values,3));
+      index++;
+      mat=pearl;
+    }
     let parts=batches.get(mat);
     if (!parts) { parts=[]; batches.set(mat,parts); }
     parts.push(g);
@@ -242,6 +314,39 @@ export function furnishAtrium(group:Group, maps:Atelier) {
     }
   }
 
+  // Interlaced champagne rails carry the crystal drops. Avoid the central
+  // billboard volume and keep all pendants clear of the gallery walkways.
+  for(const sign of [-1,1]){
+    const points=Array.from({length:240},(_,i)=>{
+      const a=tau*i/240, r=8.85+.72*Math.sin(12*a);
+      const y=15.63-2.75*(.5+.5*Math.cos(12*a))+.19*Math.cos(a*24);
+      return new Vector3(Math.sin(a)*r,y+.075+sign*.086,Math.cos(a)*r);
+    });
+    const curve=new CatmullRomCurve3(points,true);
+    add(brass,new TubeGeometry(curve,480,.029,6,true));
+  }
+  for(let j=0;j<60;j++){
+    const a=tau*j/60,r=8.85+.72*Math.sin(12*a);
+    const y=15.63-2.75*(.5+.5*Math.cos(12*a))+.19*Math.cos(a*24);
+    const h=j%5===0?.42:.22;
+    box(brass,a,r,y-.105,.03,.21,.03);
+    const gem=new OctahedronGeometry(1).scale(.11,h,.11).translate(0,y-.19-h,r).rotateY(a);
+    gem.setIndex(Array.from({length:gem.attributes.position.count},(_,i)=>i));
+    add(ice,gem);
+  }
+  // Recessed flutes and inset sconces frame the museum bays. The centre
+  // of each art wall stays unlit so its original colours remain readable.
+  for(const wall of FLOOR.artWalls){
+    const height=(FLOOR.levels[wall.level]??19.14)-wall.y-1.32;
+    for(const sign of [-1,1]){
+      const a=(wall.t+sign*3.79)*rad;
+      box(onyx,a,26.026,wall.y+.21+height/2,.24,height,.076);
+      for(const dx of [-.10,.10]) box(brass,a,25.977,wall.y+.21+height/2,.019,height,.025,dx);
+      box(brass,a,25.93,wall.cy,.12,1.17,.105);
+      box(pearl,a,25.869,wall.cy,.058,1.017,.042);
+      for(const h of [-.55,.55]) box(brass,a,25.863,wall.cy+h,.147,.035,.096);
+    }
+  }
   const meshes:Mesh[]=[];
   for(const [material,pieces] of batches){
     const geometry=mergeGeometries(pieces);
@@ -253,8 +358,10 @@ export function furnishAtrium(group:Group, maps:Atelier) {
     group.add(mesh);
     meshes.push(mesh);
   }
-  return () => {
-    for (const mesh of meshes) {group.remove(mesh);mesh.geometry.dispose();}
-    materials.forEach(m=>m.dispose());
+  return {
+    dispose() {
+      for (const mesh of meshes) {group.remove(mesh);mesh.geometry.dispose();}
+      materials.forEach(m=>m.dispose());
+    },
   };
 }
