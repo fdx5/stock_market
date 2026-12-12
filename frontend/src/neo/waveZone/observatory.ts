@@ -10,10 +10,12 @@ const eyeX = court.x, eyeWidth = 7.8, eyeDepth = 3.65;
 
 function perimeter() {
   const shape = new THREE.Shape();
-  shape.moveTo(-10, -6);
+  // Meet the lounge slab bed at its edge, beyond the wall line. Overlapping
+  // the coplanar marble here makes the two finishes flicker as the eye moves.
+  shape.moveTo(-10.15, -6);
   shape.lineTo(westSpring, -6);
   shape.absellipse(westSpring, 0, westRadius, 6, -Math.PI / 2, -3 * Math.PI / 2, true, 0);
-  shape.lineTo(-10, 6);
+  shape.lineTo(-10.15, 6);
   shape.closePath();
   return shape;
 }
