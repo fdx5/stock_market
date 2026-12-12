@@ -1509,14 +1509,6 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   foamVideo.crossOrigin = 'anonymous';
   const foamPath = '/3d/wave-zone/wave-foam.mp4';
   const foamCdn = cdn(foamPath);
-  foamVideo.src = foamCdn;
-  if (foamCdn !== foamPath) {
-    foamVideo.addEventListener('error', () => {
-      foamVideo.src = foamPath;
-      foamVideo.load();
-      foamVideo.play().catch(() => { /* stays procedural */ });
-    }, { once: true });
-  }
   foamVideo.muted = true;
   foamVideo.loop = true;
   foamVideo.playsInline = true;
@@ -1525,7 +1517,25 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   foamVideo.setAttribute('playsinline', '');
   const foamReady = { value: 0 };
   foamVideo.addEventListener('playing', () => { foamReady.value = 1; });
-  foamVideo.play().catch(() => { /* stays procedural */ });
+  const playFoam = (src: string) => {
+    foamVideo.src = src;
+    foamVideo.play().catch(() => { /* stays procedural */ });
+  };
+  // WebKit refuses to upload frames of a cross-origin <video> to WebGL even with CORS
+  // headers (a SecurityError on every frame), so play the same CDN file from a
+  // same-origin blob: URL. Our own server is the fallback, as before.
+  let foamBlob = '';
+  const foamAbort = new AbortController();
+  if (foamCdn !== foamPath) {
+    // No blob: media in this browser, or the CDN failed: our own server, as before.
+    foamVideo.addEventListener('error', () => { if (!foamAbort.signal.aborted) playFoam(foamPath); }, { once: true });
+    fetch(foamCdn, { signal: foamAbort.signal })
+      .then(response => response.ok ? response.blob() : Promise.reject(new Error(String(response.status))))
+      .then(blob => { foamBlob = URL.createObjectURL(blob); playFoam(foamBlob); })
+      .catch(() => { if (!foamAbort.signal.aborted) playFoam(foamPath); });
+  } else {
+    playFoam(foamPath);
+  }
   const foamLoop = new THREE.VideoTexture(foamVideo);
   foamLoop.wrapS = foamLoop.wrapT = THREE.RepeatWrapping;
   foamLoop.colorSpace = THREE.NoColorSpace;
@@ -1550,9 +1560,11 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
     cancel();
     carried.dispose();
     foamLoop.dispose();
+    foamAbort.abort();
     foamVideo.pause();
     foamVideo.removeAttribute('src');
     foamVideo.load();
+    if (foamBlob) URL.revokeObjectURL(foamBlob);
   });
 
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 36, 18), skyMaterial);

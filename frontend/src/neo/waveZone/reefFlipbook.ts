@@ -202,20 +202,48 @@ export function reefFlipbook(mobile: boolean, moon: THREE.Vector3) {
   const h264 = cdn(`/3d/wave-zone/reef-splash-${videoSize}.mp4`);
   const av1 = cdn(`/3d/wave-zone/reef-splash-${videoSize}.av1.mp4`);
   const tryAv1 = video.canPlayType(`video/mp4; codecs="av01.0.${mobile ? "08" : "12"}M.08"`) !== "";
+  // WebKit refuses to upload frames of a cross-origin <video> to WebGL even with
+  // CORS headers, so the CDN file plays from a same-origin blob: URL.
+  let source = "", blobUrl = "", viaBlob = false;
+  const fetches = new AbortController();
+  const play = (url: string) => {
+    source = url;
+    viaBlob = false;
+    const direct = () => { if (source === url) { viaBlob = false; video.src = url; video.load(); } };
+    if (!/^https?:/.test(url)) { direct(); return; }
+    fetch(url, { signal: fetches.signal })
+      .then(response => response.ok ? response.blob() : Promise.reject(new Error(String(response.status))))
+      .then(blob => {
+        if (source !== url) return;
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        blobUrl = URL.createObjectURL(blob);
+        viaBlob = true;
+        video.src = blobUrl;
+        video.load();
+      })
+      .catch(() => { if (!fetches.signal.aborted) direct(); });
+  };
   video.addEventListener("error", () => {
-    if (video.src.endsWith(".av1.mp4")) {
+    if (fetches.signal.aborted) return;
+    if (viaBlob) {
+      // This browser plays no blob: media; stream the same file directly instead.
+      viaBlob = false;
+      video.addEventListener("canplaythrough", prime);
+      video.src = source;
+      video.load();
+      return;
+    }
+    if (source === av1 && av1 !== h264) {
       // Claims AV1 but cannot decode this one: fall back to H.264.
       video.addEventListener("canplaythrough", prime);
-      video.src = h264;
-      video.load();
+      play(h264);
       return;
     }
     failed = true;
     ready = false;
   });
   video.addEventListener("ended", () => { playing = false; });
-  video.src = tryAv1 ? av1 : h264;
-  video.load();
+  play(tryAv1 ? av1 : h264);
   if (import.meta.env.DEV) {
     const w = window as unknown as { __reefVideos?: HTMLVideoElement[] };
     (w.__reefVideos ??= []).push(video);
@@ -254,9 +282,11 @@ export function reefFlipbook(mobile: boolean, moon: THREE.Vector3) {
     },
     get ready() { return ready; },
     dispose() {
+      fetches.abort();
       video.pause();
       video.removeAttribute("src");
       video.load();
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
       texture.dispose();
       material.dispose();
       geometry.dispose();

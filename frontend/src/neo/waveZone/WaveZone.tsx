@@ -38,12 +38,28 @@ function isMobileOrTablet(): boolean {
   return mobileUa || ipadDesktopUa || coarse || narrow;
 }
 
+// A device whose GPU dropped the room opens straight at the lite level that worked for
+// it, for a month ("level:time"; ?wzlite=0|1|2 forces a level).
+const LITE_KEY = "wz-gpu-lite";
+const LITE_DAYS = 30;
+const LITE_MAX = 2;
+function rememberedLite() {
+  try {
+    const forced = new URLSearchParams(location.search).get("wzlite");
+    if (forced && /^[0-2]$/.test(forced)) return Number(forced);
+    const [level, at] = (localStorage.getItem(LITE_KEY) || "").split(":").map(Number);
+    return at > 0 && Date.now() - at < LITE_DAYS * 864e5 ? Math.min(LITE_MAX, level || 0) : 0;
+  } catch { return 0; }
+}
+
 export default function WaveZone() {
   const canvas = useRef<HTMLCanvasElement | null>(null), viewport = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
   const newsOverlay = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof enterRoom>>();
   const [failure, fail] = useState(false), [version, retry] = useState(0);
+  const [failReason, setFailReason] = useState("");
+  const liteRef = useRef(rememberedLite());
   const [status, setStatus] = useState(""), [led, setLed] = useState(true), [seated, sit] = useState(false);
   const [expanded, expand] = useState(isMobileOrTablet), [guide, showGuide] = useState(false);
   const [stock, selectStock] = useState<MarketSelection | null>(null);
@@ -102,16 +118,31 @@ export default function WaveZone() {
     viewport.current!.appendChild(el);
     canvas.current = el;
     try {
-      scene.current = enterRoom(el, setStatus, () => fail(true), selectStock, controls.current!, setPanorama, setFrontMarket, setWest, setZoom, newsOverlay.current, info => {
+      const lostContext = () => {
+        if (liteRef.current < LITE_MAX) {
+          // Out of GPU memory: rebuild one lite level lower, and remember it for this device.
+          liteRef.current += 1;
+          try { localStorage.setItem(LITE_KEY, `${liteRef.current}:${Date.now()}`); } catch { /* private mode */ }
+          window.setTimeout(() => retry(n => n + 1), 400);
+          return;
+        }
+        setFailReason(`GPU context lost (lite ${liteRef.current})`);
+        fail(true);
+      };
+      scene.current = enterRoom(el, setStatus, lostContext, selectStock, controls.current!, setPanorama, setFrontMarket, setWest, setZoom, newsOverlay.current, info => {
         targetProgressRef.current = Math.max(targetProgressRef.current, info.progress);
         if (info.stage === "ready") readyRef.current = true;
         setLoadInfo(info);
       }, event => {
         setTide(event);
         if (event.latest) showTideCard({ signal: event.latest, complete: event.complete });
-      });
+      }, liteRef.current);
       el.focus({ preventScroll: true });
-    } catch (error) { console.error("Wave Zone", error); fail(true); }
+    } catch (error) {
+      console.error("Wave Zone", error);
+      setFailReason(error instanceof Error ? `${error.name}: ${error.message}`.slice(0, 140) : String(error).slice(0, 140));
+      fail(true);
+    }
     return () => { scene.current?.dispose(); scene.current = undefined; canvas.current = null; el.remove(); };
   }, [version]);
 
@@ -360,7 +391,7 @@ export default function WaveZone() {
         <a href="https://commons.wikimedia.org/wiki/File:Overhead_view_of_waves_on_the_shore.webm" target="_blank" rel="noreferrer">{L("포말 원본 영상", "Foam footage")}</a> · MGA Photography · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a> · {L("잘라 색과 명암을 변환함", "Cropped and tone-mapped")}
       </p>
     </aside>}
-    {failure && <div className="wz-failure" role="alert"><strong>{L("3D 화면을 열 수 없습니다", "3D rendering is unavailable")}</strong><p>{L("브라우저의 하드웨어 가속을 확인해 주세요.", "Check hardware acceleration in your browser.")}</p><button onClick={() => { fail(false); retry(n => n + 1); }}>{L("다시 열기", "Try again")}</button></div>}
+    {failure && <div className="wz-failure" role="alert"><strong>{L("3D 화면을 열 수 없습니다", "3D rendering is unavailable")}</strong><p>{L("브라우저의 하드웨어 가속을 확인해 주세요.", "Check hardware acceleration in your browser.")}</p>{failReason && <small className="wz-failure-reason">{failReason}</small>}<button onClick={() => { fail(false); setFailReason(""); retry(n => n + 1); }}>{L("다시 열기", "Try again")}</button></div>}
     {!seated && !scenic && !panorama && <div className="wz-stick" aria-label={L("이동 스틱", "Movement stick")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { scene.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}
     {stock && (led || panorama) && (
       <PulseStockPanel

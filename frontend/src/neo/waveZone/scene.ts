@@ -53,10 +53,15 @@ export function enterRoom(
   newsOverlay?: HTMLDivElement | null,
   onLoadProgress?: (info: WaveLoadProgress) => void,
   onTide?: (event: TideEvent) => void,
+  lite = 0,
 ) {
   const mobile = matchMedia("(pointer:coarse)").matches;
-  const maxDpr = mobile ? 1.6 : 2.0;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+  // lite 1: this device lost the GPU context at full quality; drop the canvas multisample
+  // buffers and the top level of >1K textures. lite 2: lost it again; >512 textures and
+  // a 1.3 pixel ratio. Each step is taken only after the one before failed here.
+  const maxDpr = lite >= 2 ? Math.min(1.3, mobile ? 1.6 : 2) : mobile ? 1.6 : 2.0;
+  const halveAbove = lite >= 2 ? 512 : 1024;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, alpha: false, powerPreference: "high-performance" });
   renderer.info.autoReset = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -237,28 +242,68 @@ export function enterRoom(
 
   // Prime materials outside the entry view while the loading overlay is up. Match the
   // composer's linear framebuffer so the first turn can reuse the same shader variants.
+  // The work is spread over frames: compiling every program, then uploading ~470 MB of
+  // textures with their mipmaps and the first shadowed frame all in one submission is
+  // what made iPad Safari (Metal) drop the WebGL context before the room appeared.
   let preparedViews = false;
+  let uploads: THREE.Texture[] | null = null;
+  // Estimated bytes uploaded per frame under the loader; one texture always goes.
+  const uploadBudget = mobile ? 24 << 20 : 96 << 20;
+  const textureBytes = (t: THREE.Texture) => {
+    const img = t.image as { width?: number; height?: number } | undefined;
+    return (img?.width || 1) * (img?.height || 1) * 4 * (t.generateMipmaps ? 4 / 3 : 1);
+  };
+  const halve = (t: THREE.Texture) => {
+    // Lite only: large textures drop their top level (what a smaller GPU can hold).
+    const img = t.image as (HTMLImageElement | ImageBitmap | HTMLCanvasElement) & { width: number; height: number };
+    const isImage = (typeof HTMLImageElement !== "undefined" && img instanceof HTMLImageElement)
+      || (typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap);
+    if (!isImage || Math.max(img.width, img.height) <= halveAbove) return;
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, img.width >> 1); c.height = Math.max(1, img.height >> 1);
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    if (typeof ImageBitmap !== "undefined" && img instanceof ImageBitmap) img.close();
+    t.image = c;
+    t.needsUpdate = true;
+  };
   function prepareViews() {
     const target = renderer.getRenderTarget();
     if (useComposer && composer) renderer.setRenderTarget(composer.inputBuffer);
     try {
-      renderer.compile(scene, camera);
-      // compile() links programs but does not upload the material maps on the
-      // rear gallery or garden until the camera first turns toward them.
-      const textures = new Set<THREE.Texture>();
-      scene.traverse(object => {
-        if (!(object instanceof THREE.Mesh)) return;
-        for (const material of ([] as THREE.Material[]).concat(object.material)) {
-          for (const map of Object.values(material)) {
-            if (map instanceof THREE.Texture && map.image && !map.isRenderTargetTexture) textures.add(map);
+      if (!uploads) {
+        renderer.compile(scene, camera);
+        // compile() links programs but does not upload the material maps on the
+        // rear gallery or garden until the camera first turns toward them.
+        const textures = new Set<THREE.Texture>();
+        const add = (value: unknown) => {
+          if (value instanceof THREE.Texture && value.image && !value.isRenderTargetTexture
+              && !(value as THREE.VideoTexture).isVideoTexture) textures.add(value);
+        };
+        scene.traverse(object => {
+          if (!(object instanceof THREE.Mesh || object instanceof THREE.Points)) return;
+          for (const material of ([] as THREE.Material[]).concat(object.material)) {
+            for (const map of Object.values(material)) add(map);
+            const uniforms = (material as THREE.ShaderMaterial).uniforms;
+            if (uniforms) for (const u of Object.values(uniforms)) add(u?.value);
           }
-        }
-      });
-      textures.forEach(map => renderer.initTexture(map));
+        });
+        uploads = [...textures];
+        return;
+      }
+      let spent = 0;
+      while (uploads.length && (spent === 0 || spent < uploadBudget)) {
+        const map = uploads.pop()!;
+        if (lite) halve(map);
+        spent += textureBytes(map);
+        renderer.initTexture(map);
+      }
     } finally {
       renderer.setRenderTarget(target);
     }
-    preparedViews = true;
+    if (!uploads.length) preparedViews = true;
   }
 
   const projectedControls = new THREE.Vector3(), cameraSpace = new THREE.Vector3();
@@ -574,7 +619,11 @@ export function enterRoom(
     }
     const inWest = camera.position.x < -12.75;
     if (west !== inWest) { west = inWest; panorama.setNear(west); onWest(west); }
-    if (!preparedViews) prepareViews();
+    if (!preparedViews) {
+      prepareViews();
+      // The loader still covers the room; draw nothing until every map is resident.
+      if (!preparedViews) return;
+    }
     ocean(elapsed);
     moon.color.copy(nightLight).lerp(sunsetLight, ocean.resources.mood.y);
     headlandClock.value = elapsed;
