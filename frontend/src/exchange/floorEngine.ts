@@ -16,6 +16,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import bakeV7 from "./bake.json";
 import bakeV6 from "./bake-v6.json";
+import { furnishAtrium, loadAtelier, tailor } from './atelier';
 import { createAtriumFX, ShowcaseTour, type AtriumMood, type TrackedLightmapMat } from "./atriumFx";
 import { FLOOR, MARKETS, STORAGE_ASSETS, type FloorSnapshot, type Language } from "./market";
 import { createScreens } from "./screens";
@@ -411,6 +412,12 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       }
       return tex;
     };
+    const atelierReady = loadAtelier(signal,mobile,maxAniso).then(maps=>{
+      const release = () => Object.values(maps).forEach(disposeTexSafe);
+      if (disposed || signal.aborted) release();
+      else releases.push(release);
+      return maps;
+    });
     const lightmap = async (file: string) => {
       const tex = ktx ? await ktx.loadAsync(hallFile(file.replace(/\.webp$/, ".ktx2"))) : await loadBitmapTexture(hallFile(file));
       if (disposed || signal.aborted) { disposeTexSafe(tex); throw signal.reason ?? new Error("Trading hall GPU context was lost"); }
@@ -540,6 +547,9 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       if (initialPreviewMap) disposeTexSafe(initialPreviewMap);
       throw signal.reason ?? new Error("Trading hall GPU context was lost");
     }
+    const atelier = await atelierReady;
+    signal.throwIfAborted();
+    if (disposed) throw new Error('Trading hall context was lost');
     // Deduplicate identical GLB texture wrappers referencing the exact same decoded image & sampler state
     // (eliminates duplicate 2K GPU uploads & mipmap chains like walnut-color 3x -> 1x and veneer-roughness 2x -> 1x).
     {
@@ -607,6 +617,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
           m.lightMapIntensity = baseIntensity;
           // Understated satin metallic luster on champagne brass & bronze; soft reflections on stone & walnut.
           m.envMapIntensity = /champagne brushed brass/i.test(source.name) ? 1.7 : m.metalness > .5 ? 1.25 : /marble/i.test(source.name) ? .62 : /walnut|oak/i.test(source.name) ? .45 : .34;
+          tailor(m,atelier);
           cloned.set(key, m);
           lightmapped.push({ mat: m, base: baseIntensity });
         }
@@ -882,9 +893,10 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     scene.add(screens.group);
     // Live sea in the window panorama: desktop only (mouse/keyboard, not touch). ?sea=1 forces it on, ?sea=0 off.
     const liveSea = params.get("sea") === "1" || (params.get("sea") !== "0" && !touch && !appleTouch && !mobile);
-    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex }, camera, screens.group, initialEnvTex, liveSea);
+    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex }, camera, screens.group, initialEnvTex, liveSea, atelier.harbour);
     scene.add(fx.group);
     releases.push(fx.dispose);
+    releases.push(furnishAtrium(fx.group,atelier));
     const tour = new ShowcaseTour();
     const stopTour = () => {
       if (!tour.isActive()) return;
@@ -1219,7 +1231,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const isField = (event: KeyboardEvent) => event.target instanceof HTMLElement &&
       !!event.target.closest("input,button,select,textarea,a,[contenteditable],[role=dialog]");
     // Cap DPR: 1.5x on desktop & flagship Android, 1.35x on iPad, 1.25x on low-memory phones.
-    const maxRatio = () => Math.min(window.devicePixelRatio || 1, tier >= 4 ? 1.0 : isIPad ? 1.35 : mobile ? 1.25 : tier >= 2 ? 1.25 : 1.5);
+    const maxRatio = () => Math.min(window.devicePixelRatio || 1, isIPad ? 1.35 : mobile ? 1.25 : 1.5);
 
     let canvasRect: DOMRect | null = null;
     const refreshCanvasRect = () => { canvasRect = canvas.getBoundingClientRect(); };
@@ -1326,7 +1338,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
 
     function govern(elapsed: number, now: number) {
       // Hold locked 60 fps smoothly without false-positive pipeline reallocation hitches:
-      // tier 1 = drop SSR (restored once frames recover) -> tier 2 = cap DPR 1.25 -> tier 3 = disable bloom -> tier 4 = cap DPR 1.0.
+      // Only suspend SSR on sustained pressure. Keep the original device pixel ratio and bloom.
       if (!started) started = now;
       if (now - started < 6000) return;
       // Never let a background 16K upload, async prewarm, station jump, or isolated GC spike trigger a pipeline rebuild!
@@ -1334,7 +1346,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       if (elapsed > 45) return;
       recent.push(elapsed);
       if (recent.length > 60) recent.shift();
-      if (recent.length < 60 || tier >= 4) return;
+      if (recent.length < 60) return;
       const avg = recent.reduce((s, v) => s + v, 0) / recent.length;
       if (measure) canvas.dataset.govern = `${tier}:${avg.toFixed(1)}:${ssrDropped ? 1 : 0}:${ssrRetries}`;
       // SSR is often dropped by the burst of big texture uploads right after entering (16K skyline, art).
@@ -1348,20 +1360,16 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
           return;
         }
       } else fastSince = 0;
-      if (avg > 19.2) {
+      if (avg > 19.2 && tier === 0 && wantSSR && pipeline) {
         if (!slowSince) slowSince = now;
         if (now - slowSince > 1800) {
-          tier++;
+          tier = 1;
           slowSince = 0;
           recent.length = 0;
-          if (tier === 1) {
-            // First step down: drop the floor reflections only (picture stays sharp at full resolution).
-            if (wantSSR && pipeline) { wantSSR = false; ssrDropped = true; buildPipeline(); } else resize();
-          } else if (tier === 2) resize();
-          else if (tier === 3) {
-            if (pipeline) { pipeline.dispose(); pipeline = undefined; currentScenePass = undefined; }
-          } else resize();
-          canvas.dataset.qualityTier = String(tier);
+          wantSSR = false;
+          ssrDropped = true;
+          buildPipeline();
+          canvas.dataset.qualityTier = "1";
         }
       } else slowSince = 0;
     }

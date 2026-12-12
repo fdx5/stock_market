@@ -17,6 +17,7 @@ export const WAVE_STATIC_PIN = "a3e87bcb79fa1660bed2ab1be248b53d3efbbf90";
 export const REEF_STATIC_PIN = "cf37d867d8dbe525e5733dfba9f9f9c16157cefc";
 // asset/wave-fjord-20261212 is separate to keep both packages under 50 MB.
 export const FJORD_STATIC_PIN = "6b22ff287d9515013f0303dfe9a7c4f551be4491";
+export const EXCHANGE_ATELIER_PIN = "caf8192d9f848deeee66e0cd28e2e194e5b3ae4f";
 export const FINISH_STATIC_PIN = "24e8794da445895591f57f955e662fcb176ae698";
 const FINISH_FILES = new Set([
   'nocturne', 'nocturne-grain', 'oat-boucle', 'boucle-pile', 'tidal-jacquard',
@@ -80,6 +81,9 @@ const REEF_ROOT = (import.meta.env.VITE_STATIC_CDN as string | undefined || `htt
 
 /** The URL a site path ("/3d/trees.bin") is fetched from: the CDN in production. */
 export function cdn(path: string): string {
+  if (path.startsWith("/3d/exchange-floor/atelier/")) {
+    return `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${EXCHANGE_ATELIER_PIN}/frontend/public` + path;
+  }
   if (import.meta.env.DEV || !path.startsWith("/")) return path;
   if (FINISH_FILES.has(path)) return FINISH_ROOT + path;
   if (FJORD_FILES.has(path)) return FJORD_ROOT + path;

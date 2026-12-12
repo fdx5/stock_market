@@ -47,19 +47,19 @@ type MoodSpec = {
 
 const MOODS: Record<AtriumMood, MoodSpec> = {
   daylight: {
-    exposure: 0.68,
+    exposure: 0.79,
     bg: "#26303d",
     sky: "#d2d8e0",
     ground: "#342d26",
-    hemi: 0.28,
+    hemi: 0.37,
     envIntensity: 0.48,
-    lightmapMul: 0.78,
+    lightmapMul: 0.89,
     skylightColor: "#9eb8d4",
     skylightEmit: 0.58,
     windowGoldenMix: 0.0,
     windowNightMix: 0.0,
     windowExposure: 1.12,
-    coveMul: 0.68,
+    coveMul: 1.04,
     godRayColor: "#e6d8be",
     godRayOpacity: 0.024,
     holoBoost: 0.76,
@@ -68,7 +68,7 @@ const MOODS: Record<AtriumMood, MoodSpec> = {
     reflectBoost: 0.88,
   },
   golden: {
-    exposure: 0.64,
+    exposure: 0.72,
     bg: "#282018",
     sky: "#d6a87a",
     ground: "#281c14",
@@ -80,7 +80,7 @@ const MOODS: Record<AtriumMood, MoodSpec> = {
     windowGoldenMix: 1.0,
     windowNightMix: 0.0,
     windowExposure: 1.08,
-    coveMul: 0.82,
+    coveMul: 1.19,
     godRayColor: "#dda25a",
     godRayOpacity: 0.038,
     holoBoost: 0.86,
@@ -89,7 +89,7 @@ const MOODS: Record<AtriumMood, MoodSpec> = {
     reflectBoost: 0.94,
   },
   night: {
-    exposure: 0.60,
+    exposure: 0.69,
     bg: "#050810",
     sky: "#162848",
     ground: "#090d16",
@@ -239,6 +239,7 @@ export function createAtriumFX(
   initialEnv?: Texture,
   /** Desktop: replace the photo's frozen water with the live sea (seaFx). */
   liveSea = false,
+  harbour?: Texture,
 ): AtriumFX {
   const group = new Group();
   group.name = "AtriumV6FX";
@@ -409,6 +410,37 @@ export function createAtriumFX(
       sceneCol.assign(mix(sceneCol, zenithCol, upBlend.mul(0.85)));
     });
 
+    // Lock the disc to the open gap between towers on the same finite
+    // sky cylinder. A directional disc slides over glass facades on a walk.
+    const skyMask = float(1).sub(smoothstep(.245,.35,vRaw));
+    const bearing = normalize(vec3(23.25,22.7,-57.48).sub(cameraPosition));
+    const sep = viewDir.sub(bearing).length();
+    const warm = mix(vec3(.32,.24,.16),vec3(1.5,.54,.14),uWindowGoldenMix);
+    const glow = mix(warm,vec3(.17,.32,.68),uWindowNightMix);
+    const disc = float(1).sub(smoothstep(.022,.024,sep));
+    sceneCol.addAssign(glow.mul(skyMask).mul(disc.mul(7.).add(float(1).div(sep.mul(sep).mul(128.).add(1.)))));
+
+    // Project the bridge onto a closer plane at the river. The same ray
+    // drives the bridge and its reflection on both window pipelines.
+    if (harbour) {
+      const t = cameraPosition.z.add(43).div(max(viewDir.z.negate(),.01));
+      const hit = cameraPosition.add(viewDir.mul(t));
+      const x = hit.x.div(88).add(.5);
+      const h = hit.y.add(6.);
+      const below = float(1).sub(smoothstep(-.1,.06,h));
+      const jitter = sin(hit.y.mul(18.).add(uTime.mul(1.9)).add(hit.x.mul(3.7)));
+      const sx = x.add(below.mul(jitter).mul(.0017));
+      const sy = float(1).sub(abs(h).div(19.));
+      const detail = texture(harbour,vec2(sx,sy));
+      const wet = mix(float(1),float(.29).mul(float(1).add(jitter.mul(.38))),below);
+      const edgeMask = float(1).sub(smoothstep(.405,.50,abs(x.sub(.5))));
+      const mask = detail.a.mul(edgeMask).mul(wet).mul(step(.02,viewDir.z.negate())).mul(step(.0,sy));
+      const bulbs = smoothstep(.29,.59,detail.r.sub(detail.g));
+      const steel = mix(vec3(.75,.83,.92),vec3(.91,.53,.27),uWindowGoldenMix);
+      const paint = mix(steel,vec3(.104,.17,.31),uWindowNightMix);
+      const lights = bulbs.mul(uWindowNightMix.add(uWindowGoldenMix.mul(.67)));
+      sceneCol.assign(mix(sceneCol,detail.rgb.mul(paint).add(vec3(4.2,1.6,.37).mul(lights)),mask));
+    }
     // Architectural curtain-wall low-iron glazing integration:
     // - Subtle glass transmission tint & soft recessed bronze/stone reveal shading around window edges
     const ndv = clamp(abs(dot(normalView, positionViewDirection)), float(0.0), float(1.0));

@@ -336,12 +336,13 @@ stations = [
     station("lounge", "라운지", "Lounge", *pol(16.55, 196), *pol(19.4, 212), .04),
     station("clocks", "세계 시각", "World clocks", *pol(9, 45), *pol(21.5, 225), .5),
     {**station("gallery2", "2층 갤러리", "Gallery 2F", *pol(22.9, 60), 0, 0, -.05), "y": LEVELS[0]},
-    {**station("gallery4", "4층 전망", "Top gallery 4F", *pol(22.9, 15), 0, 0, -.2), "y": LEVELS[2]},
+    {**station("gallery4", "4층 전망", "Top gallery 4F", 0.0, -22.26, 0, 0, -.29), "y": LEVELS[2]},
+    {**station("river", "강변 전망", "River view", 6.91, -24.03, 13.45, -43, -.045), "y": LEVELS[0]},
     {**station("elevator", "엘리베이터", "Glass elevator", *pol(16.6, 120), *pol(20.25, 120), .25)},
     {**station("stairs", "계단", "Stairs", *pol(16.8, 338), *pol(20.0, 336), .32)},
     station("art", "아트 갤러리", "Art walk", *pol(22.5, 30), *pol(24.2, 34), .02),
 ]
-spawn = {"x": 0, "z": 22.6, "yaw": 0, "pitch": .14}
+spawn = {"x": 0, "z": 24.75, "yaw": 0, "pitch": .12}
 
 layout = {"version": 5, "room": room, "spawn": spawn, "stations": stations, "levels": list(LEVELS),
           "radii": {"wall": R_WALL, "gallery": R_GALLERY, "column": R_COLUMN, "office": R_OFFICE, "counter": COUNTER_R},
