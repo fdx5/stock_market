@@ -26,6 +26,7 @@ import socialCards from "./neo/socialCards.json";
 import { updateWalkShare } from './walkmode/shareMeta';
 const SOCIAL_CARDS: Record<string, { title: string; description: string; image: string; alt: string; width?: number; height?: number }> = socialCards;
 const AssetPricePage = lazy(() => import("./neo/AssetPricePage"));
+const SkyBoard = lazy(() => import("./celestial/SkyBoard"));
 const PulseBoardPage = lazy(() => import("./neo/PulseBoardPage"));
 const WaveZone = lazy(() => import("./neo/waveZone/WaveZone"));
 const ExchangePage = lazy(() => import("./exchange/ExchangePage"));
@@ -502,9 +503,9 @@ export default function App() {
     const isEtf = isServerEtf(detailCode) || new URLSearchParams(window.location.search).get("asset")?.toUpperCase() === "ETF";
     page = <BroadsheetStockPage key={`${detailCode}-${isEtf}`} code={detailCode} isEtf={isEtf} />;
   } else if (isPulseBoardPath(path)) {
-    // The deep-dive board is the 증시 전광판 now; its preview address forwards here.
+    // Keep the original deep dive available alongside the new board.
     if (path !== "/pulse-board") window.history.replaceState(window.history.state, "", "/pulse-board" + window.location.search + window.location.hash);
-    page = <PulseBoardPage variant="deep" />;
+    page = new URLSearchParams(window.location.search).get("world") === "deep" ? <PulseBoardPage variant="deep" /> : <SkyBoard />;
   } else if (path === "/pulse-board-ship") {
     page = <PulseBoardPage variant="sea" />;
   } else if (path === "/wave-zone" || path === "/wave-zone/") {
