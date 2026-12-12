@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../i18n/LanguageContext";
+import { chapters, duration, themes } from "./route";
 import { Ocean, type Tide } from "./ocean";
 
 export default function Scene({ tide, manual }: { tide: Tide; manual: () => void }) {
@@ -7,6 +8,15 @@ export default function Scene({ tide, manual }: { tide: Tide; manual: () => void
   const canvas = useRef<HTMLCanvasElement>(null);
   const ocean = useRef<Ocean>();
   const [failed, setFailed] = useState(false);
+  const [time, clock] = useState(0);
+  const [stopped, stop] = useState(false);
+  const chapter = Math.floor(time / 100);
+  const minutes = (s: number) =>
+    Math.floor(s / 60)
+      .toString()
+      .padStart(2, "0") +
+    ":" +
+    String(s % 60).padStart(2, "0");
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const activate = useRef(manual);
   activate.current = manual;
@@ -20,7 +30,7 @@ export default function Scene({ tide, manual }: { tide: Tide; manual: () => void
       ocean.current?.dolly(Math.exp(0.001 * e.deltaY));
     };
     try {
-      ocean.current = new Ocean(el, tide, () => setFailed(true));
+      ocean.current = new Ocean(el, tide, () => setFailed(true), clock);
       el.addEventListener("wheel", wheel, { passive: false });
     } catch {
       setFailed(true);
@@ -70,6 +80,53 @@ export default function Scene({ tide, manual }: { tide: Tide; manual: () => void
         onDoubleClick={() => ocean.current?.reset()}
         onContextMenu={(e) => e.preventDefault()}
       />
+      {!failed && (
+        <div className={"voyage-panel" + (tide.cinema ? " is-film" : "")}>
+          <select
+            aria-label={lang === "ko" ? "항로 선택" : "Chapter"}
+            value={chapter}
+            onChange={(e) => ocean.current?.seek(Number(e.target.value) * 100)}
+          >
+            {themes.map((theme, part) => (
+              <optgroup key={theme.en} label={minutes(part * 200) + " · " + (lang === "ko" ? theme.ko : theme.en)}>
+                {chapters.slice(part * 2, part * 2 + 2).map((c, i) => (
+                  <option key={c.en} value={part * 2 + i}>
+                    {String(part + 1).padStart(2, "0")}
+                    {i === 0 ? "A" : "B"} · {lang === "ko" ? c.ko : c.en}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          {tide.cinema && (
+            <>
+              <button
+                type="button"
+                aria-label={lang === "ko" ? "항해 일시정지" : "Pause voyage"}
+                aria-pressed={stopped}
+                onClick={() => {
+                  ocean.current?.pauseFilm(!stopped);
+                  stop(!stopped);
+                }}
+              >
+                {stopped ? "▶" : "Ⅱ"}
+              </button>
+              <time>{minutes(time)} / 20:00</time>
+              <input
+                aria-label={lang === "ko" ? "항해 시간" : "Voyage time"}
+                type="range"
+                min={0}
+                max={duration - 1}
+                value={time}
+                onKeyDown={(e) => {
+                  if (e.key.startsWith("Arrow")) e.stopPropagation();
+                }}
+                onChange={(e) => ocean.current?.seek(Number(e.target.value))}
+              />
+            </>
+          )}
+        </div>
+      )}
       {failed && (
         <small>
           {lang === "ko" ? "3D 장면을 불러올 수 없어 배경만 표시 중입니다." : "3D unavailable · showing still scenery"}

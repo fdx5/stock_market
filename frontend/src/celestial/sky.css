@@ -533,3 +533,154 @@ html.pb-cinema .sky-data {
     padding-inline: 5px;
   }
 }
+
+/* Route selector and film playhead */
+.voyage-panel {
+  position: absolute;
+  bottom: 16px;
+  left: 4%;
+  z-index: 3;
+  border: 1px solid #bddbff54;
+  border-radius: 11px;
+  padding: 0 8px;
+  color: #f0f8ff;
+  background: #060f24d6;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font: 600 12px var(--f-num);
+}
+.sky-world:after {
+  pointer-events: none;
+}
+.voyage-panel select {
+  cursor: pointer;
+  border: 0;
+  background: #09142a;
+  color: #f0f8ff;
+  font: 600 12px var(--f-sans);
+  min-height: 36px;
+  max-width: 100%;
+}
+.voyage-panel.is-film {
+  bottom: 108px;
+  left: auto;
+  right: 18px;
+  display: grid;
+  grid-template-columns: auto 32px auto;
+  gap: 4px 10px;
+  padding: 4px 10px 7px;
+}
+.voyage-panel button {
+  border: 1px solid #ffffff42;
+  border-radius: 100%;
+  height: 30px;
+  color: #fff;
+}
+.voyage-panel input {
+  margin: 0;
+  grid-column: 1/-1;
+  width: 100%;
+  accent-color: #8de4ff;
+  cursor: pointer;
+}
+html:has(.pb-cinema-layer.is-clean) .voyage-panel {
+  display: none;
+}
+html:has(.pb-cinema-layer.is-idle) .voyage-panel:not(:hover):not(:focus-within) {
+  opacity: 0.22;
+}
+.voyage-cards {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.voyage-cards a {
+  overflow: hidden;
+  position: relative;
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  text-decoration: none;
+}
+.voyage-cards img {
+  width: 100%;
+  height: auto;
+  display: block;
+  aspect-ratio: 2.65;
+  object-fit: cover;
+  transition: transform 0.5s;
+}
+.voyage-cards span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-panel);
+  font-weight: 700;
+  font-size: 15px;
+  padding: 13px 17px;
+}
+.voyage-cards b {
+  color: var(--accent-neon);
+  font-size: 19px;
+}
+.voyage-cards a:hover {
+  border-color: var(--accent-neon);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voyage-cards a:hover img {
+    transform: scale(1.06);
+  }
+}
+@container (max-width:730px) {
+  .voyage-panel:not(.is-film) {
+    bottom: 9px;
+    left: 8px;
+    max-width: calc(100% - 218px);
+    padding: 0 4px;
+  }
+  .voyage-panel select {
+    font-size: 10px;
+    min-width: 0;
+  }
+  .voyage-cards {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .voyage-cards span {
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 960px) {
+  .voyage-panel.is-film {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: auto;
+    top: 154px;
+    min-width: min(315px, 92vw);
+  }
+}
+@media (max-width: 960px) and (min-width: 561px) {
+  .voyage-panel.is-film {
+    top: 102px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .voyage-panel.is-film {
+    top: auto;
+    bottom: 49px;
+    left: auto;
+    right: 12px;
+    transform: none;
+    display: flex;
+    min-width: 0;
+  }
+  .voyage-panel input {
+    width: 90px;
+  }
+}

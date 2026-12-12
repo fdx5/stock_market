@@ -12,6 +12,7 @@ import PulseInvestorFlow from "../neo/PulseInvestorFlow";
 import PulseStockPanel, { STOCK_PANEL_QUERY } from "../neo/PulseStockPanel";
 import StockLogo from "../components/StockLogo";
 import Scene from "./Scene";
+import { remote } from "./assets";
 import "./sky.css";
 
 const fmt = (n?: number | null, min = 0) =>
@@ -279,10 +280,34 @@ export default function SkyBoard() {
           <button onClick={() => hide(!hidden)}>
             {hidden ? L("종목 보이기", "Show stocks") : L("종목 감추기", "Hide stocks")}
           </button>
-          <Link to="/pulse-board?world=deep">{L("딥 다이브", "Deep dive")} ↗</Link>
-          <Link to="/pulse-board-ship">{L("선박 전광판", "Ship board")} ↗</Link>
-          <Link to="/exchange">{L("증권 거래소", "Stock exchange")} ↗</Link>
         </div>
+        <nav className="voyage-cards" aria-label={L("다른 장면", "Other worlds")}>
+          {[
+            ["dive", "/pulse-board?world=deep", L("딥 다이브", "Deep Dive")],
+            ["ship", "/pulse-board-ship", L("선박 전광판", "Ship board")],
+            ["exchange", "/exchange", L("증권 거래소", "Stock exchange")],
+          ].map(([key, to, name]) => {
+            const path = "/3d/voyage/" + key + ".webp";
+            return (
+              <Link key={key} to={to}>
+                <img
+                  src={remote(path)}
+                  loading="lazy"
+                  alt=""
+                  width="900"
+                  height="294"
+                  onError={(e) => {
+                    if (e.currentTarget.getAttribute("src") !== path) e.currentTarget.src = path;
+                  }}
+                />
+                <span>
+                  {name}
+                  <b aria-hidden="true">↗</b>
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
       </section>
       {!cinema &&
         item &&

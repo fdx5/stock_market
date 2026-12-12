@@ -1,9 +1,11 @@
 // Colours are authored in display space. A single pass at native DPR, no bloom buffers.
 const common = /* glsl */ `
-uniform float t, power, beat, burst, drift, ratio, direction;
+uniform float t, power, beat, burst, drift, ratio, direction, gain;
 uniform vec3 dye;
 uniform vec2 anchor;
-uniform sampler2D stone, sky;
+uniform sampler2D stone, sky, polar, ocean, dawn, clouds;
+uniform vec3 horizon, mist, sun;
+uniform float road, tilt, roll, crossing;
 `;
 
 export const backdrop = {
@@ -13,16 +15,51 @@ export const backdrop = {
     common +
     /* glsl */ `
     varying vec2 v;
+    vec3 vista(float zone,vec2 screen){
+      float w=zone<.5?2.45:zone>6.5?3.33:3.;
+      vec2 uv=screen*min(vec2(1.),vec2(ratio/w,w/ratio))*.78;
+      // The lens sweeps over distant painted ridgelines. Keep atlas
+      // coordinates inside their own horizon even on ultrawide displays.
+      uv.x+=.5-(.09+.32*max(0.,1.-ratio/w))*sin(drift);
+      uv.y+=.5-.093*sin(tilt*1.46)+.012*sin(road*.046);
+      uv=clamp(uv,.012,.988);
+      vec3 color=vec3(0.);
+      if(zone<.5) color=texture2D(sky,uv).rgb;
+      else if(zone>6.5) color=texture2D(dawn,vec2(uv.x,(uv.y+11.-zone)*.2)).rgb;
+      else {
+        uv.y=(uv.y+2.-mod(zone-1.,3.))/3.;
+        color=zone<3.5?texture2D(polar,uv).rgb:texture2D(ocean,uv).rgb;
+      }
+      return color;
+    }
     void main(){
-      vec2 uv=(v-.5)*min(vec2(1.),vec2(ratio/2.45,2.45/ratio));
-      uv.x*=.95;
-      uv+=vec2(.5+.021*sin(drift),.5);
-      vec3 c=texture2D(sky,uv).rgb;
+      vec2 screen=v-.5;
+      screen.y+=screen.x*min(ratio,3.)*roll*.32;
+      screen.x-=screen.y*roll*.55;
+      vec3 c=vista(horizon.x,screen);
+      if(horizon.z>0.)c=mix(c,vista(horizon.y,screen),horizon.z);
+      vec2 air=vec2(screen.x*ratio,screen.y);
+      float lamp=.74*sin(road*.024+drift);
+      vec2 q=air+vec2(-lamp,-.32-.17*sin(t*.27));
+      float glowSun=1./(1.+dot(q,q)*9.);
+      float shafts=texture2D(clouds,vec2((air.x-lamp)/(.92-air.y)*.31-t*.032,.04*t)).r;
+      float vapor=texture2D(clouds,air*vec2(.46,.92)+vec2(-road*.008,-t*.013)).r;
+      float fog=smoothstep(.22,.73,vapor)*(.11+.13*sin(air.y*7.+t*.38));
+      c=mix(c*(.88+.1*sin(t*.23)),mist,.055+max(.0,fog));
+      c+=(.18+.2*shafts)*glowSun*sun*mix(.36,1.3,vapor);
+      c+=sun*crossing*.24;
       vec2 p=(v-anchor)*vec2(ratio,1.);
       float d=dot(p,p);
       float glow=1./(1.+d*6.);
-      c=mix(c,c.b*dye,.07+.23*power);
-      c+=glow*(.064+.072*beat+.17*burst)*dye;
+      c=mix(c,c.b*dye,.045+.12*power);
+      c+=glow*(.064+.072*beat+.17*burst)*mix(dye,vec3(1.,.035,.008),gain);
+      // Crimson light diffuses around the animal, punctuated by a gold wave.
+      float aura=exp(-dot(p*vec2(1.35,3.8),p*vec2(1.35,3.8))*2.7);
+      c+=gain*aura*vec3(.55,.045,.008)*(.74+.44*power+.88*burst);
+      float curtain=texture2D(clouds,vec2(air.x*.43-.021*t+air.y*.14,.016*t)).r;
+      float ray=texture2D(clouds,vec2(1.7*air.x+.19*air.y-.095*t,.013*t)).r;
+      float y=air.y-.61+.57*curtain;
+      c+=mix(sun,vec3(.3,1.,.84),.38)*(.18+.25*ray)*exp(-15.*abs(y))*(.34+shafts);
       // A pair of distant shooting stars cross the sky at different rates.
       vec2 space=(v-.5)*vec2(ratio,1.);
       for(int i=0;i<2;i++){
@@ -43,13 +80,21 @@ export const leviathan = {
   vertexShader:
     common +
     /* glsl */ `
-    attribute float _inlay, _flipper;
+    attribute float _inlay, _flipper, _jaw;
+    uniform float gape, stroke, kick, blink;
     varying float kind;
     varying vec3 P,N,E;
     void main(){
       P=position;
       vec3 p=P, n=normal;
       kind=_inlay;
+      float a=gape*_jaw*(1.-smoothstep(-3.03,-2.55,P.x));
+      mat2 hinge=mat2(cos(a),sin(a),-sin(a),cos(a));
+      vec2 pivot=vec2(-2.55,-.13);
+      p.xy=hinge*(p.xy-pivot)+pivot;
+      n.xy=hinge*n.xy;
+      if(abs(kind-5.)<.1 && abs(p.x+2.4)<.1 && p.y<0.)
+        p.y=mix(p.y,-.21,blink*.92);
       float span=max(0.,abs(p.z)-.92);
       float flap=_flipper*span;
       float s=clamp((p.x+.85)*.19,0.,1.)*(1.-_flipper);
@@ -58,11 +103,14 @@ export const leviathan = {
       mat2 twist=mat2(cos(roll),sin(roll),-sin(roll),cos(roll));
       p.yz=twist*(p.yz-vec2(.16,0.))+vec2(.16,0.);
       n.yz=twist*n.yz;
-      float wave=1.43*t-.74*p.x;
-      p.y+=1.23*s*s*sin(wave)+flap*(.24+.36*sin(t*1.15-p.x*.32));
-      p.z+=.34*s*s*sin(.76*t-p.x*.42);
-      n.x-=n.y*(1.23*s*(.38*sin(wave)-.74*s*cos(wave))-.115*flap*cos(t*1.15-p.x*.32));
-      n.z-=n.y*sign(p.z)*_flipper*(.24+.36*sin(t*1.15-p.x*.32));
+      float wave=1.43*t-.74*p.x+kick;
+      float strength=1.11+.25*power+.54*stroke;
+      float reach=1.15*t-.32*p.x+.65*kick;
+      float sweep=.24+(.36+.15*stroke)*sin(reach);
+      p.y+=strength*s*s*sin(wave)+flap*sweep;
+      p.z+=(.34+.25*stroke)*s*s*sin(.76*t-p.x*.42);
+      n.x-=n.y*(strength*s*(.38*sin(wave)-.74*s*cos(wave))-.32*flap*(.36+.15*stroke)*cos(reach));
+      n.z-=n.y*sign(p.z)*_flipper*sweep;
       vec4 mv=modelViewMatrix*vec4(p,1.);
       E=-mv.xyz; N=normalMatrix*n;
       gl_Position=projectionMatrix*mv;
@@ -80,6 +128,15 @@ export const leviathan = {
     void main(){
       vec3 n=normalize(N), e=normalize(E);
       if(dot(n,e)<0.) n=-n;
+      if(kind>6.5){
+        vec3 c=vec3(.065,.012,.069)+dye*.065;
+        if(kind>7.5){
+          float comb=pow(.5+.5*sin(125.*P.x-6.*P.y),2.);
+          c+=mix(vec3(.97,.59,.19),dye,.32)*(.18+.52*comb)*(.8+.2*sin(P.x*5.+t*3.))*smoothstep(-4.3,-3.77,P.x);
+        }else c+=vec3(.14,.028,.063)*max(0.,n.y);
+        gl_FragColor=vec4(c,1.);
+        return;
+      }
       vec2 uv=vec2(P.x+.31*P.z,P.y+.34*abs(P.z)+.14*sin(P.x*1.8));
       vec3 R=reflect(-e,n);
       vec3 reflection=texture2D(sky,R.xy*.47+.5).rgb;
@@ -89,6 +146,8 @@ export const leviathan = {
       float band=sin(P.x*2.3-t*2.35+P.y*3.1+sin(P.z*3.));
       vec3 cold=vec3(.12,.87,1.);
       vec3 gold=vec3(1.,.66,.25);
+      float crest=pow(.5+.5*sin(1.33*P.x-3.65*t+P.y+.52*P.z),6.);
+      float flare=gain*(.55+power*.44+.95*burst+.75*crest);
       vec3 c;
       if(kind<.5||kind>5.5){
         float marble=texture2D(stone,uv*vec2(.19,.33)).r;
@@ -122,22 +181,63 @@ export const leviathan = {
         c=vec3(1.,.91,.45)+.58*light;
       }
       if(kind<.5||kind>5.5) c+=rim*(.26+mix(cold,dye,.45))*(.69+.4*power+.35*beat);
+      // Preserve the original caustic detail and separate gilded inlays
+      // from the ruby skin, even on a small positive move.
+      if(kind<.5||kind>5.5||abs(kind-4.)<.5) {
+        float luma=dot(c,vec3(.24,.54,.22));
+        vec3 ruby=vec3(.17,.003,.022)+vec3(1.26,.105,.085)*luma;
+        ruby+=vec3(.36,.12,.19)*pow(max(0.,luma-.29),1.7);
+        ruby+=rim*vec3(.57,.117,.025)+vec3(.56,.25,.055)*crest*luma;
+        ruby+=vec3(1.,.56,.19)*gleam+.23*max(0.,luma-.72);
+        c=mix(c,ruby,.94*gain);
+      }else if(kind<2.5) {
+        vec3 alloy=vec3(1.,.61,.09)*(.91+.4*light+.55*abs(sin(R.y*6.)));
+        c=mix(c,alloy,gain)+vec3(.72,.34,.09)*flare;
+      }
       vec3 eyeDelta=vec3(P.x+2.4,P.y+.21,abs(P.z)-1.24);
       float iris=dot(eyeDelta,eyeDelta);
-      c+=gold*(.03+.019*beat)/(.045+iris);
+      c+=gold*(.03+.019*beat+.038*flare)/(.045+iris);
       c-=.58*max(c-.78,vec3(0.));
       gl_FragColor=vec4(c,1.);
+    }`,
+};
+
+// Exhaled droplets arc from the blowhole and get swept back in the wake.
+export const plume = {
+  vertexShader: /* glsl */ `
+    uniform float t, breath, size;
+    varying float fade;
+    void main(){
+      float age=fract(position.y+t*.73);
+      float angle=position.x*6.283185;
+      float spread=age*(.28+.76*position.z);
+      vec3 p=vec3(-1.96+age*age*2.4+spread*cos(angle),
+        1.08+age*(3.4+1.3*position.z-2.1*age),spread*sin(angle));
+      vec4 mv=modelViewMatrix*vec4(p,1.);
+      fade=breath*(1.-age)*(.44+.56*position.z);
+      gl_Position=projectionMatrix*mv;
+      gl_PointSize=clamp((.038+.12*position.x)*size/max(1.,-mv.z),1.,26.);
+    }`,
+  fragmentShader: /* glsl */ `
+    varying float fade;
+    uniform vec3 dye, sun;
+    void main(){
+      float r=length(gl_PointCoord-.5)*2.;
+      float light=pow(max(0.,1.-r),3.)+.32*max(0.,1.-9.*abs(r-.62));
+      gl_FragColor=vec4((.54+.52*sun+.76*dye)*light*fade,1.);
     }`,
 };
 
 // Rotating graduated scales, star points and a travelling flare on an astrolabe.
 export const dial = {
   vertexShader: `varying vec2 v;
-    void main(){v=(uv-.5)*2.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    varying float reach;
+    void main(){v=(uv-.5)*2.; reach=length(modelViewMatrix[3].xyz);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:
     common +
     /* glsl */ `
     varying vec2 v;
+    varying float reach;
     float trace(float d,float w){return 1.-smoothstep(w,w+max(.001,fwidth(d)),abs(d));}
     void main(){
       float r=length(v), a=atan(v.y,v.x);
@@ -170,7 +270,7 @@ export const dial = {
         flare+=.003/(.003+abs(star.y)+.08*abs(star.x));
         col+=(dye+vec3(.6))*flare*(.67+.5*beat)*smoothstep(.36,.63,r)*(1.-smoothstep(.78,.99,r));
       }
-      gl_FragColor=vec4(col,1.);
+      gl_FragColor=vec4(col*smoothstep(1.,5.,reach)*(1.-smoothstep(40.,83.,reach)),1.);
     }`,
 };
 
@@ -191,10 +291,10 @@ export const lights = {
       tint=mix(gold,vec3(.3,.86,1.),step(.58,id));
       ray=step(.93,k);
       if(k<.46){
-        p=vec3(28.*(seed-.5),12.*(fract(id+direction*t*(.013+.026*k))-.5),20.*k-5.);
+        p=vec3(48.*(fract(seed+road/48.)-.5),19.*(fract(id+direction*t*(.013+.026*k))-.5),38.*k-9.);
         p.x+=.45*sin(t+id*32.);
         radius=.16+.42*pow(id,6.);
-        alpha=.49+.42*sin(t*2.+seed*137.);
+        alpha=(.49+.42*sin(t*2.+seed*137.))*(1.-smoothstep(17.,23.,abs(p.x)));
       }else if(k<.83){
         float u=fract(seed+.1*t);
         float angle=u*8.+floor(id*3.)*2.094+t*.32;

@@ -67,9 +67,10 @@ def run():
             page.wait_for_selector('.sky-stage canvas[style*="opacity: 1"]')
             page.wait_for_selector('.sky-grid button')
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            for view in ("board", "cinema") if dpr == 1 else ("board",):
-                if view == "cinema":
+            for view in ("board", "film", "orbit") if dpr == 1 else ("board", "film"):
+                if view == "film":
                     page.keyboard.press("c")
+                if view == "orbit":
                     page.locator(".pb-cinema-cam-pills button").nth(1).click()
                 page.wait_for_timeout(1500)
                 stats = page.evaluate(SAMPLE, args.seconds)

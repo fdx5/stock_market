@@ -1,6 +1,6 @@
 """blender -b --factory-startup -P scripts/blender/celestial_whale.py
 Generate one indexed, smoothly shaded primitive. glTF custom scalar attributes
-identify inlaid surfaces and the moving fins for the runtime skin shader.
+identify inlaid surfaces and moving jaw, baleen and fins for the runtime skin shader.
 """
 from pathlib import Path
 from math import sin, cos, pi, exp, sqrt
@@ -8,6 +8,8 @@ import bpy
 from mathutils import Vector as V
 
 points, faces, styles, fins = [], [], [], []
+jaw = []
+mobile = 0
 TAU = 2*pi
 
 def patch(n, m, point, style, fin=0, closed=True):
@@ -19,6 +21,7 @@ def patch(n, m, point, style, fin=0, closed=True):
             points.append((x,-z,y))
             styles.append(style)
             fins.append(fin)
+            jaw.append(mobile(i/n,j/m) if callable(mobile) else mobile)
             if i and j<m:
                 a = start+(i-1)*stride+j
                 b = start+(i-1)*stride+(j+1)%stride
@@ -65,13 +68,41 @@ def body(x,a,offset=0):
     top,base,r = map(at,(1,2,3))
     return V((x,(top+base)*.5+((top-base)*.5+offset)*sin(a),(r+offset)*cos(a)))
 
-patch(136,88,lambda t,v:body(-4.65+9.12*t,TAU*v),0)
+# Cut the head on the curved lip line. The last ring shares positions
+# with the trunk. The shader attenuates the rotation to zero at this ring.
+def lip(x):
+    u = min(1,max(0,(x+4.65)/2.1))
+    return (.015-.24*u+.065*sin(u*4.67)) * (1-u**12)
+def skull(u,v):
+    x=-4.65+2.1*u
+    a=lip(x)
+    return body(x,pi-a+(pi+2*a)*v if mobile else a+(pi-2*a)*v)
+def palate(u,v):
+    x=-4.65+2.1*u
+    p=body(x,lip(x))
+    p.z*=2*v-1
+    p.y+=(.125 if not mobile else -.12)*sin(pi*v)*sin(pi*u)
+    return p
+for mobile in [0,1]:
+    patch(56,44,skull,0,closed=False)
+    patch(56,20,palate,7,closed=False)
+mobile=0
+patch(105,88,lambda t,v:body(-2.55+7.02*t,TAU*v),0)
 for side in [-1,1]:
     def skin(x,a,h=.008):
         p = body(x,a,h)
         p.z *= side
         return p
 
+    def baleen(u,v):
+        x=-4.28+1.73*u+(.17*v+.09*sin(pi*v))*(1-u)**3
+        p=skin(x,lip(x),0)
+        p.z*=.89-.075*sin(pi*v)-.23*(1-u)**4
+        p.y+=(.055-.11*v)*sin(pi*u)
+        return p
+    mobile=lambda u,v:v
+    patch(56,12,baleen,8,closed=False)
+    mobile=1
     # Baleen lip, pleated throat and luminous lateral lines
     for j in range(15):
         def pleat(t):
@@ -79,8 +110,10 @@ for side in [-1,1]:
             return skin(x,-.2-j*.093-.41*sin(t*pi*.87)-.06*t,.001)
         line([pleat(i/56) for i in range(57)],lambda t:.004+.013*sin(pi*t),4)
     for j in range(2):
-        line([skin(-4.645+2.38*(i/56),.015-.24*i/56+.065*sin(i/12)-.049*j,.012)
-              for i in range(57)],lambda t:.009+.017*sin(pi*t),[3,1][j])
+        mobile=j
+        line([skin(x,lip(x)-.039*j,.012)
+              for i in range(57) for x in [-4.65+2.1*i/56]],lambda t:.009+.017*sin(pi*t),[3,1][j])
+    mobile=0
     for j in range(5):
         path=[]
         for i in range(81):
@@ -139,7 +172,7 @@ for side in [-1,1]:
 patch(28,16,lambda t,a:(1.51+1.1*t+.61*(1-t)**1.8*cos(a*TAU),.47+.48*t,.154*(1-t)*sin(a*TAU)),6)
 mesh=bpy.data.meshes.new("Aster")
 mesh.from_pydata(points,[],faces)
-for name,values in [("_inlay",styles),("_flipper",fins)]:
+for name,values in [("_inlay",styles),("_flipper",fins),("_jaw",jaw)]:
     mesh.attributes.new(name,"FLOAT","POINT").data.foreach_set("value",values)
 mesh.polygons.foreach_set("use_smooth",[True]*len(faces))
 mesh.update()
