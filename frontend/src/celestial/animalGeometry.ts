@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Species } from "./route";
+import { marineGeometry } from "./marineGeometry";
 
 const { sin, cos, pow, PI } = Math;
 type P = [number, number, number];
@@ -151,7 +152,7 @@ export function animal(species: Species) {
       });
       oval([0.758 * cos(b), -0.21 + 0.071 * cos(12 * b), 0.758 * sin(b)], [0.05, 0.064, 0.05], 2, 5);
     }
-  } else {
+  } else if (species === "dragon") {
     skin(108, 28, 0, (u, a) => {
       const r = 0.398 * pow(1 - u, 0.62) * (1 - 0.16 * cos(13 * u));
       return [-3.8 + 8.54 * u, r * sin(a), r * cos(a)];
@@ -396,7 +397,7 @@ export function animal(species: Species) {
         0.081 * sin(a) * (1 - u),
       ]);
     }
-  }
+  } else marineGeometry(species, skin, oval, eye);
   const g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
   g.setAttribute("pattern", new T.Float32BufferAttribute(styles, 4));

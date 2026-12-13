@@ -52,7 +52,10 @@ export type Land =
   | "garden"
   | "ruin"
   | "moon";
-export type Species = "manta" | "koi" | "tern" | "jelly" | "dragon";
+export type Shoal = "clown" | "tang" | "idol" | "anthias";
+export type Visitor = "turtle" | "dolphin" | "puffer" | "octopus";
+export type Marine = Shoal | Visitor;
+export type Species = "manta" | "koi" | "tern" | "jelly" | "dragon" | Marine;
 type Leg = {
   ko: string;
   en: string;
