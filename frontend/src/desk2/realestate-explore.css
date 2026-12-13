@@ -10,6 +10,7 @@
 .re-search-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 180px); gap: 12px; }
 .re-explore-controls label, .re-compare-card label { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
 .re-map-page .re-explore-controls input, .re-map-page .re-explore-controls select, .re-compare-card select { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 9px 10px; border: 1px solid var(--rule-2, #aaa); border-radius: 6px; color: var(--ink, var(--text-primary)); background: var(--re-control); font: inherit; font-size: 16px; }
+.re-map-page select option, .re-compare-card select option, .re-sheet-portal select option { background: var(--p1, var(--surface-1)); color: var(--ink, var(--text-primary)); }
 .re-map-page .re-search-field input { padding-inline: 12px; }
 .re-filter-panel { margin-top: 8px; }
 .re-map-page summary { cursor: pointer; min-height: 44px; align-content: center; font-size: 14px; }
@@ -24,7 +25,7 @@
 .re-results-summary small { font-size: 11px; color: var(--ink-3, var(--text-secondary)); }
 .re-leader-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 12px 0; font-size: 13px; line-height: 1.6; }
 .re-leader-controls label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.re-leader-controls select { min-height: 44px; max-width: 100%; padding: 6px 10px; font-size: 16px; color: var(--ink, var(--text-primary)); background: var(--panel, var(--bg-secondary)); border: 1px solid var(--line, #777); border-radius: 6px; }
+.re-leader-controls select { min-height: 44px; max-width: 100%; padding: 6px 10px; font-size: 16px; color: var(--ink, var(--text-primary)); background: var(--re-control); border: 1px solid var(--rule-2, #777); border-radius: 6px; }
 .re-leader-controls details { flex-basis: 100%; }
 .re-leader-controls summary, .re-leader-evidence summary { cursor: pointer; padding: 8px 0; }
 .re-leader-controls p, .re-leader-evidence p { margin: 6px 0; line-height: 1.65; overflow-wrap: anywhere; }

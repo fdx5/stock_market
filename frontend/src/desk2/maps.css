@@ -183,7 +183,8 @@
   font-weight: 600;
 }
 .d2.mm .kospi-map-sector-filter select option {
-  color: #111;
+  background: var(--p1, var(--surface-1));
+  color: var(--ink, var(--text-primary));
 }
 .d2.mm .kospi-map-legend-info {
   font-size: 12px;

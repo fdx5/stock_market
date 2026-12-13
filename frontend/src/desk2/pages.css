@@ -1660,7 +1660,8 @@
   padding: 4px 10px;
 }
 .d2 .st-chips select option {
-  color: #111;
+  background: var(--p1, var(--surface-1));
+  color: var(--ink, var(--text-primary));
 }
 
 .d2 .st-grid {
