@@ -1,5 +1,5 @@
 import {
-  AgXToneMapping, Box3, BoxGeometry, BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, CylinderGeometry, DirectionalLight, EquirectangularReflectionMapping, Float32BufferAttribute, Frustum, Group, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, NormalBlending, UnsignedByteType, PointLight, RepeatWrapping, Vector3, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial,
+  AgXToneMapping, Box3, BoxGeometry, BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, CylinderGeometry, DirectionalLight, EquirectangularReflectionMapping, Float32BufferAttribute, Frustum, Group, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, NoColorSpace, NormalBlending, UnsignedByteType, PointLight, RepeatWrapping, Vector3, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial,
   PerspectiveCamera, Raycaster, SRGBColorSpace, Scene, Sphere, Texture, TextureLoader, Vector2, WebGPUCoordinateSystem,
   type Ray,
   type Material, type Object3D,
@@ -317,7 +317,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
   renderer.toneMappingExposure = .62;   // AgX calm luxury exposure: true sapphire/crimson hues, zero glare, effortless viewing
   const scene = new Scene();
   scene.background = new Color("#d9dde2");
-  const camera = new PerspectiveCamera(62, 1, .08, 90);
+  const camera = new PerspectiveCamera(62, 1, .08, 240);
   const sky = new HemisphereLight(SKY, "#5a5048", .5);
   scene.add(sky);
   const releases: (() => void)[] = [
@@ -520,10 +520,40 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         return makeEmergencySkyline(file);
       }
     };
+    const loadSkylineDepth = async (): Promise<Texture | undefined> => {
+      try {
+        const res = await fetch(hallAsset("skyline-depth-v7.webp"), { signal });
+        if (!res.ok) return undefined;
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (ct.includes("text/html")) return undefined;
+        const blob = await res.blob();
+        if (disposed || signal.aborted) return undefined;
+        const opts: ImageBitmapOptions = mobile && !isIPad
+          ? { colorSpaceConversion: "none", resizeWidth: 1024, resizeHeight: 256, resizeQuality: "high" }
+          : { colorSpaceConversion: "none" };
+        const bitmap = await createImageBitmap(blob, opts);
+        if (disposed || signal.aborted) { bitmap.close(); return undefined; }
+        const tex = new Texture(bitmap);
+        tex.colorSpace = NoColorSpace;
+        tex.flipY = false;
+        tex.wrapS = RepeatWrapping;
+        tex.wrapT = ClampToEdgeWrapping;
+        tex.generateMipmaps = false;
+        tex.minFilter = LinearFilter;
+        tex.magFilter = LinearFilter;
+        tex.onUpdate = closeBitmapOnUpload;
+        tex.needsUpdate = true;
+        renderer.initTexture(tex);
+        releases.push(() => disposeTexSafe(tex));
+        return tex;
+      } catch {
+        return undefined;
+      }
+    };
     // Download ONLY the active initial mood's skyline before reveal (saves 8-10MB critical-path bytes + 2x 8K decodes!)
     // On desktop, HDR environment & tiny gallery preview atlas download in parallel with the 28.5MB GLB (0ms extra wait!)
     // so zero shaders recompile and zero artwork geometries mutate after reveal!
-    const { model, shellMap, fixtureMap, groundMap, initialSkyTex, initialEnvTex, initialPreviewMap } = await (async () => {
+    const { model, shellMap, fixtureMap, groundMap, initialSkyTex, skyDepthTex, initialEnvTex, initialPreviewMap } = await (async () => {
       try {
         if (mobile) {
           const model = await loadModel();
@@ -533,21 +563,25 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
           // Bind the small mobile HDR before the first render. Swapping in
           // an environment after reveal recompiles every reflective material.
           // Keep peak decode memory bounded by finishing the KTX maps first.
-          const initialSkyTex = await loadSkylineFallback(`skyline-${initialSkyKey}-v7.webp`);
+          const [initialSkyTex, skyDepthTex] = await Promise.all([
+            loadSkylineFallback(`skyline-${initialSkyKey}-v7.webp`),
+            loadSkylineDepth(),
+          ]);
           const initialEnvTex = await new HDRLoader().loadAsync(ENV_MOBILE).then(t => {
             t.mapping = EquirectangularReflectionMapping;
             return t;
           }).catch(() => undefined);
-          return { model, shellMap, fixtureMap, groundMap, initialSkyTex, initialEnvTex, initialPreviewMap: undefined as Texture | undefined };
+          return { model, shellMap, fixtureMap, groundMap, initialSkyTex, skyDepthTex, initialEnvTex, initialPreviewMap: undefined as Texture | undefined };
         }
-        const [model, shellMap, fixtureMap, groundMap, initialSkyTex, initialEnvTex, initialPreviewMap] = await Promise.all([
+        const [model, shellMap, fixtureMap, groundMap, initialSkyTex, skyDepthTex, initialEnvTex, initialPreviewMap] = await Promise.all([
           loadModel(), lightmap(bake.shell.file), lightmap(bake.fixtures.file),
           bake.ground ? lightmap(bake.ground.file) : Promise.resolve(undefined),
           loadSkylineFallback(`skyline-${initialSkyKey}-v7.webp`),
+          loadSkylineDepth(),
           earlyDesktopEnv ?? Promise.resolve(undefined),
           loadBitmapTexture(`${STORAGE_ASSETS}/art/gallery-preview-v1.webp`).catch(() => undefined),
         ]);
-        return { model, shellMap, fixtureMap, groundMap, initialSkyTex, initialEnvTex, initialPreviewMap };
+        return { model, shellMap, fixtureMap, groundMap, initialSkyTex, skyDepthTex, initialEnvTex, initialPreviewMap };
       } finally { ktx?.dispose(); }
     })();
     if (disposed || signal.aborted) {
@@ -901,7 +935,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     scene.add(screens.group);
     // Live sea in the window panorama: desktop only (mouse/keyboard, not touch). ?sea=1 forces it on, ?sea=0 off.
     const liveSea = params.get("sea") === "1" || (params.get("sea") !== "0" && !touch && !appleTouch && !mobile);
-    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex }, camera, screens.group, initialEnvTex, liveSea);
+    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex, depth: skyDepthTex }, camera, screens.group, initialEnvTex, liveSea);
     scene.add(fx.group);
     releases.push(fx.dispose);
     const fittings = furnishAtrium(fx.group, atelier, fx.lights.material);

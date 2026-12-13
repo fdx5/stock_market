@@ -230,7 +230,7 @@ export function createAtriumFX(
   hemiLight: HemisphereLight,
   lightmapped: TrackedLightmapMat[],
   mobile: boolean,
-  skyline: { initial: Texture; day?: Texture; golden?: Texture; night?: Texture },
+  skyline: { initial: Texture; day?: Texture; golden?: Texture; night?: Texture; depth?: Texture },
   mainCamera: Object3D,
   screensGroup: Object3D,
   initialEnv?: Texture,
@@ -290,19 +290,34 @@ export function createAtriumFX(
   let usingHiRes = false;
 
   // Building outer glass radius is FLOOR.radii.wall (26.6 m). Place the surrounding 360° city skyline on a
-  // finite 3D architectural cylinder at R_CITY = 62.0 m (~35.4 m outside the curtain wall, matching a real
-  // financial-district avenue/waterfront setback) so walking inside the 53.2 m atrium produces authentic 3D
-  // positional & vertical parallax, neighboring skyscrapers loom closer as you approach the glass, and straight
-  // building edges stay perfectly vertical across all 4 atrium stories.
+  // rigid architectural cylinder at R_CITY = 62.0 m (~35.4 m outside the curtain wall, locked to the live
+  // Tidewater sea and the 3D bridge's granite shoreline abutments). Keeping the cylinder projection strictly
+  // rigid guarantees 100% straight, distortion-free skyscraper verticals across all 4 atrium stories, while
+  // skyline-depth-v7.webp supplies depth-tiered aerial perspective, glass-facade Fresnel reflections, and an
+  // exact sky mask so infinite-distance drifting clouds, sun/moon and beacons sit physically behind the towers.
   const SKY_CITY_RADIUS = Math.max((FLOOR.radii?.wall ?? 26.6) + 35.4, 62.0);
   const SKY_WATER_Y = -6.0;
   const SKY_CYL_HEIGHT = (Math.PI * 0.5) * SKY_CITY_RADIUS * 0.96;
+  const skyDepthTex = skyline.depth ?? null;
   disposables.push(buildRiverBridge(group, uTime, uWindowGoldenMix, uWindowNightMix));
   const SKY_YAW_OFFSET = 0.54;
 
+  // Detected prominent Manhattan skyscraper spire tips [u, v, phase] for subtle FAA red aviation beacons.
+  const SPIRE_BEACONS: readonly [number, number, number][] = [
+    [0.8245, 0.0967, 0.4], // 30 Hudson Yards crown
+    [0.7712, 0.1748, 1.9], // 50 Hudson Yards
+    [0.8782, 0.2158, 3.2], // 10 Hudson Yards
+    [0.7346, 0.2666, 4.7], // West-side tower crane
+    [0.9114, 0.3213, 2.5], // Chelsea tower
+    [0.6848, 0.3252, 5.4], // Midtown West
+    [0.6052, 0.2705, 1.1], // Midtown North A
+    [0.5637, 0.2725, 3.9], // Midtown North B
+    [0.3547, 0.1826, 0.8], // Central Park Tower
+    [0.3831, 0.2432, 2.7], // Steinway Tower
+  ];
+
   const buildWindowSkyCoords = () => {
     const viewDir = normalize(positionWorld.sub(cameraPosition));
-    // Exact ray-cylinder intersection with x^2 + z^2 = R_CITY^2 (camera is always strictly inside R_WALL < R_CITY)
     const rCity = float(SKY_CITY_RADIUS);
     const oXZ = cameraPosition.xz;
     const dXZ = viewDir.xz;
@@ -313,22 +328,36 @@ export function createAtriumFX(
     const tCyl = b.negate().add(sqrt(disc)).div(a);
     const hitPos = cameraPosition.add(viewDir.mul(tCyl));
 
-    // Azimuth from the 3D hit point on the finite city cylinder -> real 3D lateral parallax behind mullions!
+    // Rigid cylindrical projection: zero UV warping, 100% straight skyscraper verticals from 1F..4F!
     const cylDirXZ = normalize(vec3(hitPos.x, float(0.0), hitPos.z));
-    const uSky = fract(equirectUV(cylDirXZ).x.add(float(SKY_YAW_OFFSET)));
-    // Linear cylindrical height mapping keeps skyscraper verticals 100% straight and matches 1F..4F eye elevation!
+    const uBase = fract(equirectUV(cylDirXZ).x.add(float(SKY_YAW_OFFSET)));
     const vRaw = float(0.571).sub(hitPos.y.sub(float(SKY_WATER_Y)).div(float(SKY_CYL_HEIGHT)));
-    // Soft asymptotic tail outside [0.10, 0.88] guarantees smooth C1 derivatives everywhere on the cylinder
     const overBot = max(vRaw.sub(0.88), float(0.0));
     const vBotSoft = float(0.88).add(overBot.div(float(1.0).add(overBot.mul(9.5))));
     const overTop = max(float(0.10).sub(vRaw), float(0.0));
     const vTopSoft = float(0.10).sub(overTop.div(float(1.0).add(overTop.mul(9.5))));
-    const vSky = clamp(
+    const vBase = clamp(
       mix(mix(vRaw, vBotSoft, step(float(0.88), vRaw)), vTopSoft, step(vRaw, float(0.10))),
       float(0.008),
       float(0.992),
     );
-    return { uSky, vSky, vRaw, viewDir };
+
+    const hitDepth = float(0.0).toVar("skyHitDepth");
+    const hitSky = float(0.0).toVar("skyHitMask");
+    const hitGlass = float(0.0).toVar("skyHitGlass");
+    if (skyDepthTex) {
+      // Sample auxiliary depth / sky / glass map strictly for atmospheric lighting & occlusion (never UV-warped!)
+      If(vRaw.lessThan(float(SEA_WATERLINE_V)), () => {
+        const dSample = texture(skyDepthTex, vec2(uBase, vBase), float(0.0));
+        hitDepth.assign(dSample.r);
+        hitSky.assign(dSample.g);
+        hitGlass.assign(dSample.b);
+      });
+    } else {
+      hitSky.assign(float(1.0).sub(smoothstep(float(0.245), float(0.35), vRaw)));
+    }
+
+    return { uSky: uBase, vSky: vBase, uBase, vBase, vRaw, vHitRaw: vRaw, viewDir, hitDepth, hitSky, hitGlass };
   };
 
   type WindowSkyCoords = ReturnType<typeof buildWindowSkyCoords>;
@@ -352,8 +381,7 @@ export function createAtriumFX(
 
   const buildWindowEmissive = (
     blended: Node<"vec3">,
-    vRaw: WindowSkyCoords["vRaw"],
-    viewDir: WindowSkyCoords["viewDir"],
+    coords: WindowSkyCoords,
     sampleRefl: (dx: Node<"float">, dz: Node<"float">) => Node<"vec3">,
     seaCtx?: {
       prep: SeaPrep;
@@ -361,10 +389,7 @@ export function createAtriumFX(
       photoLow: () => Node<"vec3">;
     },
   ) => {
-    // Strictly-lossless GPU warp-coherent branching:
-    // 1. River handoff (6x 3D Simplex Noise + reflection fetch) ONLY executes when vRaw > 0.86 (<2% of window pixels!)
-    // 2. Zenith sky dome ONLY executes when vRaw < 0.06 (<5% of window pixels!)
-    // Produces 100% bit-identical visuals while eliminating ~75% of exterior window GPU ALU & texture bandwidth.
+    const { uSky, vSky, vRaw, viewDir, hitDepth, hitSky, hitGlass } = coords;
     const sceneCol = vec3(blended).toVar();
     if (sea && seaCtx) {
       // Live sea over every water pixel right from the far-shore waterline (desktop only).
@@ -406,15 +431,122 @@ export function createAtriumFX(
       sceneCol.assign(mix(sceneCol, zenithCol, upBlend.mul(0.85)));
     });
 
-    // Lock the disc to the open gap between towers on the same finite
-    // sky cylinder. A directional disc slides over glass facades on a walk.
-    const skyMask = float(1).sub(smoothstep(.245,.35,vRaw));
-    const bearing = normalize(vec3(23.25,22.7,-57.48).sub(cameraPosition));
+    // ---- 3D Living Atmosphere, Depth Separation & Glass Reflections (breaks the flat-photo illusion) ----
+    // Bearing to the sky sun/moon in the open gap between towers
+    const bearing = normalize(vec3(23.25, 22.7, -57.48).sub(cameraPosition));
     const sep = viewDir.sub(bearing).length();
-    const warm = mix(vec3(.32,.24,.16),vec3(1.5,.54,.14),uWindowGoldenMix);
-    const glow = mix(warm,vec3(.17,.32,.68),uWindowNightMix);
-    const disc = float(1).sub(smoothstep(.022,.024,sep));
-    sceneCol.addAssign(glow.mul(skyMask).mul(disc.mul(7.).add(float(1).div(sep.mul(sep).mul(128.).add(1.)))));
+    const sunDot = clamp(dot(viewDir, bearing), float(0.0), float(1.0));
+    const bldgMask = float(1.0).sub(hitSky).mul(float(1.0).sub(smoothstep(float(SEA_WATERLINE_V - 0.004), float(SEA_WATERLINE_V + 0.004), vRaw)));
+
+    // 1. Live drifting volumetric sky clouds at TRUE INFINITY (strictly masked behind skyscraper silhouettes!).
+    // Walking moves the skyscrapers in front of these slowly drifting clouds.
+    If(hitSky.greaterThan(float(0.02)), () => {
+      const skyDirHoriz = max(viewDir.y, float(0.035));
+      const cloudPlane = viewDir.xz.div(skyDirHoriz.add(0.14)).mul(0.42);
+      const windA = vec2(uTime.mul(0.0065), uTime.mul(0.0018));
+      const windB = vec2(uTime.mul(0.0105), uTime.mul(-0.0022));
+      const cA = mx_fractal_noise_float(cloudPlane.mul(1.25).add(windA), 2, 2.1, 0.52, 1.0);
+      const cB = mx_noise_float(cloudPlane.mul(2.85).add(windB));
+      const cloudField = smoothstep(float(0.12), float(0.68), cA.mul(0.72).add(cB.mul(0.28)));
+      const elevFade = smoothstep(float(0.01), float(0.18), viewDir.y).mul(float(1.0).sub(smoothstep(float(0.65), float(0.95), viewDir.y).mul(0.45)));
+      const sd2 = sunDot.mul(sunDot);
+      const sunRim = sd2.mul(sd2);
+      const cloudDay = mix(vec3(0.86, 0.91, 0.96), vec3(1.04, 1.01, 0.95), sunRim);
+      const cloudGold = mix(vec3(0.54, 0.44, 0.48), vec3(1.18, 0.72, 0.42), sunRim.mul(0.85).add(0.15));
+      const cloudNight = mix(vec3(0.06, 0.11, 0.21), vec3(0.16, 0.24, 0.40), sunRim);
+      const cloudCol = mix(mix(cloudDay, cloudGold, uWindowGoldenMix), cloudNight, uWindowNightMix);
+      const cloudAmt = cloudField.mul(elevFade).mul(hitSky).mul(mix(float(0.22), float(0.16), uWindowNightMix));
+      sceneCol.assign(mix(sceneCol, cloudCol, cloudAmt));
+
+      // Subtle high-altitude distant aircraft navigation strobe (band-guarded -> skipped on >95% of sky pixels!)
+      const acVis = uWindowGoldenMix.mul(0.65).add(uWindowNightMix.mul(1.25));
+      If(acVis.greaterThan(float(0.05)).and(abs(vSky.sub(float(0.135))).lessThan(float(0.022))), () => {
+        const acU = fract(uTime.mul(0.0042).add(0.72));
+        const acV = float(0.135).add(sin(uTime.mul(0.09)).mul(0.008));
+        const acDu = fract(uSky.sub(acU).add(0.5)).sub(0.5).mul(4.0);
+        const acDv = vSky.sub(acV);
+        const acDist2 = acDu.mul(acDu).add(acDv.mul(acDv));
+        const acSpot = float(1.0).sub(smoothstep(float(0.0000014), float(0.0000144), acDist2));
+        const ab = sin(uTime.mul(4.2)).mul(0.5).add(0.5);
+        const ab2 = ab.mul(ab);
+        const acBlink = ab2.mul(ab2).mul(ab2);
+        const acCol = mix(vec3(1.2, 0.95, 0.85), vec3(1.6, 0.22, 0.14), step(float(0.5), fract(uTime.mul(0.75))));
+        sceneCol.addAssign(acCol.mul(acSpot).mul(acBlink.mul(0.85).add(0.15)).mul(hitSky).mul(acVis));
+      });
+    });
+
+    // 2. Depth-tiered aerial perspective, dynamic glass curtain-wall specular & spire beacons (buildings only!)
+    If(bldgMask.greaterThan(float(0.02)), () => {
+      // 2a. Depth-separated atmospheric perspective: foreground waterfront towers stay rich & tactile
+      // while deeper Midtown towers recede naturally into luminous atmospheric air + riverfront mist.
+      const depthBand = smoothstep(float(0.16), float(0.84), hitDepth);
+      const nearPop = float(1.0).sub(smoothstep(float(0.08), float(0.42), hitDepth)).mul(bldgMask);
+      const luma = dot(sceneCol, vec3(0.299, 0.587, 0.114));
+      sceneCol.assign(mix(sceneCol, sceneCol.sub(luma).mul(1.09).add(luma), nearPop.mul(0.65)));
+
+      const riverMist = smoothstep(float(SEA_WATERLINE_V - 0.052), float(SEA_WATERLINE_V), vRaw).mul(
+        float(1.0).sub(smoothstep(float(SEA_WATERLINE_V - 0.002), float(SEA_WATERLINE_V + 0.004), vRaw)),
+      );
+      const sd2 = sunDot.mul(sunDot);
+      const sunHazeBoost = sd2.mul(sunDot).mul(0.6);
+      const airDay = mix(vec3(0.54, 0.69, 0.86), vec3(0.86, 0.90, 0.96), sunHazeBoost);
+      const airGold = mix(vec3(0.62, 0.48, 0.46), vec3(1.12, 0.66, 0.34), sunHazeBoost.mul(0.85).add(0.25));
+      const airNight = mix(vec3(0.04, 0.09, 0.19), vec3(0.10, 0.19, 0.36), sunHazeBoost);
+      const airCol = mix(mix(airDay, airGold, uWindowGoldenMix), airNight, uWindowNightMix);
+
+      const hazeWeight = depthBand.mul(mix(mix(float(0.21), float(0.28), uWindowGoldenMix), float(0.18), uWindowNightMix))
+        .add(riverMist.mul(mix(float(0.14), float(0.10), uWindowNightMix)));
+      const nightProtect = float(1.0).sub(uWindowNightMix.mul(smoothstep(float(0.25), float(0.65), luma)).mul(0.75));
+      sceneCol.assign(mix(sceneCol, airCol, clamp(hazeWeight.mul(bldgMask).mul(nightProtect), float(0.0), float(0.46))));
+
+      // 2b. Clean view-dependent glass curtain-wall Fresnel sheen & directional sunlight reflection!
+      const skyBounce = clamp(viewDir.y.mul(0.8).add(0.45), float(0.15), float(1.0));
+      const sunGlint = sd2.mul(sd2).mul(sunDot);
+      const vg1 = float(1.0).sub(clamp(abs(viewDir.y), float(0.0), float(1.0)));
+      const viewGrazing = vg1.mul(vg1);
+      const glassSpecDay = mix(vec3(0.76, 0.88, 1.0), vec3(1.05, 1.02, 0.96), sunGlint).mul(skyBounce);
+      const glassSpecGold = mix(vec3(0.86, 0.56, 0.42), vec3(1.38, 0.78, 0.34), sunGlint.mul(0.8).add(0.2));
+      const glassSpecNight = vec3(0.20, 0.46, 0.78).mul(skyBounce);
+      const glassSpec = mix(mix(glassSpecDay, glassSpecGold, uWindowGoldenMix), glassSpecNight, uWindowNightMix);
+      const glassStrength = hitGlass.mul(bldgMask).mul(viewGrazing).mul(
+        mix(mix(float(0.09), float(0.15), uWindowGoldenMix), float(0.06), uWindowNightMix),
+      );
+      sceneCol.addAssign(glassSpec.mul(glassStrength));
+
+      // Subtle atmospheric window scintillation (guarded -> zero 3D Simplex noise cost in Daylight!)
+      const twinkleAmt = uWindowNightMix.mul(0.22).add(uWindowGoldenMix.mul(0.08));
+      If(twinkleAmt.greaterThan(float(0.01)), () => {
+        const winCell = mx_noise_float(vec3(uSky.mul(920.0), vSky.mul(360.0), uTime.mul(0.55)));
+        const twinkle = smoothstep(float(0.38), float(0.82), winCell).mul(smoothstep(float(0.28), float(0.75), luma));
+        sceneCol.addAssign(sceneCol.mul(twinkle).mul(twinkleAmt).mul(bldgMask));
+      });
+
+      // 2c. Real-time blinking FAA red aviation obstruction beacons (vertical-band guarded -> skips ~75% of building pixels!)
+      If(vSky.greaterThan(float(0.075)).and(vSky.lessThan(float(0.345))), () => {
+        const beaconSum = float(0.0).toVar("spireBeaconSum");
+        for (const [bu, bv, phase] of SPIRE_BEACONS) {
+          const dU = fract(uSky.sub(float(bu)).add(0.5)).sub(0.5).mul(4.0);
+          const dV = vSky.sub(float(bv));
+          const d2 = dU.mul(dU).add(dV.mul(dV));
+          const spot = float(1.0).sub(smoothstep(float(0.0000018), float(0.000016), d2));
+          const bp = sin(uTime.mul(2.1).add(float(phase))).mul(0.5).add(0.5);
+          const bp2 = bp.mul(bp);
+          const pulse = bp2.mul(bp2).mul(bp);
+          beaconSum.addAssign(spot.mul(pulse.mul(0.82).add(0.18)));
+        }
+        const beaconGain = mix(mix(float(0.45), float(1.45), uWindowGoldenMix), float(2.25), uWindowNightMix);
+        sceneCol.addAssign(vec3(1.0, 0.13, 0.08).mul(beaconSum).mul(beaconGain));
+      });
+    });
+
+    // 3. Sky-occluded Sun/Moon disc + delicate crepuscular wrap-glow around skyscraper silhouettes
+    const warm = mix(vec3(0.32, 0.24, 0.16), vec3(1.5, 0.54, 0.14), uWindowGoldenMix);
+    const glow = mix(warm, vec3(0.17, 0.32, 0.68), uWindowNightMix);
+    const disc = float(1.0).sub(smoothstep(float(0.022), float(0.024), sep));
+    const halo = float(1.0).div(sep.mul(sep).mul(128.0).add(1.0));
+    const skyOcc = hitSky;
+    // Disc is strictly occluded behind buildings; soft atmospheric Mie halo subtly wraps around tower edges
+    sceneCol.addAssign(glow.mul(disc.mul(7.0).mul(skyOcc).add(halo.mul(skyOcc.mul(0.84).add(0.16)))));
 
     // Architectural curtain-wall low-iron glazing integration:
     // - Subtle glass transmission tint & soft recessed bronze/stone reveal shading around window edges
@@ -457,19 +589,20 @@ export function createAtriumFX(
       side: DoubleSide,
     });
     wm.emissiveNode = Fn(() => {
-      const { uSky, vSky, vRaw, viewDir } = buildWindowSkyCoords();
+      const coords = buildWindowSkyCoords();
+      const { uSky, vSky, uBase, vBase, vRaw } = coords;
       const skyUv = vec2(uSky, vSky);
-      // Primary 8K/4K fetch outside dynamic branches (explicit lod 0 on non-mipmapped fallback textures for river reflection)
+      // Primary 8K/4K fetch outside dynamic branches (explicit lod 0 on non-mipmapped fallback textures)
       const blended = singleTex
-        ? texture(singleTex, skyUv).rgb
+        ? texture(singleTex, skyUv, float(0.0)).rgb
         : mix(
-            mix(texture(skyDayTex, skyUv).rgb, texture(skyGoldenTex, skyUv).rgb, uWindowGoldenMix),
-            texture(skyNightTex, skyUv).rgb,
+            mix(texture(skyDayTex, skyUv, float(0.0)).rgb, texture(skyGoldenTex, skyUv, float(0.0)).rgb, uWindowGoldenMix),
+            texture(skyNightTex, skyUv, float(0.0)).rgb,
             uWindowNightMix,
           );
       // Boot material (single skyline, compiled before reveal) stays sea-free so first paint costs nothing extra;
       // the live sea arrives with the async-precompiled 16K material and the 3-mood crossfade material.
-      const seaPrep = sea && !singleTex ? sea.prepare(uSky, vRaw) : null;
+      const seaPrep = sea && !singleTex ? sea.prepare(uBase, vRaw) : null;
       const pano8 = (u: Node<"float">, v: Node<"float">) => {
         const p = vec2(fract(u), clamp(v, float(0.004), float(0.996)));
         if (singleTex) return texture(singleTex, p, float(0.0)).rgb;
@@ -487,10 +620,10 @@ export function createAtriumFX(
           void lod;
           return pano8(u, v);
         },
-        photoLow: () => blur4(pano8, uSky, vSky, 0.0016, 0.0042),
+        photoLow: () => blur4(pano8, uBase, vBase, 0.0016, 0.0042),
       } : undefined;
-      return buildWindowEmissive(blended, vRaw, viewDir, (dx, dz) => {
-        const uRefl = fract(uSky.add(dx.mul(0.0055)));
+      return buildWindowEmissive(blended, coords, (dx, dz) => {
+        const uRefl = fract(uBase.add(dx.mul(0.0055)));
         const vRefl = clamp(float(0.571).sub(abs(vRaw.sub(0.571)).mul(0.56)).add(dz.mul(0.026)), float(0.04), float(0.565));
         const reflUv = vec2(uRefl, vRefl);
         if (singleTex) return texture(singleTex, reflUv, float(0.0)).rgb;
@@ -519,7 +652,8 @@ export function createAtriumFX(
       side: DoubleSide,
     });
     wm.emissiveNode = Fn(() => {
-      const { uSky, vSky, vRaw, viewDir } = buildWindowSkyCoords();
+      const coords = buildWindowSkyCoords();
+      const { uSky, vSky, uBase, vBase, vRaw } = coords;
       const uWrapped = fract(uSky);
       const isRight = step(float(0.5), uWrapped);
       const uLocal = mix(uWrapped.mul(2.0), uWrapped.sub(0.5).mul(2.0), isRight);
@@ -527,13 +661,14 @@ export function createAtriumFX(
       const uTile = uLocal.mul(8190.0 / 8192.0).add(1.0 / 8192.0);
       const tileUv = vec2(uTile, vSky);
 
-      // 100% continuous screen-space derivatives across BOTH u=0 (-X) and u=0.5 (+X) -> zero mip seam anywhere in 360°!
-      const uA = uSky;
-      const uB = fract(uSky.add(0.5));
+      // 100% continuous screen-space derivatives from smooth base cylinder coords -> zero mip seam
+      // anywhere in 360° AND zero mip-blur halo along 3D parallax building silhouettes!
+      const uA = uBase;
+      const uB = fract(uBase.add(0.5));
       const dUdx = min(abs(dFdx(uA)), abs(dFdx(uB))).mul(16380.0);
       const dUdy = min(abs(dFdy(uA)), abs(dFdy(uB))).mul(16380.0);
-      const dVdx = abs(dFdx(vSky)).mul(4096.0);
-      const dVdy = abs(dFdy(vSky)).mul(4096.0);
+      const dVdx = abs(dFdx(vBase)).mul(4096.0);
+      const dVdy = abs(dFdy(vBase)).mul(4096.0);
       const rho = max(
         sqrt(dUdx.mul(dUdx).add(dVdx.mul(dVdx))),
         sqrt(dUdy.mul(dUdy).add(dVdy.mul(dVdy))),
@@ -549,7 +684,7 @@ export function createAtriumFX(
         blended.assign(texture(texL, tileUv, lod).rgb);
       });
 
-      const seaPrep = sea ? sea.prepare(uSky, vRaw) : null;
+      const seaPrep = sea ? sea.prepare(uBase, vRaw) : null;
       const pano16 = (u: Node<"float">, v: Node<"float">, lodIn: Node<"float">) => {
         const uw = fract(u);
         const right = step(float(0.5), uw);
@@ -568,11 +703,11 @@ export function createAtriumFX(
         prep: seaPrep,
         samplePano: pano16,
         // The photo's own water, blurred more with distance below the shore (kills its frozen ripples).
-        photoLow: () => pano16(uSky, vSky, mix(float(3.2), float(5.6),
+        photoLow: () => pano16(uBase, vBase, mix(float(3.2), float(5.6),
           smoothstep(float(SEA_WATERLINE_V + 0.01), float(SEA_WATERLINE_V + 0.16), vRaw))),
       } : undefined;
-      return buildWindowEmissive(blended, vRaw, viewDir, (dx, dz) => {
-        const uReflW = fract(uSky.add(dx.mul(0.0055)));
+      return buildWindowEmissive(blended, coords, (dx, dz) => {
+        const uReflW = fract(uBase.add(dx.mul(0.0055)));
         const isReflR = step(float(0.5), uReflW);
         const uReflLocal = mix(uReflW.mul(2.0), uReflW.sub(0.5).mul(2.0), isReflR);
         const uReflTile = uReflLocal.mul(8190.0 / 8192.0).add(1.0 / 8192.0);
