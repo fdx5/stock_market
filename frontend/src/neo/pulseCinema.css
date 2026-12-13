@@ -679,3 +679,27 @@ html.pb-cinema[data-pb-cinema-variant="sea"] .ps-ship {
 }
 .pb-cinema-layer[data-mood="usUp"] { --cm-accent: #3ddc84; }
 .pb-cinema-layer[data-mood="usDown"] { --cm-accent: #ff5a6a; }
+
+/* Leave the centre of the diving camera clear on short landscape screens. */
+@media (orientation: landscape) and (max-height: 540px) {
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot {
+    left: max(8px, env(safe-area-inset-left));
+    bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+    width: clamp(192px, 30vw, 270px);
+    padding: 6px 7px 8px;
+    border-radius: 13px;
+  }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot :is(.pb-cinema-spot-kicker, .pb-cinema-spot-meta, .pb-cinema-spot-logo, .pb-cinema-spot-title small) { display: none; }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-head { margin-bottom: 6px; }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-nav { width: 100%; justify-content: space-between; }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-nav button { min-width: 32px; height: 32px; }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+  }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-title { min-width: 0; }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-nums { gap: 5px; margin: 0; }
+  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot :is(strong, .pb-cinema-spot-price, .pb-cinema-spot-pct) { font-size: 12px; }
+}

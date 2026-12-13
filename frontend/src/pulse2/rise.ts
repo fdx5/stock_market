@@ -82,7 +82,7 @@ export class GoldRain {
           if (beading > 0.5) sizePx *= mix(0.4, 1.15, smoothstep(-(0.5 + aSeed.z * 2.2), 0.0, tau));
           // bright up in the air, fading to nothing as it nears the floor; no grain on the lens;
           // grains past the current count fade in or out one by one as the rally grows or eases
-          vA = started * pow(smoothstep(0.1, 4.5, y), 1.3) * smoothstep(0.8, 3.0, -mv.z) * clamp(uShown - aIdx, 0.0, 1.0);
+          vA = started * pow(smoothstep(0.1, 4.5, y), 1.3) * smoothstep(1.5, 5.0, -mv.z) * smoothstep(.34, 3.4, abs(c.x)+max(0.,c.y-3.)) * clamp(uShown - aIdx, 0.0, 1.0);
           gl_PointSize = vA > 0.001 ? sizePx * 3.0 * uPR : 0.0;   // nothing to fill for an unseen grain
           gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */`${common} uniform float uVis;
@@ -95,7 +95,7 @@ export class GoldRain {
           vec3 tone = vTone;
           float r = d * 6.0;                         // 0 at the centre, 1 at the grain's edge
           // the home sprite: white core, the tone by 18 %, a third of it by 45 %, gone by the edge
-          vec3 col = mix(vec3(1.0), tone, smoothstep(0.0, 0.18, r)) * (1.0 - smoothstep(0.18, 0.45, r) * 0.67) * (1.0 - smoothstep(0.45, 1.0, r));
+          vec3 col = mix(vec3(1.0,.78,.46), tone, smoothstep(0.0, 0.18, r)) * (1.0 - smoothstep(0.18, 0.45, r) * 0.67) * (1.0 - smoothstep(0.45, 1.0, r));
           // its light trail, above it (gl_PointCoord y runs down)
           float trail = (1.0 - smoothstep(0.0, 0.035, abs(p.x))) * smoothstep(-0.5, -0.05, p.y) * step(p.y, 0.0) * 0.22;
           col += tone * trail;
@@ -368,11 +368,11 @@ export class RedBeam {
           float fine = pow(0.5 + 0.5*sin(h*0.9 - uTime*5.0), 4.0);
           float big = 0.0;
           for (int i = 0; i < 3; i++) { float ph = mod(uAge - float(i)*2.0, 6.0); big += exp(-pow((h - ph*26.0)*0.35, 2.0)) * step(0.0, uAge - float(i)*2.0); }
-          float tipFade = smoothstep(uLen, uLen - 0.04, vY);
-          float base = smoothstep(0.0, 0.01, vY);
+          float tipFade = 1. - smoothstep(uLen-min(.014,uLen*.18),uLen,vY);
+          float base = smoothstep(0.0, min(.002,uLen*.12), vY);
           float k;
           vec3 col;
-          if (uIsCore > 0.5) { k = pow(face, 3.0) * (1.2 + fine*0.35 + big*1.7); col = mix(vec3(1.0, 0.12, 0.06), vec3(1.0, 0.78, 0.62), pow(face, 8.0)) * k * 1.55; }
+          if (uIsCore > 0.5) { k = pow(face, 3.0) * (1.2 + fine*0.35 + big*1.7); col = mix(vec3(1.0, 0.012, 0.003), vec3(1.0, 0.45, 0.086), pow(face, 11.0)) * k * 1.22; }
           else { k = pow(face, 2.0) * (0.25 + fine*0.12 + big*0.9); col = vec3(1.0, 0.07, 0.035) * k * 0.3; }
           col *= (1.0 + uBeat*0.2 + uEnergy*0.25) * tipFade * base * uVis * uGain;
           gl_FragColor = vec4(col, 1.0); }`,

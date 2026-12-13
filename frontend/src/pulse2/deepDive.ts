@@ -1,12 +1,9 @@
-// 증시 전광판2 — "Deep Dive": an original Anyma-inspired real-time background.
-// A translucent energy humanoid crosses a biomechanical chamber of chrome ribs on a wet,
-// mirror-like floor, stops at a glowing circular portal, dives in head first and falls
-// through an endless tunnel of luminous rings; a flare carries the fall back to the walk,
-// so the 90-second take loops without a cut.
-//
-// Everything that glows takes one colour, the market's mood (see mood.ts), eased so a
-// change of stock or index bleeds smoothly through the scene. The music's equaliser
-// (see audioLevels.ts) drives the pulses: their flow speed, brightness and the beat flashes.
+// 증시 전광판 · Deep Dive. Two continuous takes share the same sky, light
+// instrument and performer. Market changes select a take and its colour,
+// while the music drives individual accents and the surface reflections.
+import { Sanctum } from "./sanctum";
+import { figureLighting } from "./figureLighting";
+import occlusionUrl from "./figure-ao.bin?url";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
@@ -21,7 +18,7 @@ import { getNoise2DTexture, NOISE_LUT_GLSL } from "./noise3d";
 import { PoseRig, loadMocap, sample, blend, type Clip, type Pose, type RootMotion } from "./pose";
 import { Worlds } from "./worlds";
 import { AbyssSky, Embers, LightFall, MarineSnow } from "./abyss";
-import { CANOPY, CEILING, Cave, GoldRain, LightCanopy, RedBeam } from "./rise";
+import { CANOPY, CEILING, GoldRain, LightCanopy, RedBeam } from "./rise";
 import {
   buildCathedralEnvironment,
   buildDiveCathedralTunnel,
@@ -42,6 +39,7 @@ const lerp = THREE.MathUtils.lerp;
 const NOISE = NOISE_LUT_GLSL;
 const COMMON = /* glsl */`
 uniform float uTime, uEnergy, uBass, uMid, uHigh, uBeat, uFlare, uStrength;
+uniform float uDescent, uIgnition, uRally;
 uniform vec4 uW; // weights of the four pulse patterns, crossfading in turn
 uniform vec3 uMood, uFog;
 uniform vec3 uFigMood; // the figure's own colour: the mood, or red while it fires the beam
@@ -82,6 +80,7 @@ export class DeepDive {
   private finish: ShaderPass;
   private audio = new AudioLevels();
   private u: Record<string, U> = {
+    uDescent: { value: 0 }, uRally: { value: 0 }, uIgnition: { value: 0 },
     uTime: { value: 0 }, uEnergy: { value: 0 }, uBass: { value: 0 }, uMid: { value: 0 }, uHigh: { value: 0 }, uBeat: { value: 0 },
     uFlare: { value: 0 }, uStrength: { value: 0 }, uHole: { value: 1 }, uPR: { value: 1 }, uDeep: { value: 0 }, uNoise2D: { value: getNoise2DTexture() }, uStepsOn: { value: 0 }, tFigH: { value: null }, uFigHMat: { value: new THREE.Matrix4() }, uFigHOn: { value: 0 }, uPxScale: { value: 1 }, uFixOn: { value: 0 }, uHipL: { value: new THREE.Vector3() }, uDirL: { value: new THREE.Vector3(0, -1, 0) }, uHipR: { value: new THREE.Vector3() }, uDirR: { value: new THREE.Vector3(0, -1, 0) }, uW: { value: new THREE.Vector4(1, 0, 0, 0) }, uSteps: { value: [new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0), new THREE.Vector4(0, 0, -99, 0)] }, uFocus: { value: new THREE.Vector3(0, 1, 13) }, uMood: { value: new THREE.Color(0x3a8bff) }, uFigMood: { value: new THREE.Color(0x3a8bff) }, uFog: { value: new THREE.Color(0x02040a) },
   };
@@ -175,7 +174,7 @@ export class DeepDive {
   private emitters: THREE.Object3D[] = [];
   private heart?: THREE.Sprite; private heartBone?: THREE.Object3D;
   private sky!: AbyssSky; private embers!: Embers;
-  private gold!: GoldRain; private beam!: RedBeam; private beamL!: RedBeam; private beamM!: RedBeam; private cave!: Cave;
+  private gold!: GoldRain; private beam!: RedBeam; private beamL!: RedBeam; private beamM!: RedBeam; private sanctum: Sanctum;
   private canopy!: LightCanopy;
   private snow!: MarineSnow; private lightFall!: LightFall;
   private _mid = new THREE.Vector3(); private _tR = new THREE.Vector3(); private _tL = new THREE.Vector3();
@@ -185,6 +184,7 @@ export class DeepDive {
   private riseMode = false;
   private goldMult = 1;
   private pelvisH = 1.02;
+  private shaftGroup = new THREE.Group();
   private shaftVis = { value: 1 };
   private portalParts: THREE.Object3D[] = [];
   private keyLight!: THREE.PointLight; private figLight!: THREE.PointLight;
@@ -253,7 +253,8 @@ export class DeepDive {
     this.embers = new Embers(this.scene, this.u, COMMON, quality === "high" ? 900 : 500);
     this.gold = new GoldRain(this.scene, this.u, COMMON, quality === "high" ? 8400 : 4400, goldDensity(GOLD_MAX_PCT));
     this.gold.setDensity(this.goldMult);
-    this.cave = new Cave(this.scene, this.u, COMMON, NOISE, quality);
+    this.sanctum = new Sanctum(this.u, COMMON, NOISE);
+    this.scene.add(this.sanctum);
     this.beam = new RedBeam(this.scene, this.u, COMMON, DeepDive.glowTex());
     this.beamL = new RedBeam(this.scene, this.u, COMMON, DeepDive.glowTex());
     this.beamM = new RedBeam(this.scene, this.u, COMMON, DeepDive.glowTex());
@@ -312,7 +313,7 @@ export class DeepDive {
         void main(){
           vec2 c = vUv - 0.5; float r = length(c);
           // a whisper of chromatic aberration toward the edges
-          vec2 off = c * r * 0.006;
+          vec2 off = c * r * 0.002;
           vec3 col = vec3(tap(vUv + off).r, tap(vUv).g, tap(vUv - off).b);
           #if STREAK_TAPS > 0
           // an anamorphic lens: the brightest lights draw a faint horizontal streak
@@ -327,7 +328,7 @@ export class DeepDive {
           #endif
           // vignette round the subject (sat low in the frame), deep at the edges
           float rs = length((vUv - vec2(0.5, 0.4)) * vec2(1.0, 1.15));
-          col *= mix(1.0, 0.18 - 0.1 * uDeep, smoothstep(0.2 - 0.06 * uDeep, 0.85 - 0.12 * uDeep, rs));
+          col *= mix(1.0, 0.35 - 0.04 * uDeep, smoothstep(0.2 - 0.06 * uDeep, 0.85 - 0.12 * uDeep, rs));
           // contrast: mid-tones settle, highlights keep their punch
           float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col *= mix(0.62, 1.0, smoothstep(0.05, 0.9, lum));
@@ -424,7 +425,7 @@ export class DeepDive {
   setMood(changePct: number | null | undefined) {
     const pct = this.metricsMoodOverride !== null ? this.metricsMoodOverride : changePct;
     const rise = typeof pct === "number" && Number.isFinite(pct) && pct >= 1;
-    // (the rally take keeps the hall blue: only the figure and its beam turn red)
+    // Retain blue fill in the shadows beneath the warm rally lights.
     moodColor(rise ? -1.2 : pct, this.moodTarget);
     // (working in linear light: the stops are authored in sRGB)
     this.moodTarget.convertSRGBToLinear();
@@ -448,10 +449,11 @@ export class DeepDive {
 
   dispose() {
     this.disposed = true;
+    this.sanctum.dispose(); this.bloom.dispose(); this.finish.dispose();
     cancelAnimationFrame(this.raf);
     document.removeEventListener("visibilitychange", this.onVis);
     this.resizeObs.disconnect(); this.io?.disconnect();
-    this.scene.traverse(o => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; if (Array.isArray(mat)) mat.forEach(x => x.dispose()); else mat?.dispose(); });
+    this.scene.traverse(o => { const m = o as THREE.Mesh; if (m instanceof THREE.InstancedMesh) m.dispose(); if (m.geometry) m.geometry.dispose(); const mat = m.material as THREE.Material | THREE.Material[] | undefined; if (Array.isArray(mat)) mat.forEach(x => x.dispose()); else mat?.dispose(); });
     this.floor?.dispose(); this.figH?.rt.dispose(); this.figH?.mat.dispose();
     this.composer.dispose();
     this.renderer.dispose();
@@ -498,11 +500,16 @@ export class DeepDive {
     // Keep the rally take's exact framing; center the falling cathedral & dive scenes cleanly so
     // head-to-toe reflection, ceiling oculus, and upper portal ring all sit inside the frame!
     let lower = this.riseMode
-      ? (w < h * 0.8 ? 0.09 : h < 560 ? 0.17 : 0.14)
+      ? (w < h * 0.8 ? 0.074 : h < 560 ? 0.055 : 0.07)
       : (w < h * 0.8 ? 0.04 : 0.03);
     // Cinema overlays (ticker, spotlight card) cover the bottom of the frame: lift the subject so
     // its base rests above them. The body's base sits ~SUBJECT_BASE of the frame below the offset.
-    if (this.bottomInset > 0) lower = Math.min(lower, (h - this.bottomInset) / h - 0.05 - SUBJECT_BASE);
+    if (this.bottomInset > 0) {
+      // In a side-on descent an outstretched hand hangs below the usual
+      // silhouette. Reserve the extra reach above the landscape ticker.
+      const reach = !this.riseMode && w > h && h <= 540 ? .07 : 0;
+      lower = Math.min(lower, (h - this.bottomInset) / h - 0.05 - SUBJECT_BASE - reach);
+    }
     this.camera.setViewOffset(w, h, 0, -h * lower, w, h);
     this.camera.updateProjectionMatrix();
   }
@@ -627,6 +634,11 @@ export class DeepDive {
             ? uFigMood * (0.55 * exp(-fd / 1.8) + 0.12 * exp(-fd / 6.0)) * (0.8 + uEnergy * 0.6)
             : ice * (0.12 * exp(-fd / 1.5) + 0.03 * exp(-fd / 3.8)) * (0.75 + uEnergy * 0.25);
           vec3 col = base * lit + refl * fres * (1.0 - sh * 0.55) + (glow + pool + oculusSheen) * lit;
+          // Light ripples start below the hands and travel through the reflected architecture.
+          float plume = fract((r - .78*uTime)*.217);
+          float pulse = exp(-abs(plume-.5)*33.);
+          vec3 warm = vec3(1.,.294,.042);
+          col = mix(col, col*vec3(1.,.74,.58)+warm*(.38*pulse+.088*wetSpec)*exp(-r*.13)*(.3+uIgnition)*lit, uRally);
           float d = length(cameraPosition - vWorld);
           col = mix(col, uFog, 1.0 - exp(-d * 0.011));
           gl_FragColor = vec4(col, 1.0);
@@ -663,18 +675,18 @@ export class DeepDive {
     lip.rotation.x = -Math.PI / 2; lip.position.y = -0.12; lip.matrixAutoUpdate = false; lip.updateMatrix();
     this.scene.add(rim, halo, lip);
     this.portalParts = [rim, halo, lip];
-    // The abyss under it: pitch-black mirror void right beneath the portal rim (exact screenshot1.png contrast!),
-    // transitioning into faint deep glowing sapphire bands far below.
+    // Sapphire ridges trace the shaft, opening onto the star field during the jump.
     const abyss = new THREE.Mesh(new THREE.CylinderGeometry(PORTAL_R - 0.1, PORTAL_R - 0.6, 70, 96, 1, true), new THREE.ShaderMaterial({
-      uniforms: { ...this.u }, side: THREE.BackSide, transparent: false,
+      uniforms: { ...this.u }, side: THREE.BackSide, transparent: true, depthWrite: false,
       vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: /* glsl */`${COMMON}${NOISE} varying vec2 vUv; varying vec3 vW;
         void main(){ float depth = -vW.y; float a = vUv.x*6.2831853;
           float bands = pow(max(0.0001, 0.5+0.5*sin(depth*1.3 + uTime*(3.0+uBass*4.0))), 18.0);
           float streak = pow(max(0.0001, n3(vec3(a*7.0, depth*0.08 + uTime*0.6, 0.0))), 6.0) * 1.4;
-          float fade = smoothstep(9.0, 22.0, depth) * exp(-depth*0.016);
+          float fade = smoothstep(0.1, 5.0, depth) * exp(-depth*0.052);
           vec3 col = uMood * (bands*1.2 + streak*0.6) * (0.45+uEnergy*1.1) * fade + uMood * smoothstep(46.0, 68.0, depth) * 2.2;
-          gl_FragColor = vec4(col + vec3(0.001,0.002,0.006), 1.0); }`,
+          float k = smoothstep(0.,.105,uDescent);
+          gl_FragColor = vec4(col*.56 + vec3(.005,.018,.061), (.87-.14*fade)*(1.-k)); }`,
     }));
     abyss.position.y = -35; abyss.matrixAutoUpdate = false; abyss.updateMatrix();
     this.abyss = abyss;
@@ -701,7 +713,7 @@ export class DeepDive {
   }
 
   private buildChamber() {
-    buildWalkCathedral(this.chamber, this.u, COMMON, NOISE, this.ribMaterial(), PORTAL_R);
+    buildWalkCathedral(this.chamber, this.u, COMMON, this.ribMaterial(), PORTAL_R);
     this.chamber.matrixAutoUpdate = false;
     this.chamber.updateMatrix();
     this.scene.add(this.chamber);
@@ -802,7 +814,8 @@ export class DeepDive {
     oculusDisc.matrixAutoUpdate = false;
     oculusDisc.updateMatrix();
 
-    this.scene.add(shaft, innerShaft, top, oculusDisc);
+    this.shaftGroup.add(shaft, innerShaft, top, oculusDisc);
+    this.scene.add(this.shaftGroup);
   }
 
   /** Monumental sculpted liquid-chrome dive tunnel with illuminated arched gallery bays (docs/screenshot2.png!). */
@@ -829,7 +842,7 @@ export class DeepDive {
           vUv = uv; vA = smoothstep(45.0, 30.0, abs(y - uBase)) * (0.5 + 0.5*aSeed.w) * (0.2 + 0.8*exp(-length(c - uFocus) / 10.0));
           gl_Position = projectionMatrix*viewMatrix*vec4(p,1.0); }`,
       fragmentShader: /* glsl */`${COMMON} varying vec2 vUv; varying float vA;
-        void main(){ float x = 1.0 - abs(vUv.x*2.0-1.0); float k = x*x * pow(vUv.y, 1.5) * vA * (0.35 + uHigh*1.3 + uBeat*0.5);
+        void main(){ float x = max(0.,1.0 - abs(vUv.x*2.0-1.0)); float k = x*x * pow(clamp(vUv.y,0.,1.), 1.5) * vA * (0.35 + uHigh*1.3 + uBeat*0.5);
           gl_FragColor = vec4((uMood*1.6 + vec3(0.15))*k, 1.0); }`,
     }));
     this.rain.frustumCulled = false;
@@ -929,62 +942,29 @@ export class DeepDive {
   }
 
   private loadFigure() {
+    const ao = fetch(occlusionUrl).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
     new GLTFLoader().loadAsync("/3d/pulse2/energy_human.glb").then(async g => {
+      const baked = await ao;
+      g.scene.traverse(o=>{
+        if(!(o instanceof THREE.SkinnedMesh)) return;
+        const count = o.geometry.getAttribute("position").count;
+        const values = baked && baked.byteLength === count ? new Uint8Array(baked) : new Uint8Array(count).fill(255);
+        o.geometry.setAttribute("shade", new THREE.BufferAttribute(values,1,true));
+      });
       if (this.disposed) return;
       const mat = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, depthWrite: true, roughness: 1, metalness: 0 });
       const u = this.u;
       mat.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vObj;\n" + THIGH_FIX_DECL).replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX).replace("#include <project_vertex>", "vObj = transformed;\n#include <project_vertex>");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vObj;\n${COMMON}${NOISE}`)
-          .replace("#include <opaque_fragment>", /* glsl */`
-            {
-              // High-definition sculptural sapphire-plasma anatomy (1:1 docs/screenshot1.png & screenshot2.png!)
-              vec3 N = normalize(normal);
-              vec3 V = normalize(vViewPosition);
-              float ndv = clamp(abs(dot(N, V)), 0.0001, 1.0);
-              float fres = pow(1.0 - ndv, 2.5);
-              float crispRim = pow(1.0 - ndv, 5.8);
-              // Sculpted 3D anatomical muscle relief (carves out deltoids, traps, spine groove, glutes, quads, abs, calves!)
-              float topKey = clamp(dot(N, normalize(vec3(0.0, 0.86, 0.42))) * 0.5 + 0.5, 0.0, 1.0);
-              float sideRimL = pow(clamp(dot(N, normalize(vec3(-0.85, 0.25, 0.45))), 0.0001, 1.0), 2.4);
-              float sideRimR = pow(clamp(dot(N, normalize(vec3( 0.85, 0.25, 0.45))), 0.0001, 1.0), 2.4);
-              float muscleRelief = pow(ndv, 1.35) * (0.22 + 0.78 * topKey) + (sideRimL + sideRimR) * 0.42;
-
-              // Domain-warped organic sweeping plasma meridians (graceful diagonal ribbons, NOT uniform cobweb!)
-              vec3 p = vObj * 3.4;
-              vec3 q = vec3(
-                fbm3(p * 0.55 + vec3(0.0, -uTime * 0.35, 0.0)),
-                fbm3(p * 0.55 + vec3(3.1, -uTime * 0.30, 1.7)),
-                fbm3(p * 0.55 + vec3(1.4, 2.2, uTime * 0.25))
-              );
-              float flow = fbm3(p * 0.65 + (q - 0.5) * 1.45 + vec3(0.0, -uTime * 0.48, 0.0));
-              // Primary sweeping bright cyan-white energy ribbons flowing diagonally across spine, chest & thighs
-              float swirlA = sin(vObj.y * 6.2 + vObj.x * 5.5 + q.x * 5.8 - uTime * 1.0);
-              float swirlB = sin(vObj.y * 9.0 - vObj.x * 6.2 + q.y * 5.0 + uTime * 0.72);
-              float ribbonVein = pow(max(0.0001, 1.0 - abs(swirlA)), 14.0) * 1.4 + pow(max(0.0001, 1.0 - abs(swirlB)), 18.0) * 0.85;
-              // Delicate subtle internal energy threads (kept soft so sculpted anatomy stays the hero!)
-              float fineVein = pow(max(0.0001, 1.0 - abs(n3(p * 1.9 + (q - 0.5) * 1.2 + vec3(0.0, -uTime * 0.4, 0.0)) * 2.0 - 1.0)), 14.0);
-
-              // Shift blue fall mood into rich velvety sapphire-cyan (eye-friendly, zero white glare; keeps red flush in riseMode!)
-              float isBlue = step(uFigMood.r, uFigMood.b);
-              vec3 figTint = mix(uFigMood, vec3(0.03, 0.46, 0.98), isBlue * 0.82);
-              vec3 deepCore = figTint * vec3(0.16, 0.34, 0.68);
-              vec3 midPlasma = mix(figTint * 1.25, vec3(0.22, 0.80, 1.0), isBlue * 0.48);
-              vec3 hotRim = mix(figTint * 1.05, vec3(0.76, 0.94, 1.0), 0.54);
-
-              vec3 col = deepCore * (0.30 + flow * 0.62) * (0.34 + muscleRelief * 0.84)
-                + midPlasma * (ribbonVein * (1.15 + uEnergy * 0.75 + uBeat * 0.45) + fineVein * (0.28 + uEnergy * 0.25))
-                + hotRim * (fres * (1.02 + uEnergy * 0.45) + crispRim * (1.52 + uBeat * 0.55));
-              gl_FragColor = vec4(col, clamp(0.95 + fres * 0.05, 0.0, 1.0));
-            }
-            #include <opaque_fragment>`.replace("#include <opaque_fragment>", ""));
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; varying float vAO; attribute float shade;\n" + THIGH_FIX_DECL).replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX).replace("#include <project_vertex>", "vRest = position; vAO = shade;\n#include <project_vertex>");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vRest; varying float vAO;\n${COMMON}${NOISE}`)
+          .replace("#include <opaque_fragment>",figureLighting);
       };
       // Tight crisp electric aura halo hugging the sculpted silhouette (zero milky bloat!)
       const aura = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
       aura.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * 0.016;").replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * 0.006;").replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${COMMON}`)
           .replace("#include <opaque_fragment>", /* glsl */`
             { vec3 V = normalize(vViewPosition); float ndv = clamp(abs(dot(normalize(normal), V)), 0.0001, 1.0);
@@ -1043,28 +1023,35 @@ export class DeepDive {
   private tmpA: Pose = {}; private tmpB: Pose = {}; private tmpC: Pose = {};
   private camRoll = 0;
   private _cp = new THREE.Vector3(); private _cl = new THREE.Vector3(); private _cf = new THREE.Vector3();
-  /** The views of the fall, in cylinder coordinates round the diver (th from +z, y up,
-   *  `ly` the look point's height): `q` 0..1 through the shot, `s` seconds into the shot.
-   *  The body falls head down, so "above" is behind its feet and "below" is ahead of it. */
-  private shot(i: number, q: number, s: number) {
-    const k = ((i % 6) + 6) % 6, e = smooth(q);
-    switch (k) {
-      // 0. Hero Concept Shot (1:1 docs/screenshot2.png!):
-      //    Mathematically framed with blazing circular portal ring cleanly at top-center (zero occlusion!),
-      //    huge wide-winged frontal diver dead-center (~48% height), concentric chrome arcade tunnel rings,
-      //    floating crystal shards, orbital plasma ribbons, and radiant vortex core at bottom-center!
-      case 0: return { r: lerp(3.75, 3.50, e), th: lerp(-0.03, 0.06, e), y: lerp(2.75, 2.55, e), ly: lerp(-0.48, -0.60, e), f: lerp(63, 60, e), roll: 0 };
-      // 1. Hero close-up portrait orbiting around the outstretched arms & luminous plasma veins
-      case 1: return { r: 4.8, th: 0.75 + s * 0.06, y: 0.5 - 0.5 * e, ly: -0.65, f: 46, roll: 0.03 };
-      // 2. Dramatic low-upward hero shot looking back up at the diver plunging straight toward the lens
-      case 2: return { r: 3.1 + 0.5 * e, th: 2.3 + s * 0.07, y: -4.2 + 1.2 * e, ly: 0.4, f: 62, roll: -0.05 };
-      // 3. Push-in from wide chrome tunnel cathedral right into a bold torso & anatomy close-up
-      case 3: return { r: 6.0 - 2.6 * e, th: 3.6 - s * 0.05, y: 0.2 + 0.8 * e, ly: -0.8, f: 58 - 10 * e, roll: 0.03 };
-      // 4. Graceful spiral crane around the diver showcasing both the upper portal ring & lower vortex
-      case 4: return { r: 4.3, th: 4.8 + e * 2.4, y: lerp(-2.6, 2.4, e), ly: lerp(0.2, -1.8, e), f: 56, roll: 0.025 * Math.sin(e * 3.14) };
-      // 5. High behind the pointed feet gazing straight down past the wide arms into the blazing vortex core
-      default: return { r: 2.2, th: 5.9 + s * 0.035, y: 3.1 - 0.35 * e, ly: -5.2, f: 68, roll: 0.04 * Math.sin(s * 0.2) };
-    }
+  // A single periodic camera rail. Keys describe distance from the axis,
+  // unwrapped azimuth, height, aim, vertical FOV and bank. The last segment
+  // must keep turning past 2π to avoid reversing through the entire vault.
+  private static readonly rail = [
+    [3.75, -.03, 2.75, -.48, 63, 0],
+    [3.84, .10, 3.32, -.64, 60, -.018],
+    [2.55, .43, 5.15, -1.50, 64, -.05],
+    [4.95, .84, 2.08, -.52, 57, -.01],
+    [5.85, 1.27, -.30, .04, 52, .025],
+    [4.12, 1.94, -3.44, .15, 60, .045],
+    [2.68, 2.65, -5.53, .68, 63, .03],
+    [4.35, 3.13, -3.2, .24, 56, 0],
+    [5.37, 3.58, .48, -.07, 51, -.035],
+    [6.80, 4.08, 1.41, -.14, 60, -.025],
+    [5.43, 4.64, -.52, .05, 53, .02],
+    [4.48, 5.24, 2.98, -.49, 58, .04],
+    [2.07, 5.69, 5.55, -1.96, 62, .02],
+    [2.61, 6.01, 4.65, -1.38, 61, .006],
+  ];
+  private shot(seconds: number) {
+    const rail = DeepDive.rail, n = rail.length;
+    const frame = seconds / 6, i = Math.floor(frame), k = frame - i;
+    const val = (j:number, axis:number) =>
+      rail[(j+n)%n][axis] + (axis===1 ? Math.floor(j/n)*Math.PI*2 : 0);
+    const curve = (axis:number) => {
+      const a=val(i-1,axis), b=val(i,axis), c=val(i+1,axis), d=val(i+2,axis);
+      return b + .5*k*(c-a+k*(2*a-5*b+4*c-d+k*(3*(b-c)+d-a)));
+    };
+    return {r:curve(0),th:curve(1),y:curve(2),ly:curve(3),f:curve(4),roll:curve(5)};
   }
   // Pure anatomical 58° wrist dorsiflexion (0° axial wrist twist, 0° ulnar/radial break — solved
   // directly from energy_human.glb's orthogonal wrist hinge axis so the palm opens smoothly to the sky).
@@ -1173,7 +1160,7 @@ export class DeepDive {
     (u.uFigHOn.value as number) = this.riseMode && this.skin ? 1 : 0;
     if (this.riseMode) { if (this.floor) this.floor.visible = true; this.riseFrame(T, dt); this.renderFigH(); this.post(T % RISE_LOOP, RISE_LOOP, dt, false); return; }
     this.gold.update(-1, 0); this.beam.update(this._fv, -1, 0, 0); this.beamL.update(this._fv, -1, 0, 0); this.beamM.update(this._fv, -1, 0, 0); this.canopy.update(this._fv, -1, 0); this.rain.visible = true; this.shaftVis.value = 1;
-    this.chamber.visible = true; this.cave.update(false, 0, 0);
+    this.chamber.visible = true; u.uRally.value = 0; u.uIgnition.value = 0;
     // Hero scale: commanding ~50% height in walk (1.36) and bold ~50% height in dive (1.52) matching screenshot1 & screenshot2!
     const figScale = lerp(1.36, 1.52, smooth((t - 20.0) / 4.0));
     this.figure.scale.setScalar(figScale);
@@ -1262,7 +1249,7 @@ export class DeepDive {
     // the spring off the edge leaves a shock on the floor
     if (this.body && t >= EDGE1 && this.lastT < EDGE1 && t - this.lastT < 1) { const s = this.u.uSteps.value as THREE.Vector4[]; s[this.stepIdx++ % 4].set(0, zEdge - 0.2, T, 1.5); }
 
-    (u.uFocus.value as THREE.Vector3).set(fig.position.x, fig.position.y + (figTilt > 1.5 ? -1.15 : 1.15), fig.position.z);
+    (u.uFocus.value as THREE.Vector3).set(fig.position.x, fig.position.y + 1.15 * Math.cos(figTilt), fig.position.z - 1.15 * Math.sin(figTilt));
     // ---- camera
     const figPos = fig.position;
     const pos = this._cp.set(0, 0, 0), look = this._cl.set(0, 0, 0);
@@ -1285,27 +1272,27 @@ export class DeepDive {
     } else if (t < FALL1 + 3.5) {
       // The leap: smoothly glides over the portal rim and settles straight into Shot 0 (docs/screenshot2.png!)
       const k = smooth((t - EDGE1) / (FALL1 + 3.5 - EDGE1));
-      const F = this._cf.set(0, figPos.y - 1.1, figPos.z);
+      const F = this._cf.copy(u.uFocus.value as THREE.Vector3);
       const bz = (a: number, c1: number, c2: number, d: number) => { const m = 1 - k; return m * m * m * a + 3 * m * m * k * c1 + 3 * m * k * k * c2 + k * k * k * d; };
-      const s0 = this.shot(0, 0, 0);
-      pos.set(bz(2.8, 2.6, 1.4, Math.sin(s0.th) * s0.r), bz(3.8, 6.2, 4.6, s0.y), bz(3.6, 3.4, 3.8, Math.cos(s0.th) * s0.r)).add(F);
+      const s0 = this.shot(0);
+      pos.set(bz(2.6, 3.95, 1.4, Math.sin(s0.th) * s0.r), bz(2.56, 5.74, 4.6, s0.y), bz(3.6, 3.4, 3.8, Math.cos(s0.th) * s0.r)).add(F);
       const under = smooth((-F.y - 0.2) / 1.8) * (1 - smooth((-pos.y - 10) / 6));
       const rr = Math.hypot(pos.x, pos.z), maxR = lerp(99, PORTAL_R + 0.6, under);
       if (rr > maxR) { pos.x *= maxR / rr; pos.z *= maxR / rr; }
-      look.set(0, lerp(0.5, s0.ly, smooth((k - 0.3) / 0.7)), 0).add(F);
+      // The aim travels with the sternum through the somersault. Match the
+      // last rim framing exactly while easing off the lead into the hole.
+      const lead = 1 - smooth((t - EDGE1) / 2.55);
+      look.set(0, lerp(-.19, s0.ly, k), -(cam.aspect < .8 ? 1.2 : 2.6) * lead).add(F);
       fov = lerp(52, s0.f, k);
       roll = lerp(0.025, 0, k);
     } else {
-      // Six hero views of the abyssal dive, cycling smoothly every 14 s alongside changing worlds!
-      const tf = t - (FALL1 + 3.5), F = this._cf.set(0, figPos.y - 1.1, figPos.z);
-      const HOLD = 14, BLEND = 4, idx = Math.floor(tf / HOLD), within = tf - idx * HOLD;
-      const A = this.shot(idx, Math.min(1, within / (HOLD - BLEND)), Math.min(within, HOLD - BLEND)), B = this.shot(idx + 1, 0, 0), b = smooth((within - (HOLD - BLEND)) / BLEND);
-      let dth = B.th - A.th; dth = Math.atan2(Math.sin(dth), Math.cos(dth));
-      const th = A.th + dth * b, y = lerp(A.y, B.y, b);
-      const r = lerp(A.r, B.r, b) + Math.sin(Math.PI * b) * Math.min(2.6, Math.abs(A.y - B.y) * 0.32);
-      pos.set(Math.sin(th) * r, y, Math.cos(th) * r).add(F);
-      look.set(0, lerp(A.ly, B.ly, b), 0).add(F);
-      fov = lerp(A.f, B.f, b); roll = lerp(A.roll, B.roll, b);
+      const shot = this.shot(t - FALL1 - 3.5);
+      pos.set(Math.sin(shot.th)*shot.r, shot.y, Math.cos(shot.th)*shot.r).add(figPos);
+      pos.y -= 1.1;
+      look.copy(figPos);
+      look.y += shot.ly - 1.1;
+      fov = shot.f;
+      roll = shot.roll;
     }
     // a living, hand-held camera: slow layered drift, never a shake
     const hh = smooth(t / 3) * (t >= FALL1 ? 1 : 0.5);
@@ -1320,8 +1307,9 @@ export class DeepDive {
     const kc = 1 - Math.exp(-dt * 3.0);
     this.camPos.lerp(pos, kc); this.camLook.lerp(look, kc); this.camRoll += (roll - this.camRoll) * kc;
     this.placeCam(dt);
-    // (very wide, short frames — phones held sideways — draw in closer so the figure reads)
-    fov *= cam.aspect > 1.9 ? 0.8 : 1;
+    // Keep outstretched arms clear of the edges even in portrait.
+    fov += 11 * smooth((.94 - cam.aspect) / .55) * smooth((t - WALK1) / 6);
+    fov -= 2 * smooth((cam.aspect - 1.8) / .45);
     // the lens breathes with the kick drum, a hair
     fov -= (u.uBeat.value as number) * 0.25 * (t >= FALL1 ? 1 : 0.4);
     cam.fov += (fov - cam.fov) * kc; cam.updateProjectionMatrix();
@@ -1344,10 +1332,10 @@ export class DeepDive {
     // Hide the upper walk hall, its cylindrical gallery wall, floor mist, light shaft & 70m portal shaft
     // cleanly once diving so zooming all the way out NEVER reveals floating cylinders overhead!
     const inDive = t > FALL1 - 0.5;
-    if (this.abyss) this.abyss.visible = t < EDGE1 + 2.8;
+    if (this.abyss) this.abyss.visible = t < EDGE1 + 3.85;
     if (this.mistMesh) this.mistMesh.visible = !inDive && camY > -8;
     this.chamber.visible = !inDive;
-    this.shaftVis.value = inDive ? 0 : 1;
+    this.shaftGroup.visible = !inDive;
     if (this.floor) this.floor.visible = !inDive;
     for (const o of this.portalParts) o.visible = !inDive;
     // rain/dust: down through the hall; once falling, drifting slowly up past the diver
@@ -1356,9 +1344,12 @@ export class DeepDive {
     const ru = (this.rain.material as THREE.ShaderMaterial).uniforms;
     ru.uScroll.value = this.scroll; ru.uBase.value = Math.max(camY, 0) + (camY < 0 ? camY : 0) + 20 * (camY >= 0 ? 1 : 0);
 
+    const depth=smooth((t-EDGE1-2.45)/6.5);
+    u.uDescent.value=depth;
+    this.sanctum.update(T,u.uFocus.value as THREE.Vector3,false,depth,0);
     const fallT = Math.max(0, t - FALL1);
     (u.uDeep.value as number) = smooth(fallT / 90);
-    // Clean, profound abyssal descent (ZERO cluttered geometric props!):
+    // Additional layers behind the rotating dials and the ribbons:
     //  0..10 s: Sleek Liquid-Chrome Cathedral Portal Tunnel (World 0)
     // 10..34 s: Vast Distant Deep-Sea Aurora Curtains (World 7) — wide open center, deep silence!
     // 34..62 s: Open Infinite Abyssal Nebula & Starlight (World 3) — pure meditative depth!
@@ -1394,8 +1385,10 @@ export class DeepDive {
     }
 
     // Only hide hall worlds once camera drops below floor; keep Worlds.hall off in walk (replaced by buildWalkCathedral!)
+    ew[7] *= 0.17;
+    ew[3] *= 0.38;
     this.worlds.update(T, camY, this.tunnelScroll, 0, ew);
-    this.sky.update(cam.position, 1 - smooth((camY + 3) / 5), fallSpeed, this.tunnelScroll);
+    this.sky.update(cam.position);
     this.snow.update(cam.position, fallSpeed, 1 - smooth((camY + 2) / 4), dt);
     this.lightFall.update(cam.position, fallSpeed, 1 - smooth((camY + 2) / 4), dt);
     this.embers.update(dt, this.emitters, diving ? 60 + (u.uEnergy.value as number) * 40 : walking || t < EDGE1 ? 30 : 0,
@@ -1452,15 +1445,15 @@ export class DeepDive {
     // Enable floor footstep loop only while at least one step shock is still alive (skips 100% of rally & dive!)
     { const steps = u.uSteps.value as THREE.Vector4[]; let on = 0; for (let i = 0; i < 4; i++) { const age = T - steps[i].z; if (age >= 0 && age <= 2.2) { on = 1; break; } } u.uStepsOn.value = on; }
     if (this.riseMode) {
-      this.bloom.threshold = 0.60;
-      this.bloom.radius = 0.62;
-      this.bloom.strength = 0.74 + (u.uBeat.value as number) * 0.2 + (u.uEnergy.value as number) * 0.22 + flare * 1.2;
+      this.bloom.threshold = 0.85;
+      this.bloom.radius = 0.36;
+      this.bloom.strength = 0.217 + (u.uBeat.value as number) * 0.076 + (u.uEnergy.value as number) * 0.08 + flare * 1.2;
       this.renderer.toneMappingExposure = 0.88 + (u.uEnergy.value as number) * 0.08 + (u.uBeat.value as number) * 0.03;
     } else {
       // Eye-friendly velvety dark-sapphire/chrome bloom: zero glare in both walk cathedral & dive worlds!
       this.bloom.threshold = 0.92;
       this.bloom.radius = 0.34;
-      this.bloom.strength = 0.22 + (u.uBeat.value as number) * 0.07 + (u.uEnergy.value as number) * 0.07 + flare * 0.95;
+      this.bloom.strength = 0.38 + (u.uBeat.value as number) * 0.07 + (u.uEnergy.value as number) * 0.07 + flare * 0.95;
       this.renderer.toneMappingExposure = (0.75 + (u.uEnergy.value as number) * 0.04 + (u.uBeat.value as number) * 0.02) * (1 - 0.10 * (u.uDeep.value as number));
     }
     (this.finish.uniforms as Record<string, { value: unknown }>).toneMappingExposure.value = this.renderer.toneMappingExposure;
@@ -1639,6 +1632,9 @@ export class DeepDive {
     // (twice life size and more: a colossal figure, read from across the cavern)
     const S = 2.8, pelvisY = 0.14 * S;
     const strong = this.risePct >= 5;
+    u.uRally.value=1;
+    u.uDescent.value=0;
+    u.uIgnition.value=smooth((t-BEAM0+.45)/3.35)*(1-smooth((t-BEAM_END)/6.5));
     fig.scale.setScalar(S);
     fig.position.set(0, pelvisY - this.pelvisH * S + (this.riseLift ?? 0), RISE_Z);
     fig.rotation.set(0, 0, 0);
@@ -1674,7 +1670,12 @@ export class DeepDive {
         }
       }
     }
-    const chest = this._cf.set(0, pelvisY + 0.45 * S + (this.riseLift ?? 0), RISE_Z);
+    // Contact is measured before lift, so a seek in the middle of a rally
+    // cannot change where the figure lands on the next loop.
+    const ascent = smooth((t - 8.1) / 6.9) * (1 - smooth((t - 48) / 7.4));
+    const altitude = ascent * ((strong ? 1.58 : 1.08) + .14 * Math.sin(t * .89));
+    fig.position.y += altitude;
+    const chest = this._cf.set(0, pelvisY + 0.45 * S + (this.riseLift ?? 0) + altitude, RISE_Z);
     (u.uFocus.value as THREE.Vector3).copy(chest);
 
     // ---- the beam and the rain
@@ -1690,7 +1691,7 @@ export class DeepDive {
     // in to meet above the head and go on as one beam, four times as thick)
     const beat = u.uBeat.value as number;
     // (the glow round them held back, so the cores read and the hall is not washed out)
-    this.beam.setPower(strong ? 1.3 : 1, strong ? 1.3 : 1, strong ? 0.55 : 1); this.beamL.setPower(1.3, 1.3, 0.55); this.beamM.setPower(4, 1.4, 0.4);
+    this.beam.setPower(strong ? 1.3 : 1, strong ? 1.3 : 1, strong ? 0.55 : 1); this.beamL.setPower(1.3, 1.3, 0.55); this.beamM.setPower(3.14, 1.13, 0.52);
     const MERGE0 = 5, mk = strong ? smooth((beamAge - MERGE0) / 1.2) : 0;
     if (mk > 0) {
       const mid = this._mid.addVectors(this._fv, this._fvL).multiplyScalar(0.5);
@@ -1707,13 +1708,14 @@ export class DeepDive {
       this.beamM.update(this._fv, -1, 0, 0);
     }
     // (the red beam takes the place of the pale light shaft while it burns)
-    this.shaftVis.value = 1 - 0.85 * smooth((t - BEAM0) / 1.5) * (1 - smooth((t - BEAM_END) / 3));
+    this.shaftVis.value = .086 * (1 - (u.uIgnition.value as number));
+    this.shaftGroup.visible = this.shaftVis.value > .001;
     if (t >= BEAM0 && this.lastT < BEAM0 && t - this.lastT < 1) { const s = u.uSteps.value as THREE.Vector4[]; s[this.stepIdx++ % 4].set(0, RISE_Z, T, 2.2); }
     // the light meets the canopy ~0.55 s after leaving the hand, spreads, and the drops it
     // beads there fall as gold and silver rain
     { const strikeAt = strong && mk > 0.5 ? this._mid : strong ? this._v2.addVectors(this._fv, this._fvL).multiplyScalar(0.5) : this._fv;
-      this.canopy.update(strikeAt, beamAge - 0.55, beamVis); }
-    this.gold.update(t - (BEAM0 + 0.55), 1 - smooth((t - 53) / 6), dt);
+      this.canopy.update(strikeAt, beamAge - 0.55, beamVis*.53); }
+    this.gold.update(t - (BEAM0 + 0.55), (strong ? .29 : .45)*(1 - smooth((t - 53) / 6)), dt);
 
     // ---- camera
     // One continuous dolly: approach the hands, retreat as the vault lights,
@@ -1721,11 +1723,13 @@ export class DeepDive {
     const approach = smooth(t / MED1) * (1 - smooth((t - BEAM0) / 9));
     const reveal = smooth((t - BEAM0) / 10) * (1 - smooth((t - BEAM_END) / 9));
     const arc = Math.sin(Math.PI * smooth((t - BEAM0) / (RISE_LOOP - BEAM0)));
-    const radius = 22 - 4.5 * approach + 4.5 * reveal;
-    const angle = -0.19 + 0.13 * approach + 0.42 * arc;
-    const pos = this._cp.set(Math.sin(angle) * radius, 2.8 - approach + 2.3 * reveal, Math.cos(angle) * radius).add(chest);
-    const look = this._cl.set(0, 1.3 - 0.55 * approach + 4.4 * reveal, 0).add(chest);
-    let fov = 48 - 3 * approach + 5 * reveal;
+    const breath=Math.sin(2*Math.PI*(t/RISE_LOOP));
+    const close=smooth((t-25)/10)*(1-smooth((t-40)/10));
+    const radius = 12.9 - 4.4 * approach + 3.2 * reveal + .82*breath - 7.02*close;
+    const angle = -0.13 + 0.15 * approach + 0.22 * arc + .102*breath - .34*close;
+    const pos = this._cp.set(Math.sin(angle) * radius, 1.02 - .94*approach + 1.14*reveal + .61*breath - 2.16*close, Math.cos(angle) * radius).add(chest);
+    const look = this._cl.set(0, .84 - 0.58 * approach + 1.78 * reveal - 2.19 * close, 0).add(chest);
+    let fov = 48 - 3 * approach + 5 * reveal - 4 * close;
     const roll = 0;
 
     if (!this.camInit || Math.abs(t - this.lastT) > 1 && Math.abs(t - this.lastT) < RISE_LOOP - 1) { this.camPos.copy(pos); this.camLook.copy(look); this.camRoll = roll; this.camInit = true; }
@@ -1733,7 +1737,8 @@ export class DeepDive {
     const kc = 1 - Math.exp(-dt * 2.6);
     this.camPos.lerp(pos, kc); this.camLook.lerp(look, kc); this.camRoll += (roll - this.camRoll) * kc;
     this.placeCam(dt);
-    fov *= cam.aspect > 1.9 ? 0.8 : 1;
+    fov += (4 + 8*reveal) * smooth((1.05 - cam.aspect) / .7);
+    fov -= (3 - 2*close) * smooth((cam.aspect - 1.8) / .45);
     fov -= (u.uBeat.value as number) * 0.2;
     cam.fov += (fov - cam.fov) * kc; cam.updateProjectionMatrix();
 
@@ -1744,7 +1749,7 @@ export class DeepDive {
       this.heartBone.getWorldPosition(this.heart.position);
       const pulse = 0.8 + 0.2 * Math.sin(T * 1.1) + (u.uBeat.value as number) * 0.15;
       this.heart.scale.setScalar(0.55 + pulse * 0.3);
-      this.heart.material.color.copy(u.uFigMood.value as THREE.Color).multiplyScalar(1.6).addScalar(0.35).multiplyScalar(0.5 * pulse);
+      this.heart.material.color.copy(u.uFigMood.value as THREE.Color).multiplyScalar(.6).addScalar(0.35).multiplyScalar(0.5 * pulse);
     }
     this.keyLight.color.copy(mood); this.keyLight.intensity = 90 + (u.uEnergy.value as number) * 90 + (u.uBeat.value as number) * 20;
     this.figLight.color.copy(mood).lerp(this._red, beamVis * 0.8);
@@ -1761,9 +1766,10 @@ export class DeepDive {
     // (the gold takes the place of the hall's coloured rain)
     this.rain.visible = false;
     this.worlds.update(T, cam.position.y, 0, 0, [1, 0, 0, 0, 0, 0, 0, 0, 0]);
-    this.chamber.visible = false; this.cave.update(true, beamVis, T);
+    this.chamber.visible = false;
+    this.sanctum.update(T, chest, true, 0, u.uIgnition.value as number, altitude);
     this.caveSun.intensity = 1.1; this.caveFill.intensity = 0.22;
-    this.sky.update(cam.position, 0, 0, 0); this.snow.update(cam.position, 0, 0, dt); this.lightFall.update(cam.position, 0, 0, dt); (u.uDeep.value as number) = 0;
+    this.sky.update(cam.position); this.snow.update(cam.position, 0, 0, dt); this.lightFall.update(cam.position, 0, 0, dt); (u.uDeep.value as number) = 0;
     this.embers.update(dt, this.emitters, 16 + beamVis * 20, 0.35 + beamVis * 0.4, 0.2);
   }
 }

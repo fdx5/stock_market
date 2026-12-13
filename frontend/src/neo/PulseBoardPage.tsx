@@ -157,7 +157,7 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
   const toggleBare = () => setBare(value => { const next = !value; try { localStorage.setItem("pb2-bare", next ? "1" : "0"); } catch { /* private mode */ } return next; });
   // 시네마뷰 (Cinema View): fullscreen broadcast theater over the live 3D scene with auto-spotlight & ticker!
   const [cinema, setCinema] = useState(false);
-  const [cinemaCamPreset, setCinemaCamPreset] = useState<CinemaCamPreset>("orbit");
+  const [cinemaCamPreset, setCinemaCamPreset] = useState<CinemaCamPreset>(variant === "deep" ? "auto" : "orbit");
   const futures = useKospiHeaderQuotes();
   const DEFAULT_CELLS = useDefaultCells(variant === "deep");
   // 증시 전광판: on wide screens a selected stock opens a detail pane; phones keep the floating chip.

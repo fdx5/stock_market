@@ -1,125 +1,24 @@
-// The depths the diver falls into, and the light it sheds as it goes.
-//
-// AbyssSky: a sky sphere that follows the camera once it is under the floor, so no world of
-// the fall is ever an empty black: deep slow nebulae in the market's colour and a quieter
-// accent hue, aurora curtains, a far bright destination glow below, a faint memory of the
-// opening above, and a field of stars that stretch into streaks with the speed of the fall.
-//
-// Embers: sparks peeling off the body — rising gently from the shoulders and hands as it
-// walks, streaming away above it like a comet's tail while it falls.
+// The sky spans both the hall and the descent. Embers trail the animated body.
 import * as THREE from "three";
+import { firmament } from "./sanctum";
 
 type U = Record<string, { value: unknown }>;
 
 export class AbyssSky {
   readonly mesh: THREE.Mesh;
-  private vis = { value: 0 };
-  private speed = { value: 0 };
-  private scroll = { value: 0 };
 
   constructor(scene: THREE.Scene, u: U, common: string, noise: string) {
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(300, 64, 32), new THREE.ShaderMaterial({
-      uniforms: { ...u, uVis: this.vis, uSpeed: this.speed, uScroll: this.scroll },
+      uniforms: u,
       side: THREE.BackSide, depthWrite: false, depthTest: false,
       vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: /* glsl */`${common}${noise} uniform float uVis, uSpeed, uScroll, uDeep; varying vec3 vD;
-        float hash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
-        // a star field on a cylinder round the fall: cells, one star in some; stretched
-        // vertically with the speed so the fall reads as motion
-        float stars(vec3 d, float scale, float drift, float seed){
-          float a = atan(d.z, d.x) / 6.2831853 + 0.5;
-          vec2 p = vec2(a * scale, d.y * scale * 0.5 / max(0.25, sqrt(1.0 - d.y*d.y)) + drift);
-          vec2 cell = floor(p), f = fract(p) - 0.5;
-          float h = hash2(cell + seed);
-          if (h < 0.72) return 0.0;
-          vec2 o = (vec2(hash2(cell + 3.1 + seed), hash2(cell + 7.7 + seed)) - 0.5) * 0.6;
-          vec2 q = f - o; q.y /= 1.0 + uSpeed * 2.6;
-          float k = exp(-dot(q, q) * 900.0) * (h - 0.72) * 6.0;
-          return k * (0.6 + 0.4*sin(uTime*(1.0 + h*3.0) + h*40.0));
-        }
-        void main(){
-          vec3 d = normalize(vD);
-          float down = max(-d.y, 0.0), up = max(d.y, 0.0);
-          // how deep the fall has gone (0 at the portal .. 1 a few minutes down): the colour
-          // drains, the light from above dwindles, the unknown takes over
-          float deep = uDeep, lit = mix(1.0, 0.42, deep);
-          // an accent hue: the mood turned a third of the way round the wheel, kept dimmer
-          vec3 acc = vec3(uMood.b*0.9 + uMood.g*0.2, uMood.r*0.5 + uMood.b*0.15, uMood.g*0.4 + uMood.r*0.7) * 0.8 + vec3(0.01, 0.0, 0.02);
-          // slow nebulae, drifting up with the fall
-          vec3 np = d * 2.2 + vec3(0.0, uScroll * 0.0025, uTime * 0.008);
-          float n1 = fbm3(np), n2 = fbm3(np * 1.9 + vec3(4.1, -uScroll*0.002, 2.3));
-          float neb = smoothstep(0.42, 0.85, n1) * (0.55 + 0.45*smoothstep(0.3, 0.8, n2));
-          float neb2 = smoothstep(0.5, 0.9, n2) * (1.0 - smoothstep(0.4, 0.7, n1));
-          vec3 col = vec3(0.003, 0.005, 0.012) * lit;
-          col += (uMood * neb * 0.16 * (0.8 + uEnergy*0.6) + acc * neb2 * 0.07) * lit;
-          // aurora curtains: soft vertical folds round the fall, swaying
-          float az = atan(d.z, d.x);
-          float fold = sin(az * 5.0 + sin(d.y * 3.0 + uTime*0.15) * 1.6 + uTime*0.05);
-          float curtain = pow(0.5 + 0.5*fold, 6.0) * smoothstep(0.75, 0.0, abs(d.y + 0.15)) * (0.4 + 0.6*n2);
-          col += mix(uMood, acc, 0.35) * curtain * 0.07 * (0.7 + uMid*0.8) * lit;
-          // the unknown: vast dark forms drifting up past the fall, swallowing the light
-          // behind them, a thin iridescent rim where light grazes their edge
-          vec3 fp = vec3(az * 1.3, d.y * 2.2 - uScroll * 0.004, uTime * 0.01);
-          float form = fbm3(fp * 0.9 + vec3(9.0, 0.0, 0.0));
-          float body = smoothstep(0.56, 0.62, form) * smoothstep(0.95, 0.2, abs(d.y));
-          float rim = (smoothstep(0.53, 0.56, form) - smoothstep(0.56, 0.6, form)) * smoothstep(0.95, 0.2, abs(d.y));
-          vec3 film = 0.5 + 0.5 * cos(6.2831853 * (form * 3.0 + d.y * 0.8 + uTime * 0.03 + vec3(0.0, 0.33, 0.67)));
-          float unk = smoothstep(0.05, 0.6, deep) * 0.85 + 0.15;
-          col *= 1.0 - body * 0.85 * unk;
-          col += mix(uMood, film, 0.55) * rim * 0.09 * unk * (0.7 + uHigh * 0.8);
-          // veils of light, very faint, slowly turning, with the colours of a soap film
-          float veil = pow(1.0 - abs(sin(az * 2.0 + d.y * 3.5 + n1 * 5.0 + uTime * 0.07)), 26.0) * smoothstep(0.85, 0.1, abs(d.y - 0.1));
-          col += film * veil * 0.035 * (0.4 + 0.6 * deep) * (0.6 + uMid);
-          // far below, now and then, a living thing flashes: a soft bloom of light in the deep
-          for (int i = 0; i < 3; i++) {
-            float fi = float(i), per = 7.0 + fi * 3.7, ph = mod(uTime + fi * 4.3, per);
-            float seed = floor((uTime + fi * 4.3) / per) + fi * 13.0;
-            float a = hash2(vec2(seed, 1.7)) * 6.2831853, el = -0.25 - hash2(vec2(seed, 5.3)) * 0.6;
-            vec3 dir = normalize(vec3(cos(a) * sqrt(1.0 - el*el), el, sin(a) * sqrt(1.0 - el*el)));
-            float ang = acos(clamp(dot(d, dir), -1.0, 1.0));
-            float flash = exp(-ph * 1.6) * smoothstep(0.0, 0.25, ph);
-            float shape = exp(-pow(ang * 18.0, 2.0)) * 1.4 + exp(-pow((ang - ph * 0.03) * 40.0, 2.0)) * 0.6;
-            col += mix(acc, film, 0.4) * shape * flash * 0.22 * (0.3 + 0.7 * deep);
-          }
-          // light falling: tall shafts all round, their grain streaming down into the deep
-          float shA = pow(0.5 + 0.5 * sin(az * 7.0 + n1 * 2.2 + uTime * 0.02), 10.0);
-          float flow = n3(vec3(az * 11.0, d.y * 7.0 + uTime * 0.9 + uScroll * 0.012, uTime * 0.05));
-          flow = pow(flow, 3.0) * 2.4;
-          float shaft = shA * flow * smoothstep(-0.95, -0.2, d.y) * smoothstep(1.0, 0.3, d.y);
-          col += mix(uMood * 0.9 + vec3(0.06), vec3(1.0, 0.86, 0.62), 0.3) * shaft * 0.07 * mix(1.0, 0.6, deep) * (0.7 + uMid * 0.6);
-          // the maelstrom below: arms of faint light spiralling slowly into the dark at the
-          // bottom of everything, deeper and wider the further the fall goes
-          float th = acos(clamp(-d.y, -1.0, 1.0));
-          float spiral = sin(az * 3.0 + log(th + 0.015) * 7.0 - uTime * 0.22 - uScroll * 0.002);
-          float arms = pow(0.5 + 0.5 * spiral, 5.0) * exp(-th * mix(3.2, 2.0, deep)) * smoothstep(0.0, 0.06, th) * (0.6 + 0.4 * n2);
-          col += mix(uMood, acc + vec3(0.05, 0.03, 0.0), 0.4) * arms * 0.16 * (0.45 + 0.55 * deep) * (0.8 + uBass * 0.6);
-          col += (stars(d, 90.0, uScroll*0.05, 0.0) + stars(d, 46.0, uScroll*0.025, 17.0) * 0.8) * (uMood * 0.8 + vec3(0.35)) * mix(1.0, 0.65, deep);
-          // Calm atmospheric sapphire vanishing core below (eye-friendly depth without blinding glare)
-          if (down > 0.65) {
-            vec2 plane = d.xz / down;
-            float radius = length(plane) / 0.24;
-            float coreBloom = exp(-radius * radius * 3.8) * 0.72 + exp(-radius * 1.4) * 0.34;
-            float ringWave = exp(-abs(radius - 1.35) * 4.5) * 0.26;
-            vec3 ice = mix(uMood * 1.1, vec3(0.46, 0.78, 1.0), 0.42);
-            col += ice * (coreBloom + ringWave) * (0.75 + uEnergy * 0.3);
-          }
-          // the light from above, dwindling as the fall goes on: a wide pale glow that
-          // shrinks to a point, the opening a fading ring
-          float far = mix(1.0, 0.12, deep);
-          col += (uMood*0.4 + vec3(0.1, 0.13, 0.17)) * pow(up, mix(6.0, 60.0, deep)) * 0.22 * far;
-          col += (uMood*0.5 + vec3(0.12)) * exp(-pow((up - 0.985) * 90.0, 2.0)) * 0.35 * far;
-          gl_FragColor = vec4(col * uVis, 1.0);
-        }`,
+      fragmentShader: common + noise + firmament,
     }));
-    this.mesh.renderOrder = -10; this.mesh.frustumCulled = false; this.mesh.visible = false;
+    this.mesh.renderOrder = -10; this.mesh.frustumCulled = false;
     scene.add(this.mesh);
   }
 
-  /** `vis`: 0 in the hall, 1 once under the floor; `speed`: the fall's speed (m/s). */
-  update(cam: THREE.Vector3, vis: number, speed: number, scroll: number) {
-    this.vis.value = vis; this.mesh.visible = vis > 0.005;
-    this.speed.value = Math.min(1.5, speed / 7);
-    this.scroll.value = scroll;
+  update(cam: THREE.Vector3) {
     this.mesh.position.copy(cam);
   }
 }
@@ -278,7 +177,7 @@ export class LightFall {
         void main(){
           float x = (vUv.x - 0.5) * 6.0, y = vUv.y;              // y: 0 the head (below) .. 1 the tail's end
           float core = exp(-x * x * 9.0), halo = exp(-x * x * 1.2) * 0.22;
-          float tail = smoothstep(1.0, 0.0, y) * smoothstep(0.0, 0.03, y) * (0.25 + 0.75 * pow(1.0 - y, 3.0));
+          float tail = smoothstep(1.0, 0.0, y) * smoothstep(0.0, 0.03, y) * (0.25 + 0.75 * pow(max(0.,1.0 - y), 3.0));
           float head = exp(-pow(y * 16.0, 2.0)) * exp(-x * x * 2.0) * 2.4;
           // Cohesive electric ice-blue & crystalline silver streaks matching the sapphire dive cathedral
           vec3 ice = vec3(0.52, 0.84, 1.0), silver = vec3(0.84, 0.94, 1.0);

@@ -384,7 +384,8 @@ export class Worlds {
           void main(){
             float rays = n3(vec3(vUv.x*60.0 + vK*13.0, vUv.y*1.5 + uScroll*0.02, uTime*0.08));
             rays = pow(rays, 2.5) * 1.8;
-            float hem = smoothstep(0.0, 0.08, vUv.y) * pow(1.0 - vUv.y, 1.6);
+            // MSAA can interpolate just outside a triangle at the silhouette.
+            float hem = smoothstep(0.0, 0.08, vUv.y) * pow(max(0.,1.0 - vUv.y), 1.6);
             float ends = smoothstep(0.0, 0.1, vUv.x) * smoothstep(1.0, 0.9, vUv.x);
             vec3 tint = mix(uMood*1.2, uMood.gbr*0.7 + vec3(0.05, 0.12, 0.1), vUv.y*0.7 + vK*0.2);
             float k = rays * hem * ends * (0.4 + uEnergy*0.5 + uMid*0.35) * uVis;

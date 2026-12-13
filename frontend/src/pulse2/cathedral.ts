@@ -171,7 +171,6 @@ export function buildWalkCathedral(
   chamber: THREE.Group,
   u: U,
   common: string,
-  noise: string,
   chromeMat: THREE.MeshStandardMaterial,
   portalR: number,
 ) {
@@ -328,69 +327,7 @@ export function buildWalkCathedral(
   }
 
   // 4. CRISP CURVED ILLUMINATED GOTHIC ARCADE GALLERIES (exact screenshot1.png left/right glowing colonnade!)
-  const arcadeMat = new THREE.ShaderMaterial({
-    uniforms: { ...u },
-    transparent: true,
-    depthWrite: false,
-    side: THREE.BackSide,
-    vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: /* glsl */`${common}${noise} varying vec2 vUv; varying vec3 vW;
-      void main() {
-        float a = vUv.x * 48.0; // 48 crisp narrow Gothic arched alcoves curving around the perimeter
-        float cellX = fract(a) - 0.5;
-        float y = vUv.y; // 0 = floor .. 1 = ceiling (y = 11.5m)
-        // Lower colonnade arched blue alcoves (y = 0.04..0.34 => ~0.5m..3.9m, exact screenshot1 scale!)
-        float archH = 0.28 - cellX * cellX * 0.92;
-        float lowerBay = smoothstep(0.03, 0.07, y) * (1.0 - smoothstep(archH - 0.02, archH + 0.015, y))
-                       * (1.0 - smoothstep(0.24, 0.34, abs(cellX)));
-        // Bright sapphire glow strongest at the lower center of each arched alcove
-        float alcoveGrad = smoothstep(0.28, 0.05, y) * (1.0 - abs(cellX) * 2.2);
-        // Subtle upper vaulted blue skylight glow behind the high chrome arches
-        float upperCell = fract(vUv.x * 16.0) - 0.5;
-        float upperBay = smoothstep(0.62, 0.74, y) * (1.0 - smoothstep(0.88, 0.98, y))
-                       * (1.0 - smoothstep(0.20, 0.38, abs(upperCell)));
-        float n = 0.78 + 0.22 * n3(vec3(vW.xz * 0.14, uTime * 0.1));
-        vec3 darkWall = vec3(0.004, 0.010, 0.022);
-        vec3 cyanBay = mix(vec3(0.02, 0.30, 0.88), vec3(0.38, 0.78, 1.0), clamp(alcoveGrad * 0.8, 0.0, 0.85));
-        vec3 col = darkWall + cyanBay * (lowerBay * (0.30 + 0.56 * alcoveGrad) + upperBay * 0.38) * n * (0.65 + uEnergy * 0.35 + uBeat * 0.18);
-        float alpha = clamp(0.92 * (1.0 - smoothstep(0.88, 1.0, y)) + lowerBay * 0.1, 0.0, 1.0);
-        gl_FragColor = vec4(col, alpha);
-      }`,
-  });
-  const galleryWall = new THREE.Mesh(new THREE.CylinderGeometry(16.8, 17.8, 11.4, 72, 1, true), arcadeMat);
-  galleryWall.position.y = 5.6;
-  galleryWall.matrixAutoUpdate = false;
-  galleryWall.updateMatrix();
-  chamber.add(galleryWall);
-
-  // Backlit sapphire skylight dome behind the branching upper chrome vault ribs (exact screenshot1.png upper blue skylights!)
-  const domeMat = new THREE.ShaderMaterial({
-    uniforms: { ...u },
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.BackSide,
-    vertexShader: `varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
-    fragmentShader: /* glsl */`${common}${noise} varying vec3 vW;
-      void main() {
-        float r = length(vW.xz);
-        float a = atan(vW.z, vW.x);
-        // Calm glowing circular oculus core + 8 backlit sapphire skylight pockets (zero blinding glare!)
-        float oculus = exp(-pow(max(0.0, r - 2.3) * 0.72, 2.0)) * 0.52;
-        float lobes = pow(max(0.0001, 0.5 + 0.5 * cos(a * 8.0 + 0.3)), 1.9)
-                    * smoothstep(2.9, 4.4, r) * (1.0 - smoothstep(8.6, 14.5, r)) * 0.62;
-        float lattice = 0.50 + 0.50 * smoothstep(0.15, 0.45, abs(sin(a * 24.0 + r * 1.4)))
-                             * smoothstep(0.15, 0.45, abs(sin(a * 24.0 - r * 1.4)));
-        vec3 col = mix(vec3(0.02, 0.36, 0.88), vec3(0.48, 0.78, 0.96), clamp(oculus * 0.38 + lobes * 0.16, 0.0, 0.65));
-        gl_FragColor = vec4(col * (oculus + lobes * lattice) * (0.62 + uEnergy * 0.28 + uBeat * 0.12), 1.0);
-      }`,
-  });
-  const ceilingDome = new THREE.Mesh(new THREE.SphereGeometry(17.5, 48, 20, 0, Math.PI * 2, 0, Math.PI * 0.45), domeMat);
-  ceilingDome.scale.set(1, 0.36, 1);
-  ceilingDome.position.y = 3.5;
-  ceilingDome.matrixAutoUpdate = false;
-  ceilingDome.updateMatrix();
-  chamber.add(ceilingDome);
+  // The open vault frames the moving sky and the meridian.
 
   // 5. DELICATE SWEEPING ORBITAL ENERGY FILAMENTS CROSSING THE CHAMBER (exact screenshot1.png trails!)
   const trailMat = new THREE.ShaderMaterial({
@@ -398,15 +335,15 @@ export function buildWalkCathedral(
     transparent: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
-    vertexShader: `attribute float aK; varying vec2 vUv; varying float vK; void main(){ vUv=uv; vK=aK; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-    fragmentShader: /* glsl */`${common} varying vec2 vUv; varying float vK;
+    vertexShader: `attribute float aK; varying vec2 vUv; varying float vK; varying float distanceToEye; void main(){ vUv=uv; vK=aK; vec4 p=modelViewMatrix*vec4(position,1.0); distanceToEye=-p.z; gl_Position=projectionMatrix*p; }`,
+    fragmentShader: /* glsl */`${common} varying vec2 vUv; varying float vK; varying float distanceToEye;
       void main() {
         float u = vUv.x;
         float run = pow(max(0.0001, 0.5 + 0.5 * sin(u * 22.0 - uTime * (1.5 + uMid * 2.4) + vK * 3.1)), 12.0);
         float sparkle = pow(max(0.0001, 0.5 + 0.5 * sin(u * 96.0 + uTime * 3.6 + vK * 7.0)), 32.0);
         vec3 col = mix(vec3(0.05, 0.58, 1.0), vec3(0.84, 0.98, 1.0), clamp(run * 0.5 + sparkle * 0.85, 0.0, 1.0));
         float k = (0.16 + run * 0.95 + sparkle * 1.9) * (0.65 + uEnergy * 0.55 + uBeat * 0.3);
-        gl_FragColor = vec4(col * k, 1.0);
+        gl_FragColor = vec4(col * k * smoothstep(.9,3.8,distanceToEye), 1.0);
       }`,
   });
   const trailGeos: THREE.BufferGeometry[] = [];
