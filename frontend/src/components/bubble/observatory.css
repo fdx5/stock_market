@@ -5,11 +5,12 @@
  * the old page stutter. Panels are tinted glass drawn with plain gradients instead. */
 
 .ob {
+  container: market-water / size;
   --ob-ink: #eaf2ff;
   --ob-ink-2: #a9bdd6;
-  --ob-ink-3: #6f84a0;
+  --ob-ink-3: #91acc5;
   --ob-line: rgba(150, 190, 255, 0.14);
-  --ob-panel: linear-gradient(160deg, rgba(14, 24, 44, 0.84), rgba(6, 10, 20, 0.78));
+  --ob-panel: linear-gradient(148deg, #102b43eb, #08162eee 41%, #0c112be6);
   --ob-up: #ff5a68;
   --ob-down: #4d95ff;
   --ob-flat: #9aa6b8;
@@ -191,10 +192,10 @@
 .ob-pulse {
   position: absolute;
   z-index: 9;
-  top: 88px;
+  top: 79px;
   left: 22px;
-  width: 262px;
-  max-height: calc(100% - 196px);
+  width: 245px;
+  max-height: calc(100% - 174px);
   overflow-y: auto;
   scrollbar-width: none;
   padding: 18px 18px 14px;
@@ -225,7 +226,7 @@
   align-items: baseline;
   gap: 10px;
   margin: 6px 0 12px;
-  font-size: 44px;
+  font-size: 38px;
   font-weight: 850;
   letter-spacing: -0.045em;
   line-height: 1;
@@ -268,8 +269,8 @@
   color: var(--ob-ink-3);
 }
 .ob-pulse h3 {
-  margin: 18px 0 8px;
-  padding-top: 14px;
+  margin: 12px 0 7px;
+  padding-top: 10px;
   border-top: 1px solid var(--ob-line);
   font-size: 12px;
   font-weight: 800;
@@ -294,7 +295,7 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 10px;
+  padding: 6px 7px;
   border-radius: 10px;
   font-size: 13.5px;
   font-weight: 700;
@@ -321,7 +322,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  padding: 7px 10px 9px;
+  padding: 6px 7px 8px;
   border-radius: 10px;
   font-size: 12.5px;
   font-weight: 650;
@@ -691,112 +692,87 @@
 
 /* ── narrow screens ─────────────────────────────────────────────────────── */
 
-@media (max-width: 960px) {
-  .ob-hint {
-    display: none;
-  }
+/* Match the available drawing surface inside NeoShell, including tablets
+   with the side rail open and the expanded view. */
+html:has(.ob[data-expanded]) .ng-family-immersive .ng-content {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100dvh !important;
+  z-index: 9999;
 }
-
-@media (max-width: 760px) {
-  .ob-top {
-    grid-template-columns: 1fr auto;
-    grid-template-areas: "brand live" "markets markets";
-    gap: 10px;
-    padding: 12px 14px 26px;
-  }
-  .ob-brand {
-    grid-area: brand;
-  }
-  .ob-live {
-    grid-area: live;
-  }
-  .ob-live time,
-  .ob-brand small {
-    display: none;
-  }
-  .ob-markets {
-    grid-area: markets;
-    justify-self: center;
-  }
-  .ob-markets button {
-    min-width: 72px;
-    padding: 7px 12px;
-    font-size: 13px;
-  }
-  /* The pulse panel becomes a strip: the number, the breadth and the sectors
-     scrolling sideways; movers live in the hover card and the panel. */
+.ob .ob-brand b { background-image: linear-gradient(120deg,#fff,#bdf6ff 58%,#baa4ff); }
+.ob-brand small { color: #73d5e3; letter-spacing:.24em; }
+.ob .ob-markets button.is-on {
+  background: linear-gradient(110deg,#a0fff2,#80d8ff 70%,#abbbff);
+  color:#051727;
+  box-shadow: 0 0 17px #59cfff3d;
+}
+.ob .ob-orbit { color:#bff9ff; border-color:#75edff59; background:#081c32ab; }
+.ob-pulse { border-color:#8ccdf43b; box-shadow: 0 12px 50px #0003,inset 0 1px #c2faff1f; }
+.ob-kicker { color:#8de7f2; }
+.ob .ob-tools button { border-radius:12px; padding:9px 12px; min-height:36px; color:#c6ddef; }
+.ob .ob-tools button.is-on { background:#0e425bdb; border-color:#72edff96; color:#bcf7ff; }
+.ob .ob-tools button:focus-visible, .ob .ob-markets button:focus-visible { outline:2px solid #8cf7ff; }
+.ob-tools em { display:none; }
+.ob-hint { bottom:31px; left:46%; }
+.ob-pulse h3 { font-weight:700; }
+.ob .ob-big { text-shadow:0 0 22px color-mix(in srgb,currentColor 45%,transparent); }
+.ob .ob-sectors button.is-on { background:#174459; color:#a8fcff; }
+.ob .ob-card { background:linear-gradient(145deg,#102941f7,#060c1df7); }
+@container market-water (max-width: 1180px) {
+  .ob-hint { display:none; }
+}
+@container market-water (max-width: 930px) or (max-height: 460px) {
+  .ob-top { padding:10px 14px 18px; gap:8px; }
+  .ob-brand small,.ob-live time,.ob-kicker,.ob-pulse h3,.ob-movers,.ob-breadth-read,.ob-big small,
+  .ob-legend,.ob-card,.ob-hint,.ob-sectors button i { display:none; }
+  .ob-brand { gap:8px; }
+  .ob-brand b {font-size:17px;}
+  .ob-markets button {min-width:68px; padding:7px 12px; font-size:13px;}
   .ob-pulse {
-    top: auto;
-    bottom: 64px;
-    left: 10px;
-    right: 10px;
-    width: auto;
-    max-height: none;
-    padding: 10px 12px;
-    border-radius: 16px;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    align-items: center;
-    gap: 4px 12px;
+    top:auto; bottom:55px; left:12px; right:12px; width:auto; max-height:none;
+    display:flex; gap:12px; align-items:center; padding:8px 11px; border-radius:15px;
   }
-  .ob-kicker,
-  .ob-pulse h3,
-  .ob-movers,
-  .ob-breadth-read {
-    display: none;
-  }
-  .ob-big {
-    margin: 0;
-    font-size: 26px;
-  }
-  .ob-big small {
-    display: none;
-  }
-  .ob-sectors {
-    grid-column: 1 / -1;
-    display: flex;
-    gap: 6px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .ob-sectors::-webkit-scrollbar {
-    display: none;
-  }
+  .ob-big { margin:0; font-size:21px; flex:none; }
+  .ob-breadth {display:none;}
+  .ob-sectors { display:flex; gap:5px; overflow-x:auto; scrollbar-width:none; touch-action:pan-x; }
   .ob-sectors button {
-    width: auto;
-    display: inline-flex;
-    gap: 6px;
-    white-space: nowrap;
-    padding: 5px 11px;
-    border: 1px solid var(--ob-line);
-    border-radius: 999px;
+    width:auto; display:inline-flex; gap:6px; white-space:nowrap; padding:7px 9px;
+    border:1px solid var(--ob-line); border-radius:12px;
   }
-  .ob-sectors button span {
-    overflow: visible;
-  }
-  .ob-sectors button i {
-    display: none;
-  }
-  .ob-legend {
-    display: none;
-  }
-  .ob-tools {
-    left: 10px;
-    right: 10px;
-    bottom: 12px;
-    justify-content: space-between;
-  }
-  .ob-tools button {
-    padding: 8px 12px;
-  }
-  .ob-card {
-    display: none;
-  }
-  .ob .bubble-discussion {
-    top: auto;
-  }
+  .ob-sectors button span {overflow:visible;}
+  .ob-tools {left:12px;right:12px;bottom:10px;justify-content:center;gap:6px;}
+  .ob .ob-tools button { padding:6px 10px; font-size:12px; }
+  .ob .bubble-discussion {top:auto;}
 }
-
+@container market-water (max-width: 540px) {
+  .ob-top {grid-template-columns:1fr auto;grid-template-areas:"brand live" "markets markets";gap:5px;padding:6px 13px;}
+  .ob-brand{grid-area:brand;}
+  .ob-live{grid-area:live;}
+  .ob-markets{grid-area:markets;justify-self:center;padding:3px;}
+  .ob-markets button{min-width:78px;}
+  .ob-back{width:31px;height:31px;}
+}
+@container market-water (max-width: 376px) {
+  .ob .ob-tools button{font-size:11px; padding:5px 6px;}
+}
+@media (orientation: landscape) and (max-height: 660px) {
+  html:has(.ob) .ng-family-immersive .ng-content {
+    position:fixed !important; inset:0 !important; width:100% !important; height:100dvh !important; z-index:9999;
+  }
+  .ob .ob-tools .ob-expand {display:none;}
+}
+@container market-water (max-height: 460px) and (min-width: 541px) {
+  .ob-top{padding:5px max(12px,env(safe-area-inset-left)) 9px;}
+  .ob-live{font-size:10px;gap:5px;}
+  .ob-brand b{font-size:15px;}
+  .ob-orbit{margin:0;font-size:10px;padding:6px 9px;}
+  .ob-pulse{left:max(10px,env(safe-area-inset-left));right:292px;bottom:max(5px,env(safe-area-inset-bottom));padding:5px 10px;}
+  .ob-big{font-size:18px;}
+  .ob-tools{bottom:max(8px,env(safe-area-inset-bottom));right:max(10px,env(safe-area-inset-right));left:auto;}
+  .ob .ob-tools button{padding:6px 10px;}
+}
 @media (prefers-reduced-motion: reduce) {
   .ob-live-dot,
   .ob-loading-orb,

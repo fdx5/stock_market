@@ -14,8 +14,8 @@ import "./bubble/observatory.css";
 /* 증시버블 — the market as an observatory.
  *
  * The top twenty names of a market float freely as glass spheres:
- * size is market value, the rim and the light inside are the day's move (red up,
- * blue down, brighter the further it went), the logo sits inside each sphere like a
+ * size is market value, the glass takes its colour from the company logo,
+ * the rim shows the day's move, and the logo sits inside each sphere like a
  * medallion, and each drifts on its own path, only ever bumped by its neighbours.
  * The rendering lives in bubble/engine.ts; this file is the data and the instruments
  * around the glass — the pulse panel, sector focus, the hover card, the controls. */
@@ -58,7 +58,7 @@ function capText(item: StockBoardItem, market: Market) {
 
 function shortName(item: StockBoardItem, market: Market) {
   const name = market === "nasdaq" ? item.name_ko || item.name : item.name;
-  return name.replace(/\s+(Inc\.?|Corporation|Corp\.?|Common Stock).*$/i, "");
+  return name.replace(/,?\s+(Inc\.?|Corporation|Corp\.?|Common Stock).*$/i, "");
 }
 
 function signed(v: number, digits = 2) {
@@ -73,7 +73,7 @@ function Spark({ points }: { points: number[] }) {
   const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1;
   const d = pts.map((v, i) => `${i ? "L" : "M"}${((i / (pts.length - 1)) * 100).toFixed(1)},${(30 - ((v - lo) / span) * 28).toFixed(1)}`).join("");
   return (
-    <svg className={`ob-spark is-${tone(pts[pts.length - 1] / pts[0] - 1)}`} viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
+    <svg className={`ob-spark is-${tone(100 * (pts[pts.length - 1] / pts[0] - 1))}`} viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
       <path d={`${d}L100,32L0,32Z`} className="ob-spark-area" />
       <path d={d} className="ob-spark-line" vectorEffect="non-scaling-stroke" />
     </svg>
@@ -91,7 +91,7 @@ function FpsMeter() {
       if (now - since > 500 && ref.current) {
         const fps = (frames * 1000) / (now - since);
         ref.current.textContent = `${fps.toFixed(0)} FPS · worst ${worst.toFixed(1)}ms`;
-        ref.current.dataset.tone = fps >= 50 ? "good" : fps >= 30 ? "fair" : "bad";
+        ref.current.dataset.tone = Math.round(fps) >= 60 ? "good" : fps >= 50 ? "fair" : "bad";
         frames = 0;
         since = now;
         worst = 0;
@@ -110,13 +110,22 @@ export default function MarketBubblePage() {
     const m = new URLSearchParams(window.location.search).get("market")?.toLowerCase();
     return m === "kosdaq" || m === "nasdaq" ? m : "kospi";
   });
-  const [board, setBoard] = useState<StockBoard | null>(null);
+  const [snapshot, setBoard] = useState<StockBoard | null>(null);
+  const board = snapshot?.market === market ? snapshot : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<number | null>(null);
   const [panel, setPanel] = useState<number | null>(null);
   const [sector, setSector] = useState<string | null>(null);
   const [auto, setAuto] = useState(true);
+  const [paused, setPaused] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => { if(e.key==="Escape")setExpanded(false); };
+    document.addEventListener("keydown",escape);
+    return () => document.removeEventListener("keydown",escape);
+  }, []);
   const [quality, setQuality] = useState("");
   const [palettes, setPalettes] = useState<Record<string, [string, string]>>({});
   const stageRef = useRef<HTMLDivElement>(null);
@@ -156,7 +165,7 @@ export default function MarketBubblePage() {
         .stockBoardRefresh(market)
         .then((fresh) => {
           if (!alive) return;
-          setBoard((prev) => (prev ? { ...prev, ...fresh, spark_dates: prev.spark_dates, items: fresh.items.map((it) => ({ ...it, points: prev.items.find((o) => o.code === it.code)?.points ?? [] })) } : prev));
+          setBoard((prev) => (prev?.market === market ? { ...prev, ...fresh, spark_dates: prev.spark_dates, items: fresh.items.map((it) => ({ ...it, points: prev.items.find((o) => o.code === it.code)?.points ?? [] })) } : prev));
         })
         .catch(() => undefined);
     }, 5000);
@@ -174,7 +183,7 @@ export default function MarketBubblePage() {
   useEffect(() => {
     let alive = true;
     items.forEach((it) =>
-      logoPalette(logoOf(it), `${market}:${it.code}`).then((p) => alive && setPalettes((prev) => (prev[`${market}:${it.code}`] ? prev : { ...prev, [`${market}:${it.code}`]: p })))
+      logoPalette(logoOf(it), it.code).then((p) => alive && setPalettes((prev) => (prev[`${market}:${it.code}`] ? prev : { ...prev, [`${market}:${it.code}`]: p })))
     );
     return () => {
       alive = false;
@@ -208,7 +217,7 @@ export default function MarketBubblePage() {
           if (!a) return;
           const w = stage.clientWidth;
           const x = Math.max(12, Math.min(w - 292, a.x + a.r * 0.75 + 18));
-          const y = Math.max(76, a.y - a.r - 20);
+          const y = Math.max(70, Math.min(stage.clientHeight - card.offsetHeight - 14, a.y - a.r - 20));
           card.style.transform = `translate3d(${x.toFixed(0)}px,${y.toFixed(0)}px,0)`;
         },
       });
@@ -217,8 +226,10 @@ export default function MarketBubblePage() {
       return;
     }
     engineRef.current = engine;
-    if (import.meta.env.DEV) (window as unknown as { __bubble?: BubbleEngine }).__bubble = engine;
+    const dev = window as Window & { __bubble?: BubbleEngine };
+    if (import.meta.env.DEV) dev.__bubble = engine;
     return () => {
+      if (import.meta.env.DEV && dev.__bubble === engine) delete dev.__bubble;
       engine.dispose();
       engineRef.current = null;
     };
@@ -231,7 +242,12 @@ export default function MarketBubblePage() {
 
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine || items.length === 0) return;
+    if (!engine) return;
+    if (!items.length) {
+      if (builtFor.current) engine.setData([], true);
+      builtFor.current = "";
+      return;
+    }
     const data: BubbleDatum[] = items.map((it) => ({
       key: `${market}:${it.code}`,
       code: it.code,
@@ -256,6 +272,9 @@ export default function MarketBubblePage() {
   useEffect(() => {
     engineRef.current?.setAutoRotate(auto);
   }, [auto]);
+  useEffect(() => {
+    engineRef.current?.setPaused(paused);
+  }, [paused]);
   // Closing a company's panel returns to the whole market.
   const hadPanel = useRef(false);
   useEffect(() => {
@@ -299,7 +318,7 @@ export default function MarketBubblePage() {
   const title = MARKETS.find((m) => m.key === market)!;
 
   return (
-    <main className="ob" data-mood={tone(pulse.weighted)} data-quote={market === "nasdaq" ? "us" : undefined}>
+    <main className="ob" data-expanded={expanded || undefined} data-mood={tone(pulse.weighted)} data-quote={market === "nasdaq" ? "us" : undefined}>
       <div ref={stageRef} className="ob-stage" aria-label={`${title.label} 시가총액 상위 ${COUNT}개 종목 3D 버블`}>
         <canvas ref={canvasRef} className="ob-canvas" />
       </div>
@@ -310,8 +329,8 @@ export default function MarketBubblePage() {
             ←
           </Link>
           <span>
-            <b>증시버블</b>
-            <small>MARKET OBSERVATORY</small>
+            <b>증시 버블</b>
+            <small>MARKET BUBBLES</small>
           </span>
         </div>
         <nav className="ob-markets" role="tablist" aria-label="시장 선택">
@@ -398,13 +417,13 @@ export default function MarketBubblePage() {
         </span>
         <span className="ob-scale-read">
           <b>−5%</b>
-          <em>등락 = 빛의 색과 세기</em>
+          <em>테두리 = 등락률</em>
           <b>+5%</b>
         </span>
         <span className="ob-legend-size">
           <i />
           <i />
-          <i /> 크기 = 시가총액
+          <i /> 크기 = 시가총액 · 내부색 = 로고 대표색
         </span>
       </div>
 
@@ -415,11 +434,20 @@ export default function MarketBubblePage() {
         <button type="button" className={auto ? "is-on" : ""} aria-pressed={auto} onClick={() => setAuto((v) => !v)} title="자동 회전">
           ↻ <span>자동 회전</span>
         </button>
-        {quality && <em title="기기 성능에 맞춰 자동 조정되는 화질">{quality}</em>}
+        <button type="button" aria-pressed={paused} title={paused ? "움직임 재생" : "움직임 일시정지"} onClick={() => setPaused(v => !v)}>
+          {paused ? "▶" : "Ⅱ"} <span>{paused ? "재생" : "정지"}</span>
+        </button>
+        <button type="button" className="ob-expand" aria-pressed={expanded} onClick={() => setExpanded(v => !v)} title={expanded ? "기본 화면으로" : "몰입 화면으로"}>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d={expanded ? "M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" : "M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6"}/>
+          </svg>
+          <span>{expanded ? "나가기" : "몰입 보기"}</span>
+        </button>
+        {quality && <em title="출력 화질">{quality}</em>}
       </div>
 
       <p className="ob-hint">
-        <b>클릭</b> 종목토론 · <b>더블클릭</b> 종목 상세 · <b>드래그</b> 회전 · <b>휠/핀치</b> 확대
+        <b>버블 드래그</b> 튕기기 · <b>빈 공간</b> 회전 · <b>클릭</b> 토론 · <b>더블클릭</b> 상세
       </p>
 
       {hovered && hover !== null && (

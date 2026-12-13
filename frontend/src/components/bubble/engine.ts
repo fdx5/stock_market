@@ -1,26 +1,26 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { LABEL_H, LABEL_W, LabelData, drawLabel, logoPalette, monogramCanvas, transparentLogo } from "./assets";
-import { FLOOR_FRAG, FLOOR_VERT, HALO_FRAG, HALO_VERT, SKY_FRAG, SKY_VERT, SPHERE_FRAG, SPHERE_VERT, STAR_FRAG, STAR_VERT } from "./shaders";
+import { LABEL_H, LABEL_W, LabelData, drawLabel, logoPalette, monogramCanvas, loadBubbleLogo } from "./assets";
+import {
+  FLOOR_FRAG,
+  FLOOR_VERT,
+  HALO_FRAG,
+  HALO_VERT,
+  SKY_FRAG,
+  SKY_VERT,
+  SPHERE_FRAG,
+  SPHERE_VERT,
+  STAR_FRAG,
+  STAR_VERT,
+} from "./shaders";
 import { disposeControls } from "../../threeCleanup";
 import { isUsQuote } from "../../quoteTone";
 
-/* The 증시버블 observatory — one engine, one loop.
- *
- * The old page ran three requestAnimationFrame loops (physics, WebGL, a 2D spark
- * canvas), rendered each sphere with a transmission material (a second scene render
- * per frame) through full-resolution bloom and SMAA, and moved twenty DOM buttons —
- * with backdrop blur, masks and blend modes — every frame. Here:
- *  - physics, picking, labels and rendering share one loop, and stop when the tab is
- *    hidden or the stage is off screen;
- *  - each sphere is one custom shader pass; labels are sprites drawn once per quote;
- *  - no DOM is touched per frame except one hover card, and only while hovering;
- *  - quality adapts: a GPU tier is picked at start, then the render scale steps down
- *    (or bloom switches off) when frames run long, and back up when there is room. */
+import { Droplets, Skin, type Drop } from "./droplets";
+import { Splashes } from "./splashes";
+
+// One loop for the liquid surface, motion, quote labels and hit testing.
+// The buffer stays at the initial quality even during a dense collision.
 
 export interface BubbleDatum {
   key: string;
@@ -45,20 +45,12 @@ export interface EngineEvents {
 
 type Tier = "high" | "lite";
 
-interface Orb {
+interface Orb extends Drop {
   mesh: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   halo: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  label: THREE.Sprite;
   labelCanvas: HTMLCanvasElement;
   labelTex: THREE.CanvasTexture;
   logoTex: THREE.Texture | null;
-  p: THREE.Vector3;
-  v: THREE.Vector3;
-  r: number;
-  targetR: number;
-  deform: number;
-  wobble: number;
-  impact: THREE.Vector3;
   pulse: number;
   hover: number;
   dim: number;
@@ -84,9 +76,17 @@ function glowFor(pct: number, us = false): [THREE.Color, number] {
   return [FLAT, 0.08];
 }
 
-/** Captions below the top ten drop to name and move, so a crowded view stays legible. */
-function labelData(d: BubbleDatum): LabelData {
-  return { rank: d.rank, name: d.name, price: d.price, changePct: d.changePct, cap: d.capText, compact: d.rank > 10, us: isUsQuote(d.code) };
+/** Only the largest bubbles include price, so a crowded view stays legible. */
+function labelData(d: BubbleDatum, small: boolean): LabelData {
+  return {
+    rank: d.rank,
+    name: d.name,
+    price: d.price,
+    changePct: d.changePct,
+    cap: d.capText,
+    compact: d.rank > (small ? 2 : 3),
+    us: isUsQuote(d.code),
+  };
 }
 
 export class BubbleEngine {
@@ -98,12 +98,13 @@ export class BubbleEngine {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
-  private composer: EffectComposer | null = null;
-  private bloom: UnrealBloomPass | null = null;
-  private useBloom: boolean;
   private dpr: number;
-  private dprMax: number;
-  private dprMin: number;
+  private splashes = new Splashes(this.scene);
+  private pendingLabels = new Set<Orb>();
+  private fluid = new Droplets(this.splashes.emit);
+  private drag: { id: number; index: number; plane: THREE.Plane; offset: THREE.Vector3 } | null = null;
+  private paused = false;
+  private elapsed = 0;
   private orbs: Orb[] = [];
   private sphereGeo: THREE.SphereGeometry;
   private haloGeo = new THREE.PlaneGeometry(1, 1);
@@ -112,11 +113,6 @@ export class BubbleEngine {
   private floor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private raf = 0;
   private last = performance.now();
-  private start = performance.now();
-  private frames = 0;
-  private slowFrames = 0;
-  private qualityCheckAt = 0;
-  private goodChecks = 0;
   private running = true;
   private onScreen = true;
   private hover: number | null = null;
@@ -134,7 +130,6 @@ export class BubbleEngine {
   private resizeObs: ResizeObserver;
   private visObs: IntersectionObserver;
   private disposed = false;
-  private aspect = 1.6;
   private tmp = new THREE.Vector3();
   private tmp2 = new THREE.Vector3();
   private homePos: THREE.Vector3;
@@ -149,26 +144,24 @@ export class BubbleEngine {
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     const narrow = stage.clientWidth <= 760;
     this.tier = coarse || narrow ? "lite" : "high";
-    const deviceDpr = window.devicePixelRatio || 1;
-    this.dprMax = Math.min(deviceDpr, this.tier === "high" ? 1.6 : 1.35);
-    // Never below a scale that turns the glass to mush: on a phone the floor stays
-    // near 1:1, on a laptop the scaler has more room to trade sharpness for frames.
-    this.dprMin = this.tier === "lite" ? Math.min(this.dprMax, Math.max(1, this.dprMax * 0.75)) : Math.max(0.75, this.dprMax * 0.6);
-    this.dpr = this.dprMax;
-    this.useBloom = this.tier === "high";
+    this.dpr = window.devicePixelRatio || 1;
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.tier === "lite", alpha: false, powerPreference: "high-performance", stencil: false });
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: "high-performance",
+      stencil: false,
+    });
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 10, 9000);
-    // On a wide screen the view is aimed a little left of the cluster, so it sits
-    // right of centre, clear of the pulse panel; on a phone it sits above the strip.
-    this.homeTarget = narrow ? new THREE.Vector3(0, -60, -120) : new THREE.Vector3(-170, -20, -120);
-    this.homePos = narrow ? new THREE.Vector3(0, 60, 1750) : new THREE.Vector3(-170, 480, 1560);
-    this.camera.position.copy(this.homePos).multiplyScalar(2.3).add(new THREE.Vector3(narrow ? 0 : -900, 500, 0));
+    this.homeTarget = new THREE.Vector3();
+    this.homePos = new THREE.Vector3(0, 0, 1750);
+    this.camera.position.set(-80, 90, 2230);
 
     this.controls = new OrbitControls(this.camera, stage);
     this.controls.enableDamping = true;
@@ -180,7 +173,7 @@ export class BubbleEngine {
     this.controls.maxDistance = 3000;
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = Math.PI * 0.62;
-    this.controls.autoRotateSpeed = 0.32;
+    this.controls.autoRotateSpeed = 0.2;
     this.controls.touches.ONE = THREE.TOUCH.ROTATE;
     this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
     this.controls.target.copy(this.homeTarget);
@@ -191,21 +184,25 @@ export class BubbleEngine {
 
     // sky
     this.sky = new THREE.Mesh(
-      new THREE.PlaneGeometry(2, 2),
+      new THREE.PlaneGeometry(2, 2, 144, 96),
       new THREE.ShaderMaterial({
         vertexShader: SKY_VERT,
         fragmentShader: SKY_FRAG,
-        uniforms: { uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uMood: { value: this.mood } },
+        uniforms: {
+          uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uMood: { value: this.mood },
+          uWaves: { value: this.splashes.waves }, uRadii: { value: this.splashes.radii },
+        },
         depthWrite: false,
-        depthTest: false,
-      })
+      }),
     );
     this.sky.frustumCulled = false;
+    // Water and motes are drawn before the tinted glass. The lenses still
+    // write depth so splash particles behind them cannot cover the quotes.
     this.sky.renderOrder = -100;
     this.scene.add(this.sky);
 
     // stars
-    const count = this.tier === "high" ? 1500 : 560;
+    const count = this.tier === "high" ? 5100 : 2600;
     const pos = new Float32Array(count * 3);
     const size = new Float32Array(count);
     const seed = new Float32Array(count);
@@ -217,7 +214,7 @@ export class BubbleEngine {
       pos[i * 3] = Math.cos(th) * s * rad;
       pos[i * 3 + 1] = u * rad * 0.6;
       pos[i * 3 + 2] = Math.sin(th) * s * rad;
-      size[i] = 1.2 + Math.pow(Math.random(), 3) * 5.5;
+      size[i] = 1.65 + Math.pow(Math.random(), 12) * 19;
       seed[i] = Math.random();
     }
     const starGeo = new THREE.BufferGeometry();
@@ -233,14 +230,14 @@ export class BubbleEngine {
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-      })
+      }),
     );
     this.stars.frustumCulled = false;
     this.scene.add(this.stars);
 
     // floor
     this.floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(2600, 2600),
+      new THREE.PlaneGeometry(5300, 5300),
       new THREE.ShaderMaterial({
         vertexShader: FLOOR_VERT,
         fragmentShader: FLOOR_FRAG,
@@ -248,14 +245,11 @@ export class BubbleEngine {
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-      })
+      }),
     );
     this.floor.rotation.x = -Math.PI / 2;
-    this.floor.position.y = -470;
+    this.floor.position.y = -605;
     this.scene.add(this.floor);
-
-
-    this.buildPipeline();
 
     this.resizeObs = new ResizeObserver(this.resize);
     this.resizeObs.observe(stage);
@@ -269,57 +263,51 @@ export class BubbleEngine {
     stage.addEventListener("pointerdown", this.onPointerDown);
     stage.addEventListener("pointerup", this.onPointerUp);
     stage.addEventListener("pointerleave", this.onPointerLeave);
+    stage.addEventListener("pointercancel", this.cancelDrag);
     this.raf = requestAnimationFrame(this.loop);
     this.reportQuality();
   }
 
   /* ── pipeline ─────────────────────────────────────────────────────────── */
 
-  private buildPipeline() {
-    this.composer?.dispose();
-    this.composer = null;
-    this.bloom = null;
-    if (!this.useBloom) return;
-    const w = Math.max(1, this.stage.clientWidth), h = Math.max(1, this.stage.clientHeight);
-    const target = new THREE.WebGLRenderTarget(w * this.dpr, h * this.dpr, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(this.renderer, target);
-    this.composer.setPixelRatio(this.dpr);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    // Bloom at half resolution: only the speculars and the move-coloured rims are
-    // bright enough to cross the threshold, so it reads as light, not haze.
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.5, 0.5, 0.94);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
-    this.composer.setSize(w, h);
-    this.bloom.setSize((w * this.dpr) / 2, (h * this.dpr) / 2);
-  }
-
   private resize = () => {
-    const w = Math.max(1, this.stage.clientWidth), h = Math.max(1, this.stage.clientHeight);
+    const w = Math.max(1, this.stage.clientWidth),
+      h = Math.max(1, this.stage.clientHeight);
+    const ratio = window.devicePixelRatio || 1;
+    if (ratio !== this.dpr) {
+      this.dpr = ratio;
+      this.renderer.setPixelRatio(ratio);
+      this.stars.material.uniforms.uPx.value = ratio;
+      this.reportQuality();
+    }
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    this.aspect = w / h;
-    // A narrow screen pulls the camera back so the whole cluster fits the width.
-    this.camera.fov = w / h < 0.8 ? 52 : 38;
-    this.camera.updateProjectionMatrix();
-    this.sky.material.uniforms.uRes.value.set(w, h);
-    if (this.composer && this.bloom) {
-      this.composer.setSize(w, h);
-      this.bloom.setSize((w * this.dpr) / 2, (h * this.dpr) / 2);
+    const short = h <= 460 && w > 540;
+    const slim = w <= 930 || short;
+    const left = slim ? 0 : 272;
+    const top = short ? 48 : slim ? (w <= 540 ? 81 : 60) : 70;
+    const bottom = short ? 53 : slim ? 106 : 65;
+    // Move the projection centre into the clear area without stretching glass.
+    this.camera.fov = 38;
+    this.camera.setViewOffset(w, h, -left / 2, (bottom - top) / 2, w, h);
+    const unit = (2 * this.homePos.z * Math.tan(THREE.MathUtils.degToRad(19))) / h;
+    const size = this.fluid.half;
+    const oldX = size.x,
+      oldY = size.y;
+    size.x = Math.max(1, (w - left - (w <= 540 ? 30 : 54)) * unit * 0.5);
+    size.y = Math.max(1, (h - top - bottom - 18) * unit * 0.5);
+    for (const o of this.orbs) {
+      o.p.x *= size.x / oldX;
+      o.p.y *= size.y / oldY;
+      o.r *= Math.sqrt((size.x * size.y) / (oldX * oldY));
     }
+    this.sizeOrbs();
+    if (this.paused) for (const o of this.orbs) o.r = o.targetR;
+    this.sky.material.uniforms.uRes.value.set(w, h);
   };
 
-  private setDpr(next: number) {
-    this.dpr = Math.round(next * 100) / 100;
-    this.renderer.setPixelRatio(this.dpr);
-    this.stars.material.uniforms.uPx.value = this.dpr;
-    if (this.composer) this.composer.setPixelRatio(this.dpr);
-    this.resize();
-    this.reportQuality();
-  }
-
   private reportQuality() {
-    this.events.onQuality(`${this.useBloom ? "HD" : this.tier === "high" ? "HD lite" : "Mobile"} · ${this.dpr.toFixed(2)}x`);
+    this.events.onQuality(`${this.tier === "high" ? "HD" : "Mobile"} · ${this.dpr.toFixed(2)}x`);
   }
 
   /* ── data ─────────────────────────────────────────────────────────────── */
@@ -334,11 +322,8 @@ export class BubbleEngine {
       data.forEach((d, i) => {
         const o = this.orbs[i];
         const moved = o.datum.price !== d.price || o.datum.changePct !== d.changePct;
-        if (moved) {
-          o.pulse = 1;
-          drawLabel(o.labelCanvas, labelData(d));
-          o.labelTex.needsUpdate = true;
-        }
+        if (moved) o.pulse = 1;
+        if (moved || o.datum.name !== d.name) this.pendingLabels.add(o);
         o.datum = d;
         const [g, a] = glowFor(d.changePct, isUsQuote(d.code));
         o.glowTarget.copy(g);
@@ -348,24 +333,34 @@ export class BubbleEngine {
     }
     const avg = data.length ? data.reduce((s, d) => s + d.changePct, 0) / data.length : 0;
     const usMood = data.length > 0 && isUsQuote(data[0].code);
-    this.moodTarget.copy(avg > 0.05 ? (usMood ? new THREE.Color(0.2, 0.78, 0.45) : new THREE.Color(0.9, 0.3, 0.35)) : avg < -0.05 ? (usMood ? new THREE.Color(0.9, 0.3, 0.35) : new THREE.Color(0.22, 0.46, 1.0)) : new THREE.Color(0.4, 0.5, 0.7));
+    this.moodTarget.copy(
+      avg > 0.05
+        ? usMood
+          ? new THREE.Color(0.2, 0.78, 0.45)
+          : new THREE.Color(0.9, 0.3, 0.35)
+        : avg < -0.05
+          ? usMood
+            ? new THREE.Color(0.9, 0.3, 0.35)
+            : new THREE.Color(0.22, 0.46, 1.0)
+          : new THREE.Color(0.4, 0.5, 0.7),
+    );
   }
 
   private sizeOrbs() {
     const caps = this.orbs.map((o) => o.datum.cap);
     const capMax = Math.max(1, ...caps);
-    const scale = this.tier === "lite" ? 0.9 : 1;
-    this.orbs.forEach((o) => {
-      o.targetR = (44 + 112 * Math.sqrt(Math.max(0, o.datum.cap) / capMax)) * scale;
-    });
-    // A market whose top twenty are close in size (NASDAQ) would otherwise fill the
-    // room with near-maximum spheres; cap the total glass so every market breathes.
-    const area = this.orbs.reduce((sum, o) => sum + o.targetR * o.targetR, 0);
-    const budget = this.orbs.length * 88 * 88 * scale * scale;
-    if (area > budget) {
-      const f = Math.sqrt(budget / area);
-      this.orbs.forEach((o) => (o.targetR *= f));
+    const { x, y } = this.fluid.half;
+    const fill = this.stage.clientWidth <= 540 ? 0.46 : 0.395;
+    const budget = (4 * x * y * fill) / Math.PI;
+    let area = 0;
+    for (const o of this.orbs) {
+      o.targetR = 0.49 + 0.91 * Math.sqrt(Math.max(0, o.datum.cap) / capMax);
+      area += o.targetR * o.targetR;
     }
+    const scale = Math.sqrt(budget / Math.max(0.01, area));
+    this.fluid.unit = Math.sqrt(budget / Math.max(1, this.orbs.length));
+    this.fluid.half.z = Math.min(90, this.fluid.unit * 0.49);
+    for (const o of this.orbs) o.targetR = Math.min(0.56 * Math.min(x, y), o.targetR * scale);
   }
 
   private introDone = false;
@@ -375,19 +370,31 @@ export class BubbleEngine {
     // out in the dark and glides in as they grow.
     if (!this.introDone && data.length) {
       this.introDone = true;
-      this.resetting = 150;
+      this.resetting = 90;
     }
-    data.forEach((d, i) => {
+    data.forEach((d) => {
       const [g, a] = glowFor(d.changePct, isUsQuote(d.code));
+      const skin = new Skin();
+      // Keep the same film pattern and current for each symbol on refresh.
+      let hash = 0;
+      for (const c of d.key) hash = (Math.imul(31, hash) + c.charCodeAt(0)) | 0;
+      const seed = ((Math.imul(hash, 2654435761) >>> 0) / 4294967296) * 10;
       const mat = new THREE.ShaderMaterial({
         vertexShader: SPHERE_VERT,
         fragmentShader: SPHERE_FRAG,
+        transparent: true,
+        depthWrite: true,
         uniforms: {
           uTime: { value: 0 },
-          uSeed: { value: Math.random() * 10 },
+          uSeed: { value: seed },
           uImpact: { value: new THREE.Vector3(1, 0, 0) },
-          uDeform: { value: 0 },
+          uStrain: { value: skin.strain },
+          uPull: { value: skin.pull },
+          uPads: { value: skin.pads },
           uWobble: { value: 0 },
+          uHitAge: { value: 0 },
+          uFlow: { value: new THREE.Vector3() },
+          uCaption: { value: null },
           uHover: { value: 0 },
           uLogo: { value: null },
           uHasLogo: { value: 0 },
@@ -399,6 +406,7 @@ export class BubbleEngine {
         },
       });
       const mesh = new THREE.Mesh(this.sphereGeo, mat);
+      mesh.renderOrder = 1;
       const halo = new THREE.Mesh(
         this.haloGeo,
         new THREE.ShaderMaterial({
@@ -408,43 +416,37 @@ export class BubbleEngine {
           transparent: true,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
-        })
+        }),
       );
       halo.renderOrder = -1;
       const labelCanvas = document.createElement("canvas");
       labelCanvas.width = LABEL_W;
       labelCanvas.height = LABEL_H;
-      drawLabel(labelCanvas, labelData(d));
+      drawLabel(labelCanvas, labelData(d, this.tier === "lite"));
       const labelTex = new THREE.CanvasTexture(labelCanvas);
       labelTex.colorSpace = THREE.SRGBColorSpace;
       labelTex.anisotropy = 4;
-      const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthWrite: false }));
-      label.center.set(0.5, 1);
-      label.renderOrder = 2;
-      this.scene.add(halo, mesh, label);
-
-      // A spiral disc for the first frame, largest names nearest the middle.
-      const ang = i * 2.39996;
-      const rad = 140 + Math.random() * 520;
+      mat.uniforms.uCaption.value = labelTex;
+      this.scene.add(halo, mesh);
       const o: Orb = {
         mesh,
         halo,
-        label,
         labelCanvas,
         labelTex,
         logoTex: null,
-        p: new THREE.Vector3(Math.cos(ang) * rad, (Math.random() - 0.5) * 420, Math.sin(ang) * rad * 0.7),
-        v: new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1, (Math.random() - 0.5) * 2),
+        p: new THREE.Vector3(),
+        v: new THREE.Vector3(),
+        age: 5,
+        skin,
         r: 1,
         targetR: 60,
-        deform: 0,
         wobble: 0,
         impact: new THREE.Vector3(1, 0, 0),
         pulse: 0.6,
         hover: 0,
         dim: 0,
         dimTarget: 0,
-        seed: Math.random() * 10,
+        seed,
         glow: g.clone(),
         glowTarget: g.clone(),
         glowAmt: 0,
@@ -453,46 +455,48 @@ export class BubbleEngine {
       };
       this.orbs.push(o);
 
-      logoPalette(d.logoUrl, d.key).then((tint) => {
+      logoPalette(d.logoUrl, d.code).then((tint) => {
         if (this.disposed || !this.orbs.includes(o)) return;
-        mat.uniforms.uTint.value.set(tint[0]).lerp(new THREE.Color(tint[1]), 0.3);
+        mat.uniforms.uTint.value.set(tint[0]);
       });
-      transparentLogo(d.logoUrl).then((src) => {
+      loadBubbleLogo(d.logoUrl, d.code).then((image) => {
         if (this.disposed || !this.orbs.includes(o)) return;
-        const apply = (tex: THREE.Texture) => {
-          if (this.disposed || !this.orbs.includes(o)) return tex.dispose();
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = 4;
-          o.logoTex = tex;
-          mat.uniforms.uLogo.value = tex;
-          mat.uniforms.uHasLogo.value = 1;
-        };
-        if (!src) return apply(new THREE.CanvasTexture(monogramCanvas(d.name.slice(0, 2), "#1d2a3a")));
-        new THREE.TextureLoader().load(src, apply, undefined, () => apply(new THREE.CanvasTexture(monogramCanvas(d.name.slice(0, 2), "#1d2a3a"))));
+        const tex = image
+          ? new THREE.Texture(image)
+          : new THREE.CanvasTexture(monogramCanvas(d.name.slice(0, 2), "#1d2a3a"));
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        o.logoTex = tex;
+        mat.uniforms.uLogo.value = tex;
+        mat.uniforms.uHasLogo.value = 1;
       });
     });
     this.sizeOrbs();
-    this.orbs.forEach((o) => (o.r = o.targetR * 0.2));
+    this.fluid.place(this.orbs);
+    this.orbs.forEach((o) => (o.r = o.targetR * (this.paused ? 1 : 0.48)));
     // Captions drawn before the web font arrived are redrawn once it has.
     document.fonts?.ready.then(() => {
       if (this.disposed) return;
-      for (const o of this.orbs) {
-        drawLabel(o.labelCanvas, labelData(o.datum));
-        o.labelTex.needsUpdate = true;
-      }
+      for (const o of this.orbs) this.pendingLabels.add(o);
     });
   }
 
   private clearOrbs() {
+    this.cancelDrag();
+    this.splashes.clear();
+    this.pendingLabels.clear();
+    this.lastClick = null;
+    if (this.selectTimer !== null) window.clearTimeout(this.selectTimer);
     for (const o of this.orbs) {
-      this.scene.remove(o.mesh, o.halo, o.label);
+      this.scene.remove(o.mesh, o.halo);
       o.mesh.material.dispose();
       o.halo.material.dispose();
-      (o.label.material as THREE.SpriteMaterial).dispose();
       o.labelTex.dispose();
       o.logoTex?.dispose();
     }
     this.orbs = [];
+    if (this.hover !== null) this.events.onHover(null);
     this.hover = null;
     this.focusIndex = null;
   }
@@ -514,6 +518,11 @@ export class BubbleEngine {
     this.resetting = 90;
   }
 
+  setPaused(on: boolean) {
+    this.paused = on;
+    this.cancelDrag();
+  }
+
   setAutoRotate(on: boolean) {
     this.autoRotate = on;
   }
@@ -522,7 +531,8 @@ export class BubbleEngine {
   screenAnchor(index: number): { x: number; y: number; r: number } | null {
     const o = this.orbs[index];
     if (!o) return null;
-    const w = this.stage.clientWidth, h = this.stage.clientHeight;
+    const w = this.stage.clientWidth,
+      h = this.stage.clientHeight;
     this.tmp.copy(o.p).project(this.camera);
     if (this.tmp.z > 1) return null;
     const x = (this.tmp.x * 0.5 + 0.5) * w;
@@ -547,6 +557,22 @@ export class BubbleEngine {
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   }
   private onPointerMove = (e: PointerEvent) => {
+    if (this.drag?.id === e.pointerId && this.down) {
+      this.setPointer(e);
+      if (this.fluid.held || Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 7) {
+        if (!this.fluid.held) {
+          this.hover = null;
+          this.events.onHover(null);
+        }
+        this.fluid.held = this.orbs[this.drag.index];
+        this.raycaster.setFromCamera(this.pointer, this.camera);
+        if (this.raycaster.ray.intersectPlane(this.drag.plane, this.tmp)) {
+          this.fluid.target.copy(this.tmp).add(this.drag.offset);
+        }
+        this.stage.style.cursor = "grabbing";
+        return;
+      }
+    }
     if (e.pointerType === "touch") return;
     this.setPointer(e);
     this.pointerDirty = true;
@@ -556,13 +582,44 @@ export class BubbleEngine {
     this.pointerInside = false;
     this.pointerDirty = true;
   };
+  private cancelDrag = () => {
+    this.controls.rotateSpeed = 0.55;
+    this.fluid.held = null;
+    this.drag = null;
+    this.down = null;
+    this.stage.style.cursor = "";
+  };
   private onPointerDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    if (!e.isPrimary || this.down) {
+      this.cancelDrag();
+      return;
+    }
+    this.setPointer(e);
+    const hit = this.pick();
+    if (hit !== null && !this.paused && e.button === 0) {
+      const o = this.orbs[hit];
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(this.tmp), o.p);
+      if (this.raycaster.ray.intersectPlane(plane, this.tmp2)) {
+        this.drag = { id: e.pointerId, index: hit, plane, offset: o.p.clone().sub(this.tmp2) };
+        this.controls.rotateSpeed = 0;
+      }
+    }
     this.down = { x: e.clientX, y: e.clientY, t: performance.now() };
   };
   private onPointerUp = (e: PointerEvent) => {
     const d = this.down;
-    this.down = null;
-    if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7 || performance.now() - d.t > 500) return;
+    const dragged = !!this.fluid.held;
+    // A short flick can begin and end between animation frames. Transfer
+    // the remaining tether extension on release, without an extra kick
+    // after a stationary hold or when pushing into a wall.
+    const held = this.fluid.held;
+    if (held && d && performance.now() - d.t < 180) {
+      const dv = this.tmp.subVectors(this.fluid.target, held.p).multiplyScalar(5);
+      held.v.add(dv.clampLength(0, 3 * this.fluid.unit)).clampLength(0, 6 * this.fluid.unit);
+    }
+    this.cancelDrag();
+    if (dragged || !d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 7 || performance.now() - d.t > 500) return;
     this.setPointer(e);
     const hit = this.pick();
     if (hit === null) return;
@@ -582,102 +639,36 @@ export class BubbleEngine {
       this.events.onSelect(hit);
     }, 260);
   };
+  // Intersect bounding spheres analytically. Shader-displaced triangles
+  // cannot be picked by a CPU mesh raycast, and scanning them stalls touch.
+  private hitSphere = new THREE.Sphere();
   private pick(): number | null {
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(
-      this.orbs.map((o) => o.mesh),
-      false
-    );
-    if (!hits.length) return null;
-    const i = this.orbs.findIndex((o) => o.mesh === hits[0].object);
-    return i >= 0 ? i : null;
+    const ray = this.raycaster.ray;
+    let best = Infinity, hit: number | null = null;
+    for (let i = 0; i < this.orbs.length; i++) {
+      const o = this.orbs[i];
+      this.hitSphere.set(o.p, o.r * (1 + 0.032 * o.hover));
+      if (!ray.intersectSphere(this.hitSphere, this.tmp)) continue;
+      const distance = this.tmp.distanceToSquared(ray.origin);
+      if (distance < best) {
+        best = distance;
+        hit = i;
+      }
+    }
+    return hit;
   }
   private onVisibility = () => {
+    if (document.hidden) this.cancelDrag();
     this.running = !document.hidden;
     this.last = performance.now();
   };
 
   /* ── the loop ─────────────────────────────────────────────────────────── */
 
-  private step(dt: number, t: number) {
-    const orbs = this.orbs;
-    const rMax = Math.max(1, ...orbs.map((o) => o.targetR));
-    for (let i = 0; i < orbs.length; i++) {
-      const o = orbs[i];
-      o.r += (o.targetR - o.r) * Math.min(1, 0.06 * dt);
-      // Free flight. Each sphere steers toward its own slowly turning heading (two
-      // incommensurate sines per axis, so no two paths repeat), bigger names drift
-      // more slowly, and soft walls shaped like the screen keep everyone in view.
-      // There is no pull toward a centre and no shared rotation: nothing is tied to
-      // anything else, only bumped by it.
-      const heavy = 1 - 0.55 * (o.r / rMax);
-      const cruise = 1.1 * heavy;
-      const hx = Math.sin(t * 0.00011 + o.seed * 3.1) + Math.sin(t * 0.000047 + o.seed * 7.7) * 0.6;
-      const hy = Math.sin(t * 0.00009 + o.seed * 5.3) * 0.7 + Math.sin(t * 0.000061 + o.seed * 2.2) * 0.4;
-      const hz = Math.cos(t * 0.0001 + o.seed * 4.4) + Math.cos(t * 0.000053 + o.seed * 9.1) * 0.6;
-      o.v.x += (hx * cruise - o.v.x) * 0.012 * dt;
-      o.v.y += (hy * cruise * 0.7 - o.v.y) * 0.012 * dt;
-      o.v.z += (hz * cruise - o.v.z) * 0.012 * dt;
-      // The room: wide and shallow on a landscape screen, tall on a phone, and
-      // deeper behind than in front, so nothing sails up to the lens.
-      const wide = this.aspect > 1;
-      const box = wide ? { x: 780, y: 270, back: 620, front: 230 } : { x: 330, y: 560, back: 460, front: 180 };
-      const wall = (pos: number, lo: number, hi: number) => (pos > hi ? -(pos - hi) * 0.004 : pos < lo ? (lo - pos) * 0.004 : 0);
-      o.v.x += wall(o.p.x, -box.x + o.r, box.x - o.r) * dt;
-      o.v.y += wall(o.p.y, -box.y + o.r, box.y - o.r) * dt;
-      o.v.z += wall(o.p.z, -box.back + o.r, box.front - o.r) * dt;
-      const damp = Math.pow(i === this.hover ? 0.9 : 0.982, dt);
-      o.v.multiplyScalar(damp);
-      const sp = o.v.length();
-      if (sp > 6) o.v.multiplyScalar(6 / sp);
-      o.p.addScaledVector(o.v, dt);
-    }
-    for (let i = 0; i < orbs.length; i++) {
-      const a = orbs[i];
-      for (let j = i + 1; j < orbs.length; j++) {
-        const b = orbs[j];
-        this.tmp.subVectors(b.p, a.p);
-        const dist = this.tmp.length() || 0.001;
-        const min = a.r + b.r + 10;
-        const room = (a.r + b.r) * 1.35 + 30;
-        if (dist >= room) continue;
-        const n = this.tmp.divideScalar(dist);
-        const ia = 1 / (a.r * a.r), ib = 1 / (b.r * b.r), is = ia + ib;
-        // Personal space: a soft push well before contact keeps the cloud evenly
-        // spread, so spheres and their captions do not pile up in the middle.
-        const push = (room - dist) * 0.0009 * dt;
-        a.v.addScaledVector(n, (-push * ia) / is);
-        b.v.addScaledVector(n, (push * ib) / is);
-        if (dist >= min) continue;
-        const overlap = min - dist;
-        a.p.addScaledVector(n, (-overlap * ia) / is);
-        b.p.addScaledVector(n, (overlap * ib) / is);
-        const vn = (b.v.x - a.v.x) * n.x + (b.v.y - a.v.y) * n.y + (b.v.z - a.v.z) * n.z;
-        if (vn < 0) {
-          const jImp = (-(1 + 0.4) * vn) / is;
-          a.v.addScaledVector(n, -jImp * ia);
-          b.v.addScaledVector(n, jImp * ib);
-          const hit = -vn;
-          if (hit > 0.18) {
-            const sa = Math.min(0.26, hit * 0.09 * Math.sqrt(b.r / a.r));
-            const sb = Math.min(0.26, hit * 0.09 * Math.sqrt(a.r / b.r));
-            if (sa > a.deform) {
-              a.deform = sa;
-              a.impact.copy(n);
-            }
-            if (sb > b.deform) {
-              b.deform = sb;
-              b.impact.copy(n).negate();
-            }
-            a.wobble = Math.max(a.wobble, Math.min(1, hit * 0.4));
-            b.wobble = Math.max(b.wobble, Math.min(1, hit * 0.4));
-          }
-        }
-      }
-    }
-    for (const o of orbs) {
-      o.deform *= Math.pow(0.9, dt);
-      o.wobble *= Math.pow(0.95, dt);
+  private step(dt: number) {
+    this.fluid.advance(this.orbs, dt / 60, this.hover);
+    for (const o of this.orbs) {
       o.pulse *= Math.pow(0.965, dt);
       o.dim += (o.dimTarget - o.dim) * Math.min(1, 0.1 * dt);
       o.glow.lerp(o.glowTarget, Math.min(1, 0.08 * dt));
@@ -694,17 +685,21 @@ export class BubbleEngine {
     }
     const raw = now - this.last;
     this.last = now;
-    const dt = Math.min(3, raw / 16.667);
-    const t = now - this.start;
-
-    // physics in up to two substeps, so a long frame does not tunnel spheres
-    if (dt > 1.6) {
-      this.step(dt / 2, t);
-      this.step(dt / 2, t);
-    } else this.step(dt, t);
-
-    // picking, only when the pointer moved
-    if (this.pointerDirty) {
+    const dt = THREE.MathUtils.clamp(raw * 0.06, 0, 3);
+    if (!this.paused) {
+      this.elapsed += dt / 60;
+      this.splashes.update(this.elapsed);
+      this.step(dt);
+    } else {
+      for (const o of this.orbs) {
+        o.dim = o.dimTarget;
+        o.glow.copy(o.glowTarget);
+        o.glowAmt = o.glowAmtTarget;
+        o.pulse = 0;
+      }
+    }
+    // A moving drop can leave a stationary cursor.
+    if (!this.drag && (this.pointerDirty || this.pointerInside)) {
       this.pointerDirty = false;
       const hit = this.pointerInside ? this.pick() : null;
       if (hit !== this.hover) {
@@ -716,32 +711,41 @@ export class BubbleEngine {
 
     // camera
     const idle = now - this.idleSince > 5000;
-    this.controls.autoRotate = this.autoRotate && idle && this.focusIndex === null && this.hover === null;
+    this.controls.autoRotateSpeed = 0.34 * Math.cos(this.elapsed * 0.24);
+    this.controls.autoRotate = !this.paused && this.autoRotate && idle && this.focusIndex === null && this.hover === null;
     if (this.focusIndex !== null && this.orbs[this.focusIndex]) {
       const o = this.orbs[this.focusIndex];
-      this.controls.target.lerp(o.p, 0.06);
+      this.controls.target.lerp(o.p, 1 - 0.94 ** dt);
       const dir = this.tmp.subVectors(this.camera.position, this.controls.target).normalize();
       const want = this.tmp2.copy(o.p).addScaledVector(dir, o.r * 6.5 + 420);
-      this.camera.position.lerp(want, 0.045);
+      this.camera.position.lerp(want, 1 - 0.955 ** dt);
     } else if (this.resetting > 0) {
-      this.resetting -= 1;
-      this.controls.target.lerp(this.homeTarget, 0.08);
-      this.camera.position.lerp(this.homePos, this.resetting > 100 ? 0.03 : 0.06);
+      this.resetting = Math.max(0, this.resetting - dt);
+      this.controls.target.lerp(this.homeTarget, 1 - 0.92 ** dt);
+      this.camera.position.lerp(this.homePos, 1 - 0.94 ** dt);
     }
-    this.controls.update();
+    this.controls.update(dt / 60);
 
-    // down vector on screen, for hanging labels under spheres at any orbit angle
-    const downV = this.tmp2.set(0, -1, 0).applyQuaternion(this.camera.quaternion);
-    const time = t / 1000;
+    // A full-board tick can change all 20 quotes. Bound canvas rasterization
+    // and mipmap uploads per frame, coalescing refreshes by company.
+    let uploads = 0;
+    for (const orb of this.pendingLabels) {
+      drawLabel(orb.labelCanvas, labelData(orb.datum, this.tier === "lite"));
+      orb.labelTex.needsUpdate = true;
+      this.pendingLabels.delete(orb);
+      if (++uploads === 2) break;
+    }
+    const time = this.elapsed;
     for (let i = 0; i < this.orbs.length; i++) {
       const o = this.orbs[i];
       const u = o.mesh.material.uniforms;
-      o.hover += ((i === this.hover ? 1 : 0) - o.hover) * Math.min(1, 0.18 * dt);
+      o.hover += ((i === this.hover || this.fluid.held === o ? 1 : 0) - o.hover) * Math.min(1, 0.18 * dt);
       o.mesh.position.copy(o.p);
       o.mesh.scale.setScalar(o.r);
       u.uTime.value = time;
-      u.uDeform.value = o.deform;
       u.uWobble.value = o.wobble;
+      u.uHitAge.value = o.age;
+      u.uFlow.value.copy(o.v).multiplyScalar(1 / this.fluid.unit);
       u.uImpact.value.copy(o.impact);
       u.uHover.value = o.hover;
       u.uPulse.value = o.pulse;
@@ -751,13 +755,9 @@ export class BubbleEngine {
       o.halo.position.copy(o.p);
       o.halo.scale.setScalar(o.r * 3.3);
       o.halo.material.uniforms.uGlow.value.copy(o.glow);
-      o.halo.material.uniforms.uAmt.value = (o.glowAmt * 0.32 + o.pulse * 0.45 + o.hover * 0.22) * (1 - o.dim);
-      const lw = (o.datum.rank > 10 ? Math.max(150, Math.min(230, o.r * 2.3)) : Math.max(200, Math.min(320, o.r * 2.2))) * (1 + o.hover * 0.12);
-      o.label.position.copy(o.p).addScaledVector(downV, o.r * (1.06 + o.hover * 0.07));
-      o.label.scale.set(lw, (lw * LABEL_H) / LABEL_W, 1);
-      (o.label.material as THREE.SpriteMaterial).opacity = 1 - o.dim * 0.85;
+      o.halo.material.uniforms.uAmt.value =
+        (o.glowAmt * 0.084 + o.pulse * 0.18 + o.hover * 0.11 + o.wobble * 0.14) * (1 - o.dim);
     }
-
 
     this.mood.lerp(this.moodTarget, 0.02);
     this.sky.material.uniforms.uTime.value = time;
@@ -765,40 +765,8 @@ export class BubbleEngine {
     this.floor.material.uniforms.uTime.value = time;
     this.stars.rotation.y = time * 0.004;
 
-    if (this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
     this.events.onFrame?.();
-
-    // Adaptive quality, judged on the share of slow frames in each window rather
-    // than an average, so one hitch (a panel opening, a tab switch) is not taken
-    // for a slow machine.
-    if (raw < 250) {
-      this.frames += 1;
-      if (raw > 21) this.slowFrames += 1;
-    }
-    if (now > this.qualityCheckAt && now - this.start > 1500) {
-      this.qualityCheckAt = now + 1000;
-      const slowShare = this.frames ? this.slowFrames / this.frames : 0;
-      const enough = this.frames >= 20;
-      this.frames = 0;
-      this.slowFrames = 0;
-      if (!enough) return;
-      if (slowShare > 0.35) {
-        this.goodChecks = 0;
-        if (this.dpr > this.dprMin + 0.01) this.setDpr(Math.max(this.dprMin, this.dpr - 0.15));
-        else if (this.useBloom) {
-          this.useBloom = false;
-          this.buildPipeline();
-          this.reportQuality();
-        }
-      } else if (slowShare < 0.03) {
-        this.goodChecks += 1;
-        if (this.goodChecks >= 4 && this.dpr < this.dprMax - 0.01) {
-          this.goodChecks = 0;
-          this.setDpr(Math.min(this.dprMax, this.dpr + 0.1));
-        }
-      } else this.goodChecks = 0;
-    }
   };
 
   dispose() {
@@ -812,6 +780,7 @@ export class BubbleEngine {
     this.stage.removeEventListener("pointerdown", this.onPointerDown);
     this.stage.removeEventListener("pointerup", this.onPointerUp);
     this.stage.removeEventListener("pointerleave", this.onPointerLeave);
+    this.stage.removeEventListener("pointercancel", this.cancelDrag);
     this.stage.style.cursor = "";
     this.controls.removeEventListener("start", this.onControlStart);
     this.controls.removeEventListener("end", this.onControlEnd);
@@ -819,13 +788,13 @@ export class BubbleEngine {
     this.clearOrbs();
     this.sphereGeo.dispose();
     this.haloGeo.dispose();
+    this.splashes.dispose();
     this.sky.geometry.dispose();
     this.sky.material.dispose();
     this.stars.geometry.dispose();
     this.stars.material.dispose();
     this.floor.geometry.dispose();
     this.floor.material.dispose();
-    this.composer?.dispose();
     this.renderer.dispose();
   }
 }
