@@ -6,8 +6,8 @@ import type { Mood } from "./pulseHorizonShaders";
 import "./pulseHorizon.css";
 
 /** Neon price-ridge sea crossed by heartbeat waves; colour follows the market mood. */
-export default function NeoPulseHorizon({ mood = "calm", energy = 1, intensity = 1, horizon, controller, sea = "ridge" }: {
-  sea?: "ridge" | "ocean"; mood?: Mood; energy?: number; intensity?: number; horizon?: number; controller?: MutableRefObject<PulseHorizonController | null>;
+export default function NeoPulseHorizon({ mood = "calm", energy = 1, intensity = 1, horizon, controller, director, sea = "ridge" }: {
+  director?: import("./pulseShipCamera").ShipCamera; sea?: "ridge" | "ocean"; mood?: Mood; energy?: number; intensity?: number; horizon?: number; controller?: MutableRefObject<PulseHorizonController | null>;
 }) {
   const fx = useFxLevel();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -20,7 +20,7 @@ export default function NeoPulseHorizon({ mood = "calm", energy = 1, intensity =
     if (!canvas.current) return;
     setUnavailable(false);
     try {
-      const options = { ...latest.current, intensity, horizon };
+      const options = { ...latest.current, intensity, horizon, director };
       const lost = () => setUnavailable(true), restore = () => setEpoch(value => value + 1);
       // The physical ocean needs WebGL2 float targets; older GPUs keep the ridge sea.
       let installed: PulseHorizonController | null = null;
@@ -40,7 +40,7 @@ export default function NeoPulseHorizon({ mood = "calm", energy = 1, intensity =
       addEventListener("resize", offset); offset();
       return () => { observer?.disconnect(); removeEventListener("resize", offset); installed.dispose(); live.current = null; if (controller && controller.current === installed) controller.current = null; };
     } catch { setUnavailable(true); }
-  }, [fx, epoch, intensity, horizon, controller, sea]);
+  }, [fx, epoch, intensity, horizon, controller, sea, director]);
   useEffect(() => { live.current?.setMood(mood); }, [mood]);
   useEffect(() => { live.current?.setEnergy(energy); }, [energy]);
   return <div className="ng-pulse-horizon" data-pattern={sea === "ocean" ? "pulse-ocean" : "pulse-horizon"} data-mood={mood} data-level={fx} aria-hidden="true">

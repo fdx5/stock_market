@@ -1,3 +1,4 @@
+import { createShipCamera } from "./pulseShipCamera";
 import AdZone from "./AdZone";
 import PulseInvestorFlow from "./PulseInvestorFlow";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -29,8 +30,7 @@ import "./marketScannerNeon.css";
 import "./pulseBoard.css";
 
 const MARKETS = [{ key: "kospi", label: "KOSPI", region: "KR" }, { key: "kosdaq", label: "KOSDAQ", region: "KR" }, { key: "nasdaq100", label: "NASDAQ 100", region: "US" }] as const;
-// Phones and tablets (touch screens up to iPad Pro size, or any narrow view) open with 30 cells so the
-// ship stays in sight; desktops open with 50. "More" always reveals all 100.
+// The sea board also limits initial rows to keep the vessel in view. More reveals all 100.
 const COMPACT_QUERY = "(max-width: 899px), (pointer: coarse) and (max-width: 1366px) and (max-height: 1366px)";
 const PHONE_QUERY = "(max-width: 699px), (max-height: 499px) and (pointer: coarse)";
 function useMedia(query: string) {
@@ -41,7 +41,7 @@ function useMedia(query: string) {
   }, [query]);
   return matches;
 }
-/** Phones open with 20 cells, tablets with 30, desktops with 50. */
+/** Upper bound before the available height is taken into account. */
 function useDefaultCells(deep = false) {
   const phone = useMedia(PHONE_QUERY), compact = useMedia(COMPACT_QUERY);
   // (the deep-dive board keeps fewer on small screens, so the scene shows under it)
@@ -150,19 +150,23 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
   const [market, setMarket] = useState<BoardMarket>("kospi");
   const [order, setOrder] = useState<"cap" | "return">("cap");
   const [focused, setFocused] = useState<string | null>(null);
-  // 50 cells by default keeps the sea visible; the rest open on request.
   const [showAll, setShowAll] = useState(false);
   // 증시 전광판2: hide every stock (the index tabs stay) to watch the scene alone.
   const [bare, setBare] = useState(() => { try { return variant === "deep" && localStorage.getItem("pb2-bare") === "1"; } catch { return false; } });
   const toggleBare = () => setBare(value => { const next = !value; try { localStorage.setItem("pb2-bare", next ? "1" : "0"); } catch { /* private mode */ } return next; });
   // 시네마뷰 (Cinema View): fullscreen broadcast theater over the live 3D scene with auto-spotlight & ticker!
-  const [cinema, setCinema] = useState(false);
-  const [cinemaCamPreset, setCinemaCamPreset] = useState<CinemaCamPreset>(variant === "deep" ? "auto" : "orbit");
+  const [cinema, setCinema] = useState(() => variant === "sea" && new URLSearchParams(location.search).get("cinema") === "1");
+  const [cinemaCamPreset, setCinemaCamPreset] = useState<CinemaCamPreset>("auto");
+  const director = useMemo(createShipCamera, []);
+  useEffect(() => { director.select(cinema ? cinemaCamPreset : "board"); }, [cinema, cinemaCamPreset, director]);
   const futures = useKospiHeaderQuotes();
-  const DEFAULT_CELLS = useDefaultCells(variant === "deep");
+  const defaultCells = useDefaultCells(variant === "deep");
   // 증시 전광판: on wide screens a selected stock opens a detail pane; phones keep the floating chip.
   const wide = useMedia(STOCK_PANEL_QUERY), panel = variant === "deep" && wide;
   const [columns, setColumns] = useState(8);
+  const tall = useMedia("(min-height: 1020px)");
+  const short = useMedia("(max-height: 800px), (max-width: 540px)");
+  const DEFAULT_CELLS = variant === "deep" ? defaultCells : Math.min(defaultCells, columns * (tall ? 4 : short ? 1 : 2));
   const controller = useRef<PulseHorizonController | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const ledger = useRef(new Map<string, string>()), lastHover = useRef(0), introduced = useRef<string | null>(null);
@@ -266,7 +270,7 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
     <ol className="pb-mood-legend" aria-label={L("바다 색 기준", "Sea colour rule")}><li className="is-down">≤ −1%</li><li className="is-calm">±1%</li><li className="is-up">≥ +1%</li></ol>
   </div>;
 
-  return <div className={`pb-page${variant === "deep" ? " pb-page--deep" : ""}`}>
+  return <div className={`pb-page${variant === "deep" ? " pb-page--deep" : " pb-page--sea"}`}>
     {variant === "deep" ? (
       <DeepDiveBackground
         change={basis}
@@ -276,8 +280,8 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
         onOpenCinema={() => setCinema(true)}
       />
     ) : <>
-    <NeoPulseHorizon sea="ocean" mood={mood} energy={energy} intensity={1.18} horizon={-.22} controller={controller} />
-    <PulseShip state={ship} controller={controller} onBoard={focusItem ? () => navigate(`/stock/${encodeURIComponent(focusItem.code)}`) : undefined}
+    <NeoPulseHorizon director={director} sea="ocean" mood={mood} energy={energy} intensity={1.18} horizon={-.22} controller={controller} />
+    <PulseShip director={director} state={ship} controller={controller} onBoard={focusItem ? () => navigate(`/stock/${encodeURIComponent(focusItem.code)}`) : undefined}
       onCargo={code => { const item = stocks.find(stock => stock.code === code); if (item) focus(item); }} />
     </>}
     <section className={`sc-scanner pb-board${bare ? " pb-board--bare" : ""}`} aria-labelledby="pb-title" data-mood={mood} data-market={market} data-quote={usBoard ? "us" : undefined}>
@@ -357,6 +361,7 @@ export default function PulseBoardPage({ variant = "sea" }: { variant?: "sea" | 
       ? <PulseStockPanel key={focusItem.code} item={focusItem} stocks={stocks} market={market} indexChange={quotes[market].change} onClose={() => setFocused(null)} lang={lang} />
       : <FloatingCompany item={focusItem} market={market} controller={controller} onClose={() => setFocused(null)} lang={lang} />)}
     <PulseCinemaView
+      director={variant === "sea" ? director : undefined}
       open={cinema}
       variant={variant}
       lang={lang}

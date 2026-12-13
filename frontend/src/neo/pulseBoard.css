@@ -261,3 +261,33 @@ html.pb2-dragging,html.pb2-dragging *{user-select:none!important;-webkit-user-se
 :is(.pb-markets>button,.pb-tab,.pb-futures)[data-mood=usDown] b{text-shadow:0 0 10px #ff5a6a80}
 .pb-mood--bar[data-mood=usUp]{border-color:#3ddc8466}
 .pb-mood--bar[data-mood=usDown]{border-color:#ff5a6a66}
+
+/* Keep the index controls legible against the moving sun. */
+.pb-page--sea .pb-sort,
+.pb-page--sea .pb-cinema-trigger { background-color: #0c1326db; }
+.pb-page--sea .pb-cinema-trigger {
+  border-color: #74e7ff80;
+  box-shadow: inset 0 0 14px #379de828, 0 0 20px #39ceff22;
+}
+.pb-page--sea .pb-cinema-trigger:hover { background-color: #154061; }
+@media (max-width: 540px) {
+  .pb-page--sea .pb-market-prompt, .pb-page--sea .pb-tab-action { display: none; }
+  .pb-page--sea .pb-market-picker .pb-tab {
+    grid-template-columns: auto 1fr;
+    min-height: 44px;
+    align-items: center;
+    gap: 2px 4px;
+    padding: 4px;
+  }
+  .pb-page--sea .pb-tab-name { grid-column: 1/-1; }
+  .pb-page--sea .pb-tab strong { font-size: clamp(10px, 2.85vw, 12px); }
+  .pb-page--sea .pb-tab b { font-size: 9px; }
+  .pb-page--sea .pb-actions { gap: 4px; }
+  .pb-page--sea .pb-actions .pb-more {
+    padding-inline: 6px; font-size: 10px; gap: 4px; min-height: 32px;
+  }
+  .pb-page--sea .pb-footnote { margin-top: 4px; }
+}
+@media (max-width: 369px) {
+  .pb-page--sea .pb-market-picker .pb-tab { grid-template-columns: 1fr; }
+}

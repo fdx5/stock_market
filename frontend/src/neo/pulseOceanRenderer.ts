@@ -1,3 +1,4 @@
+import { SERVICE_SPEED, type ShipCamera, type ShipFrame } from "./pulseShipCamera";
 import { onPageSeenChange, pageUnseen } from "../pageCovered";
 import { MOODS, type Mood } from "./pulseHorizonShaders";
 import type { PulseHorizonController } from "./pulseHorizonRenderer";
@@ -9,7 +10,7 @@ import {
 type FxLevel = "full" | "balanced" | "minimal";
 type Program = { program: WebGLProgram; uniforms: Map<string, WebGLUniformLocation | null>; attribs: Map<string, number> };
 
-const G = 9.81, F = 1.6, CAM_H = 75, SEED = 20261109; // a bridge-height eye: the ship sails below the board, not behind it
+const G = 9.81, CAM_H = 75, SEED = 20261109; // a bridge-height eye: the ship sails below the board, not behind it
 /** Cascade sizes in metres: incommensurate so no tiling lines up, and band edges at 6 waves per tile. */
 const CASCADES = [733, 97, 17.3];
 const CUTS = [0, 2 * Math.PI / CASCADES[1] * 6, 2 * Math.PI / CASCADES[2] * 6, 1e9];
@@ -92,12 +93,12 @@ function paletteFor(mood: Mood) {
   const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t);
   const scale = (a: number[], s: number) => a.map(v => v * s);
   return {
-    zenith: [.0035, .0025, .006],
+    zenith: [.0026, .006, .018],
     horizonCol: mix(scale(fog, 1.2), scale(haze, .16), .5),
     band1: scale(band1, .22), band2: scale(band2, .3), hot: scale(hot, .9),
     sunCol: scale(mix(band2, hot, mood === "down" ? .7 : .25), mood === "down" ? .9 : 1.25),
-    deep: mix([.002, .009, .016], scale(fog, .35), .45),
-    scatter: mix([.02, .19, .17], scale(band2, .35), .3),
+    deep: mix([.0015, .017, .03], scale(fog, .35), .27),
+    scatter: mix([.013, .24, .23], scale(band2, .35), .19),
   };
 }
 type Palette = ReturnType<typeof paletteFor>;
@@ -117,7 +118,7 @@ export function oceanSupported(): boolean {
  * The pulse board sea as a real ocean. Same controller contract as the ridge renderer,
  * so the ship and the board drive it unchanged.
  */
-export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onFailure: () => void, onRestore: () => void, initial: { mood?: Mood; energy?: number; intensity?: number; horizon?: number } = {}): PulseHorizonController {
+export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onFailure: () => void, onRestore: () => void, initial: { director?: ShipCamera; mood?: Mood; energy?: number; intensity?: number; horizon?: number } = {}): PulseHorizonController {
   const context = canvas.getContext("webgl2", { alpha: false, antialias: true, depth: true, stencil: false, powerPreference: "high-performance" });
   if (!context) throw new Error("WebGL2 unavailable");
   const gl: WebGL2RenderingContext = context;
@@ -130,7 +131,9 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
   let reducedMotion = reduced.matches;
   const still = () => level === "minimal" || reducedMotion;
   const baseHorizon = initial.horizon ?? .3;
-  let HORIZON = baseHorizon;
+  let HORIZON = baseHorizon, F = 1.6, boardHorizon = baseHorizon;
+  let shot: ShipFrame | undefined;
+  const routePreview = /[?&]ship(At|Route)=/.test(location.search);
   const gain = (initial.intensity ?? 1) * (level === "full" ? 1 : level === "minimal" ? .85 : .95);
 
   const programs: Program[] = [], buffers: WebGLBuffer[] = [], textures: WebGLTexture[] = [], framebuffers: WebGLFramebuffer[] = [];
@@ -320,10 +323,12 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
   let slow = 0, fast = 0;
 
   const cameraHeight = () => CAM_H * Math.max(.25, Math.min(1, (1 + HORIZON) / (1 + baseHorizon)));
-  const camPos = () => [cam.x + cam.sx * 6, cameraHeight() + cam.sy * 2.2, cam.z] as const;
+  const camPos = () => shot ? [shot.x, shot.y, shot.z] as const : [cam.x + cam.sx * 6, cameraHeight() + cam.sy * 2.2, cam.z] as const;
   function worldAt(screenX: number, distance: number) {
     const aspect = viewWidth / Math.max(1, viewHeight), [cx, , cz] = camPos();
-    return { x: cx + (screenX * 2 - 1) * aspect * distance / F, z: cz + distance };
+    const lateral = (screenX * 2 - 1 - (shot?.offset ?? 0)) * aspect * distance / F;
+    const c = Math.cos(shot?.yaw ?? 0), s = Math.sin(shot?.yaw ?? 0);
+    return { x: cx + lateral * c + distance * s, z: cz - lateral * s + distance * c };
   }
   function spawn(x: number, z: number, strength: number, beacon: number) {
     const slot = pulses.reduce((oldest, pulse) => pulse.born < oldest.born ? pulse : oldest, pulses[0]);
@@ -331,11 +336,13 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
   }
   function onPointerMove(event: PointerEvent) { cam.tx = (event.clientX / windowWidth - .5) * 2; cam.ty = (event.clientY / windowHeight - .5) * 2; }
   function onPointerDown(event: PointerEvent) {
-    if (still() || elapsed - lastClick < .7) return;
+    if (initial.director && initial.director.mode !== "board" || still() || elapsed - lastClick < .7) return;
     const y = 1 - event.clientY / innerHeight * 2;
-    if (y > HORIZON - .02) return;
+    const pitch = shot?.pitch ?? 0;
+    const down = F * Math.sin(pitch) + (HORIZON - y) * Math.cos(pitch);
+    if (down < .02) return;
     lastClick = elapsed;
-    const d = Math.min(1400, cameraHeight() * F / (HORIZON - y));
+    const d = Math.min(1400, camPos()[1] * F / down);
     const p = worldAt(event.clientX / innerWidth, d);
     spawn(p.x, p.z, .45, 0);
   }
@@ -348,17 +355,23 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
     if (paletteSent.get(p) === paletteVersion) return;
     paletteSent.set(p, paletteVersion);
     PALETTE_KEYS.forEach((key, index) => { const loc = U(p, `u_${key}`); if (loc) gl.uniform3fv(loc, palette, index * 3, 3); });
-    const sun = U(p, "u_sunDir"); if (sun) { const v = [.36, .045, 1], l = Math.hypot(...v); gl.uniform3f(sun, v[0] / l, v[1] / l, v[2] / l); }
+    const sun = U(p, "u_sunDir"); if (sun) { const v = [-.21, .108, 1], l = Math.hypot(...v); gl.uniform3f(sun, v[0] / l, v[1] / l, v[2] / l); }
     const intensity = U(p, "u_intensity"); if (intensity) gl.uniform1f(intensity, gain);
   }
   let ship: { x: number; z: number; heading: number; speed: number; half: number; beam: number } | null = null;
+  function lens(p: Program) {
+    const yaw = shot?.yaw ?? 0, pitch = shot?.pitch ?? 0;
+    gl.uniform4f(U(p, "u_rot"), Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch));
+    gl.uniform1f(U(p, "u_shift"), shot?.offset ?? 0);
+    gl.uniform1f(U(p, "u_F"), F); gl.uniform1f(U(p, "u_horizon"), HORIZON);
+  }
   function setCamera(p: Program) {
+    lens(p);
     gl.uniform4f(U(p, "u_ship"), ship?.x ?? 0, ship?.z ?? 0, Math.cos(ship?.heading ?? 0), Math.sin(ship?.heading ?? 0));
     gl.uniform1f(U(p, "u_wakeTime"), simTime);
     gl.uniform4f(U(p, "u_shipInfo"), ship?.speed ?? 0, ship?.half ?? 105, ship?.beam ?? 21, ship ? 1 : 0);
     const [cx, cy, cz] = camPos();
     gl.uniform3f(U(p, "u_cam"), cx, cy, cz);
-    gl.uniform1f(U(p, "u_F"), F); gl.uniform1f(U(p, "u_horizon"), HORIZON);
     gl.uniform1f(U(p, "u_aspect"), viewWidth / Math.max(1, viewHeight));
     gl.uniform2f(U(p, "u_res"), canvas.width, canvas.height);
     gl.uniform1fv(U(p, "u_L[0]"), CASCADES); gl.uniform1f(U(p, "u_texel"), N);
@@ -387,6 +400,13 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
     cam.z += cam.vz * dt;
     cam.sx += (cam.tx - cam.sx) * (1 - Math.exp(-dt * .8));
     cam.sy += (cam.ty - cam.sy) * (1 - Math.exp(-dt * .8));
+    const director = initial.director;
+    shot = director && !(routePreview && director.mode === "board")
+      ? director.frame(elapsed, dt, viewWidth / Math.max(1, viewHeight), still(), scrollSmooth / viewHeight, cam.sx)
+      : undefined;
+    F = shot?.F ?? 1.6;
+    HORIZON = shot?.horizon ?? boardHorizon;
+    if (shot && ship) { ship.x = shot.shipX; ship.z = 0; ship.heading = 0; }
     if (!still() && elapsed > nextPulse) {
       const p = worldAt(.12 + random() * .76, 380 + random() * 260);
       spawn(p.x, p.z, .8 + random() * .25, 1);
@@ -408,8 +428,10 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
       const age = elapsed - pulse.born, alive = pulse.w > 0 && age < 22;
       const o = index * 4;
       pulseData[o] = age; pulseData[o + 1] = pulse.x; pulseData[o + 2] = pulse.z; pulseData[o + 3] = alive ? pulse.w : 0;
-      const dz = pulse.z - cz;
-      beaconData[o] = age; beaconData[o + 1] = dz > 1 ? (pulse.x - cx) * F / (dz * aspect) : 0; beaconData[o + 2] = .55; beaconData[o + 3] = alive && dz > 120 ? pulse.beacon : 0;
+      const c = Math.cos(shot?.yaw ?? 0), s = Math.sin(shot?.yaw ?? 0);
+      const dz = (pulse.z - cz) * c + (pulse.x - cx) * s;
+      const dx = (pulse.x - cx) * c - (pulse.z - cz) * s;
+      beaconData[o] = age; beaconData[o + 1] = dz > 1 ? dx * F / (dz * aspect) + (shot?.offset ?? 0) : 0; beaconData[o + 2] = .55; beaconData[o + 3] = alive && dz > 120 ? pulse.beacon : 0;
     });
     void cy;
 
@@ -421,7 +443,7 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
     gl.useProgram(sky.program);
     setPalette(sky);
     gl.uniform2f(U(sky, "u_res"), canvas.width, canvas.height); gl.uniform1f(U(sky, "u_time"), simTime);
-    gl.uniform1f(U(sky, "u_F"), F); gl.uniform1f(U(sky, "u_horizon"), HORIZON);
+    lens(sky);
     gl.uniform4fv(U(sky, "u_beacon[0]"), beaconData);
     fullscreen(sky);
     // ocean
@@ -434,7 +456,7 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
     gl.uniform1i(U(ocean, "u_disp"), 0); gl.uniform1i(U(ocean, "u_deriv"), 1); gl.uniform1i(U(ocean, "u_foamTex"), 2);
     gl.uniform4fv(U(ocean, "u_pulse[0]"), pulseData);
     gl.uniform1f(U(ocean, "u_time"), simTime); gl.uniform2f(U(ocean, "u_wind"), wind[0], wind[1]);
-    gl.uniform1f(U(ocean, "u_foamAmount"), 1.05 + (energy - .78) * 1.2);
+    gl.uniform1f(U(ocean, "u_foamAmount"), .76 + (energy - .78) * .68);
     gl.bindBuffer(gl.ARRAY_BUFFER, grid.vertices);
     const gridLoc = A(ocean, "a_grid"); gl.enableVertexAttribArray(gridLoc); gl.vertexAttribPointer(gridLoc, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, grid.indices);
@@ -447,7 +469,7 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
       setCamera(spray); setPalette(spray);
       gl.uniform1i(U(spray, "u_disp"), 0);
       gl.uniform1f(U(spray, "u_time"), simTime); gl.uniform2f(U(spray, "u_wind"), wind[0], wind[1]);
-      gl.uniform3f(U(spray, "u_camVel"), 0, 0, cam.vz);
+      gl.uniform3f(U(spray, "u_camVel"), shot ? SERVICE_SPEED : 0, 0, shot ? 0 : cam.vz);
       gl.uniform1f(U(spray, "u_sprayGain"), .55 + (energy - .78) * .8);
       gl.bindBuffer(gl.ARRAY_BUFFER, sprayIds);
       const idLoc = A(spray, "a_id"); gl.enableVertexAttribArray(idLoc); gl.vertexAttribPointer(idLoc, 1, gl.FLOAT, false, 0, 0);
@@ -471,6 +493,7 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
     if (!still()) frame = requestAnimationFrame(draw);
   }
 
+  const offCamera = initial.director?.onChange(() => { if (still()) sync(); });
   function reducedChange() { reducedMotion = reduced.matches; sync(); }
   function sync() { cancelAnimationFrame(frame); frame = 0; last = 0; if (!pageUnseen() && !disposed && !lost) frame = requestAnimationFrame(draw); }
   function contextLost(event: Event) { event.preventDefault(); lost = true; cancelAnimationFrame(frame); canvas.dataset.state = "unavailable"; onFailure(); }
@@ -487,7 +510,7 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
     disposed = true; cancelAnimationFrame(frame);
     removeEventListener("pointermove", onPointerMove); removeEventListener("pointerdown", onPointerDown);
     document.removeEventListener("scroll", onScroll, { capture: true });
-    offSeen(); removeEventListener("resize", measureWindow); removeEventListener("resize", sync); reduced.removeEventListener("change", reducedChange);
+    offCamera?.(); offSeen(); removeEventListener("resize", measureWindow); removeEventListener("resize", sync); reduced.removeEventListener("change", reducedChange);
     canvas.removeEventListener("webglcontextlost", contextLost); canvas.removeEventListener("webglcontextrestored", contextRestored);
     framebuffers.forEach(value => gl.deleteFramebuffer(value)); textures.forEach(value => gl.deleteTexture(value));
     buffers.forEach(value => gl.deleteBuffer(value)); programs.forEach(value => gl.deleteProgram(value.program));
@@ -520,13 +543,17 @@ export function installPulseOcean(canvas: HTMLCanvasElement, level: FxLevel, onF
   }
   return {
     view() {
-      const [x, y, z] = camPos(), v = [.36, .045, 1], l = Math.hypot(...v);
-      return { x, y, z, F, horizon: HORIZON, aspect: viewWidth / Math.max(1, viewHeight), haze: hazeColor(), sun: [v[0] / l, v[1] / l, v[2] / l] };
+      const [x, y, z] = camPos(), v = [-.21, .108, 1], l = Math.hypot(...v);
+      return { shot, x, y, z, F, horizon: HORIZON, aspect: viewWidth / Math.max(1, viewHeight), haze: hazeColor(), sun: [v[0] / l, v[1] / l, v[2] / l] };
     },
     heightAt(x, z) { return heightAt(x, z, simTime); },
-    setShip(pose) { ship = pose; },
+    setShip(pose) {
+      const changed = !!ship !== !!pose;
+      ship = pose;
+      if (changed && still()) sync();
+    },
     dispose,
-    setContentOffset(pixels) { HORIZON = Math.max(-.72, baseHorizon - 2 * Math.max(0, pixels) / Math.max(1, innerHeight)); if (still()) sync(); },
+    setContentOffset(pixels) { boardHorizon = Math.max(-.72, baseHorizon - 2 * Math.max(0, pixels) / Math.max(1, innerHeight)); if (still()) sync(); },
     setMood(mood) { paletteTarget.splice(0, paletteTarget.length, ...flatten(paletteFor(mood))); if (still()) sync(); },
     setEnergy(value) { energyTarget = Math.max(.6, Math.min(1.9, value)); if (still()) sync(); },
     sampleSwell(screenX, spread = .12) {

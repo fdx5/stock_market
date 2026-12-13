@@ -31,12 +31,12 @@ html.pb-cinema .pbp {
 }
 
 /* Classic Ocean + Ship variant Cinema View promotion */
-html.pb-cinema[data-pb-cinema-variant="sea"] .nph-stage,
-html.pb-cinema[data-pb-cinema-variant="sea"] .ps-ship {
+html.pb-cinema[data-pb-cinema-variant="sea"] .ng-pulse-horizon,
+html.pb-cinema[data-pb-cinema-variant="sea"] .pb-ship {
   left: 0 !important;
   z-index: 300 !important;
 }
-html.pb-cinema[data-pb-cinema-variant="sea"] .ps-ship {
+html.pb-cinema[data-pb-cinema-variant="sea"] .pb-ship {
   z-index: 301 !important;
 }
 
@@ -682,24 +682,56 @@ html.pb-cinema[data-pb-cinema-variant="sea"] .ps-ship {
 
 /* Leave the centre of the diving camera clear on short landscape screens. */
 @media (orientation: landscape) and (max-height: 540px) {
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot {
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot {
     left: max(8px, env(safe-area-inset-left));
     bottom: calc(46px + env(safe-area-inset-bottom, 0px));
     width: clamp(192px, 30vw, 270px);
     padding: 6px 7px 8px;
     border-radius: 13px;
   }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot :is(.pb-cinema-spot-kicker, .pb-cinema-spot-meta, .pb-cinema-spot-logo, .pb-cinema-spot-title small) { display: none; }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-head { margin-bottom: 6px; }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-nav { width: 100%; justify-content: space-between; }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-nav button { min-width: 32px; height: 32px; }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-info {
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot :is(.pb-cinema-spot-kicker, .pb-cinema-spot-meta, .pb-cinema-spot-logo, .pb-cinema-spot-title small) { display: none; }
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot-head { margin-bottom: 6px; }
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot-nav { width: 100%; justify-content: space-between; }
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot-nav button { min-width: 32px; height: 32px; }
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot-info {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 6px;
   }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-title { min-width: 0; }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot-nums { gap: 5px; margin: 0; }
-  html.pb-cinema:has(.pb2-deep) .pb-cinema-spot :is(strong, .pb-cinema-spot-price, .pb-cinema-spot-pct) { font-size: 12px; }
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot-title { min-width: 0; }
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot-nums { gap: 5px; margin: 0; }
+  html.pb-cinema:has(.pb2-deep, .pb-cinema-sea-stage) .pb-cinema-spot :is(strong, .pb-cinema-spot-price, .pb-cinema-spot-pct) { font-size: 12px; }
+}
+
+.pb-cinema-sea-stage {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.pb-cinema-sea-stage:active { cursor: grabbing; }
+html[data-pb-cinema-variant="sea"] .pb-cinema-cam-pills {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: max(16px, env(safe-area-inset-right));
+}
+html[data-pb-cinema-variant="sea"] .pb-cinema-cam-pills button {
+  padding-inline: clamp(6px, 1vw, 16px);
+  height: 32px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+@media (max-width: 960px) {
+  html[data-pb-cinema-variant="sea"] .pb-cinema-top { justify-content: center; }
+  html[data-pb-cinema-variant="sea"] .pb-cinema-badge { display: none; }
+  html[data-pb-cinema-variant="sea"] .pb-cinema-cam-pills {
+    right: 50%; transform: translateX(50%); max-width: 98vw; overflow-x: auto;
+  }
+}
+@media (max-width: 540px) {
+  html[data-pb-cinema-variant="sea"] .pb-cinema-mkt { height: 35px; padding: 3px 8px; align-items: center; flex-direction: column; gap: 1px; }
+  html[data-pb-cinema-variant="sea"] .pb-cinema-mkt strong { display: none; }
+  html[data-pb-cinema-variant="sea"] .pb-cinema-cam-pills button { font-size: 10.5px; padding-inline: 5px; }
 }

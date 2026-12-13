@@ -1,3 +1,5 @@
+import { fitFlagship } from "./pulseFlagship";
+import { SERVICE_SPEED, SHIP_SCALE as METRES } from "./pulseShipCamera";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -10,8 +12,6 @@ export interface ShipCargo { code: string; name: string; label: string; change: 
 export interface ShipState { mood: Mood; hullName: string; hullSub: string; hullLogo: string; cargo: ShipCargo[]; focus: boolean }
 
 const WATERLINE = -1.2;
-/** On the physical ocean one ship unit is 8.75 m: a 210 m hull, small enough to leave sea around it. */
-const METRES = 8.75;
 const HALF_LENGTH = 12 * METRES, HALF_BEAM = 2.4 * METRES;
 const MOOD_LIGHT: Record<Mood, { rim: number; neon: number; sky: number }> = {
   down: { rim: 0x4f9dff, neon: 0x5ab4ff, sky: 0x29407a },
@@ -65,23 +65,27 @@ async function paintPlacard(canvas: HTMLCanvasElement, cargo: ShipCargo) {
   // A US name is painted the American way: green rise, red fall (quoteTone.ts).
   const us = isUsQuote(cargo.code);
   const tone = cargo.change == null || cargo.change === 0 ? "#8a8296" : cargo.change > 0 ? (us ? "#1fbf66" : "#ff2d55") : us ? "#ff2d55" : "#2f86ff";
-  // A thick frame in the move's colour around a pure white board: reads against any box colour, at dusk, from afar.
-  const frame = Math.round(h * .075);
-  g.fillStyle = tone; g.fillRect(0, 0, w, h);
-  g.fillStyle = "#ffffff"; roundRect(g, frame, frame, w - frame * 2, h - frame * 2, h * .05); g.fill();
-  const size = h - frame * 2 - 20, x = frame + 12, y = frame + 10;
+  // Backlit glass with a quote-coloured lower rail and a recessed logo tile.
+  const frame = Math.round(h * .034);
+  const glass = g.createLinearGradient(0, 0, 0, h);
+  glass.addColorStop(0, "#24425c"); glass.addColorStop(.54, "#11243a"); glass.addColorStop(1, "#07101e");
+  g.fillStyle = glass; g.fillRect(0, 0, w, h);
+  g.fillStyle = tone; g.fillRect(0, h - frame * 2, w, frame * 2);
+  g.fillStyle = "#97d9f966"; g.fillRect(0, 0, w, 5);
+  const size = h - frame * 4 - 32, x = frame + 16, y = frame + 9;
   const image = await loadImage(cargo.logo);
   g.save(); roundRect(g, x, y, size, size, size * .18); g.clip();
+  g.fillStyle = "#ecf7ff"; g.fillRect(x, y, size, size);
   if (image) g.drawImage(image, x, y, size, size);
   else { g.fillStyle = tone; g.fillRect(x, y, size, size); g.fillStyle = "#fff"; g.font = `900 ${size * .46}px Pretendard, "Malgun Gothic", sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(cargo.name.slice(0, 2), x + size / 2, y + size / 2); }
   g.restore();
   const lines = nameLines(cargo.label), textX = x + size + 20, room = w - textX - frame - 12, inner = h - frame * 2 - 8;
   let font = Math.min(inner / lines.length * .9, 210);
-  g.textAlign = "left"; g.textBaseline = "middle"; g.fillStyle = "#000000";
+  g.textAlign = "left"; g.textBaseline = "middle"; g.fillStyle = "#f1f9ff";
   const widest = () => Math.max(...lines.map(line => g.measureText(line).width));
   do { g.font = `900 ${font}px Pretendard, "Malgun Gothic", sans-serif`; font -= 3; } while (widest() > room && font > 36);
   const lineHeight = inner / lines.length;
-  lines.forEach((line, index) => g.fillText(line, textX, frame + 4 + lineHeight * (index + .54)));
+  lines.forEach((line, index) => g.fillText(line, textX, frame - 7 + lineHeight * (index + .5)));
 }
 
 /** The hull-side name: the company's logo badge, then luminous letters, on a transparent board. */
@@ -89,7 +93,7 @@ async function paintHullName(canvas: HTMLCanvasElement, name: string, sub: strin
   const image = await loadImage(logo);
   const g = canvas.getContext("2d")!, w = canvas.width, h = canvas.height;
   g.clearRect(0, 0, w, h);
-  const badge = h * .9, bx = w * .02, by = (h - badge) / 2;
+  const badge = h * .82, bx = w * .17, by = (h - badge) / 2;
   g.save(); g.shadowColor = neon; g.shadowBlur = h * .18;
   roundRect(g, bx, by, badge, badge, badge * .24); g.fillStyle = "#fff"; g.fill(); g.restore();
   g.save(); roundRect(g, bx, by, badge, badge, badge * .24); g.clip();
@@ -98,16 +102,17 @@ async function paintHullName(canvas: HTMLCanvasElement, name: string, sub: strin
   g.restore();
   g.textBaseline = "middle"; g.textAlign = "left";
   const textX = bx + badge + h * .28;
-  let font = h * .78;
+  let font = h * .8;
+  g.letterSpacing = name.length < 10 ? "24px" : "4px";
   do { g.font = `800 ${font}px Pretendard, "Malgun Gothic", sans-serif`; font -= 4; } while (g.measureText(name).width > w * .7 - textX && font > 30);
   g.shadowColor = neon; g.shadowBlur = h * .14; g.fillStyle = "#f6f2ff"; g.fillText(name, textX, h * .54);
-  g.shadowBlur = 0;
-  g.font = `600 ${h * .2}px "IBM Plex Mono", monospace`; g.textAlign = "right"; g.fillStyle = neon;
-  g.fillText(sub, w * .985, h * .78);
+  g.shadowBlur = 0; g.letterSpacing = "2px";
+  g.font = `600 ${h * .24}px "IBM Plex Mono", monospace`; g.textAlign = "right"; g.fillStyle = neon;
+  g.fillText(sub, w * .87, h * .64);
 }
 
 export type ShipHit = { kind: "cargo"; index: number } | { kind: "ship" } | null;
-export interface ShipSceneHandle { dispose(): void; update(state: ShipState): void; hit(clientX: number, clientY: number): ShipHit }
+export interface ShipSceneHandle { redraw(): void; dispose(): void; update(state: ShipState): void; hit(clientX: number, clientY: number): ShipHit }
 
 /** Loads the Blender ship and sails it on the pulse sea, riding the same heartbeat waves. */
 export function installShipScene(canvas: HTMLCanvasElement, controller: { current: PulseHorizonController | null }, still: boolean, onReady: () => void, onError: (error: unknown) => void): ShipSceneHandle {
@@ -151,7 +156,7 @@ export function installShipScene(canvas: HTMLCanvasElement, controller: { curren
   const hemi = new THREE.HemisphereLight(0x3d2a63, 0x05030a, .9);
   const key = new THREE.DirectionalLight(0xfff1e2, 2.4); key.position.set(-18, 26, 30);
   // Sun shadows on the ocean: containers shade each other and the deck. Redrawn every frame only while near.
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
   const shadowSize = matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
   key.shadow.mapSize.set(shadowSize, shadowSize); key.shadow.bias = -.0004; key.shadow.normalBias = .4;
   let shadowFrame = 0;
@@ -200,14 +205,33 @@ export function installShipScene(canvas: HTMLCanvasElement, controller: { curren
   const wlUniforms = {
     u_wl: { value: waterline }, u_wlOn: { value: 0 }, u_wlTime: { value: 0 },
     u_toVoyage: { value: new THREE.Matrix4() }, u_wlSpan: { value: new THREE.Vector2(-13, 13) },
-    u_wetColor: { value: new THREE.Color(.8, .82, .86) },
+    u_wetColor: { value: new THREE.Color(.38, .63, .67) },
   };
   let centreX = 0;
   function cutBySea(material: THREE.Material) {
     if (material.userData.cutBySea) return;
     material.userData.cutBySea = true;
+    const hull = material.name === "HullTopside", cargo = material.name === "ContainerSteel";
     material.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, wlUniforms);
+      if (hull || cargo) {
+        shader.vertexShader = "varying vec3 v_plate;\n" + shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nv_plate=position;");
+        shader.fragmentShader = "varying vec3 v_plate;\n" + shader.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+          ${hull ? `
+          float boot = smoothstep(-.89,-.83,v_plate.y);
+          vec3 paint = diffuseColor.rgb;
+          float grain = dot(paint,vec3(.22,.68,.10));
+          vec3 enamel = mix(vec3(.009,.028,.046),vec3(.021,.089,.129),smoothstep(-1.,.18,v_plate.y));
+          diffuseColor.rgb = enamel * (.77 + min(1.,grain*14.)) + paint*.18;
+          diffuseColor.rgb = mix(vec3(.145,.024,.016)+paint*.3,diffuseColor.rgb,boot);
+          diffuseColor.rgb += vec3(.53,.32,.112)*(1.-smoothstep(.009,.025,abs(v_plate.y+.84)));
+          diffuseColor.rgb += vec3(.012,.055,.081)*exp(-abs(v_plate.y+.11)*8.);
+          ` : `
+          vec3 steel = diffuseColor.rgb;
+          diffuseColor.rgb=mix(steel,vec3(dot(steel,vec3(.24,.59,.17))),.44)+vec3(.009,.017,.024);
+          diffuseColor.rgb*=.6+.4*smoothstep(.15,2.9,v_plate.y);
+          `}`);
+      }
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 v_wlWorld;")
         .replace("#include <project_vertex>", "#include <project_vertex>\nv_wlWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
@@ -231,11 +255,12 @@ if (u_wlOn > .5) {
   if (above < 0.) discard;
   // white water slapping the plating: a ragged band, washing up and down
   float n = .5 + .5 * sin(v_wlWorld.x * .7 + u_wlTime * 2.6) * sin(v_wlWorld.z * .9 - u_wlTime * 1.9 + v_wlWorld.x * .3);
-  wlWet = (1. - smoothstep(0., .5 + 1.1 * n, above)) * (.55 + .45 * n);
+  float chop = sin(lp.x*44.5 + u_wlTime*7.) * sin(lp.z*39.7 - u_wlTime*3.6);
+  wlWet = (1. - smoothstep(0., .46 + 1.2 * n + chop*.26, above)) * (.21 + .31 * n + .13*chop);
 }`)
         .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, u_wetColor, wlWet);");
     };
-    material.customProgramCacheKey = () => "cut-by-sea";
+    material.customProgramCacheKey = () => hull ? "wet-hull" : cargo ? "wet-stack" : "cut-by-sea";
     material.needsUpdate = true;
   }
   /** The sea's height (m) along both sides of the hull, plus the hull's own wave. */
@@ -310,6 +335,7 @@ if (u_wlOn > .5) {
   wake.rotation.x = -Math.PI / 2; wake.position.set(-34, WATERLINE + .02, 0);
   voyage.add(foam, wake);
 
+  const refit = fitFlagship(ship);
   const loader = new GLTFLoader();
   loader.load("/3d/pulse-ship.glb", gltf => {
     if (disposed) return;
@@ -325,6 +351,17 @@ if (u_wlOn > .5) {
       const material = mesh.material as THREE.MeshStandardMaterial;
       if (/^(LogoPlate|LogoBox|Radar|HullName|Light|Neon)/.test(name) || /^(Neon|FunnelBand)/.test(material.name)) { keep.push(mesh); return; }
       const geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+      if (material.name === "ContainerSteel") {
+        // Mute the atlas primaries while keeping dents, corrugation and stencils.
+        material.color.set(0xc0cada);
+        material.roughness = .49;
+        material.metalness = .24;
+      }
+      if (material.name === "HullTopside") {
+        material.color.set(0x8dcef0);
+        material.roughness = .27;
+        material.metalness = .45;
+      }
       for (const key of Object.keys(geometry.attributes)) if (!["position", "normal", "uv"].includes(key)) geometry.deleteAttribute(key);
       if (!geometry.attributes.uv) geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 2), 2));
       const list = groups.get(material) ?? []; list.push(geometry.index ? geometry.toNonIndexed() : geometry); groups.set(material, list);
@@ -364,6 +401,11 @@ if (u_wlOn > .5) {
       else if (name === "LightMast") mastLight = material;
       if (/^Neon|FunnelBand/.test(material.name) || name.startsWith("Neon")) neonMaterials.push(material);
       ship.add(clone);
+      if (name === "HullName") {
+        const port = clone.clone();
+        port.geometry = clone.geometry.clone().rotateY(Math.PI).translate(-3.6, 0, 0);
+        ship.add(port);
+      }
     }
     // centre the hull on the origin so the rig pivots about midships at the waterline
     const box = new THREE.Box3().setFromObject(ship), centre = box.getCenter(new THREE.Vector3());
@@ -382,6 +424,7 @@ if (u_wlOn > .5) {
       copy.userData.source = mesh;
       reflection.add(copy);
     });
+    ship.add(refit.glow);
     ready = true;
     if (pending) apply(pending);
     onReady();
@@ -413,7 +456,7 @@ if (u_wlOn > .5) {
       await paintPlacard(placard.canvas, cargo);
       if (placard.key === key) placard.texture.needsUpdate = true;
     }));
-    if (still) render();
+    if (still) sync();
   }
 
   // The canvas is position:fixed, so its box only changes on resize. Reading it every frame
@@ -426,6 +469,7 @@ if (u_wlOn > .5) {
     const box = canvasBox;
     if (box.width === width && box.height === height && ratio === devicePixelRatio) return;
     width = box.width; height = box.height; ratio = devicePixelRatio || 1;
+    refit.pixels.value = height * ratio * .5 * (oceanMode ? METRES : 1);
     renderer.setPixelRatio(ratio); renderer.setSize(width, height, false);
     camera.aspect = width / Math.max(1, height);
     // Desktop: the whole ship fits. Phones: a container stays >= ~64 px wide, so the ship sails across.
@@ -508,7 +552,7 @@ if (u_wlOn > .5) {
     if (mastLight) mastLight.emissiveIntensity = Math.sin(time * 3.2) > .55 ? 22 : 3;
     if (time - lastWake > 2.8 && screenX > -.05 && screenX < 1.05) { lastWake = time; controller.current?.emit(Math.min(1, Math.max(0, sternX)), .26 * (1 - progress * .6), false); }
     renderer.render(scene, camera);
-    frame = requestAnimationFrame(frameStep);
+    if (!still) frame = requestAnimationFrame(frameStep);
   }
   /**
    * The ship's track for a route; position (m, relative to the eye), heading, and a speed boost.
@@ -560,9 +604,10 @@ if (u_wlOn > .5) {
     }
     layout();
     // the overlay camera is the sea camera: same eye, focal length and off-axis horizon
-    camera.position.set(view.x, view.y, -view.z); camera.rotation.set(0, 0, 0);
+    camera.position.set(view.x, view.y, -view.z); camera.rotation.set(-(view.shot?.pitch ?? 0), -(view.shot?.yaw ?? 0), 0, "YXZ");
     camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(1 / view.F)); camera.aspect = width / Math.max(1, height);
     camera.near = 4; camera.far = 30000; camera.updateProjectionMatrix();
+    camera.projectionMatrix.elements[8] = -(view.shot?.offset ?? 0);
     camera.projectionMatrix.elements[9] = -view.horizon;
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     camera.updateMatrixWorld(true);
@@ -572,29 +617,33 @@ if (u_wlOn > .5) {
     hemi.color.lerp(tmpSky.setHex(light.sky), 1 - Math.exp(-dt * 1.5));
     // the low sun, raised a little so its light reaches the deck; the shadow box follows the hull
     if (key.target !== voyage) { key.target = voyage; key.castShadow = true; }
-    key.position.copy(voyage.position).add(tmpVector.set(view.sun[0], .42, -view.sun[2]).normalize().multiplyScalar(400));
+
     const box = HALF_LENGTH * 1.25;
     Object.assign(key.shadow.camera, { left: -box, right: box, top: box, bottom: -box, near: 50, far: 900 });
     key.shadow.camera.updateProjectionMatrix();
     rim.position.set(view.sun[0] * 40, 12, -view.sun[2] * 40);
     // the camera side is in the sun's shadow: deck floodlights and sky fill keep its paint readable
-    fill.position.set(-20, 18, 60); fill.color.set(0xd2cee6); fill.intensity = 1.5;
-    hemi.intensity = .7;
+    fill.position.set(Math.sin(-(view.shot?.yaw ?? 0)) * 56, 33, Math.cos(view.shot?.yaw ?? 0) * 56);
+    fill.color.set(0xbcdff8); fill.intensity = 1.85;
+    hemi.intensity = 1.1;
     glowMaterial.color.copy(rim.color);
     wakeUniforms.u_color.value.set(0xdfe8ff).lerp(rim.color, .25); wakeUniforms.u_time.value = time;
     // ~11 m/s (21 kn, a container ship at service speed) broadside, quickening with distance: ~2 min 10 s a voyage
-    const here = course(along, view, route);
-    const speed = 11 * Math.pow(Math.max(.7, here.z / here.d0), 1.15) * here.boost;
-    along += still ? 0 : speed * dt;
+    const here = view.shot ? null : course(along, view, route);
+    const speed = here ? 11 * Math.pow(Math.max(.7, here.z / here.d0), 1.15) * here.boost : SERVICE_SPEED;
+    along += still || view.shot ? 0 : speed * dt;
     // one voyage done: the next route (1 -> 2 -> 3 -> 1)
-    if (along >= here.total) { along = 0; route = route % 3 + 1; }
-    const p = course(along, view, route);
-    const voyageTag = `${route}/${Math.round(p.total)}`;
+    if (here && along >= here.total) { along = 0; route = route % 3 + 1; }
+    const p = view.shot
+      ? { x: view.shot.shipX - view.x, z: -view.z, heading: 0, total: 0 }
+      : course(along, view, route);
+    const voyageTag = view.shot ? "tracking" : `${route}/${Math.round(p.total)}`;
     if (canvas.dataset.voyage !== voyageTag) canvas.dataset.voyage = voyageTag;
     const tx = Math.cos(p.heading), tz = Math.sin(p.heading);
     const wx = view.x + p.x, wz = view.z + p.z;
     voyage.position.set(wx, -WATERLINE * METRES, -wz);
     voyage.rotation.y = Math.atan2(tz, tx);
+    key.position.copy(voyage.position).add(tmpVector.set(view.sun[0], .42, -view.sun[2]).normalize().multiplyScalar(400));
     // the sea draws the wake at the hull's true pose; wave physics use a plausible service speed
     controller.current?.setShip?.({ x: wx, z: wz, heading: p.heading, speed: Math.min(speed, 13), half: HALF_LENGTH, beam: HALF_BEAM });
     // the hull rides the long waves under its own bow, stern and sides
@@ -611,8 +660,7 @@ if (u_wlOn > .5) {
     }
     rig.position.set(0, motion.heave, 0);
     rig.rotation.set(motion.roll, 0, motion.pitch);
-    const haze = Math.min(1, p.z / 9000);
-    void tz;
+    const haze = Math.min(1, Math.hypot(p.x, p.z) / 9000);
     glowMaterial.opacity = .22 * (1 - haze);
     wakeUniforms.u_opacity.value = .75 * (1 - haze) * (1 - haze);
     foam.scale.set(1, 1, 1);
@@ -621,7 +669,7 @@ if (u_wlOn > .5) {
     mirrorReflection();
     if (radar) radar.rotation.y += dt * 1.4;
     if (mastLight) mastLight.emissiveIntensity = Math.sin(time * 3.2) > .55 ? 22 : 3;
-    if (time - lastWake > 3.2 && p.z < 900) {
+    if (!view.shot && time - lastWake > 3.2 && p.z < 900) {
       const stern3 = tmpVector.set(-12, WATERLINE, 0).applyMatrix4(voyage.matrixWorld).project(camera);
       if (stern3.x > -1.05 && stern3.x < 1.05) { lastWake = time; controller.current?.emit((stern3.x + 1) / 2, .2, false); }
     }
@@ -629,13 +677,14 @@ if (u_wlOn > .5) {
     shadowFrame++;
     renderer.shadowMap.needsUpdate = p.z < 1200 || (p.z < 4000 && shadowFrame % 8 === 0);
     renderer.render(scene, camera);
-    frame = requestAnimationFrame(frameStep);
+    if (!still) frame = requestAnimationFrame(frameStep);
   }
-  function sync() { cancelAnimationFrame(frame); frame = 0; last = 0; if (disposed || !ready) return; if (still || document.hidden) { if (!document.hidden) render(); } else frame = requestAnimationFrame(frameStep); }
+  function sync() { cancelAnimationFrame(frame); frame = 0; last = 0; if (disposed || !ready) return; if (!document.hidden) frame = requestAnimationFrame(frameStep); }
   document.addEventListener("visibilitychange", sync);
   addEventListener("resize", sync);
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2();
   return {
+    redraw: sync,
     update(state) { void apply(state); },
     hit(clientX, clientY) {
       if (!ready) return null;

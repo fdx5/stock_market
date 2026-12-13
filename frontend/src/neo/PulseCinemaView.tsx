@@ -10,7 +10,7 @@ import type { Mood } from "./pulseHorizonShaders";
 import type { KospiHeaderQuote } from "../useKospiNight";
 import "./pulseCinema.css";
 
-export type CinemaCamPreset = "auto" | "orbit" | "low" | "close" | "manual";
+export type CinemaCamPreset = "auto" | "orbit" | "low" | "close" | "aerial" | "manual";
 
 type MarketTabInfo = {
   key: BoardMarket;
@@ -20,6 +20,7 @@ type MarketTabInfo = {
 };
 
 type Props = {
+  director?: import("./pulseShipCamera").ShipCamera;
   open: boolean;
   variant: "sea" | "deep";
   lang: "ko" | "en";
@@ -60,6 +61,7 @@ function useKstClock() {
 }
 
 export default function PulseCinemaView({
+  director,
   open,
   variant,
   lang,
@@ -89,6 +91,45 @@ export default function PulseCinemaView({
   const [idle, setIdle] = useState(false);
   const [spotIdx, setSpotIdx] = useState(0);
   const idleTimer = useRef(0);
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stage.current;
+    if (!open || !el || !director) return;
+    const fingers = new Map<number, [number, number]>();
+    function steer(dx: number, dy: number, zoom: number) {
+      director!.steer(dx, dy, zoom);
+      onCamPreset("manual");
+    }
+    function start(e: PointerEvent) {
+      if (e.button !== 0) return;
+      el!.setPointerCapture(e.pointerId);
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    }
+    function move(e: PointerEvent) {
+      const prev = fingers.get(e.pointerId);
+      if (!prev) return;
+      const other = [...fingers.values()].find(v => v !== prev);
+      const span = (x: number, y: number) => other ? Math.max(12, Math.hypot(x - other[0], y - other[1])) : 1;
+      if (other) steer(0, 0, span(...prev) / span(e.clientX, e.clientY));
+      else steer(e.clientX - prev[0], e.clientY - prev[1], 1);
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    }
+    const end = (e: PointerEvent) => fingers.delete(e.pointerId);
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      steer(0, 0, Math.exp(Math.max(-.24, Math.min(.24, e.deltaY * .001))));
+    };
+    el.addEventListener("pointerdown", start);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("lostpointercapture", end);
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      el.removeEventListener("pointerdown", start);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("lostpointercapture", end);
+      el.removeEventListener("wheel", wheel);
+    };
+  }, [open, director, onCamPreset]);
 
   // Curate top 20 spotlight candidates: blend top market-cap leaders + biggest movers
   const spotlightPool = useMemo(() => {
@@ -244,8 +285,9 @@ export default function PulseCinemaView({
   const camPresets: { id: CinemaCamPreset; label: string }[] = [
     { id: "auto", label: L("자동 시네마", "Auto") },
     { id: "orbit", label: L("360° 오빗", "Orbit") },
-    { id: "low", label: L("로우앵글", "Low") },
-    { id: "close", label: L("클로즈업", "Close") },
+    { id: "low", label: director ? L("선수 추적", "Bow") : L("로우앵글", "Low") },
+    { id: "close", label: director ? L("갑판 근접", "Deck") : L("클로즈업", "Close") },
+    ...(director ? [{ id: "aerial" as const, label: L("항공뷰", "Aerial") }] : []),
     { id: "manual", label: L("자유 시점", "Free") },
   ];
 
@@ -260,6 +302,7 @@ export default function PulseCinemaView({
       aria-modal="false"
       aria-label={L("증시 전광판 시네마뷰", "Pulse Board Cinema View")}
     >
+      {director && <div className="pb-cinema-sea-stage" ref={stage} aria-hidden="true" />}
       {/* Subtle Anamorphic Cinema Vignette & Letterbox Frame */}
       <div className="pb-cinema-vignette" aria-hidden="true" />
       <div className="pb-cinema-bar pb-cinema-bar--top" aria-hidden="true" />
@@ -306,7 +349,7 @@ export default function PulseCinemaView({
         </div>
 
         <div className="pb-cinema-controls">
-          {variant === "deep" && (
+          {(variant === "deep" || director) && (
             <div className="pb-cinema-cam-pills" role="radiogroup" aria-label={L("시네마 카메라 앵글", "Cinema camera angle")}>
               {camPresets.map(p => (
                 <button

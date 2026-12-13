@@ -20,7 +20,7 @@ export interface PulseHorizonController {
   /** Ocean only: the ship's pose (world metres, heading from +x toward +z) so the sea draws its wake. */
   setShip?(pose: { x: number; z: number; heading: number; speed: number; half: number; beam: number } | null): void;
 }
-export interface OceanView { x: number; y: number; z: number; F: number; horizon: number; aspect: number; haze: [number, number, number]; sun: [number, number, number] }
+export interface OceanView { shot?: import("./pulseShipCamera").ShipFrame; x: number; y: number; z: number; F: number; horizon: number; aspect: number; haze: [number, number, number]; sun: [number, number, number] }
 /* CPU twin of the ridge terrain. Float32 rounding in the hash keeps it close to what the GPU draws. */
 const f32 = Math.fround;
 const fract = (v: number) => v - Math.floor(v);
