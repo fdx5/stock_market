@@ -15,35 +15,42 @@ export function valley(uniforms: Uniforms) {
     uniform sampler2D clouds;
     uniform float road;
     uniform vec2 channel;
-    varying vec3 world, terrain;
+    varying vec3 world, terrain, slope;
     varying float snow;
-    void main(){
-      world=position;
-      // Snap the sampling grid to the terrain so peaks do not swim as
-      // the floating origin moves. The vertex spacing is 0.75 on both axes.
-      world.xz+=mod(vec2(road,-channel.y),.75);
-      vec2 q=vec2(world.x-road,world.z+channel.y);
+    vec2 ridgeAt(vec2 q){
       vec2 uv=q/156.;
-      float mass=texture2D(clouds,uv).r;
-      float fold=texture2D(clouds,uv*3.).r;
-      float strata=texture2D(clouds,uv*8.+fold*.17).r;
+      float mass=textureLod(clouds,uv,1.).r;
+      float fold=textureLod(clouds,uv*3.,2.).r;
+      float strata=textureLod(clouds,uv*8.+fold*.17,3.).r;
       float ridge=1.-abs(2.*mass-1.+.27*(strata-.5));
       float shoulder=smoothstep(12.,52.,abs(q.y));
       float alt=-19.+shoulder*(3.+pow(max(0.,ridge),3.)*19.+10.*(fold-.42)+16.*smoothstep(.42,.81,mass)+7.*(strata-.53));
-      terrain=vec3(q.x,alt,q.y);
-      world.y=alt-channel.x;
-      snow=smoothstep(4.,14.,alt+fold*6.);
+      return vec2(alt,smoothstep(4.,14.,alt+fold*6.));
+    }
+    void main(){
+      world=position;
+      // Central differences on the same world grid keep the light continuous
+      // across triangles, including when the floating origin shifts.
+      vec2 stepXZ=vec2(.75,0.);
+      world.xz+=mod(vec2(road,-channel.y),stepXZ.x);
+      vec2 q=vec2(world.x-road,world.z+channel.y);
+      vec2 crest=ridgeAt(q);
+      slope=normalize(vec3(ridgeAt(q-stepXZ).x-ridgeAt(q+stepXZ).x,1.5,
+                           ridgeAt(q-stepXZ.yx).x-ridgeAt(q+stepXZ.yx).x));
+      terrain=vec3(q.x,crest.x,q.y);
+      world.y=crest.x-channel.x;
+      snow=crest.y;
       gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
     }`,
     fragmentShader: `
-    varying vec3 world,terrain;
+    varying vec3 world,terrain,slope;
     varying float snow;
     uniform sampler2D cliff,relief,clouds;
     uniform vec3 sun,mist,horizon;
     void main(){
       vec3 V=cameraPosition-world;
       float dist=length(V);
-      vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+      vec3 n=normalize(slope);
       // Triplanar strata keep cliff faces crisp when the camera banks.
       vec3 q=terrain*vec3(.062,.083,.062);
       vec3 w=pow(abs(n),vec3(3.));
@@ -62,12 +69,19 @@ export function valley(uniforms: Uniforms) {
       float cap=smoothstep(.55,1.24,snow+col.g*.6+n.y*.4+.31*ice);
       c+=cap*(.24+.81*light)*(.36*sun+.46)*(1.-lava);
       c+=lava*vec3(1.,.27,.044)*pow(vein,9.)*smoothstep(.41,.65,veil);
-      float haze=smoothstep(24.,93.,dist);
-      c=mix(c,mist,.11+.56*haze+.19*veil);
+      // Strands of mist settle in the valleys. Broken lines of village
+      // lights follow the lower contours, away from the snowy summits.
+      float belt=terrain.y+8.-6.*veil+2.2*col.g;
+      float lights=texture2D(clouds,terrain.xz*.48).r;
+      float settlement=smoothstep(.56,.69,lights)*smoothstep(.47,.63,veil);
+      float haze=smoothstep(24.,103.,dist);
+      c=mix(c,mist,.08+.48*haze+.11*veil);
+      c+=mix(sun,vec3(1.,.67,.24),.61)*settlement*exp(-abs(belt)*.69)*(1.-lava)*1.7;
+      c+=mist*.34*exp(-.205*abs(terrain.y+5.-4.*veil))*(.35+veil);
       float focus=length(cross(normalize(V),cameraPosition));
       float fade=smoothstep(5.,23.,dist)*(1.-smoothstep(61.,102.,dist));
       if(dot(world,cameraPosition)>0.)fade*=smoothstep(3.,13.,focus);
-      gl_FragColor=vec4(c,fade*(.95-.32*haze));
+      gl_FragColor=vec4(c,fade*(1.-.18*haze));
     }`,
   });
   const mesh = new T.Mesh(geo, mat);

@@ -40,11 +40,29 @@ void main(){
   N.z-=sign(p.z)*N.y*step(.18,span)*(sin(angle)-arm*.47*lift*cos(flap)*cos(angle));
  #endif
  #ifdef DRAGON
-  float a=.98*p.x-2.*t+seed, b=.81*p.x-1.61*t+seed;
-  float flex=smoothstep(-4.6,-2.9,p.x);
-  v.z+=.77*mix(sin(-4.-2.*t+seed),sin(a),flex);
-  v.y+=.38*cos(b);
-  N.x-=.75*flex*cos(a)*N.z-.31*sin(b)*N.y;
+  // Hinge the teeth, tongue and beard with the jaw. Keep the skull
+  // rigid while the neck transmits the swimming wave into the spine.
+  float id=pattern.x, u=pattern.y;
+  if(id==5.||id==7.||id==11.||id==14.){
+    float gape=.028+.17*pow(.5+.5*cos(1.87*t+seed),4.);
+    mat2 hinge=mat2(cos(gape),sin(gape),-sin(gape),cos(gape));
+    vec2 pivot=vec2(-3.89,-.23);
+    v.xy=hinge*(v.xy-pivot)+pivot;
+    N.xy=hinge*N.xy;
+  }
+  float wave=seed-2.*t, lift=seed-1.61*t;
+  float flex=smoothstep(-3.68,-1.37,p.x);
+  if(id==12.||id==13.||id==14.)flex=0.;
+  float a=.98*p.x+wave,b=.81*p.x+lift;
+  v.z+=.77*mix(sin(wave-3.1),sin(a),flex);
+  v.y+=.38*mix(cos(lift-2.6),cos(b),flex);
+  N.x-=flex*(.75*cos(a)*N.z-.31*sin(b)*N.y);
+  if(id>=13.){
+    float sway=2.58*t+seed-7.9*u+.83*span;
+    float amplitude=u*u*(id==13.?.48:.18);
+    v.y+=amplitude*sin(sway);
+    v.z+=amplitude*sign(p.z)*cos(.84*sway);
+  }
  #endif
  #ifdef KOI
   float a=4.86*t+seed-2.84*p.x;
@@ -82,7 +100,8 @@ void main(){
  float light=.54+.46*dot(N,L);
  float edge=pow(max(0.,1.-dot(N,V)),2.4);
  float glint=pow(max(0.,dot(reflect(-V,N),L)),29.);
- float style=motif.x,u=motif.y;
+ // Interpolation can shift a constant material ID by a few ulps.
+ float style=floor(motif.x+.5),u=motif.y;
  vec3 gold=vec3(1.,.69,.24), pearl=vec3(.92,.965,1.);
  vec3 ink=vec3(.012,.029,.085);
  vec3 c=skinTone, glow=vec3(0.);
@@ -121,15 +140,57 @@ void main(){
     c=mix(c,ink,smoothstep(.86,1.14,pigment)*step(.5,fract(seed)));
     c=mix(c,gold,.54*step(.76,fract(seed*3.)));
    #else
-    c=mix(vec3(.012,.148,.21),skinTone,.26+.55*grain+.17*sin(p.x*5.));
+    c=mix(vec3(.012,.148,.21),skinTone,.19+.45*grain+.14*sin(p.x*5.));
     c=mix(c,gold,.74*smoothstep(.36,.84,-motif.w));
    #endif
    glow=gold*.49*scale+.18*skinTone*smoothstep(.32,.49,q.x);
-  }else if(style>3.5){
+  }else if(style>3.5 && style<4.5){
    float ribs=.5+.5*cos(31.*motif.z+5.*u);
    c=mix(skinTone,pearl,.12+.61*u);
    glow=gold*(.32*ribs+.45*smoothstep(.86,.99,abs(motif.z)));
   }
+ #endif
+ #ifdef DRAGON
+  float hide=texture2D(stone,vec2(p.x+.42*p.z,p.y+.35*abs(p.z))*3.4).r;
+  float ridges=.5+.5*cos(46.*u+3.*grain);
+  if(style<.5||style==5.){
+    float face=1.-smoothstep(-3.6,-2.,p.x);
+    float mask=smoothstep(.02,.5,abs(p.z));
+    c=mix(c,vec3(.012,.079,.085)+vec3(.032,.342,.278)*(.5*grain+hide)*(.52+.48*mask),face*.86);
+    glow*=1.-.71*face;
+    if(style==5.) c=mix(vec3(.055,.11,.104),vec3(.77,.53,.263),smoothstep(.33,.58,-p.y));
+  }
+  if(style==6.||style==7.) c=style==6.?vec3(.119,.008,.018):vec3(.52,.076,.103);
+  if(style==8.){
+    vec2 iris=vec2(p.x+4.25,p.y-.198-.51*(p.x+4.25))*vec2(5.24,11.24);
+    float spokes=.5+.5*cos(31.*atan(iris.y,iris.x)+4.*hide);
+    float ember=1.-smoothstep(.48,1.,length(iris));
+    c=vec3(.85,.083,.006)*(.27+.65*ember);
+    glow=vec3(1.,.48,.035)*(.26+ember*(.69+.56*spokes+.09*sin(2.*t)));
+  }
+  if(style==9.) {
+    c=mix(vec3(.019,.103,.107),vec3(.45,.46,.219),.51*hide+.39*u);
+    glow=gold*.21*pow(abs(motif.w),9.)*hide;
+  }
+  if(style==10.||style==11.) c=mix(vec3(.73,.45,.22),pearl,smoothstep(0.,.71,u));
+  if(style==12.){
+    c=mix(vec3(.16,.073,.049),gold,smoothstep(.02,.83,u))*(.66+.38*ridges);
+    glow=.15*u*gold;
+  }
+  if(style==13.||style==14.){
+    c=mix(vec3(.96,.58,.17),pearl,.32+.63*u);
+    float strand=.5+.5*cos(24.*motif.z+3.*sin(9.*u));
+    c*=.48+.33*strand+.17*u;
+    glow=(style==13.?.32:.088)*gold;
+  }
+  if(style==15.) c=mix(vec3(.012,.07,.091),skinTone,.09+.59*u)*(.67+.38*grain+.22*sin(18.*motif.w));
+  if(style==0.||style==5.||style==9.){
+    c*=.64+.74*hide;
+    vec3 socket=vec3(p.x+4.25,p.y-.198,abs(p.z)-.535);
+    glow+=vec3(.93,.168,.023)*exp(-16.*length(socket));
+  }
+  if(style==3.){ c=vec3(.008,.003,.009); edge*=.08; glint*=.14; }
+  else edge*=.58;
  #endif
  #ifdef TERN
   if(style<.5)c=mix(pearl,ink,smoothstep(.155,.19,p.y+.08*(p.x+.92)));
@@ -157,7 +218,7 @@ void main(){
 }`;
 const species: Species[] = ["manta", "koi", "tern", "jelly", "dragon"];
 const sizes = [1.14, 0.55, 0.74, 1.04, 1.22];
-const count = [4, 23, 12, 8, 2];
+const count = [4, 23, 12, 8, 1];
 const tints = [0x2cddff, 0xff5713, 0xffedde, 0xec76ff, 0x31f5a9];
 
 export class Migration extends T.Group {
@@ -219,22 +280,24 @@ export class Migration extends T.Group {
         const size = sizes[k] * (1 + 0.24 * sin(a));
         const ray = type === "manta",
           dragon = type === "dragon";
-        const dz = ray ? 2.92 * wing * rank : dragon ? j * -4 : k === 2 ? wing * rank * 0.96 : sin(a * 3.1) * 2.35;
+        const dz = ray ? 2.92 * wing * rank : dragon ? 0 : k === 2 ? wing * rank * 0.96 : sin(a * 3.1) * 2.35;
         const y =
           (jelly ? 0.62 * age : 0) +
           side * (k === 2 ? 3.65 : ray ? 2.85 : 2.3) +
           (ray ? wing * 0.65 : sin(a * 0.4) * 1.15) +
           0.53 * sin(time * 1.16 + a);
         const z = (ray ? -6.15 : -4.35) + dz + age * sin(cue * 2.3) * 1.36 + 1.55 * cos(a + time * 0.42);
-        const stagger = ray ? j * 3.25 - 4.4 : dragon ? 6 * j - 2 : k === 2 ? rank * 0.95 : 4 * cos(a);
-        m.position.set(x + stagger, y, z);
+        const stagger = ray ? j * 3.25 - 4.4 : dragon ? -2 : k === 2 ? rank * 0.95 : 4 * cos(a);
+        // Ease past the camera on the first, head-on temple pass.
+        const lead = type === "dragon" && at % 100 === 0 && !pass ? 2.5 * (1 - T.MathUtils.smoothstep(age, 0, 2)) : 0;
+        m.position.set(x + stagger + lead, y, z);
         // Cull before submitting high-detail meshes. The phase stays with
         // each individual even when its index in the batch changes.
         this.bounds.center.copy(m.position);
-        this.bounds.radius = size * (dragon ? 5.8 : 3.4);
+        this.bounds.radius = size * (dragon ? 6.6 : 3.4);
         if (!this.frustum.intersectsSphere(this.bounds)) continue;
         m.rotation.set(
-          0.3 * sin(0.97 * time + a),
+          (dragon ? 0.092 : 0.3) * sin(0.97 * time + a),
           (pass ? PI : 0) + 0.25 * sin(a + time * 0.54) + 0.18 * sin(cue),
           0.14 * cos(a + time),
         );

@@ -35,6 +35,35 @@ export const backdrop = {
       }
       return color;
     }
+    // A backlit planet and an inclined belt. Draw the far arc behind
+    // the sphere and the near arc over its shadowed hemisphere.
+    vec3 transit(vec3 skyColor,vec2 pos,float eclipse){
+      vec2 q=pos-mix(vec2(.565,.283),vec2(-.39,.23),eclipse)*vec2(min(1.,ratio*.69),1.)
+                -vec2(.058*sin(drift),.087*sin(tilt*1.46));
+      q/=mix(.118,.19,eclipse)*min(1.,ratio*1.39);
+      float r=length(q);
+      if(r>3.9)return skyColor;
+      vec3 fire=mix(vec3(1.,.56,.16),vec3(.57,.51,1.),eclipse);
+      float theta=atan(q.y,q.x);
+      vec2 uv=vec2(theta*1.90986+.027*t,r*.58-.11*t);
+      float flare=texture2D(clouds,uv).r+texture2D(clouds,uv*3.).r*.34;
+      float corona=exp(-abs(r-1.)*3.3)*(.2+1.35*flare*flare);
+      vec3 color=skyColor+fire*corona;
+      vec3 n=vec3(q,sqrt(max(0.,1.-r*r)));
+      float light=max(0.,dot(n,normalize(vec3(-.75,.55,-.61))));
+      float bands=texture2D(stone,vec2(n.x*.3+n.z*.2+.018*t,n.y*.79+n.x*.17)).r;
+      vec3 dusk=vec3(.084,.026,.132)+skyColor*.16+fire*((.3+bands)*light+.13*pow(min(r,1.),6.));
+      color=mix(dusk,color,smoothstep(.988,1.012,r));
+      color+=vec3(1.,.94,.63)*exp(-abs(r-1.)*74.)*(.49+flare);
+      vec2 orbit=mat2(.949,.315,-.315,.949)*q;
+      float belt=length(orbit*vec2(1.,4.83));
+      float dust=texture2D(clouds,vec2(belt*1.86,.08*t)).r;
+      float arcs=smoothstep(1.39,1.65,belt)*(1.-smoothstep(1.82,2.24,belt));
+      arcs*=.15+.54*dust+.16*cos(belt*71.);
+      arcs+=.74*exp(-125.*abs(belt-1.32))+.5*exp(-96.*abs(belt-2.33));
+      color+=arcs*(fire+.24)*max(step(orbit.y,0.),smoothstep(.99,1.01,r));
+      return color;
+    }
     void main(){
       vec2 screen=v-.5;
       screen.y+=screen.x*min(ratio,3.)*roll*.32;
@@ -67,6 +96,18 @@ export const backdrop = {
       // are evaluated at the full output resolution, above the painted sky.
       float polarLight=zoneWeight(1.)+zoneWeight(3.)+zoneWeight(7.);
       float sea=zoneWeight(4.)+zoneWeight(8.);
+      float eclipse=zoneWeight(10.);
+      float orbit=zoneWeight(2.)+zoneWeight(3.)+eclipse;
+      if(orbit>0.) c=mix(c,transit(c,air,eclipse),orbit);
+      if(sea>0.){
+        // Intersect two refracted wave fields on the underside of the ocean.
+        vec2 surface=vec2(air.x,1.)/(1.11-air.y);
+        vec2 ripples=surface*vec2(.82,1.35)+.24*vec2(curtain,vapor);
+        float a=texture2D(clouds,ripples+.041*t).r;
+        float b=texture2D(clouds,ripples.yx*1.4-.052*t).r;
+        float web=exp(-28.*abs(a-b))+.57*exp(-36.*abs(a+b-1.));
+        c+=sea*vec3(.18,.71,.76)*web*smoothstep(.07,.53,air.y)*(.25+.78*shafts);
+      }
       float az=air.x+.21*sin(drift)+.13*air.y;
       float folds=.22+.091*sin(az*5.+.38*t)+.044*sin(11.*az+1.7*curtain-.5*t);
       float dy=air.y-folds;

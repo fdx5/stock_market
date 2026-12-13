@@ -156,30 +156,230 @@ export function animal(species: Species) {
       const r = 0.398 * pow(1 - u, 0.62) * (1 - 0.16 * cos(13 * u));
       return [-3.8 + 8.54 * u, r * sin(a), r * cos(a)];
     });
-    oval([-3.86, 0, 0], [0.67, 0.429, 0.45], 0, 14);
-    oval([-4.36, -0.075, 0], [0.54, 0.218, 0.334], 0, 12);
-    oval([-4.35, -0.236, 0], [0.487, 0.104, 0.283], 1);
+    // The upper skull, lower jaw and mouth share the same hinge. Keep
+    // cross sections broad over the cheekbones and pinch the nasal bridge.
+    function jaw(profile: [number, number, number, number][], material: number) {
+      const outline = new T.CatmullRomCurve3(
+        profile.map(([x, y, h]) => new T.Vector3(x, y, h)),
+        false,
+        "catmullrom",
+      );
+      const breadth = new T.CatmullRomCurve3(
+        profile.map(([, , , w], i) => new T.Vector3(i, w, 0)),
+        false,
+        "catmullrom",
+      );
+      skin(48, 32, material, (u, a) => {
+        const { x, y, z: h } = outline.getPoint(u);
+        const w = breadth.getPoint(u).y;
+        const arch = (v: number) => Math.sign(v) * pow(Math.abs(v), 0.78);
+        return [x, y + Math.max(0.002, h) * arch(sin(a)), Math.max(0.002, w) * arch(cos(a))];
+      });
+    }
+    jaw(
+      [
+        [-5.46, 0.13, 0.015, 0.04],
+        [-5.37, 0.14, 0.143, 0.266],
+        [-5.19, 0.158, 0.197, 0.374],
+        [-4.94, 0.126, 0.183, 0.396],
+        [-4.65, 0.159, 0.213, 0.351],
+        [-4.41, 0.185, 0.32, 0.438],
+        [-4.14, 0.13, 0.443, 0.561],
+        [-3.85, 0.057, 0.525, 0.603],
+        [-3.55, 0.025, 0.447, 0.493],
+        [-3.24, 0.01, 0.31, 0.307],
+        [-3.05, 0, 0.09, 0.07],
+      ],
+      0,
+    );
+    jaw(
+      [
+        [-5.32, -0.398, 0.015, 0.02],
+        [-5.19, -0.452, 0.107, 0.24],
+        [-4.94, -0.471, 0.123, 0.316],
+        [-4.55, -0.43, 0.149, 0.364],
+        [-4.19, -0.31, 0.208, 0.47],
+        [-3.89, -0.24, 0.225, 0.49],
+        [-3.55, -0.21, 0.072, 0.22],
+      ],
+      5,
+    );
+    // Sweep tapering horns, tusks and whiskers in a parallel-transport
+    // frame so even a curling tip has a round, continuous cross section.
+    function sweep(points: P[], radius: number, material: number, steps = 16, around = 8, taper = 0.78) {
+      const curve = new T.CatmullRomCurve3(points.map((q) => new T.Vector3(...q)));
+      const frames = curve.computeFrenetFrames(steps, false);
+      const centers = curve.getSpacedPoints(steps);
+      skin(steps, around, material, (u, a) => {
+        const i = Math.round(u * steps);
+        const width = radius * pow(1 - u, taper);
+        const point = centers[i]
+          .clone()
+          .addScaledVector(frames.normals[i], width * cos(a))
+          .addScaledVector(frames.binormals[i], width * sin(a));
+        return [point.x, point.y, point.z];
+      });
+    }
+    oval([-4.33, -0.186, 0], [0.425, 0.196, 0.321], 6, 12);
+    oval([-4.66, -0.365, 0], [0.43, 0.061, 0.235], 7, 12);
     for (const s of [-1, 1]) {
-      eye(-4.17, 0.113, 0.361 * s, 0.115);
-      oval([-4.714, 0.066, 0.142 * s], [0.074, 0.048, 0.055], 3, 5);
-      for (let i = 0; i < 3; i++) {
-        skin(16, 8, 2, (u, a) => [
-          -3.86 + 0.34 * i + (0.96 - 0.19 * i) * u,
-          0.245 + 0.17 * i + (0.88 - 0.28 * i) * u * u + 0.1 * cos(a) * (1 - u),
-          s * (0.22 + 0.19 * u + 0.098 * sin(a) * (1 - u)),
-        ]);
+      const tip = (x: number, y: number, z: number): P => [x, y, s * z];
+      // Tilt the orbit towards the bridge. The lids overlap the iris.
+      function lens(radius: P, offset: number, style: number) {
+        skin(15, 20, style, (u, a) => {
+          const x = -radius[0] * cos(u * PI),
+            y = radius[1] * sin(u * PI) * cos(a);
+          return tip(-4.25 + x, 0.198 + 0.51 * x + y, 0.518 + offset + 0.27 * x + radius[2] * sin(u * PI) * sin(a));
+        });
       }
-      skin(44, 6, 2, (u, a) => [
-        -4.65 + 3.31 * u,
-        -0.11 + 0.29 * sin(u * 8) + 0.029 * cos(a) * (1 - u),
-        s * (0.22 + u * 1.13 + 0.029 * sin(a) * (1 - u)),
-      ]);
-      for (let j = 0; j < 6; j++) {
-        skin(14, 8, 4, (u, a) => [
-          -3.94 + j * 0.091 + 1.31 * u + 0.22 * sin(PI * u) * cos(a),
-          0.22 - 0.11 * j + (0.62 - j * 0.22) * u + 0.043 * sin(a),
-          s * (0.31 + 0.73 * u - 0.24 * u * u),
-        ]);
+      lens([0.258, 0.137, 0.081], -0.012, 3);
+      lens([0.191, 0.089, 0.063], 0.034, 8);
+      lens([0.032, 0.081, 0.023], 0.089, 3);
+      oval(tip(-4.292, 0.221, 0.596), [0.022, 0.023, 0.012], 1, 5);
+      sweep(
+        [
+          tip(-4.53, 0.197, 0.356),
+          tip(-4.3, 0.345, 0.49),
+          tip(-3.99, 0.463, 0.589),
+          tip(-3.62, 0.617, 0.69),
+          tip(-3.34, 0.802, 0.814),
+        ],
+        0.138,
+        9,
+        22,
+        12,
+      );
+      sweep(
+        [tip(-4.48, 0.112, 0.408), tip(-4.16, 0.084, 0.544), tip(-3.83, 0.211, 0.637), tip(-3.46, 0.424, 0.812)],
+        0.07,
+        9,
+      );
+      oval(tip(-5.226, 0.267, 0.242), [0.155, 0.109, 0.115], 9);
+      oval(tip(-5.272, 0.303, 0.321), [0.084, 0.056, 0.052], 3);
+      // Overlapping plates carry the brow down the cheek and up the snout.
+      for (let j = 0; j < 4; j++) {
+        const x = -4.34 + 0.136 * j;
+        sweep(
+          [
+            tip(x, 0.04 - 0.053 * j, 0.428 + 0.031 * j),
+            tip(x + 0.178, -0.027 - 0.046 * j, 0.548 + 0.013 * j),
+            tip(x + 0.496, 0.066 - 0.059 * j, 0.67),
+            tip(x + 0.76, 0.185 - 0.08 * j, 0.72),
+          ],
+          0.093,
+          9,
+        );
+      }
+      sweep(
+        [
+          tip(-5.22, 0.17, 0.196),
+          tip(-4.95, 0.26, 0.189),
+          tip(-4.63, 0.337, 0.23),
+          tip(-4.34, 0.476, 0.29),
+          tip(-3.91, 0.59, 0.25),
+        ],
+        0.086,
+        9,
+      );
+      sweep([tip(-5.18, 0.325, 0.118), tip(-5.05, 0.422, 0.11), tip(-4.929, 0.513, 0.106)], 0.062, 12);
+      sweep(
+        [tip(-4.35, 0.427, 0.13), tip(-4.013, 0.614, 0.14), tip(-3.65, 0.773, 0.188), tip(-3.49, 0.966, 0.21)],
+        0.115,
+        9,
+      );
+      // Stagger the upper fangs and the smaller lower teeth.
+      for (let j = 0; j < 8; j++) {
+        const x = -5.237 + j * 0.111,
+          y = -0.015 - 0.006 * j,
+          z = 0.227 + 0.101 * sin(0.39 * j);
+        const length = j === 1 ? 0.355 : j === 5 ? 0.227 : 0.124 + 0.041 * cos(j);
+        sweep(
+          [tip(x, y + 0.041, z), tip(x + 0.014, y - 0.42 * length, z + 0.018), tip(x + 0.072, y - length, z - 0.008)],
+          j === 1 ? 0.073 : 0.049,
+          10,
+          9,
+        );
+        const lower = -0.391 + 0.012 * j;
+        sweep(
+          [
+            tip(x + 0.067, lower - 0.054, z - 0.041),
+            tip(x + 0.086, lower, z - 0.043),
+            tip(x + 0.11, lower + (j === 0 ? 0.212 : 0.103), z - 0.047),
+          ],
+          0.043,
+          11,
+          8,
+        );
+      }
+      // Branches grow out of the same horn, swept back past the temples.
+      sweep(
+        [
+          tip(-3.96, 0.36, 0.358),
+          tip(-3.68, 0.674, 0.432),
+          tip(-3.17, 0.94, 0.54),
+          tip(-2.82, 1.29, 0.733),
+          tip(-2.49, 1.53, 0.826),
+        ],
+        0.174,
+        12,
+        30,
+        12,
+      );
+      sweep([tip(-3.47, 0.8, 0.485), tip(-3.427, 1.15, 0.536), tip(-3.215, 1.469, 0.517)], 0.103, 12);
+      sweep([tip(-3.086, 1.017, 0.57), tip(-2.686, 1.088, 0.706), tip(-2.317, 1.312, 0.976)], 0.081, 12);
+      // A pair of long, recurved barbels with fine trailing filaments.
+      for (let k = 0; k < 2; k++) {
+        sweep(
+          [
+            tip(-5.13, 0.022, 0.337),
+            tip(-5.56, -0.08, 0.674),
+            tip(-5.74, -0.27, 1.05),
+            tip(-5.23, -0.578, 1.27),
+            tip(-4.33, -0.68 - 0.14 * k, 1.41),
+            tip(-3.21, -0.49 - 0.237 * k, 1.72),
+            tip(-2.11, -0.165 - 0.39 * k, 1.94),
+            tip(-1.49, 0.278 - 0.44 * k, 1.722),
+          ],
+          k ? 0.013 : 0.038,
+          13,
+          68,
+          8,
+          0.57,
+        );
+      }
+      for (let k = 0; k < 20; k++) {
+        const x = -5.17 + 0.043 * k,
+          z = 0.066 + (0.18 * (k % 4)) / 3 + (0.092 * k) / 20;
+        const length = 0.94 + 0.19 * cos(k * 3.89) - 0.012 * k;
+        const curl = 0.21 * sin(k * 2.17);
+        sweep(
+          [
+            tip(x, -0.47, z),
+            tip(x + 0.051, -0.716, z + 0.055),
+            tip(x + 0.327, -0.62 - length * 0.45, z + 0.167),
+            tip(x + 0.957 + curl, -0.51 - length * 0.69, z + 0.215 + curl),
+            tip(x + 1.52 + curl, -0.485 - length * 0.52 + curl, z + 0.224),
+          ],
+          k % 3 ? 0.025 : 0.049,
+          14,
+          22,
+          6,
+        );
+      }
+      for (let k = 0; k < 10; k++) {
+        const y = 0.43 - k * 0.087,
+          z = 0.37 + 0.14 * sin(k * 0.32);
+        sweep(
+          [
+            tip(-4.016, y, z),
+            tip(-3.61, y * 1.12, 0.62),
+            tip(-3.04, y * 1.97, 0.81),
+            tip(-2.39 + 0.27 * sin(k * 2.6), y * 2.45 + 0.23 * cos(k), 0.74 + 0.25 * cos(k * 0.56)),
+          ],
+          0.152,
+          k % 4 ? 15 : 12,
+          18,
+        );
       }
       skin(20, 10, 4, (u, a) => [
         3.59 + 1.79 * u + 0.32 * sin(PI * u) * cos(a),

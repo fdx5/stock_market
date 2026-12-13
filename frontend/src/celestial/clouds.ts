@@ -84,18 +84,24 @@ export function cloudDeck(uniforms: Uniforms) {
        float fine=texture2D(clouds,uvw*11.+warp*1.72+.012*t).r;
        float lace=texture2D(clouds,billows*12.+mid*.8).r;
        float cloud=.41*f+.31*mid+.20*fine+.08*lace;
+       // Resolve sunlit curls on the edges of the banks, even in close passes.
+       vec2 wind=vec2(-.034,.018);
+       float scud=texture2D(clouds,billows*5.+vec2(mid,fine)*.84).r;
+       float detail=scud-texture2D(clouds,billows*5.+vec2(mid,fine)*.84+wind).r;
+       cloud+=.13*(scud-.5);
        float crest=smoothstep(.36,.77,cloud);
        float shade=mid-texture2D(clouds,billows+vec2(-.023,.014)).r;
        float lining=smoothstep(.0,.24,shade+.26*(fine-.48));
        vec3 col=mix(.16*mist+.028,.66*mist+.23*sun,crest);
        col+=(.19+.48*crest)*lining*sun+pow(crest,5.)*(sun+.1)*.54;
-       col+=.08*dye*(.37+fine);
+       float silver=exp(-abs(cloud-.535)*16.)*smoothstep(.012,.27,detail+shade);
+       col+=.08*dye*(.37+fine)+(.44*sun+.29)*silver+.31*detail*crest;
        float alpha=smoothstep(.31,.65,cloud)*smoothstep(1.,9.,dist)*(1.-smoothstep(34.,80.,dist));
        // Clear a soft sight line through foreground clouds on low passes.
        float gap=length(cross(normalize(D),cameraPosition));
        float front=dot(pt,normalize(cameraPosition));
        alpha*=mix(1.,.1+.9*smoothstep(3.7,8.,gap),smoothstep(-1.,2.,front));
-       gl_FragColor=vec4(col,.89*alpha);
+       gl_FragColor=vec4(col,.93*alpha);
      }`,
   });
   const mesh = new T.Mesh(geo, mat);
