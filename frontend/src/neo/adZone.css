@@ -78,3 +78,18 @@ html[data-design="neo"] .ng-home-ad-shell.ng-family-immersive .ng-workspace{heig
 html[data-design="neo"] .ng-family-immersive :is(.ng-home-ad-top,.ng-home-ad-mobile) ins.adsbygoogle{display:inline-block!important}
 /* 증시 전광판: only the banner above the header; auto-placed units never land inside the board. */
 html[data-design="neo"] .ng-shell:has(.pb-page) .ng-content .google-auto-placed{display:none!important}
+
+/* AdSense auto ads look for gaps between any elements, so they also landed inside the
+   interface itself: the footer's menu columns and a card's header row (2026-12-13). Those
+   columns are 150-280px wide, where Google serves 600px-tall creatives that stretch the page.
+   Interface parts offer no room at all: Google measures the spot before it asks for an ad,
+   sends no request when there is none, and tries the content instead. Never hide an ad
+   that has already loaded; keep the rule on the spot, not on the creative. */
+.ng-shell :is(.ng-footer,nav,header,.ng-sidebar,.ng-dialog) .google-auto-placed{display:none!important}
+/* Side columns are narrow only beside the content; on phones they stack at full width. */
+@media(min-width:900px){.ng-shell aside .google-auto-placed{display:none!important}}
+
+/* The horizontal banner that closes the page, between the content and the footer. */
+.ng-bottom-ad{max-width:1800px;margin:auto;padding-inline:24px;box-sizing:border-box}
+@media(max-width:899px){.ng-bottom-ad{padding-inline:12px}}
+@media print{.ng-bottom-ad{display:none}}

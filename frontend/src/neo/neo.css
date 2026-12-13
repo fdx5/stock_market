@@ -221,12 +221,6 @@ html:has(#adsense-loader[data-failed=true]) :is(.ng-adsense-slot,.ng-adsense-pai
 .ng-footer{padding-inline:24px;box-sizing:border-box}
 .ng-content--atlas~.ng-footer,.ng-family-map .ng-footer{max-width:none;width:100%}
 .ng-family-editorial .ng-footer{max-width:1600px}
-/* AdSense can insert a wrapper before the brand or between directory columns. */
-.ng-footer :is(.d2-colophon-top,.d2-colophon-dir)>.google-auto-placed{
-  order:1;
-  grid-column:1/-1;
-  min-width:0;
-}
 @media(min-width:1800px){.ng-footer{padding-inline:32px}}
 @media(max-width:1250px){.ng-footer{padding-inline:18px}}
 @media(max-width:1050px){.ng-footer{padding-inline:15px}}

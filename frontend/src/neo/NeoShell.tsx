@@ -337,6 +337,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   useEffect(() => setRailState("pending"), [path]);
   const rail = wide && path !== "/" && family !== "map" && family !== "immersive" && !path.startsWith("/pulse-board") && adRoute(path);
   const railActive = rail && railState !== "empty";
+  const hasFooter = family !== "immersive" && family !== "map" && !path.startsWith("/pulse-board");
   const navLink = (link: readonly [string, string, string]) => {
     const service = serviceForPath(link[0]), params = new URLSearchParams(window.location.search);
     const code = path.match(/^\/stock\/([A-Za-z0-9.-]+)/)?.[1] ?? params.get("code") ?? undefined;
@@ -409,7 +410,9 @@ export default function NeoShell({ path, children }: { path: string; children: R
         {moneyRail && !rail && midWidth && <div className="ng-money-band"><Suspense fallback={null}><MoneyFlow3D variant="band" /></Suspense></div>}
         {rail && <aside className="ng-ad-rail" data-state={railState} data-money={moneyRail ? "" : undefined}>{moneyRail && <Suspense fallback={null}><MoneyFlow3D variant="cube" /></Suspense>}<AdZone key={path} kind="rail" onState={setRailState} /></aside>}
       </div>
-      {family !== "immersive" && family !== "map" && !path.startsWith("/pulse-board") && <div className="ng-footer d2"><Colophon home="/" /><div className="ng-footer-extras"><a href="https://voltaris-nyyo.onrender.com/" target="_blank" rel="noopener noreferrer">VOLTARIS ↗</a><Link to="/support">{L("커피 한 잔 후원", "Support this project")} ↗</Link><button type="button" onClick={() => window.print()}>{L("인쇄 / PDF", "Print / PDF")}</button></div></div>}
+      {/* The page's last ad is always a horizontal strip above the footer; auto ads stay out of the footer (adZone.css). */}
+      {hasFooter && (topAdPage || adRoute(path)) && <div className="ng-bottom-ad"><AdZone key={path} kind="break" lazy withRail /></div>}
+      {hasFooter && <div className="ng-footer d2"><Colophon home="/" /><div className="ng-footer-extras"><a href="https://voltaris-nyyo.onrender.com/" target="_blank" rel="noopener noreferrer">VOLTARIS ↗</a><Link to="/support">{L("커피 한 잔 후원", "Support this project")} ↗</Link><button type="button" onClick={() => window.print()}>{L("인쇄 / PDF", "Print / PDF")}</button></div></div>}
     </div>
     <nav className="ng-mobile-nav" aria-label={L("하단 탐색", "Bottom navigation")}>
       {[["/", "home", "홈", "Home"], ["/map", "map", "맵", "Maps"], ["/desk", "chart", "시장", "Markets"], ["/news", "news", "뉴스", "News"]].map(([to, icon, ko, en]) => <Link key={to} to={to === "/" ? "/?command" : to} aria-current={path === to ? "page" : undefined}><NeoIcon name={icon} /><span>{L(ko, en)}</span></Link>)}<button type="button" onClick={event => open("menu", event.currentTarget)} aria-label={L("전체 메뉴", "All destinations")}><NeoIcon name="menu" /><span>{L("더보기", "More")}</span></button>
