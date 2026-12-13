@@ -18,7 +18,7 @@ import { getNoise2DTexture, NOISE_LUT_GLSL } from "./noise3d";
 import { PoseRig, loadMocap, sample, blend, type Clip, type Pose, type RootMotion } from "./pose";
 import { Worlds } from "./worlds";
 import { AbyssSky, Embers, LightFall, MarineSnow } from "./abyss";
-import { CANOPY, CEILING, GoldRain, LightCanopy, RedBeam } from "./rise";
+import { BEAM_TRAVEL, BURST_PERIOD, CANOPY, GoldRain, LightCanopy, RedBeam } from "./rise";
 import {
   buildCathedralEnvironment,
   buildDiveCathedralTunnel,
@@ -251,7 +251,7 @@ export class DeepDive {
     this.snow = new MarineSnow(this.scene, this.u, COMMON, quality === "high" ? 2000 : 1100);
     this.lightFall = new LightFall(this.scene, this.u, COMMON, quality === "high" ? 130 : 80);
     this.embers = new Embers(this.scene, this.u, COMMON, quality === "high" ? 900 : 500);
-    this.gold = new GoldRain(this.scene, this.u, COMMON, quality === "high" ? 8400 : 4400, goldDensity(GOLD_MAX_PCT));
+    this.gold = new GoldRain(this.scene, this.u, COMMON, quality === "high" ? 18000 : 9600, goldDensity(GOLD_MAX_PCT));
     this.gold.setDensity(this.goldMult);
     this.sanctum = new Sanctum(this.u, COMMON, NOISE);
     this.scene.add(this.sanctum);
@@ -1692,13 +1692,13 @@ export class DeepDive {
     const beat = u.uBeat.value as number;
     // (the glow round them held back, so the cores read and the hall is not washed out)
     this.beam.setPower(strong ? 1.3 : 1, strong ? 1.3 : 1, strong ? 0.55 : 1); this.beamL.setPower(1.3, 1.3, 0.55); this.beamM.setPower(3.14, 1.13, 0.52);
-    const MERGE0 = 5, mk = strong ? smooth((beamAge - MERGE0) / 1.2) : 0;
+    const MERGE0 = BURST_PERIOD - .6, mk = strong ? smooth((beamAge - MERGE0) / 1.2) : 0;
     if (mk > 0) {
       const mid = this._mid.addVectors(this._fv, this._fvL).multiplyScalar(0.5);
       // (they meet gracefully above the open palms and leave as one beam from there)
       mid.y += 0.65;
       // each side beam's end swings from the vault in to the meeting point
-      this._tR.set(this._fv.x, CEILING + 26, this._fv.z).lerp(mid, mk); this._tL.set(this._fvL.x, CEILING + 26, this._fvL.z).lerp(mid, mk);
+      this._tR.set(this._fv.x, CANOPY, this._fv.z).lerp(mid, mk); this._tL.set(this._fvL.x, CANOPY, this._fvL.z).lerp(mid, mk);
       this.beam.update(this._fv, beamAge, beamVis, beat, this._tR);
       this.beamL.update(this._fvL, beamAge, beamVis, beat, this._tL);
       this.beamM.update(mid, beamAge - MERGE0 - 0.6, beamVis * mk, beat);
@@ -1711,11 +1711,9 @@ export class DeepDive {
     this.shaftVis.value = .086 * (1 - (u.uIgnition.value as number));
     this.shaftGroup.visible = this.shaftVis.value > .001;
     if (t >= BEAM0 && this.lastT < BEAM0 && t - this.lastT < 1) { const s = u.uSteps.value as THREE.Vector4[]; s[this.stepIdx++ % 4].set(0, RISE_Z, T, 2.2); }
-    // the light meets the canopy ~0.55 s after leaving the hand, spreads, and the drops it
-    // beads there fall as gold and silver rain
-    { const strikeAt = strong && mk > 0.5 ? this._mid : strong ? this._v2.addVectors(this._fv, this._fvL).multiplyScalar(0.5) : this._fv;
-      this.canopy.update(strikeAt, beamAge - 0.55, beamVis*.53); }
-    this.gold.update(t - (BEAM0 + 0.55), (strong ? .29 : .45)*(1 - smooth((t - 53) / 6)), dt);
+    const hitAge = beamAge - BEAM_TRAVEL;
+    this.canopy.update(this._fv, hitAge, beamVis, strong ? this._fvL : undefined, mk);
+    this.gold.update(hitAge, (strong ? 1.1 : 1) * (1 - smooth((t - 53) / 6)), dt);
 
     // ---- camera
     // One continuous dolly: approach the hands, retreat as the vault lights,
@@ -1725,11 +1723,16 @@ export class DeepDive {
     const arc = Math.sin(Math.PI * smooth((t - BEAM0) / (RISE_LOOP - BEAM0)));
     const breath=Math.sin(2*Math.PI*(t/RISE_LOOP));
     const close=smooth((t-25)/10)*(1-smooth((t-40)/10));
-    const radius = 12.9 - 4.4 * approach + 3.2 * reveal + .82*breath - 7.02*close;
+    let radius = 12.9 - 4.4 * approach + 3.2 * reveal + .82*breath - 7.02*close;
     const angle = -0.13 + 0.15 * approach + 0.22 * arc + .102*breath - .34*close;
+    // Anticipate the first strike, then hold the whole vault for the second.
+    const tilt = smooth((beamAge + 2.4) / 2.78) * (1 - smooth((beamAge - 8.4) / 5.6));
+    radius = lerp(radius, 15.2 + 1.75 * reveal, tilt);
     const pos = this._cp.set(Math.sin(angle) * radius, 1.02 - .94*approach + 1.14*reveal + .61*breath - 2.16*close, Math.cos(angle) * radius).add(chest);
     const look = this._cl.set(0, .84 - 0.58 * approach + 1.78 * reveal - 2.19 * close, 0).add(chest);
-    let fov = 48 - 3 * approach + 5 * reveal - 4 * close;
+    pos.y = lerp(pos.y, 1.15, tilt);
+    look.y = lerp(look.y, 5.45, tilt);
+    let fov = lerp(48 - 3 * approach + 5 * reveal - 4 * close, 59, tilt);
     const roll = 0;
 
     if (!this.camInit || Math.abs(t - this.lastT) > 1 && Math.abs(t - this.lastT) < RISE_LOOP - 1) { this.camPos.copy(pos); this.camLook.copy(look); this.camRoll = roll; this.camInit = true; }

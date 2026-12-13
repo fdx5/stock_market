@@ -11,8 +11,10 @@ const additive = { transparent: true, blending: THREE.AdditiveBlending, depthWri
 export const CEILING = 34;
 /** The canopy of light the beam strikes, low enough to be seen in the frontal wide view;
  *  the light spreads across it to SPREAD_R (63 % of the way in SPREAD_T seconds). */
-export const CANOPY = 22;
-const SPREAD_R = 36, SPREAD_T = 2.4;
+export const CANOPY = 12.6;
+export const BEAM_TRAVEL = 0.8;
+export const BURST_PERIOD = 5.6;
+const SPREAD_R = 29, SPREAD_T = 1.36;
 
 /** Gold dust raining from the vault:
  *  small round grains with a white core in six gold tones, twinkling, a faint light trail
@@ -37,13 +39,13 @@ export class GoldRain {
     const seed = new Float32Array(count * 4), kind = new Float32Array(count * 4), colors = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       // over the whole cave, a little denser toward the middle
-      const a = Math.random() * Math.PI * 2, r = 0.8 + Math.pow(Math.random(), 0.9) * 34, z = Math.random();
+      const a = Math.random() * Math.PI * 2, r = 1.2 + Math.pow(Math.random(), 0.86) * 22, z = Math.random();
       seed.set([Math.cos(a) * r, Math.sin(a) * r, Math.random(), z * z], i * 4);
-      // tone 0..5 gold, 6..7 silver (a third), fall speed (m/s), twinkle phase, star (7 %, as on the home)
+      // tone 0..5 gold, 6..7 silver (a third), fall speed (m/s), twinkle phase, star glint
       const toneIdx = Math.random() < 0.34 ? 6 + Math.floor(Math.random() * 2) : Math.floor(Math.random() * 6);
       const tc = tones[toneIdx];
       colors[i * 3] = tc.r; colors[i * 3 + 1] = tc.g; colors[i * 3 + 2] = tc.b;
-      kind.set([toneIdx, 1.6 + Math.random() * 2.6, Math.random() * 6.28, Math.random() < 0.22 ? 1 : 0], i * 4);
+      kind.set([toneIdx, 1.15 + Math.random() * 2.65, Math.random() * 6.28, Math.random() < 0.22 ? 1 : 0], i * 4);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
@@ -53,7 +55,7 @@ export class GoldRain {
     g.setAttribute("aIdx", new THREE.BufferAttribute(Float32Array.from({ length: count }, (_, i) => i), 1));
     this.mesh = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: { ...u, uOn: this.on, uVis: this.vis, uShown: this.shown }, ...additive,
-      vertexShader: /* glsl */`attribute vec4 aSeed; attribute vec4 aKind; attribute vec3 aColor; attribute float aIdx; uniform float uTime, uOn, uPR, uShown;
+      vertexShader: /* glsl */`attribute vec4 aSeed; attribute vec4 aKind; attribute vec3 aColor; attribute float aIdx; uniform float uTime, uOn, uPR, uShown; uniform vec3 uFocus;
         varying float vA; varying float vTw; varying float vStar; varying vec3 vTone;
         void main(){
           float H = ${CANOPY.toFixed(1)}, sp = aKind.y;
@@ -62,27 +64,40 @@ export class GoldRain {
           // keeps falling on its own loop (continuous: the same clock).
           float r = length(aSeed.xy);
           float reach = -${SPREAD_T.toFixed(2)} * log(max(1e-3, 1.0 - min(r, ${(SPREAD_R - 0.5).toFixed(1)}) / ${SPREAD_R.toFixed(1)}));
-          float tau = uOn - reach - (0.5 + aSeed.z * 2.2);        // < 0: still beading
+          float tau = uOn - reach - (0.05 + aSeed.z * 2.6);        // < 0: still beading
           float beading = step(0.0, uOn - reach) * step(tau, 0.0);
-          float fall = tau > 0.0 ? mod(tau * sp, H) : 0.0;
+          // Separate the first, fast downpour from the slower, tumbling dust.
+          float impulse = 2.1 + 3.8 * fract(aKind.z * 5.43);
+          float fall = mod(max(0.,tau)*sp + impulse*(1.-exp(-max(0.,tau)*1.48)),H);
           float y = H - fall - 0.15;
           float started = step(0.0, tau) + beading;
           float sw = aKind.z;
           // a light grain drifts as it falls, swinging a little like a flake
           // (and the air stirs: slow gusts carry the dust sideways in swirls, so it flies, not just drops)
-          float gust = sin(uTime*0.23 + aSeed.y*0.05) * 0.6 + sin(uTime*0.11 + aSeed.x*0.04) * 0.4;
-          vec3 c = vec3(aSeed.x + sin(uTime*0.9 + sw)*0.7 + sin(fall*0.21 + sw)*1.1 + gust*fall*0.09, y, aSeed.y + cos(uTime*0.7 + sw)*0.7 + cos(fall*0.17 + sw*1.3)*0.9);
+          float gust = sin(uTime*.63 + aSeed.y*.24 + .36*y) + .57*sin(uTime*.87 + aSeed.x*.51);
+          float curl = .17*sin(uTime*.52 + y*.29 + sw*.24);
+          vec2 drift = mat2(cos(curl),sin(curl),-sin(curl),cos(curl))*aSeed.xy;
+          vec3 c = vec3(drift.x + sin(uTime*0.9 + sw)*0.7 + sin(fall*0.21 + sw)*1.1 + gust*fall*0.09, y, drift.y + cos(uTime*0.7 + sw)*0.7 + cos(fall*0.17 + sw*1.3)*0.9);
           vec4 mv = viewMatrix * vec4(c, 1.0);
           float tw = 0.62 + 0.38 * sin(uTime * (2.2 + fract(sw * 3.7) * 1.6) + sw * 7.0);   // a slow glint, never a strobe
           vTw = tw; vStar = aKind.w; vTone = aColor;
-          // grain size in CSS px as on the home (0.35..1.45 x 4), barely scaled by distance;
-          // the sprite is three times the grain, to hold its trail and star rays
-          float sizePx = (0.35 + aSeed.w * 1.1) * 4.0 * (1.0 + tw * 0.5) * clamp(16.0 / max(1.0, -mv.z), 0.55, 1.35);
+          // A few larger, soft flakes drift past the lens. Keep the distant
+          // field fine enough to read as dust against the dark spires.
+          float sizePx = (1.26 + aSeed.w*3.24) * (.85 + .42*tw)
+            * clamp(17.0 / max(1.,-mv.z),.59,2.45);
           // a drop swells as it beads
-          if (beading > 0.5) sizePx *= mix(0.4, 1.15, smoothstep(-(0.5 + aSeed.z * 2.2), 0.0, tau));
+          if (beading > 0.5) sizePx *= mix(0.4, 1.15, smoothstep(-(0.05 + aSeed.z * 2.6), 0.0, tau));
           // bright up in the air, fading to nothing as it nears the floor; no grain on the lens;
           // grains past the current count fade in or out one by one as the rally grows or eases
-          vA = started * pow(smoothstep(0.1, 4.5, y), 1.3) * smoothstep(1.5, 5.0, -mv.z) * smoothstep(.34, 3.4, abs(c.x)+max(0.,c.y-3.)) * clamp(uShown - aIdx, 0.0, 1.0);
+          // Attenuate foreground grains that would cross the face, in camera space.
+          vec3 focus = (viewMatrix*vec4(uFocus,1.)).xyz;
+          float face = length((mv.xy - focus.xy*mv.z/min(-.1,focus.z))*vec2(1.,.65));
+          // Preserve the extra grains at large gains without clipping the
+          // whole centre of the frame to white during a second impact.
+          float density = max(1.,uShown/${this.base.toFixed(1)});
+          sizePx *= pow(density,-.21);
+          vA = pow(density,-.4) * started * smoothstep(.08,1.28,y) * smoothstep(.75,3.65,-mv.z)
+             * mix(.035,1.,smoothstep(.64,2.72,face)) * clamp(uShown-aIdx,0.,1.);
           gl_PointSize = vA > 0.001 ? sizePx * 3.0 * uPR : 0.0;   // nothing to fill for an unseen grain
           gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */`${common} uniform float uVis;
@@ -92,21 +107,23 @@ export class GoldRain {
           float d2 = dot(p, p);
           if (d2 > 0.25) discard;
           float d = sqrt(d2);
-          vec3 tone = vTone;
-          float r = d * 6.0;                         // 0 at the centre, 1 at the grain's edge
-          // the home sprite: white core, the tone by 18 %, a third of it by 45 %, gone by the edge
-          vec3 col = mix(vec3(1.0,.78,.46), tone, smoothstep(0.0, 0.18, r)) * (1.0 - smoothstep(0.18, 0.45, r) * 0.67) * (1.0 - smoothstep(0.45, 1.0, r));
+          vec3 tone = vTone.b > vTone.r ? vec3(.49,.76,1.18) : vTone * vec3(1.,.73,.34);
+          float spin = sin(uTime*2.64 + vTw*6.28);
+          vec2 foil = mat2(spin,cos(uTime*2.64+vTw*6.28),-cos(uTime*2.64+vTw*6.28),spin)*p;
+          float r = mix(d, max(abs(foil.x)*1.62,abs(foil.y)*.79),vStar)*5.;
+          vec3 col = tone*(1.-smoothstep(.06,1.,r)) + .31*exp(-6.*r*r);
+          col += tone*.21*exp(-d2*34.);
           // its light trail, above it (gl_PointCoord y runs down)
           float trail = (1.0 - smoothstep(0.0, 0.035, abs(p.x))) * smoothstep(-0.5, -0.05, p.y) * step(p.y, 0.0) * 0.22;
           col += tone * trail;
           // a star glint when it catches the light
-          float g = mix(0.25, 1.0, vStar) * smoothstep(0.7, 1.0, vTw);
+          float g = mix(.04,.86,vStar) * smoothstep(.83,1.,vTw);
           float rays = (exp(-abs(p.y) * 70.0) + exp(-abs(p.x) * 70.0)) * (1.0 - smoothstep(0.0, 0.5, d));
           col += mix(vec3(1.0), tone, 0.35) * rays * g * 2.0;
           // and a soft sheen round the grain at the top of its glint
           col += mix(vec3(1.0), tone, 0.5) * exp(-d * 22.0) * g * 0.6;
           float a = vA * uVis * (0.45 + vTw * 0.55) * (0.85 + uHigh*0.25 + uBeat*0.1) * 0.9;
-          gl_FragColor = vec4(col * a * 1.3, 1.0); }`,
+          gl_FragColor = vec4(col * a * 1.23, 1.0); }`,
     }));
     this.mesh.frustumCulled = false; this.mesh.visible = false;
     scene.add(this.mesh);
@@ -381,7 +398,7 @@ export class RedBeam {
     const halo = new THREE.Mesh(geo, mat(0)); halo.scale.set(0.4, CEILING + 26, 0.4);
     this.core = core; this.halo = halo;
     const sprite = (c: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); s.renderOrder = 4; return s; };
-    this.hand = sprite(0xff3020); this.strike = sprite(0xff2a18);
+    this.hand = sprite(0xff3020); this.strike = sprite(0xffca5a);
     for (const m of [core, halo]) { m.frustumCulled = false; this.group.add(m); }
     this.group.visible = false;
     scene.add(this.group, this.hand, this.strike);
@@ -407,7 +424,7 @@ export class RedBeam {
     if (!on) return;
     this.group.position.copy(from);
     // shoots up to the vault in under a second
-    const grow = Math.min(1, age / 0.8), len = 1 - Math.pow(1 - grow, 3);
+    const grow = Math.min(1, age / BEAM_TRAVEL), len = 1 - Math.pow(1 - grow, 3);
     this.len.value = len * (CEILING / (CEILING + 26)) + (grow >= 1 ? 26 / (CEILING + 26) : 0); this.vis.value = vis; this.age.value = age;
     if (to) {
       const d = this._d.subVectors(to, from), dist = d.length();
@@ -423,68 +440,152 @@ export class RedBeam {
     this.hand.scale.setScalar((0.9 + flash * 0.6 + beat * 0.15 + Math.sin(age * 2.2) * 0.04) * vis * Math.sqrt(this.thick));
     this.hand.material.opacity = Math.min(1, 0.8 + flash) * vis;
     this.strike.position.set(from.x, this.top ?? CEILING + 2, from.z);
-    const hit = grow >= 1 ? Math.exp(-(age - 0.8) * 1.0) * 2.2 + 1 : 0;
-    this.strike.scale.setScalar((3 + hit * 2.0 + beat * 0.5) * vis * Math.sqrt(this.thick));
+    const hit = grow >= 1 ? Math.exp(-((age - BEAM_TRAVEL) % BURST_PERIOD) * 2.15) * 3.6 + 1 : 0;
+    this.strike.scale.setScalar((3.2 + hit * 2.35 + beat * .5) * vis * Math.pow(this.thick,.23));
     this.strike.material.opacity = Math.min(1, 0.6 + hit * 0.2) * vis * (grow >= 1 ? 1 : 0);
   }
 }
 
-/** The canopy of light the beam strikes: where it meets it the light spreads out across
- *  the canopy in a widening ring (red at the heart, gold toward the rim, a breath of silver
- *  at the edge), a web of light pooling inside it, and drops of gold and silver beading on
- *  it, glinting, before they fall (the falling is GoldRain's). */
+/** A pair of impacts becomes one as the beams merge. All three layers use
+ * the same clock, so resuming the tab or seeking never piles up particles. */
 export class LightCanopy {
   readonly mesh: THREE.Mesh;
+  private spray: THREE.Mesh;
   private age = { value: -1 };
   private vis = { value: 0 };
   private at = { value: new THREE.Vector2() };
+  private offset = { value: new THREE.Vector2() };
+  private power = { value: 1 };
 
   constructor(scene: THREE.Scene, u: U, common: string, noise: string) {
-    const geo = new THREE.CircleGeometry(SPREAD_R + 2, 160).rotateX(Math.PI / 2);
+    const uniforms = { ...u, uAge: this.age, uVisC: this.vis, uAt: this.at, uOffset: this.offset, uPower: this.power };
+    const shared = common + `
+      uniform float uAge, uVisC, uPower;
+      uniform vec2 uAt, uOffset;
+      const float period = ${BURST_PERIOD.toFixed(2)};
+    `;
+    const geo = new THREE.CircleGeometry(SPREAD_R + 2, 128).rotateX(Math.PI / 2);
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      uniforms: { ...u, uAge: this.age, uVisC: this.vis, uAt: this.at }, ...additive, side: THREE.DoubleSide,
-      vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }`,
-      fragmentShader: /* glsl */`${common}${noise} uniform float uAge, uVisC; uniform vec2 uAt; varying vec3 vW;
-        float hash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      uniforms, ...additive, side: THREE.DoubleSide, forceSinglePass: true,
+      vertexShader: `varying vec2 vP; void main(){
+        vP=position.xz;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+      fragmentShader: shared + noise + /* glsl */ `
+        varying vec2 vP;
         void main(){
-          if (uAge < 0.0) discard;
-          vec2 q = vW.xz - uAt; float r = length(q);
-          float Rs = ${SPREAD_R.toFixed(1)} * (1.0 - exp(-uAge / ${SPREAD_T.toFixed(2)}));
-          // the spreading front, bright as it races out, calmer as it slows
-          float speed = exp(-uAge / ${SPREAD_T.toFixed(2)});
-          float front = exp(-pow((r - Rs) * 0.55, 2.0)) * (0.35 + 1.4 * speed);
-          // inside it, light pooling in a slow web (caustics on a ceiling of water)
-          float inside = smoothstep(Rs + 0.5, Rs - 5.0, r);
-          vec3 p3 = vec3(q * 0.16, uTime * 0.07);
-          float web = pow(1.0 - abs(n3(p3) - 0.5) * 2.0, 7.0) * 0.8 + pow(1.0 - abs(n3(p3 * 2.3 + 4.0) - 0.5) * 2.0, 10.0) * 0.5;
-          float pool = inside * (0.1 + web * 0.75) * (0.85 + 0.15 * sin(uTime * 0.6 - r * 0.2));
-          // the heart where the beam meets it
-          float heart = exp(-r * 0.45) * 1.6 + exp(-r * 1.6) * 2.5;
-          // drops beading on it: one in each cell of a fine grid, swelling and glinting
-          vec2 cell = floor(q / 1.1), f = fract(q / 1.1) - 0.5;
-          float hs = hash2(cell); vec2 jit = vec2(hash2(cell + 7.1), hash2(cell + 3.3)) - 0.5;
-          float d = length(f - jit * 0.6);
-          float cr = length((cell + 0.5) * 1.1);
-          float born = smoothstep(0.0, 1.2, uAge - (-${SPREAD_T.toFixed(2)} * log(max(1e-3, 1.0 - min(cr, ${(SPREAD_R - 0.5).toFixed(1)}) / ${SPREAD_R.toFixed(1)}))));
-          float glint = pow(0.5 + 0.5 * sin(uTime * (0.7 + hs * 1.3) + hs * 40.0), 4.0);
-          float bead = exp(-d * d * 260.0) * born * step(0.45, hs) * (0.4 + glint * 0.85);
-          vec3 red = vec3(1.0, 0.16, 0.08), gold = vec3(1.0, 0.72, 0.28), silver = vec3(0.82, 0.88, 1.0);
-          vec3 tint = mix(red, gold, smoothstep(1.5, 12.0, r));
-          tint = mix(tint, silver, smoothstep(16.0, 32.0, r) * 0.45);
-          vec3 beadTint = mix(gold * 1.2, silver * 1.2, step(0.72, hs));
-          float edge = smoothstep(${(SPREAD_R + 2).toFixed(1)}, ${(SPREAD_R - 6).toFixed(1)}, r);
-          vec3 col = (tint * (front * 0.55 + pool * 0.5) + mix(red, vec3(1.0, 0.8, 0.6), 0.4) * heart * 0.36) * edge + beadTint * bead * edge;
-          col *= uVisC * (0.8 + uBeat * 0.1 + uEnergy * 0.15);
-          gl_FragColor = vec4(col, 1.0); }`,
+          vec2 q=vP-uAt;
+          float r=length(q);
+          float impact=min(length(q-uOffset),length(q+uOffset));
+          float radius=${SPREAD_R.toFixed(1)}*(1.-exp(-uAge/${SPREAD_T.toFixed(2)}));
+          float wave=mod(uAge,period);
+          float inside=1.-smoothstep(radius-.6,radius+.6,impact);
+          float pulse=exp(-wave*2.);
+          float ring=impact-19.*(1.-exp(-wave*1.12));
+          float shock=(1.-smoothstep(1.,3.8,wave))*(1.2*exp(-7.*abs(ring))+.51*exp(-1.15*abs(ring)));
+          float echo=exp(-abs(ring+1.35)*6.)*exp(-wave*.98);
+          vec2 dir=q/max(r,.01);
+          float flow=n3(vec3(q*.36,uTime*.3));
+          float plume=fbm3(vec3(dir*7.+.53*flow,r*.22-uTime*.6));
+          float ray=n3(vec3(dir*62.,uTime*.33-r*.14));
+          float raylet=n3(vec3(dir*179.,uTime*.71-r*.21));
+          float filaments=pow(max(0.,ray*.59+raylet*.22+plume*.46),5.);
+          float ripples=.5+.5*cos(7.*r-5.*uTime+8.*plume);
+          float web=exp(-34.*abs(flow+.24*plume-.62));
+          float flare=exp(-impact*1.24)*(2.9+5.*pulse);
+          float shafts=inside*exp(-r*.102)*(.29+filaments*4.+.52*web+.25*ripples*ray);
+          float rim=exp(-abs(impact-radius)*2.)*exp(-uAge*.51);
+          vec3 amber=vec3(1.,.36,.037), gold=vec3(1.,.73,.21), silver=vec3(.66,.86,1.);
+          vec3 col=mix(amber,gold,plume)*shafts*(.56+1.48*pulse);
+          col+=mix(gold,silver,raylet)*(shock+rim+.46*echo);
+          col+=vec3(1.,.87,.62)*flare+silver*inside*pow(raylet,12.)*ray*exp(-r*.11);
+          col*=uVisC*uPower*(.87+.29*uBeat+.21*uEnergy)*(1.-smoothstep(18.,28.,r));
+          gl_FragColor=vec4(col,1.);
+        }`
     }));
-    this.mesh.position.y = CANOPY; this.mesh.frustumCulled = false; this.mesh.visible = false;
+    this.mesh.position.y = CANOPY;
+    this.mesh.visible = false;
     this.mesh.renderOrder = 3;
-    scene.add(this.mesh);
+
+    // Velocity-aligned quads. Each burst starts with outward momentum,
+    // then air resistance and gravity turn the sparks into curling showers.
+    const quads = new THREE.InstancedBufferGeometry();
+    const plane = new THREE.PlaneGeometry();
+    quads.index = plane.index;
+    quads.setAttribute("position", plane.attributes.position);
+    quads.instanceCount = 3800;
+    this.spray = new THREE.Mesh(quads, new THREE.ShaderMaterial({
+      uniforms, ...additive,
+      vertexShader: shared + /* glsl */ `
+        varying vec2 vP;
+        varying vec3 vLight;
+        vec4 seed(float i){
+          vec4 v=fract(i*vec4(.1031,.103,.0973,.1099));
+          v+=dot(v,v.wzxy+33.33);
+          return fract((v.xxyz+v.yzzw)*v.zywx);
+        }
+        void main(){
+          float id=float(gl_InstanceID);
+          float cycle=floor(uAge/period);
+          vec4 a=seed(id+41.+cycle*791.), b=seed(id+971.9+cycle*73.);
+          float t=max(0.,mod(uAge,period)-.56*a.x*a.x);
+          float theta=a.y*6.283185;
+          vec2 dir=vec2(cos(theta),sin(theta));
+          float velocity=6.+a.z*23.;
+          float drag=exp(-1.72*t);
+          float travel=velocity*(1.-drag)/1.72;
+          float sink=.45+6.8*pow(b.y,3.);
+          float fall=sink*t+1.46*t*t;
+          vec2 origin=uAt+uOffset*(mod(id,2.)*2.-1.);
+          vec2 wind=vec2(-dir.y,dir.x)*sin(t*3.3+b.x*6.28)*.15*fall;
+          vec2 xy=origin+dir*travel+wind;
+          vec3 p=vec3(xy.x,${CANOPY.toFixed(1)}-fall,xy.y);
+          vec3 vel=vec3(dir.x*velocity*drag,-sink-2.92*t,dir.y*velocity*drag);
+          vec4 eye=viewMatrix*vec4(p,1.);
+          vec3 v=mat3(viewMatrix)*vel;
+          vec2 speed=v.xy-v.z*eye.xy/min(-.2,eye.z);
+          vec2 along=speed/max(.001,length(speed));
+          vec2 across=vec2(along.y,-along.x);
+          float width=.023+.075*b.z*b.z;
+          float streak=.058+.092*b.x;
+          float len=width+length(speed)*streak*(.18+drag);
+          vP=position.xy*2.;
+          float alpha=smoothstep(0.,.085,t)*smoothstep(.3,3.,p.y)*smoothstep(.9,3.,-eye.z);
+          float sparkle=.58+.42*sin(t*9.+b.x*28.);
+          float strength=cycle<1.5?.86:.61;
+          float fade=exp(-.53*t);
+          vec3 gold=mix(vec3(1.,.29,.018),vec3(1.,.86,.39),b.x);
+          vec3 color=mix(gold,vec3(.55,.81,1.),step(.66,a.w));
+          vLight=color*alpha*fade*strength*(.67+1.6*sparkle)*uVisC*uPower;
+          eye.xy+=across*position.x*width+along*position.y*len;
+          gl_Position=projectionMatrix*eye;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vP;
+        varying vec3 vLight;
+        void main(){
+          float d=abs(vP.x);
+          float tail=smoothstep(-1.,.68,vP.y)*(1.-smoothstep(.68,1.,vP.y));
+          float k=exp(-d*d*8.)*tail;
+          gl_FragColor=vec4(vLight*k,1.);
+        }`,
+    }));
+    this.spray.frustumCulled = false;
+    this.spray.visible = false;
+    this.spray.renderOrder = 4;
+    scene.add(this.mesh, this.spray);
   }
 
-  /** `at`: where the beam meets the canopy; `age`: seconds since it did (<0: not yet). */
-  update(at: THREE.Vector3, age: number, vis: number) {
-    this.age.value = age; this.vis.value = vis; this.at.value.set(at.x, at.z);
-    this.mesh.visible = age >= 0 && vis > 0.005;
+  update(at: THREE.Vector3, age: number, vis: number, second?: THREE.Vector3, merge = 0) {
+    this.age.value = age;
+    this.vis.value = vis;
+    this.at.value.set(at.x, at.z);
+    this.offset.value.set(0, 0);
+    if (second) {
+      this.at.value.set((at.x+second.x)*.5, (at.z+second.z)*.5);
+      this.offset.value.set(at.x-second.x, at.z-second.z).multiplyScalar(.5*(1-merge));
+    }
+    this.power.value = second ? 1.12 : 1;
+    this.mesh.visible = this.spray.visible = age >= 0 && vis > .005;
   }
 }
