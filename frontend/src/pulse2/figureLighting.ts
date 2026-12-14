@@ -61,49 +61,70 @@ export const figureLighting = /* glsl */ `
    body+=(glow+pearl)*exp(-core*85.)*(.67+uBeat+.69*uIgnition);
    body+=glow*rim*(.57+.34*uEnergy)+pearl*rim*rim*.72;
  }else if(id<.5){
-   // Porcelain skin, a soft cheek flush and the separate inner ear shell.
-   vec2 cheek=(vec2(x,y)-vec2(.043,1.663))*vec2(52.,73.);
-   vec2 lid=(vec2(x,y)-vec2(.034,1.695))*vec2(47.,128.);
+   // Soft fill and a warm terminator keep the shaded side of the face luminous.
+   vec2 cheek=(vec2(x,y)-vec2(.044,1.663))*vec2(48.,67.);
+   vec2 lid=(vec2(x,y)-vec2(.035,1.695))*vec2(43.,103.);
    float blush=exp(-dot(cheek,cheek));
    float shade=exp(-dot(lid,lid));
-   vec3 skin=mix(vec3(1.,.717,.598),vec3(1.,.323,.329),.51*blush);
-   skin=mix(skin,vec3(.34,.103,.156),.62*shade);
-   float edge=smoothstep(.002,.024,x);
-   float smile=1.623+.0037*edge;
-   float bow=smile+.0057+.0016*exp(-pow(abs(x-.005)*240.,2.))-.0067*edge;
-   float lower=smile-.0079*(1.-edge*edge);
-   float lip=smoothstep(lower-.0013,lower+.001,y)*(1.-smoothstep(bow-.001,bow+.0015,y));
-   lip*=smoothstep(.0,.16,1.-vFinish.y)*(1.-smoothstep(.021,.025,x));
-   skin=mix(skin,mix(vec3(.84,.212,.245),vec3(.61,.084,.135),smoothstep(smile-.002,smile+.001,y)),lip);
-   skin*=1.-.48*exp(-abs(y-smile)*910.)*lip;
-   skin+=.092*exp(-abs(y-1.619)*950.-x*75.)*lip;
-   if(id>.12) skin=mix(vec3(.93,.346,.293),skin,smoothstep(.28,.94,ao));
-   float wrap=clamp(.59+.41*dot(N,keyDir),0.,1.);
-   body=skin*(.297+.81*wrap*wrap)+(.115+.36*lip)*sheen+glow*back*.18;
-   body*=.32+.68*ao;
-   body+=pearl*rim*.19;
+   vec3 skin=mix(vec3(1.,.701,.625),vec3(1.,.265,.301),.40*blush);
+   skin=mix(skin,vec3(.26,.061,.091),.67*shade);
+   // Taper the brow from its feathered inner edge to the arch.
+   float t=clamp((x-.012)/.043,0.,1.);
+   float arc=1.707+.0063*sin(2.86*t)-.003*t*t*t;
+   float width=.0029-.0025*t*t;
+   float hairline=sin(6200.*x-(y-arc)*(2200.+3400.*t));
+   float brow=1.-smoothstep(width*.37,width+.0012,abs(y-arc+.00032*hairline));
+   brow*=smoothstep(.102,.121,p.z)*smoothstep(.011,.019,x)*(1.-smoothstep(.052,.056,x));
+   skin=mix(skin,vec3(.068,.038,.044),brow*(.88+.065*hairline));
+   vec2 tip=(vec2(x,y)-vec2(.0,1.659))*vec2(78.,113.);
+   skin=mix(skin,vec3(1.,.31,.29),.23*exp(-dot(tip,tip)));
+   vec2 nostril=(vec2(x,y)-vec2(.0078,1.652))*vec2(260.,570.);
+   skin*=1.-.68*exp(-dot(nostril,nostril));
+   float edge=smoothstep(.002,.026,x);
+   float smile=1.623+.00295*edge+.00055*cos(360.*x);
+   float bow=1.629+.0021*exp(-pow(abs(x-.0055)*214.,2.))-.004*edge;
+   float lower=smile-.0085*(1.-edge*edge);
+   float lip=smoothstep(lower-.0027,lower+.0016,y)*(1.-smoothstep(bow-.0017,bow+.0022,y));
+   lip*=smoothstep(.0,.09,1.-vFinish.y)*(1.-smoothstep(.021,.026,x));
+   vec3 rose=mix(vec3(.86,.242,.248),vec3(.66,.138,.157),smoothstep(smile-.002,smile+.001,y));
+   skin=mix(skin,rose,lip);
+   skin*=1.-.55*exp(-abs(y-smile)*895.)*lip;
+   skin+=.14*exp(-abs(y-1.619)*780.-x*68.)*lip;
+   if(id>.12) skin=mix(vec3(.93,.298,.246),vec3(1.,.685,.595),smoothstep(.28,.92,ao));
+   float wrap=clamp(.60+.4*dot(N,keyDir),0.,1.);
+   vec3 fill=mix(vec3(.41,.314,.337),vec3(1.13,1.09,1.04),wrap*wrap);
+   body=skin*fill*mix(vec3(.49,.322,.297),vec3(1.),ao);
+   body+=(.09+.27*lip)*sheen+glow*back*.11+pearl*rim*.09;
  }else if(id<1.5){
-   vec2 eye=vec2(x-.031,y-1.6895)/.0085;
+   float gaze=.00114*sin(.91*uTime)+.00039*tanh(6.*sin(1.87*uTime));
+   vec2 eye=vec2(abs(p.x-gaze)-.0305,y-1.689-.00038*cos(1.32*uTime))/.00825;
    float r=length(eye);
-   float rays=.5+.5*cos(39.*atan(eye.y,eye.x)+r*14.);
-   vec3 iris=mix(vec3(.009,.052,.089),vec3(.025,.72,.61),
-                 (.72+.28*rays)*(1.-smoothstep(-.85,.7,eye.y)));
-   iris=mix(vec3(.004,.008,.024),iris,smoothstep(.435,.56,r)*(1.-smoothstep(.76,.96,r)));
-   body=mix(iris,vec3(.955,.925,.916),smoothstep(.97,1.06,r))*(.47+.53*ao);
+   float rays=.5+.5*cos(41.*atan(eye.y,eye.x)+r*11.);
+   float light=1.-smoothstep(-.94,.57,eye.y);
+   vec3 iris=mix(vec3(.012,.044,.049),vec3(.063,.498,.403),(.72+.28*rays)*light);
+   iris+=vec3(.18,.103,.022)*exp(-abs(r-.54)*12.)*rays;
+   iris=mix(vec3(.004,.006,.015),iris,smoothstep(.405,.53,r)*(1.-smoothstep(.75,1.,r)));
+   vec3 white=mix(vec3(.92,.818,.78),vec3(.54,.255,.253),smoothstep(1.23,2.45,r));
+   body=mix(iris,white,smoothstep(.96,1.08,r))*(.39+.61*ao)*(.61+.39*light);
    eye.x*=sign(p.x);
-   body+=1.72*(1.-smoothstep(.122,.265,length(eye-vec2(-.29,.34))));
-   body+=.77*(1.-smoothstep(.04,.14,length(eye-vec2(.29,-.39))));
+   body+=vec3(.059,.075,.097)*exp(-abs(eye.y-.40)*9.)*(1.-smoothstep(.7,1.,r));
+   body+=1.32*(1.-smoothstep(.083,.247,length(eye-vec2(-.295,.31))));
+   body+=.51*(1.-smoothstep(.036,.14,length(eye-vec2(.33,-.37))));
  }else if(id<2.5){
-   body=vec3(.065,.028,.036)*(.47+key);
+   body=vec3(.025,.01,.017)*(.47+key);
  }else if(id<3.5 || id>5.5){
-   float strand=vFinish.y*175.93+sin(61.*y);
+   // On the crown the coordinate runs along the part. Filter fine fibres
+   // before they shrink below a pixel at the wider camera distances.
+   bool crown=id>3.12 && id<3.4;
+   float strand=vFinish.y*(crown ? 624.3 : 175.93)+sin(61.*y)+.53*sin(vFinish.y*43.);
+   float wave=crown ? .079*sin(99.*vFinish.y+5.*p.x)+.048*sin(163.*vFinish.y) : 0.;
    float fine=1.-smoothstep(1.1,3.15,fwidth(strand));
    float streak=.5+fine*(.32*cos(strand)+.18*cos(2.*strand+1.7));
    float silk=pow(max(0.,1.-abs(R.y-.38)),6.);
-   vec3 hair=mix(vec3(.37,.31,.535),vec3(.837,.85,.9),smoothstep(.05,.9,key+.29*ao));
+   vec3 hair=mix(vec3(.29,.233,.337),vec3(.927,.882,.883),smoothstep(.05,.9,key+.29*ao));
    hair=mix(hair,vec3(.21,.74,.92),.71*(1.-smoothstep(1.07,1.54,y)));
-   body=hair*(.35+.398*key+.274*streak)+vec3(.91,.94,1.)*(.155*strip+.195*silk+.118*sheen);
-   body*=.29+.71*ao;
+   body=hair*(.419+.329*key+.246*streak+wave)+vec3(.91,.94,1.)*(.086*strip+.173*silk+.098*sheen);
+   body*=.44+.56*ao;
    body+=pearl*(.089+.138*streak)*rim+glow*.18*back;
  }else if(id<4.5){
    body=vec3(.98,.54,.135)*(.33+.91*key+1.52*strip)+pearl*(1.6*sheen+rim*.76);

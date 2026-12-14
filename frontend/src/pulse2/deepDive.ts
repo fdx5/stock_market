@@ -47,8 +47,27 @@ uniform vec3 uFigMood; // the figure's own colour: the mood, or red while it fir
 uniform vec3 uFocus; // the figure: light gathers round it, the rest falls back into shadow
 `;
 
-// Drive both the outline and the surface with the same root-pinned sway.
-const HAIR = /* glsl */`
+// Keep the lash line on the lid and move both passes of the mesh together.
+const FIGURE_MOTION = /* glsl */`
+ if (position.y > 1.663 && position.y < 1.715 && position.z > .115 && uv.x < 2.5) {
+   float offset = abs(position.x)-.031;
+   float height = position.y-1.689-.063*offset;
+   float phase = mod(uTime, 9.7);
+   float elapsed = min(abs(phase-2.04),abs(phase-7.51));
+   float blink = 1.-smoothstep(.012,.126,elapsed);
+   float falloff = 1.-smoothstep(.008,.018,abs(height));
+   float lid = falloff*(1.-smoothstep(.013,.022,abs(offset)));
+   float seam = -.0027+.0022*pow(min(1.,abs(offset)/.017),2.);
+   if (uv.x < .5) {
+     transformed.y += blink*lid*(seam-height);
+     transformed.z += .0019*blink*lid;
+   } else if (uv.x < 1.5) {
+     transformed.z -= .003*blink;
+   } else {
+     transformed.y += blink*(seam-min(.008,height))*(1.-smoothstep(.015,.024,abs(offset)));
+     transformed.z += .0026*blink;
+   }
+ }
  if (uv.x > 5.5) {
    float t = 1.-smoothstep(1.08,1.62,position.y);
    transformed.x += t*(.052*sin(1.58*uTime-3.2*t)+.021*cos(2.4*uTime-5.*t+position.x*6.));
@@ -956,7 +975,7 @@ export class DeepDive {
       const u = this.u;
       mat.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; varying vec2 vFinish; varying float vAO; attribute float _shade;\n" + THIGH_FIX_DECL).replace("#include <skinning_vertex>", HAIR + "\n#include <skinning_vertex>\n" + THIGH_FIX).replace("#include <project_vertex>", "vRest = position; vFinish = uv; vAO = _shade;\n#include <project_vertex>");
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; varying vec2 vFinish; varying float vAO; attribute float _shade;\n" + THIGH_FIX_DECL).replace("#include <skinning_vertex>", FIGURE_MOTION + "\n#include <skinning_vertex>\n" + THIGH_FIX).replace("#include <project_vertex>", "vRest = position; vFinish = uv; vAO = _shade;\n#include <project_vertex>");
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vRest; varying vec2 vFinish; varying float vAO;\n${COMMON}`)
           .replace("#include <opaque_fragment>",figureLighting);
       };
@@ -964,7 +983,7 @@ export class DeepDive {
       const aura = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
       aura.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * (uv.x > 0.5 || position.y > 1.55 ? 0.0007 : 0.003);").replace("#include <skinning_vertex>", HAIR + "\n#include <skinning_vertex>\n" + THIGH_FIX);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * (position.y > 1.55 ? 0.00018 : (uv.x > 0.5 ? 0.0007 : 0.003));").replace("#include <skinning_vertex>", FIGURE_MOTION + "\n#include <skinning_vertex>\n" + THIGH_FIX);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${COMMON}`)
           .replace("#include <opaque_fragment>", /* glsl */`
             { vec3 V = normalize(vViewPosition); float ndv = clamp(abs(dot(normalize(normal), V)), 0.0001, 1.0);

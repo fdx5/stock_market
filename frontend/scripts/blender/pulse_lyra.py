@@ -66,20 +66,30 @@ for v in bm.verts:
     if y > 1.55 and z < -.08:
         # Heart-shaped jaw and high cheekbones. Narrow the nose at the
         # bridge while bringing its profile forward above the tip.
-        v.co.x *= 1 - .105*exp(-((y-1.611)/.04)**2)
+        v.co.x *= 1 - .142*exp(-((y-1.609)/.042)**2)
         v.co.y -= .003*exp(-((y-1.662)/.023)**2 - ((a-.044)/.02)**2)
         bridge = exp(-(x/.011)**2-((y-1.68)/.026)**2)
-        v.co.y -= .0038*bridge
-        v.co.x -= x*.10*bridge
+        v.co.y -= .0034*bridge
+        v.co.x -= x*.135*bridge
         v.co.z += .003*exp(-(x/.013)**2-((y-1.662)/.016)**2)
         # Lift the outer canthus and open both lids together.
         orbit = exp(-((a-.031)/.028)**4-((y-1.689)/.016)**2)
-        v.co.x += side*.194*(a-.031)*orbit
-        v.co.z += (.40*(y-1.689)+.125*(a-.031))*orbit
+        v.co.x += side*.188*(a-.031)*orbit
+        v.co.z += (.58*(y-1.689)+.064*(a-.031))*orbit
         smile = exp(-((y-1.623)/.016)**2-(a/.03)**4)
-        v.co.z += (.0037*(a/.024)**2-.14*(y-1.624))*smile
-        v.co.y += .002*smile
+        v.co.z += (.0026*(a/.024)**2-.055*(y-1.624))*smile
+        v.co.y += .0012*smile
+        v.co.x *= 1+.058*smile
+        # Soften the transition from the tip to the alae.
+        v.co.x *= 1-.088*exp(-((y-1.654)/.012)**2-(a/.022)**4)
+        v.co.y += .0018*exp(-((y-1.658)/.012)**2-(a/.017)**2)
         v.co.z += .004*exp(-((y-1.58)/.025)**2)
+    # Leave clearance for the inner hair shell across the crown.
+    if y > 1.727:
+        inset = min(1., (y-1.727)/.04)
+        v.co.x *= 1-.17*inset
+        v.co.y -= (z+.054)*.145*inset
+        v.co.z -= .011*inset
     if 1.63 < y < 1.71 and a > .07 and -.066 < z < -.016:
         # Seat the original pinna inside the sculpted helix.
         v.co.x -= side*.7*(a-.07)
@@ -134,8 +144,7 @@ def oval(c, size, mat, n=24):
                       c[2]-size[2]*cos(a)*sin(j*2*pi/n)) for j in range(n)])
     surface(rows, mat)
 
-def lock(keys, mat=3, flat=.62, n=12, steps=6):
-    # Parallel transport keeps the oval section stable around tight turns.
+def spline(keys, steps):
     p = [Vector(k) for k in [keys[0],*keys,keys[-1]]]
     path = []
     for i in range(len(keys)-1):
@@ -144,6 +153,11 @@ def lock(keys, mat=3, flat=.62, n=12, steps=6):
             t=j/steps
             path.append(b + .5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a))))
     path.append(p[-1])
+    return path
+
+def lock(keys, mat=3, flat=.62, n=12, steps=6):
+    # Parallel transport keeps the oval section stable around tight turns.
+    path = spline(keys, steps)
     rows = []
     axis = Vector((1,0,0))
     for j,q in enumerate(path):
@@ -161,71 +175,109 @@ def ear(side):
     rows = []
     for i in range(41):
         t = i/40
-        width = (24+16*sin(pi*t))*(1-t)**.87+.09
+        width = (24+12*sin(pi*t))*(1-t)**.79+.09
         row = []
         for j in range(40):
             angle = side*2*pi*j/40
             u, v = cos(angle), sin(angle)
-            rim = 8.0*exp(-((abs(u)-.83)/.136)**2)
-            cup = -5.3*exp(-((u-.03)/.55)**2)
+            rim = 13*exp(-((abs(u)-.84)/.145)**2)
+            cup = -8.5*exp(-((u-.03)/.48)**2)
             depth = (12+rim+cup if v > 0 else 10)*v*(1-t)**.53
-            row.append((side*(65+90*t),1671+65*t**1.52+u*width,52-71*t+depth))
+            row.append((side*(65+79*t),1671+60*t**1.37+u*width,52-71*t+depth))
         rows.append(row)
     surface(rows, .25)
 
 # Circlet, swept temple locks and a pair of three-strand braids.
-oval((0,1711,37),(83,107,93),3,56)
-oval((0,1767,74),(49,38,56),3,40)
+oval((0,1711,37),(79,104,87),3,56)
+oval((0,1763,74),(57,44,60),3,40)
 for s in (-1,1):
     def strand(keys, *args):
         lock([(s*x,y,z,w) for x,y,z,w in keys], *args)
     ear(s)
-    oval((s*31,1689,120.2),(19.5,18.1,18.5),1,36)
-    strand([(13,1709,154,.32),(24,1711,153,1.64),(40,1713,146,1.52),
-            (49,1711,139,.96),(58,1706,130,.05)],2,.84)
-    strand([(14,1687,137,.1),(23,1693,139,.78),(33,1696,140,1.08),
-            (43,1695,138,1.3),(50,1693,134,1.12),(56,1697,130,.08)],2,1)
-    for j in range(4):
-        strand([(41+j*2,1694-j*.28,137-j,.65),
-                (44+2*j,1696-j*.43,140-j,.47),(46+2.6*j,1698-j*.58,141-j,.04)],2,.55,7,3)
+    oval((s*31,1689,120.3),(19.7,18.7,18.7),1,44)
+    strand([(14,1687,137,.08),(22,1694,139,.55),(32,1697,140,.94),
+            (42,1696,138,1.23),(49,1693,134,1.04),(54,1695,130,.05)],2,1)
+    for j in range(14):
+        t = j/13
+        x, y, z = 24+26*t, 1696.5-4.2*(t-.29)**2, 140-5*t*t
+        rise = 2.2+2.5*sin(pi*t)+.6*sin(j*9)
+        strand([(x,y-1,z-1,.34),(x+t*2,y+rise*.33,z+2,.26),
+                (x+t*6,y+rise,z+3,.035)],2,.63,6,3)
+    # A cartilage fold and a gold cuff along the upper ear.
+    strand([(78,1663,53,.1),(85,1673,49,3),(104,1684,34,2.1),
+            (119,1697,20,.18)],.25,.94)
     # Pierced lobe and slim pendant with a luminous drop.
-    oval((s*94,1667,40),(4,4,4),4,16)
-    strand([(94,1668,40,1.25),(94,1650,42,.8),(94,1635,43,1)],4,1,8)
+    oval((s*94,1667,45),(4,4,4),4,16)
+    strand([(94,1668,45,1.25),(94,1650,42,.8),(94,1635,43,1)],4,1,8)
     strand([(94,1643,43,.3),(94,1630,43,4.4),(94,1624,43,3.1),(94,1621,43,.08)],5,1,12)
     for j in range(2):
         x = 108+j*7
         strand([(x,1682+j*7,13-j*6,.7),(x,1682+j*7,23-j*6,1.55),
                 (x,1691+j*7,24-j*6,1.25),(x,1697+j*7,18-j*6,.15)],4,1,10)
-    # Vary the direction of each arch over the scalp rather than stacking bands.
-    for j in range(7):
-        w = j/6
-        strand([(-s*7,1745+59*w+8*sin(pi*w),139-93*w,9),
-                (15-s*7,1762+46*w+10*sin(pi*w),147-100*w,14),
-                (49-s*5,1758+40*w+6*sin(pi*w),125-95*w,15),
-                (75-17*w,1728+49*w,85-96*w,14),
-                (77-27*w,1712+32*w,19-62*w,13),
-                (54-28*w,1696,-48,12),(43,1650,-53,4)],3,.83,16)
-    # Narrow overlocks break up the silhouette across the part.
-    for j in range(4):
-        strand([(-s*7,1754+15*j,142-14*j,2.2),
-                (21,1776+11*j,153-13*j,3.7),(52,1762+11*j,135-13*j,4),
-                (76,1733+10*j,101-17*j,3),(81,1706+10*j,47-14*j,.2)],3,.67,9)
-    # Pointed wisps frame the cheeks, clearing both eyes and the ear.
-    strand([(-s*6,1758,140,8),(16,1751,154,9),(46,1739-5*s,143,10),
-            (67,1711,119,10),(68,1662,107,8),(60,1612,119,5),(70,1575+16*s,132,.08)])
-    strand([(48,1755,110,9),(74,1695,96,9),(81,1644,88,6),
-            (80,1602,105,4),(65,1558,116,.05)])
-    strand([(44,1744,126,4),(62,1698,122,2),(60,1658,121,1.4),(52,1620,133,.06)])
+    # Comb a continuous surface from the side part to the nape. The UV
+    # coordinate follows the locks to keep highlights attached during motion.
+    def comb(w):
+        lift = sin(pi*w)
+        return [(-s*(18-6*w),1744+69*w+13*lift,149-118*w+8*lift),
+                (14-15*s,1756+61*w+12*lift,159-126*w+13*lift),
+                (50-7*s,1746+63*w+16*lift,148-129*w+10*lift),
+                (78-9*w,1717+65*w+10*lift,110-131*w),
+                (85-25*w,1694+62*w,58-108*w),
+                (80-27*w,1680+41*w,6-70*w),
+                (53-14*w,1667+18*w,-53-17*w)]
+    width = 65
+    paths = [spline(comb(i/(width-1)),7) for i in range(width)]
+    for i,row in enumerate(zip(*paths)):
+        for j,q in enumerate(row):
+            w = j/(width-1)
+            ripple = .93*sin(27*w+i*.043)+.53*sin(52*w-i*.081)+.19*sin(97*w+i*.122)
+            h = ripple*min(1.,i/5)
+            x,y,z = q
+            points.append((s*(x+h*.63)/1000, -(z+h)/1000, (y+h)/1000))
+            finish.append((3.25,w))
+            if i and j:
+                a = len(points)-width-2
+                faces.append((a,a+width,a+width+1,a+1)[::s])
+    # A sweep with fine tapered edges covers the join with the hairline.
+    for j in range(3):
+        d = j-1
+        strand([(-18*s,1749+4*j,149+j,2),(12-16*s,1757+6*d,161-3*d,6),
+                (47,1748+5*d,153-3*d,7),(73,1722+5*d,120-3*d,6),
+                (83,1700+6*d,73,3),(79,1696+6*d,20,.05)],3,.68,12,7)
+    # A loose wave crosses the brow and curls away from the cheek.
+    fall = 1 if s > 0 else 0
+    for j in range(5):
+        d = j-2
+        w = (1.2,6.5,9,6,2)[j]
+        strand([(-18*s,1745+3*j,150+2*j,2),
+                (17-18*s,1748+6*d,162-2*d,w),
+                (49,1733+5*d-8*fall,149+4*fall-d,w),
+                (66+d*3,1700+4*d,123-d*5,w*.85),
+                (64+d*3,1667+4*d,117-d*6,w*.68),
+                (58+d*2,1632+4*d,124-d*3,w*.51),
+                (67+d*2,1604+3*d,123-d*2,w*.27),
+                (68+d*4,1580+7*d+14*sin(j*4+s),113-d*5,.05)],3,.57,10)
+    strand([(51,1748,129,3),(78,1690,94,8),(78,1644,88,6),
+            (87,1592,99,4),(73,1556,118,.04)])
+    strand([(41,1741,143,1),(57,1698,136,1.3),(54,1663,134,.74),(49,1635,144,.04)])
+    strand([(-18*s,1747,154,.8),(9-17*s,1736,168,1.24),
+            (45,1729-7*fall,158,1.3),(59,1712,146,.78),(62,1679,133,.08)])
     for j in range(4):
         strand([(65,1730+j*4,111,5),(79+j,1710+j*4,93,7),
-                (79+j,1681+j*6,67,7),(74,1656+j*6,38,6),(68,1658+j*6,-12,2)])
-    # Gold boughs sweep from the moonstone to the temple.
-    strand([(0,1717,158,1.8),(28,1731,157,1.9),(60,1740,139,1.55),
-            (78,1730,104,1.6),(86,1710,67,1.2)],4,1)
-    strand([(0,1717,158,.9),(24,1724,155,1),(47,1736,149,.85),(65,1748,131,.12)],4,1)
+                (79+j,1681+j*6,67,7),(74,1664+j*6,40,6),(68,1658+j*6,-12,2)])
+    # Set a pair of engraved golden leaves just above the braid.
+    for j in range(2):
+        strand([(62,1737,145,1),(79,1744+6*j,128,3.6-j),
+                (89,1748+12*j,102,2.7-j),(92,1753+16*j,84,.06)],4,.4,10)
+    strand([(64,1733,149,.3),(75,1725,132,.64),(86,1717,104,.49),(90,1720,85,.2)],4,1,8)
+    oval((s*75,1725,132),(2.7,3.5,2.8),5,12)
+    # A delicate leaf circlet with a suspended central pendant.
+    strand([(0,1718,163,1.1),(28,1728,168,1.15),(60,1740,158,1.05),
+            (81,1730,117,1.2),(87,1710,69,.9)],4,1)
+    strand([(0,1718,163,.62),(24,1723,163,.65),(47,1733,163,.79),(65,1748,145,.12)],4,1)
     for j in range(3):
-        x, y, z = 10+12*j,1722+6*j,158-j*2
-        strand([(x,y,z,.4),(x+5,y+8,z,2.7),(x+7,y+18,z-5,.1)],4,.55,10)
+        x, y, z = 10+12*j,1721+5*j,166+j
+        strand([(x,y,z,.4),(x+5,y+6,z,1.75),(x+10,y+13,z-1,.1)],4,.55,10)
         oval((s*(x+2),y+1,z),(1.8,1.8,2.2),5,10)
     for j in range(3):
         braid = []
@@ -235,9 +287,9 @@ for s in (-1,1):
             braid.append((60+32*sin(pi*t)-5*t+3.7*cos(a),1744-41*t+4*sin(pi*t)+4.2*sin(a),
                           132-156*t+4*cos(a),3.65))
         strand(braid,3,.96,8,2)
-oval((0,1724,158),(6.7,12,4),4)
-oval((0,1724,161),(4.6,9,3.5),5)
-oval((0,1708,156),(1.7,2.5,1.8),5,12)
+oval((0,1723,165),(5.4,10,3),4)
+oval((0,1723,167),(4,8,3),5)
+oval((0,1710,161),(1.55,2.7,1.5),5,12)
 
 # Loose waves flow down the back in overlapping layers. The roots follow
 # the head, then blend to the chest so looking up cannot swing the tips
