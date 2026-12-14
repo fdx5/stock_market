@@ -97,7 +97,7 @@ export class GoldRain {
           float density = max(1.,uShown/${this.base.toFixed(1)});
           sizePx *= pow(density,-.21);
           vA = pow(density,-.4) * started * smoothstep(.08,1.28,y) * smoothstep(.75,3.65,-mv.z)
-             * mix(.035,1.,smoothstep(.64,2.72,face)) * clamp(uShown-aIdx,0.,1.);
+             * mix(.014,.78,smoothstep(.91,3.15,face)) * clamp(uShown-aIdx,0.,1.);
           gl_PointSize = vA > 0.001 ? sizePx * 3.0 * uPR : 0.0;   // nothing to fill for an unseen grain
           gl_Position = projectionMatrix * mv; }`,
       fragmentShader: /* glsl */`${common} uniform float uVis;
@@ -123,7 +123,7 @@ export class GoldRain {
           // and a soft sheen round the grain at the top of its glint
           col += mix(vec3(1.0), tone, 0.5) * exp(-d * 22.0) * g * 0.6;
           float a = vA * uVis * (0.45 + vTw * 0.55) * (0.85 + uHigh*0.25 + uBeat*0.1) * 0.9;
-          gl_FragColor = vec4(col * a * 1.23, 1.0); }`,
+          gl_FragColor = vec4(col * a * .92, 1.0); }`,
     }));
     this.mesh.frustumCulled = false; this.mesh.visible = false;
     scene.add(this.mesh);

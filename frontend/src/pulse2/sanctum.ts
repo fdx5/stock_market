@@ -6,10 +6,38 @@ const RALLY_SCALE = 2;
 
 type Uniforms = Record<string, { value: unknown }>;
 
-// A camera-relative sky has no far-plane seam when the diver crosses the
-// floor. Use a continuous direction field, including at both poles.
+const eclipseLight = /* glsl */ `
+// A tilted flow of starlight wraps around an eclipse. Work in projected
+// coordinates so the bend and the fine lanes remain continuous across the axis.
+vec3 eclipseLight(vec2 p, float t, vec3 tint, float grain){
+ float r=length(p);
+ float px=max(.0015,fwidth(r));
+ vec2 n=p/max(.0001,r);
+ float angle=.17+.052*sin(t*.32);
+ vec2 q=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*p;
+ float x=q.x;
+ float bend=sqrt(max(.0,1.-x*x));
+ float slope=1.+.22*abs(x);
+ float height=q.y+.075;
+ float lane=min(abs(height-1.09*bend),abs(height+.89*bend));
+ float track=mix(abs(height),lane,1.-smoothstep(.85,1.21,abs(x)));
+ float falloff=smoothstep(.84,1.03,r)*(1.-smoothstep(1.08,3.12,abs(x)));
+ float turbulence=n3(vec3(x*3.-t,track*15.,t*.21));
+ float veils=sin(73.*track/slope+5.*grain+2.6*turbulence+x*1.9);
+ float flow=exp(-track*8./slope)*(.45+1.1*turbulence+.21*veils);
+ float filament=exp(-track/max(.009,px))+.27*exp(-abs(track-.044)*84.);
+ float beams=(.37+.63*grain)*(.71-.26*n.x);
+ float photon=exp(-abs(r-1.)/max(.005,px));
+ float haze=exp(-abs(r-1.)*6.3);
+ return tint*beams*(flow*falloff*1.8+haze*.85)
+        +mix(tint,vec3(1.),.56)*(filament*falloff*.85+photon*1.56)*beams;
+}
+`;
+
+// A camera-relative sky has no far-plane seam when the diver crosses the floor.
 export const firmament = /* glsl */ `
 varying vec3 vD;
+` + eclipseLight + /* glsl */ `
 float starField(vec2 p,float phase){
  vec2 cell=floor(p);
  vec3 h=fract(cell.xyx*vec3(.1031,.1030,.0973));
@@ -62,6 +90,54 @@ vec3 planet(vec3 sky,vec3 ray,float a){
  }
  return sky;
 }
+// Compute extinction and scattered light in front-to-back order. The
+// observer's displacement changes the nearby wisps faster than the far dust.
+vec3 starCloud(vec3 sky, vec3 d, float age, float fall, float rally){
+ vec3 axis=normalize(vec3(.31,.83,-.46));
+ float latitude=dot(d,axis);
+ vec3 ray=d*3.6+vec3(age*.17,-age*.16,.0);
+ float bend=fbm3(ray+vec3(0.,.13*age,2.))-.475;
+ float belt=latitude+.46*bend+.13*sin(6.*d.x+age*.19);
+ float nearCloud=exp(-abs(belt)*3.7);
+ vec3 vapor=vec3(0.);
+ float transmission=1.;
+ vec3 blue=mix(vec3(.012,.177,.49),vec3(.33,.03,.163),rally);
+ vec3 cream=mix(vec3(.28,.75,.89),vec3(1.,.51,.134),rally);
+ vec3 ember=mix(vec3(.49,.115,.264),vec3(.86,.136,.053),rally);
+ for(int i=0;i<4;i++){
+   float layer=float(i);
+   vec3 p=ray*(1.4+.5*layer)+bend*1.3+vec3(layer*3.6,0.,layer*2.51);
+   p+=.0035*cameraPosition/(1.+layer);
+   float curl=fbm3(p);
+   float grains=fbm3(p*4.1+curl*3.);
+   float filaments=n3(p*32.+grains*4.);
+   float h=belt+.17*(curl-.47)+.086*(grains-.46)+.053*(layer-1.5);
+   float vein=exp(-abs(h)*16.);
+   float density=smoothstep(.33,.69,curl*.48+grains*.39+filaments*.13);
+   float lit=smoothstep(.26,.75,grains+.16*(filaments-.5));
+   float shine=vein*density*(.29+1.42*lit);
+   vec3 scatter=mix(blue,ember,.5+.5*sin(d.z*4.+3.7*curl+layer*.33));
+   scatter=mix(scatter,cream,lit*vein);
+   vapor+=transmission*scatter*(shine+.13*density*nearCloud);
+   transmission*=1.-nearCloud*density*(.36+.42*(1.-lit));
+ }
+ return sky*transmission+vapor*(.72+.43*fall);
+}
+// Silhouette a small moon against the ionised edge of the nebula.
+vec3 satellite(vec3 sky,vec3 d,vec3 centre,float radius,vec3 rim){
+ float facing=dot(d,centre);
+ if(facing<.90)return sky;
+ vec3 v=(d-centre*facing)/radius;
+ float r=length(v);
+ float light=smoothstep(-.45,.95,dot(v,normalize(vec3(-.63,.8,.25))));
+ sky+=rim*(.16+light)*(.49*exp(-abs(r-1.)*10.)+.13*exp(-abs(r-1.)*2.));
+ if(r>1.02)return sky;
+ vec3 normal=v-centre*sqrt(max(0.,1.-r*r));
+ float crescent=max(0.,dot(normal,normalize(centre+vec3(-.62,.78,.39))));
+ float rough=fbm3(normal*9.+.009*uTime);
+ vec3 moon=vec3(.003,.006,.018)+rim*(crescent*(.24+.71*rough)+pow(min(r,1.),18.)*(.18+.95*light));
+ return mix(moon,sky,smoothstep(.985,1.015,r));
+}
 void main(){
  vec3 d=normalize(vD);
  float fall=uDescent;
@@ -84,31 +160,35 @@ void main(){
  float dust=smoothstep(.34,.69,.5*gas+.5*lace);
  color+=hue*(.25*pow(fog,2.)+1.28*plume*plume+.52*front*dust*dust);
  color+=edge*(.25*plume+.51*front*plume)*lace;
- color+=vec3(.48,.079,.47)*pow(gas,3.)*1.36;
+ color+=vec3(.39,.041,.47)*pow(gas,3.)*.94;
+ color=starCloud(color*.69,d,age,fall,uRally);
  vec2 sky=vec2(atan(d.z,d.x),asin(clamp(d.y,-1.,1.)));
  float stars=starField(sky*87.54,0.)+.47*starField(sky*169.82,4.);
  stars*=1.-smoothstep(.83,.997,abs(d.y));
+ float cluster=starField(sky*334.86,9.)*pow(smoothstep(.13,.72,front),2.);
+ stars+=cluster*1.2*(1.-smoothstep(.72,.99,abs(d.y)));
  color+=mix(vec3(.43,.76,1.),vec3(1.,.68,.36),gas)*stars*(1.4+4.*plume);
  // Sunlight gathers at the horizon during the rally.
  float zenith=exp(-abs(d.y-.075+.26*(fog-.5))*3.8);
  vec3 heat=mix(vec3(.32,.065,.126),vec3(.87,.106,.042),uIgnition);
  color=mix(color,color*vec3(.74,.53,.94)+heat*zenith*(.135+.71*gas*gas+.26*front)
     +vec3(.108,.013,.094)*fog,uRally);
+ vec3 shine=mix(vec3(.14,.5,1.),vec3(1.,.37,.087),uRally);
+ color=satellite(color,d,normalize(vec3(.68,.32,-.87)),.118,shine);
+ color=satellite(color,d,normalize(vec3(-.54,.45,.77)),.062,shine);
  if(fall>.001){
    color=mix(color,planet(color,d,1.61+.126*sin(uTime*.029)),fall);
-   float shaft=pow(max(0.,d.y),5.);
-   color+=fall*(hue+.16)*shaft*(.34+1.34*fog);
-   // A distant accretion disc. Its far edge curves over the dark centre.
-   float dist=length(d.xz);
-   float radius=.215+.047*sin(uTime*.053);
-   float r=dist-radius;
-   float waves=n3(vec3(d.xz*28.,uTime*.145));
-   float corona=exp(-abs(r)*(8.+waves*18.));
-   vec3 halo=mix(edge,vec3(.84,.71,1.),.37);
-   vec3 eclipse=color+halo*(.87*corona+1.48*exp(-abs(r)*280.))*(.46+waves);
-   eclipse+=hue*exp(-19.*abs(r))*(.58+.52*sin(r*293.+gas*12.-uTime));
-   eclipse=mix(vec3(.0009,.002,.014),eclipse,smoothstep(-.024,.002,r));
-   color=mix(color,eclipse,fall*smoothstep(.5,.77,-d.y));
+   vec3 pole=mix(edge,vec3(.66,.83,1.),.37);
+   float radius=.266+.022*sin(uTime*.053);
+   vec2 disc=d.xz/radius;
+   vec3 halo=eclipseLight(disc,uTime*.16,pole,gas);
+   float core=smoothstep(.97,1.02,length(disc));
+   vec3 abyss=mix(vec3(.001,.003,.013),color,core)+halo;
+   color=mix(color,abyss,fall*smoothstep(.58,.79,-d.y));
+   // A much larger, fainter ring receding above the observer.
+   float shaft=pow(max(0.,d.y),6.);
+   color+=fall*(hue+.09)*shaft*(.09+.51*fog);
+   color+=fall*pole*shaft*exp(-abs(length(d.xz)-.315)*69.)*(.1+.93*lace);
  }
  gl_FragColor=vec4(color,1.);
 }`;
@@ -154,31 +234,47 @@ void main(){
 // cells and prominences follow the dial in the floor reflection as well.
 const photosphere = /* glsl */ `
 varying vec2 uvSun;
+` + eclipseLight + /* glsl */ `
 void main(){
- vec2 p=uvSun;
+ vec2 p=uvSun/.541;
+ float t=uTime*.107;
  float r=length(p);
+ float w=max(.0015,fwidth(r));
  vec2 n=p/max(.0001,r);
- float a=uTime*.13;
- float convection=fbm3(vec3(p*4.,a));
- float rays=n3(vec3(n*25.,a*.51));
- float raylets=n3(vec3(n*127.,a));
- float fire=fbm3(vec3(n*4.65+vec2(convection),r*5.-a));
- float dist=r-.541;
- float corona=exp(-abs(dist)*7.1)*(.26+fire*1.48);
- float raysOut=smoothstep(.39,.55,r)*exp(-abs(dist)*2.5)*pow(rays*.72+raylets*.38,3.);
- float rim=exp(-abs(dist)*117.);
- float flecks=n3(vec3(p*58.,a*1.7));
- float arcs=exp(-51.*abs(dist-.062*(fire-.47)-.029*(flecks-.44)));
- float halo=corona*smoothstep(.31,.501,r)+1.85*rim+1.76*raysOut+arcs*(.63+flecks);
- vec3 c=mix(vec3(.046,.27,1.),vec3(1.,.063,.016),uRally)*halo;
- c+=mix(vec3(.039,.88,1.),vec3(1.,.68,.095),uRally)*(rim*2.4+pow(corona,3.)*.28+raylets*raysOut);
- c+=vec3(1.,.46,.09)*.51*exp(-abs(p.y)*93.)*exp(-abs(p.x)*1.69)*uIgnition;
- float body=1.-smoothstep(.534,.549,r);
- vec3 face=mix(vec3(.009,.016,.062),vec3(.045,.004,.026),uRally)*(.61+convection);
- face+=uRally*uIgnition*vec3(.16,.026,.057)*(.12+convection*convection);
- c+=face*body;
- float alpha=max(body,1.-smoothstep(.55,1.69,r));
- gl_FragColor=vec4(c*(.46+uBeat*.11+.09*uIgnition),alpha);
+ float convection=fbm3(vec3(p*3.9,t));
+ float rays=n3(vec3(n*28.,t*.51));
+ float raylets=n3(vec3(n*129.,t));
+ float fire=fbm3(vec3(n*5.8+convection,r*4.-t));
+ float d=r-1.;
+ float limb=smoothstep(-.032,.009,d);
+ float corona=exp(-abs(d)*5.)*mix(.2,1.52,fire);
+ float raysOut=limb*exp(-abs(d)*1.98)*pow(rays*.66+raylets*.48,3.);
+ float arcs=exp(-56.*abs(d-.24*(fire-.44)-.063*(convection-.38)));
+ vec3 ember=mix(vec3(.013,.24,1.),vec3(1.,.148,.022),uRally);
+ vec3 pearl=mix(vec3(.29,.9,1.),vec3(1.,.71,.294),uRally);
+ vec3 c=ember*(.43*corona+1.64*raysOut+.55*arcs);
+ c+=eclipseLight(p,t,mix(ember,pearl,.34),fire);
+ // Thin moving crescents and arcs just inside the occulting disc.
+ float orbit=abs(r-.845);
+ float theta=atan(n.y,n.x+.000001);
+ float segment=.5+.5*cos(theta*5.+t);
+ float beads=pow(.5+.5*cos(theta*96.-t*2.),12.);
+ float marks=exp(-orbit/(w+.002))*(.085+.71*segment*segment);
+ marks+=exp(-abs(r-.88)/(w+.006))*beads*.62;
+ // A swept spiral inside the ring gives the portal a vanishing point.
+ float swirl=1.88*log(.07+r)-t*.39;
+ vec2 spun=mat2(cos(swirl),sin(swirl),-sin(swirl),cos(swirl))*p;
+ float curtain=fbm3(vec3(spun*6.2,t*.17));
+ float haze=smoothstep(.37,.79,curtain)*(.25+.75*fire);
+ float smallStars=pow(n3(vec3(spun*103.,.7)),20.);
+ vec3 violet=mix(vec3(.22,.082,.63),vec3(.31,.047,.23),uRally);
+ c+=(violet*haze*.63+pearl*smallStars*1.2)*(1.-limb)*smoothstep(.19,.86,r);
+ c+=pearl*marks;
+ float line=exp(-abs(p.y+.03)*104.)*exp(-abs(p.x)*.8);
+ c+=pearl*line*uIgnition*.28;
+ vec3 core=mix(vec3(.002,.008,.035),vec3(.012,.003,.029),uRally);
+ c+=core*(.38+.86*convection)+ember*(.028+.27*pow(min(1.,r),8.))*fire*(1.-limb);
+ gl_FragColor=vec4(c*(.73+.08*uBeat),1.-smoothstep(1.34,3.19,r));
 }`;
 
 export class Sanctum extends T.Group {
@@ -272,11 +368,68 @@ export class Sanctum extends T.Group {
         /* Retain the solar disc and the filament field offline. */
       },
     );
+    this.lightCurtains(u, common, noise);
     this.weave(u, common);
     this.wings(u, common);
   }
   dispose() {
     this.destroyed = true;
+  }
+
+  // Two ranks of narrow curtains stand between the spires. Each strip
+  // faces the active camera (also the camera mirrored under the water).
+  private lightCurtains(u: Uniforms, common: string, noise: string) {
+    const sheet = new T.PlaneGeometry(1, 1);
+    const geo = new T.InstancedBufferGeometry();
+    geo.index = sheet.index;
+    geo.setAttribute("position", sheet.attributes.position);
+    geo.setAttribute("uv", sheet.attributes.uv);
+    geo.instanceCount = 42;
+    const mat = new T.ShaderMaterial({
+      uniforms: u, transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+      side: T.DoubleSide, forceSinglePass: true,
+      vertexShader: common + /* glsl */ `
+        varying vec2 v;
+        varying float id,cover;
+        void main(){
+          id=float(gl_InstanceID);
+          float nearRow=step(id,13.5);
+          float a=mix((id-14.)/28.,id/14.,nearRow)*6.2831853;
+          float radius=mix(16.8+4.*cos(4.*a),8.9+.8*cos(3.*a),nearRow);
+          vec3 foot=vec3(radius*sin(a),.014,-radius*cos(a));
+          float h=uv.y;
+          float peak=9.+8.*(.5+.5*cos(11.3*id));
+          vec3 pos=foot+vec3(.04*h*h*foot.x,h*peak,0.);
+          vec3 right=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0])+vec3(.0001));
+          pos+=right*(uv.x-.5)*mix(2.95,1.5,nearRow)*(1.+h);
+          v=uv;
+          vec4 mv=viewMatrix*vec4(pos,1.);
+          vec3 focus=(viewMatrix*vec4(uFocus,1.)).xyz;
+          cover=smoothstep(.8,3.7,focus.z-mv.z)*mix(.83,1.,nearRow);
+          gl_Position=projectionMatrix*mv;
+        }`,
+      fragmentShader: common + noise + /* glsl */ `
+        varying vec2 v;
+        varying float id,cover;
+        void main(){
+          float x=abs(2.*v.x-1.);
+          float h=v.y;
+          float phase=uTime*.19+id*23.4;
+          float grain=n3(vec3(48.*v.x,id,phase));
+          float flow=n3(vec3(7.*v.x,h*3.-phase,id));
+          float ray=exp(-x*6.)*(.38+grain*grain*1.37)+.079*exp(-x*1.9);
+          float beam=ray*pow(1.-h,2.)*(.11+.44*flow)+exp(-x*74.-h*6.)*.52;
+          float pool=exp(-x*3.-h*54.)*1.49;
+          vec3 tint=mix(vec3(.023,.54,1.),vec3(1.,.233,.035),uRally);
+          vec3 light=mix(tint,vec3(1.),.42*exp(-x*15.));
+          float shift=.77+.23*cos(phase*2.);
+          gl_FragColor=vec4(light*(beam+pool)*shift*cover*(1.-smoothstep(.83,1.,x)),1.);
+        }`,
+    });
+    const curtain = new T.Mesh(geo, mat);
+    curtain.renderOrder = -2;
+    curtain.frustumCulled = false;
+    this.columns.add(curtain);
   }
 
   private corona = new T.Group();
@@ -327,7 +480,7 @@ export class Sanctum extends T.Group {
          light*=smoothstep(.02,.39,x)*(1.-smoothstep(.92,1.,x))*(.75+1.21*ripple);
          vec3 tint=mix(vec3(1.,.065,.022),vec3(1.,.63,.12),x+.06*barb);
          tint=mix(tint,vec3(1.,.87,.49),thread*.76);
-         gl_FragColor=vec4(tint*light*uIgnition*(1.26+uBeat),1.);
+         gl_FragColor=vec4(tint*light*uIgnition*(.76+.74*uBeat),1.);
        }`,
     });
     const g = new T.InstancedBufferGeometry();
@@ -404,7 +557,7 @@ export class Sanctum extends T.Group {
          tint=mix(tint,mix(vec3(1.,.097,.012),vec3(1.,.73,.21),phase),uRally);
          float light=(wire*filigree+.044+.23*peak)*(.33+curl*1.53);
          float fade=mix(sin(v.x*3.14159),smoothstep(.27,.74,uDescent),step(.01,uDescent));
-         light*=fade*sin(k*3.14159)*smoothstep(.5,3.8,range)*(.66+.78*uIgnition+.63*uEnergy);
+         light*=.71*fade*sin(k*3.14159)*smoothstep(.5,3.8,range)*(.66+.78*uIgnition+.63*uEnergy);
          gl_FragColor=vec4((tint+.19*peak)*light,1.);
        }`,
     });
