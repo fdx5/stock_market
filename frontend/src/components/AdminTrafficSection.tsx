@@ -717,8 +717,6 @@ export default function AdminTrafficSection() {
             </div>
           </div>
 
-          <AdminDevicesPanel />
-
           <div className="admin-stats-row admin-stats-row--hub">
             <div className="admin-stats-rowlabel">
               메인 페이지 행동
@@ -1156,6 +1154,7 @@ export default function AdminTrafficSection() {
               </div>
             </div>
           </section>
+          <AdminDevicesPanel />
           <AdminAudiencePanel />
         </div>
     </div>

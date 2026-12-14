@@ -26,7 +26,7 @@
 
 ## 통계
 
-`reportExchange`가 `exchange:<동작>` 클릭 이벤트(메뉴 진입, 3D 입장 렌더러·실패, 관제 화면, 이동, 시장 전환, 음향)를 남긴다. 관리자 콘솔 “증권 거래소” 탭(`/api/admin/exchange/stats`, SELECT 전용)에서 조회·세션·3D 성공률·많이 연 화면을 본다.
+`reportExchange`가 `exchange:<동작>` 클릭 이벤트(메뉴 진입, 3D 입장 렌더러·실패, 관제 화면, 이동, 시장 전환, 음향)를 남긴다. 관리자 콘솔의 전용 탭은 2026-12-14에 제거했다. 이벤트 기록과 집계 API(`/api/admin/exchange/stats`, SELECT 전용)는 남아 있다.
 
 ## 참고 및 소재
 
