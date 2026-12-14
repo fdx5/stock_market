@@ -15,7 +15,19 @@ blender -b --factory-startup -t 4 --python-exit-code 1 -P scripts/blender/pulse_
 ```
 
 - `orrery.glb`의 Meridian은 천체 관측 고리와 바닥 장식, 하강 관문에 사용한다. Canticle은 28개 첨탑에 공유한다. UV의 첫 성분이 금속과 보석 재질을 구분한다.
-- `figure-ao.bin`은 기존 `public/3d/pulse2/energy_human.glb`의 원래 꼭짓점 순서로 계산한 차폐값이다. 인물 메시가 바뀌면 다시 계산하고 `figureLighting.ts`의 기준 자세 좌표도 확인한다. 파일이 없거나 길이가 다르면 차폐 효과만 생략한다.
+- 상승 장면에서는 `sanctum.ts`의 `RALLY_SCALE`이 태양 고리, 바닥 문양, 첨탑, 빛의 날개와 띠의 크기를 2배로 키운다. 첨탑 사이의 간격과 손바닥에서 나오는 광선의 시작점은 유지한다.
+
+### 여성 캐릭터 Lyra
+
+[MPFB2](https://github.com/makehumancommunity/mpfb2/tree/0bf1118c5918b60c6f86c7ad7f05fa3cf1012613)의 CC0 기본 메시와 game_engine 골격을 사용한다. 위 커밋의 `src` 디렉터리를 환경 변수 `MPFB_SRC`로 지정한 뒤 `frontend`에서 Blender 5.2로 실행한다.
+
+```sh
+blender -b --factory-startup -t 6 --python-exit-code 1 -P scripts/blender/pulse_lyra.py
+```
+
+`lyra.glb`는 53개 관절과 177,072개 삼각형을 가진 단일 메시다. 몸의 곡면을 Catmull-Clark로 세분화하고, 머리카락과 장신구를 결합한 후 꼭짓점마다 40개 광선을 추적해 차폐값을 `_SHADE`에 기록한다. 이 값은 Meshopt 압축 후에도 해당 꼭짓점에 남는다. 이전 모델의 `figure-ao.bin`은 사용하지 않는다.
+
+`figureLighting.ts`에서 UV의 첫 성분으로 몸과 의상(0), 눈(1), 눈썹과 속눈썹(2), 머리카락(3), 금속(4), 보석(5), 포니테일(6)을 구분한다. 두 번째 성분은 입술 경계와 머리카락 결을 정한다. 체형을 변경하면 슈트의 기준 자세 좌표와 얼굴 부속 위치도 함께 확인한다.
 
 ## 렌더링 확인
 
@@ -28,3 +40,15 @@ blender -b --factory-startup -t 4 --python-exit-code 1 -P scripts/blender/pulse_
 | 844×390 | 3 | medium | 1266×585 | 60 | 17.1 | 17.4 | 18.9 |
 
 모바일 크기도 같은 PC의 GPU에서 측정했다. 실제 휴대폰 성능과 전체 10분 구간은 별도로 확인해야 한다.
+
+### Lyra 적용 후 측정 (2026-12-14)
+
+Windows Chrome의 `--mute-audio` 모드에서 RTX 3070과 ANGLE D3D11로 확인했다. 시세 UI를 제외한 Vite 장면에서 각 구간으로 이동한 뒤 1.75초를 기다렸다. 상승(+6%, 30초), 회랑(-2%, 2초), 하강(-2%, 37초)을 각각 6초 관찰하며 EffectComposer가 실제 렌더링한 프레임의 타임라인 간격을 기록했다. 표는 세 구간에서 가장 낮은 1초 FPS와 가장 긴 프레임 시간을 나타낸다.
+
+| 화면 크기 | DPR | 프리셋 | 출력 버퍼 | 최저 1초 FPS | p95 ms | p99 ms | 최대 ms |
+| --- | ---: | --- | --- | ---: | ---: | ---: | ---: |
+| 1440×810 | 1 | high | 1440×810 | 60 | 16.8 | 16.8 | 17.4 |
+| 390×844 | 3 | medium | 585×1266 | 60 | 16.8 | 16.8 | 16.9 |
+| 844×390 | 3 | medium | 1266×585 | 60 | 16.8 | 16.8 | 16.9 |
+
+별도로 시세 API 응답을 비운 로컬 전광판에서 일반 화면과 시네마뷰를 확인했다. 데스크톱 최초 진입 시 1232×810 버퍼(high, DPR 1)에서 최대 712.1ms 지연이 관측됐다. 위 표는 초기 로딩, 실제 휴대폰, 전체 재생 구간의 성능을 보장하지 않는다.

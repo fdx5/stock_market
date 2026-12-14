@@ -2,6 +2,8 @@ import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import orreryUrl from "./orrery.glb?url";
 
+const RALLY_SCALE = 2;
+
 type Uniforms = Record<string, { value: unknown }>;
 
 // A camera-relative sky has no far-plane seam when the diver crosses the
@@ -180,6 +182,7 @@ void main(){
 }`;
 
 export class Sanctum extends T.Group {
+  private spireScale = { value: 1 };
   private dial = new T.Group();
   private crown = new T.Group();
   private columns = new T.Group();
@@ -215,13 +218,17 @@ export class Sanctum extends T.Group {
           return;
         }
         const gilding = new T.ShaderMaterial({
-          uniforms: u,
+          uniforms: { ...u, uSpireScale: this.spireScale },
           side: T.DoubleSide,
-          vertexShader: `varying vec3 N,P;varying float slot;
+          vertexShader: `uniform float uSpireScale; varying vec3 N,P;varying float slot;
        void main(){
          mat4 m=modelMatrix;
          #ifdef USE_INSTANCING
            m=m*instanceMatrix;
+           // Enlarge each spire about its foot, keeping the corridor clear.
+           m[0].xyz*=uSpireScale;
+           m[1].xyz*=uSpireScale;
+           m[2].xyz*=uSpireScale;
          #endif
          P=(m*vec4(position,1.)).xyz;
          N=mat3(m)*normal;slot=uv.x;
@@ -412,7 +419,10 @@ export class Sanctum extends T.Group {
     this.silks.add(sheet);
   }
   update(time: number, focus: T.Vector3, rally: boolean, depth: number, ignition: number, altitude = 0) {
-    this.corona.position.y = altitude;
+    const scale = rally ? RALLY_SCALE : 1;
+    this.spireScale.value = scale;
+    this.corona.scale.setScalar(scale);
+    this.corona.position.y = altitude + 1.56 * (1 - scale);
     const down = depth > 0.01;
     this.corona.visible = rally && ignition > 0.01;
     this.dial.visible = this.columns.visible = this.crown.visible = !down;
@@ -420,14 +430,14 @@ export class Sanctum extends T.Group {
     this.silks.position.set(0, down ? focus.y : 0, 0);
     this.silks.rotation.y = down ? 0.051 * time : 0;
     this.silks.visible = down ? depth > 0.27 : true;
-    this.silks.scale.setScalar(down ? 1 + 2.6 * (1 - depth) : 1);
+    this.silks.scale.setScalar(down ? 1 + 2.6 * (1 - depth) : scale);
     if (!down) {
       this.dial.position.set(0, rally ? 4.15 + ignition * 1.4 + altitude : 4.57, rally ? -8.6 : -11);
-      this.dial.scale.setScalar(rally ? 6.84 + ignition * 1.46 : 5.92);
+      this.dial.scale.setScalar(rally ? scale * (6.84 + ignition * 1.46) : 5.92);
       this.dial.rotation.z = (time * Math.PI) / 90;
       this.crown.position.set(0, rally ? 0.042 : 0.069, 0);
       this.crown.rotation.set(-Math.PI / 2, 0, (-time * Math.PI) / 60);
-      this.crown.scale.setScalar(rally ? 3.66 + ignition * 0.47 : 7.79);
+      this.crown.scale.setScalar(rally ? scale * (3.66 + ignition * 0.47) : 7.79);
     } else {
       this.gates.forEach((gate, i) => {
         const phase = (time / 29 + i / 3) % 1;

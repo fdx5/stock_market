@@ -3,7 +3,8 @@
 // while the music drives individual accents and the surface reflections.
 import { Sanctum } from "./sanctum";
 import { figureLighting } from "./figureLighting";
-import occlusionUrl from "./figure-ao.bin?url";
+import performerUrl from "./lyra.glb?url";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
@@ -46,6 +47,13 @@ uniform vec3 uFigMood; // the figure's own colour: the mood, or red while it fir
 uniform vec3 uFocus; // the figure: light gathers round it, the rest falls back into shadow
 `;
 
+// Drive both the outline and the surface with the same root-pinned sway.
+const HAIR = /* glsl */`
+ if (uv.x > 5.5) {
+   float t = smoothstep(.035,.55,1.82-position.y+max(0.,-position.z-.095)*.67);
+   transformed.x += t*(.082*sin(1.58*uTime-3.2*t)+.027*cos(2.4*uTime-5.*t));
+   transformed.z -= t*(.043+.039*sin(1.84*uTime-4.2*t)+.09*uDescent);
+ }`;
 const THIGH_FIX = /* glsl */`
 #ifdef USE_SKINNING
   // Volume kept round a deeply turned hip: linear-blend skinning pulls the skin shared by the
@@ -58,7 +66,7 @@ const THIGH_FIX = /* glsl */`
   }
 #endif
 `;
-const THIGH_FIX_DECL = "attribute vec3 aFix; uniform float uFixOn; uniform vec3 uHipL, uDirL, uHipR, uDirR;";
+const THIGH_FIX_DECL = "uniform float uTime, uDescent; attribute vec3 aFix; uniform float uFixOn; uniform vec3 uHipL, uDirL, uHipR, uDirR;";
 
 /** Gold in the rally take: 20 % more grains for every further whole 1 % of rise
  *  (+1 % = 1x, +2 % = 1.2x, +3 % = 1.4x…), up to +30 % (the Korean daily limit). */
@@ -942,29 +950,21 @@ export class DeepDive {
   }
 
   private loadFigure() {
-    const ao = fetch(occlusionUrl).then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
-    new GLTFLoader().loadAsync("/3d/pulse2/energy_human.glb").then(async g => {
-      const baked = await ao;
-      g.scene.traverse(o=>{
-        if(!(o instanceof THREE.SkinnedMesh)) return;
-        const count = o.geometry.getAttribute("position").count;
-        const values = baked && baked.byteLength === count ? new Uint8Array(baked) : new Uint8Array(count).fill(255);
-        o.geometry.setAttribute("shade", new THREE.BufferAttribute(values,1,true));
-      });
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(performerUrl).then(async g => {
       if (this.disposed) return;
       const mat = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, depthWrite: true, roughness: 1, metalness: 0 });
       const u = this.u;
       mat.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; varying float vAO; attribute float shade;\n" + THIGH_FIX_DECL).replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX).replace("#include <project_vertex>", "vRest = position; vAO = shade;\n#include <project_vertex>");
-        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vRest; varying float vAO;\n${COMMON}${NOISE}`)
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; varying vec2 vFinish; varying float vAO; attribute float _shade;\n" + THIGH_FIX_DECL).replace("#include <skinning_vertex>", HAIR + "\n#include <skinning_vertex>\n" + THIGH_FIX).replace("#include <project_vertex>", "vRest = position; vFinish = uv; vAO = _shade;\n#include <project_vertex>");
+        sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vRest; varying vec2 vFinish; varying float vAO;\n${COMMON}`)
           .replace("#include <opaque_fragment>",figureLighting);
       };
       // Tight crisp electric aura halo hugging the sculpted silhouette (zero milky bloat!)
       const aura = new THREE.MeshStandardMaterial({ color: 0x000000, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
       aura.onBeforeCompile = sh => {
         Object.assign(sh.uniforms, u);
-        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * 0.006;").replace("#include <skinning_vertex>", "#include <skinning_vertex>\n" + THIGH_FIX);
+        sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + THIGH_FIX_DECL).replace("#include <begin_vertex>", "#include <begin_vertex>\ntransformed += objectNormal * (uv.x > 0.5 || position.y > 1.55 ? 0.0007 : 0.003);").replace("#include <skinning_vertex>", HAIR + "\n#include <skinning_vertex>\n" + THIGH_FIX);
         sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>\n${COMMON}`)
           .replace("#include <opaque_fragment>", /* glsl */`
             { vec3 V = normalize(vViewPosition); float ndv = clamp(abs(dot(normalize(normal), V)), 0.0001, 1.0);
@@ -974,7 +974,7 @@ export class DeepDive {
       const auras: [THREE.Object3D, THREE.Object3D][] = [];
       g.scene.traverse(o => { const m = o as THREE.SkinnedMesh; if (m.isMesh) { m.material = mat; m.frustumCulled = false; m.renderOrder = 4; if (m.isSkinnedMesh) { const a = m.clone(); a.material = aura; a.renderOrder = 5; auras.push([m, a]); } } });
       for (const [src, a] of auras) (src.parent ?? g.scene).add(a);
-      g.scene.scale.setScalar(0.93);
+      g.scene.scale.setScalar(1.02);
       this.body = g.scene;
       this.figure.add(g.scene);
       this.rig = new PoseRig(g.scene);
@@ -1054,7 +1054,7 @@ export class DeepDive {
     return {r:curve(0),th:curve(1),y:curve(2),ly:curve(3),f:curve(4),roll:curve(5)};
   }
   // Pure anatomical 58° wrist dorsiflexion (0° axial wrist twist, 0° ulnar/radial break — solved
-  // directly from energy_human.glb's orthogonal wrist hinge axis so the palm opens smoothly to the sky).
+  // directly from the rig's orthogonal wrist hinge axis so the palm opens smoothly to the sky).
   static PALM_UP: [number, number, number] = [-40, -26.3, -32.4];
   static PALM_UP_L: [number, number, number] = [-40, 26.3, 32.4];
   // Expressive sculpted fingers for open-palm diving & energy offering (soft organic cascade + open thumb).
@@ -1306,7 +1306,7 @@ export class DeepDive {
     this.lastT = t;
     const kc = 1 - Math.exp(-dt * 3.0);
     this.camPos.lerp(pos, kc); this.camLook.lerp(look, kc); this.camRoll += (roll - this.camRoll) * kc;
-    this.placeCam(dt);
+    this.placeCam(dt, 1 - smooth((t - WALK1) / (EDGE1 - WALK1)));
     // Keep outstretched arms clear of the edges even in portrait.
     fov += 11 * smooth((.94 - cam.aspect) / .55) * smooth((t - WALK1) / 6);
     fov -= 2 * smooth((cam.aspect - 1.8) / .45);
@@ -1419,17 +1419,26 @@ export class DeepDive {
   userReset() { Object.assign(this.userT, { yaw: 0, pitch: 0, zoom: 1, px: 0, py: 0 }); }
   /** Put the camera where the take wants it, then apply the viewer's orbit, zoom and pan
    *  (eased, so a drag glides). */
-  private placeCam(dt: number) {
+  private placeCam(dt: number, walk = 0) {
     const cam = this.camera, v = this.userV, t = this.userT, k = 1 - Math.exp(-dt * 8);
     v.yaw += (t.yaw - v.yaw) * k; v.pitch += (t.pitch - v.pitch) * k; v.zoom += (t.zoom - v.zoom) * k; v.px += (t.px - v.px) * k; v.py += (t.py - v.py) * k;
     const idle = Math.abs(v.yaw) + Math.abs(v.pitch) + Math.abs(v.zoom - 1) + Math.abs(v.px) + Math.abs(v.py) < 1e-4;
     if (idle) { cam.position.copy(this.camPos); cam.lookAt(this.camLook); cam.rotateZ(this.camRoll); return; }
-    const off = this._off.subVectors(this.camPos, this.camLook), s = this._sph.setFromVector3(off);
+    // The walking shot aims far ahead at the portal. Orbiting that point
+    // carries the camera straight through the performer at close zoom.
+    const look = this._lk.copy(this.camLook);
+    if (walk > 0) {
+      const amount = smooth((Math.abs(v.zoom - 1) + Math.hypot(v.yaw, v.pitch)) / .23);
+      const focus = this._cf.copy(this.u.uFocus.value as THREE.Vector3);
+      focus.y += .27 + .42 * smooth((.7 - v.zoom) / .4);
+      look.lerp(focus, walk * amount);
+    }
+    const off = this._off.subVectors(this.camPos, look), s = this._sph.setFromVector3(off);
     s.theta += v.yaw; s.phi = Math.max(0.06, Math.min(Math.PI - 0.06, s.phi - v.pitch)); s.radius *= v.zoom;
     off.setFromSpherical(s);
     // pan along the view's own right and up
     const right = this._rt.crossVectors(this._upv.set(0, 1, 0), off).normalize(), up = this._upv.crossVectors(off, right).normalize();
-    const look = this._lk.copy(this.camLook).addScaledVector(right, v.px * s.radius).addScaledVector(up, v.py * s.radius);
+    look.addScaledVector(right, v.px * s.radius).addScaledVector(up, v.py * s.radius);
     cam.position.copy(look).add(off); cam.lookAt(look); cam.rotateZ(this.camRoll * (1 - Math.min(1, Math.abs(v.pitch))));
   }
 
@@ -1566,6 +1575,8 @@ export class DeepDive {
     const ax = { l: axis("l"), r: axis("r") };
     const fix = new Float32Array(n * 3), v = new THREE.Vector3(), t = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
+      // Head, hands and accessories cannot share a thigh weight.
+      if (g.attributes.position.getY(i) > 1.19) continue;
       let wl = 0, wr = 0;
       for (let k = 0; k < 4; k++) { const nm = names[si.getComponent(i, k)], w = sw.getComponent(i, k); if (nm === "thigh_l") wl += w; else if (nm === "thigh_r") wr += w; }
       const wt = Math.max(wl, wr);
@@ -1659,12 +1670,15 @@ export class DeepDive {
       // Sit it ON the floor: measure the posed skin's lowest point once and lift the body so
       // it rests there (without this the buttocks and shins sank under the floor and vanished).
       if (this.riseLift === undefined && this.body) {
-        let mesh: THREE.SkinnedMesh | undefined;
-        this.body.traverse(o => { const m = o as THREE.SkinnedMesh; if (!mesh && m.isSkinnedMesh) mesh = m; });
+        const mesh = this.skin;
         if (mesh) {
           fig.updateMatrixWorld(true); mesh.skeleton.update();
           const v = this._v2, n = mesh.geometry.attributes.position.count; let min = Infinity;
-          for (let i = 0; i < n; i += 2) { mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld); if (v.y < min) min = v.y; }
+          for (let i = 0; i < n; i += 2) {
+            if (mesh.geometry.attributes.position.getY(i) > 1.06) continue;
+            mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+            if (v.y < min) min = v.y;
+          }
           this.riseLift = Number.isFinite(min) ? 0.01 - min : 0;
           fig.position.y += this.riseLift;
         }
@@ -1751,8 +1765,8 @@ export class DeepDive {
       this.heart.visible = true;
       this.heartBone.getWorldPosition(this.heart.position);
       const pulse = 0.8 + 0.2 * Math.sin(T * 1.1) + (u.uBeat.value as number) * 0.15;
-      this.heart.scale.setScalar(0.55 + pulse * 0.3);
-      this.heart.material.color.copy(u.uFigMood.value as THREE.Color).multiplyScalar(.6).addScalar(0.35).multiplyScalar(0.5 * pulse);
+      this.heart.scale.setScalar(0.34 + pulse * 0.17);
+      this.heart.material.color.copy(u.uFigMood.value as THREE.Color).multiplyScalar(.6).addScalar(0.35).multiplyScalar(0.28 * pulse);
     }
     this.keyLight.color.copy(mood); this.keyLight.intensity = 90 + (u.uEnergy.value as number) * 90 + (u.uBeat.value as number) * 20;
     this.figLight.color.copy(mood).lerp(this._red, beamVis * 0.8);

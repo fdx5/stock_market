@@ -1,85 +1,101 @@
-// All tailoring is evaluated in rest space. Facets, piping and fabric
-// therefore follow the original motion capture even through the dive.
+// UV.x identifies the finish on Lyra's single skinned mesh. UV.y stores
+// the lip mask (inverted on glTF export) or the coordinate around a lock.
 export const figureLighting = /* glsl */ `
 {
- vec3 N=normalize(normal);
- vec3 V=normalize(vViewPosition);
- vec3 R=reflect(-V,N);
- vec3 left=normalize(vec3(-.65,.78,.48));
- vec3 right=normalize(vec3(.72,.29,-.32));
- float key=max(0.,dot(N,left));
- float sun=max(0.,dot(N,right));
- float rim=pow(1.-clamp(dot(N,V),0.,1.),2.38);
- float silk=pow(max(0.,dot(R,left)),22.);
- float back=pow(max(0.,dot(R,right)),7.);
- float fill=max(0.,N.y*.46+.54);
+ vec3 N=normalize(normal), V=normalize(vViewPosition), R=reflect(-V,N);
+ vec3 keyDir=normalize(vec3(-.57,.74,.68));
+ vec3 backDir=normalize(vec3(.74,.37,-.45));
+ float key=max(0.,dot(N,keyDir));
+ float back=max(0.,dot(N,backDir));
+ float rim=pow(1.-clamp(dot(N,V),0.,1.),2.6);
+ float sheen=pow(max(0.,dot(R,keyDir)),27.);
  float strip=pow(max(0.,1.-abs(R.x+.51+.2*R.y)),12.);
- float ao=pow(max(.001,vAO),1.5);
+ float ao=clamp(vAO,.0,1.);
  vec3 p=vRest;
- float x=abs(p.x), y=p.y;
- float head=smoothstep(1.709,1.747,y);
- float mask=head*smoothstep(.048,.122,p.z);
- float chest=1.-smoothstep(.21,.28,x);
- float arm=smoothstep(.22,.41,x);
- float boot=1.-smoothstep(.32,.51,y);
- float gold=smoothstep(1.41,1.58,y)*smoothstep(.14,.267,x);
- float k=.04+.23*uIgnition;
- vec3 ice=mix(vec3(.033,.49,1.),uMood,.22);
- vec3 glow=mix(ice,mix(vec3(1.,.297,.042),vec3(1.,.029,.009),uIgnition),uRally);
- vec3 pearl=mix(vec3(.67,.92,1.),vec3(1.,.64,.29),uRally);
- vec3 shadow=mix(vec3(.009,.029,.079),vec3(.059,.015,.043),uRally);
- // Curving articulated breastplate, pauldrons, bracers and shin guards.
- float h=y-.27*x-.043*sin(19.*x);
- float contour=abs(fract(h*9.7+.09*sin(27.*x))-.5);
- float panel=(1.-smoothstep(.02,.044,contour))*smoothstep(.99,1.23,y)*chest;
- float collar=abs(y-1.654+.52*x-.12*p.z);
- float edge=min(collar,abs(h-1.305));
- float cuff=min(abs(x-.492),abs(x-.523));
- float seam=min(edge,mix(1.,cuff,arm));
- seam=min(seam,abs(y-.462-.17*x));
- float tracer=1.-smoothstep(.002,.004+fwidth(seam),seam);
- float spine=abs(x-.011-.015*sin(y*9.));
- float inlay=exp(-210.*spine)*smoothstep(1.1,1.28,y)*(1.-smoothstep(1.62,1.72,y));
- float cable=abs(x-.135-.052*sin(7.3*y)-.25*p.z);
- inlay+=exp(-265.*cable)*smoothstep(.13,.58,y)*(1.-smoothstep(1.15,1.39,y));
- float engraving=.5+.5*sin(y*395.+x*188.+sin(x*138.)*1.2);
- float plate=clamp(gold+.49*boot+.48*arm+panel+.65*exp(-74.*seam),0.,1.)*(1.-head);
- vec3 metal=mix(vec3(.051,.108,.186),vec3(.36,.19,.049),plate);
- metal=mix(metal,vec3(.073,.069,.106),head);
- vec3 body=shadow+metal*(.07+.61*key+.11*fill+1.28*strip+.16*engraving*plate);
- body+=pearl*(silk*1.38+back*.53);
- body+=glow*sun*(.39+uIgnition*.35);
- // A porcelain face in a dark segmented hood. Preserve the eye sockets
- // and nose bridge under key light, without lines over the expression.
- vec3 face=mix(vec3(.39,.52,.66),vec3(.67,.369,.232),uRally);
- face*=.12+1.16*key+.14*fill;
- face+=.16*pearl*silk+.38*glow*sun;
- // Closed lips, shadow under the brow and a close-cropped hairline.
- float brow=abs(y-1.891-.16*(x-.032)+6.*pow(abs(x-.031),2.));
- float socket=length(vec2((x-.035)*42.,(y-1.87)*83.));
- face*=1.-.63*exp(-socket*socket);
- face*=1.-.87*exp(-brow*424.)*smoothstep(.004,.021,x)*(1.-smoothstep(.048,.069,x));
- float mouth=exp(-abs(y-1.802+.053*x)*211.)*(1.-smoothstep(.018,.036,x));
- face=mix(face,face*vec3(.65,.24,.27),mouth);
- float hair=smoothstep(1.923,1.94,y+max(0.,.145-p.z)*.94+.009*cos(83.*x));
- float buzz=n3(p*367.);
- vec3 hairTone=vec3(.017,.015,.027)+(.12*key+.16*silk)*buzz*pearl;
- body=mix(body,face,max(mask,head*smoothstep(.086,.137,p.z)));
- body=mix(body,hairTone,hair*head);
- // Threads in the dark areas of the suit catch the travelling light.
- float fibres=sin(147.*y+12.*sin(35.*x)+p.z*60.);
- float current=fbm3(9.*p+vec3(0.,-.32*uTime,0.));
- float vein=exp(-84.*abs(current-.515+.07*sin(23.*x+12.*y)));
- float pulse=pow(.5+.5*cos(13.*y-4.*uTime),4.);
- body+=glow*(.046+.035*fibres+.4*vein)*(.54+.84*pulse)*(1.-head);
- vec3 thread=mix(glow,pearl,.32+.32*pulse);
- body=body*(.11+.89*ao)+thread*(tracer+inlay)*(.78+.92*pulse+uBeat)*(1.-head);
- body+=glow*rim*(.63+.39*uEnergy+.31*uIgnition)+pearl*pow(rim,3.)*1.28;
- vec2 eye=vec2((x-.036)*69.,(y-1.872-.09*(x-.036))*285.);
- body+=mask*pearl*exp(-dot(eye,eye))*(.42+uIgnition*.86);
- float heart=length((p-vec3(0.,1.508,.125))*vec3(1.,1.,.52));
- body+=(glow+.32)*exp(-heart*31.)*(1.+uBeat+2.*uIgnition);
- body+=glow*k*arm*pow(max(.0,x*1.56),4.)*(.51+.48*pulse);
+ float x=abs(p.x), y=p.y, id=vFinish.x;
+ vec3 glow=mix(mix(vec3(.031,.69,1.),uMood,.18),mix(vec3(1.,.42,.068),vec3(1.,.135,.018),uIgnition),uRally);
+ vec3 pearl=mix(vec3(.54,.95,1.),vec3(1.,.75,.39),uRally);
+ vec3 alloy=mix(vec3(.28,.48,.78),vec3(.84,.363,.074),uRally);
+ vec3 gilt=alloy*(.16+.82*key+1.36*strip)+pearl*(1.5*sheen+rim*.8)+glow*back;
+ float pulse=pow(.5+.5*cos(13.*y-3.*uTime),4.);
+ vec3 body;
+ if(id<.5 && y<1.545){
+   // Midnight enamel, pearl shoulder panels and gold edges cut on the bias.
+   float arm=smoothstep(.17,.24,x);
+   float gauntlet=smoothstep(.31,.355,x);
+   float shoulder=smoothstep(1.36,1.46,y+.21*x)*smoothstep(.074,.175,x);
+   float boot=1.-smoothstep(.45,.51,y+.28*(x-.14));
+   float bodice=y-.53*x-.022*sin(22.*x);
+   float neckline=abs(y-1.409-.49*x+.019*cos(x*26.));
+   float belt=abs(bodice-1.075);
+   float waist=abs(x-.082-.033*cos((y-1.)*12.)-.18*(p.z-.08));
+   float flank=waist+max(0.,y-1.32)+max(0.,1.-y);
+   float leg=abs(x-.115-.063*sin(5.6*y)-.24*p.z)+max(0.,y-1.03);
+   float trim=min(min(neckline,belt),min(flank,leg));
+   trim=mix(trim,min(abs(x-.361),abs(x-.465)),arm);
+   trim=min(trim,min(abs(y-1.532),abs(y-.49+.31*(x-.14))));
+   float aa=clamp(fwidth(trim),.0007,.003);
+   float thread=1.-smoothstep(.001,.003+aa,trim);
+   float fillet=1.-smoothstep(.006,.009+aa,trim);
+   float inlay=1.-smoothstep(.0008,.0018+aa,abs(trim-.014));
+   float shell=max(shoulder,max(.86*boot,.72*gauntlet));
+   float detail=.5+.5*sin(299.*y+98.*x+29.*p.z);
+   vec3 ink=mix(vec3(.014,.034,.097),vec3(.048,.014,.07),uRally);
+   vec3 satin=mix(ink,vec3(.19,.24,.34),shell);
+   body=satin*(.32+.97*key+.12*detail*shell+strip)+pearl*(.15*strip+.54*sheen)+glow*.36*back;
+   float core=length(vec2(x,(y-1.407)*.72))+max(0.,.06-p.z);
+   body=mix(body,gilt,clamp(fillet+.73*inlay,0.,1.));
+   // Nested ribs under the diamond clasp, hand-stitched panels and bracers.
+   float rib=abs(fract((bodice-.045)*19.)-.5);
+   float piping=(1.-smoothstep(.016,.067,rib))*smoothstep(1.12,1.19,y)
+               *(1.-smoothstep(1.26,1.41,y))*(1.-smoothstep(.054,.135,x));
+   float studs=length(vec2(x*1.4,abs(y-1.406)-.026));
+   float clasps=1.-smoothstep(.004,.009,studs);
+   float enamel=1.-smoothstep(.011,.016,x+abs(y-1.406)*.72);
+   float arc=abs(length(vec2(x*1.12,(y-1.405)*.69))-.048);
+   float line=(1.-smoothstep(.001,.004,arc))*smoothstep(.074,.104,p.z);
+   body=mix(body,gilt,clamp(.55*piping+clasps+line,0.,1.));
+   body=mix(body,pearl+glow, enamel);
+   body*=.17+.83*ao;
+   body+=(pearl*.35+glow)*(.39+.53*pulse+uBeat)*thread;
+   body+=(glow+pearl)*exp(-core*85.)*(.67+uBeat+.69*uIgnition);
+   body+=glow*rim*(.57+.34*uEnergy)+pearl*rim*rim*.72;
+ }else if(id<.5){
+   // Soft wrap lighting, blush and the sculpted lip boundary.
+   float blush=exp(-dot((vec2(x,y)-vec2(.043,1.663))*vec2(52.,73.),
+                        (vec2(x,y)-vec2(.043,1.663))*vec2(52.,73.)));
+   vec3 skin=mix(vec3(1.,.592,.428),vec3(1.,.329,.286),.43*blush);
+   float bow=1.623+.0008*sin(x*254.)+.001*smoothstep(.012,.023,x);
+   float lip=(1.-smoothstep(.004,.009,abs(y-bow)))*(1.-smoothstep(.013,.024,x));
+   skin=mix(skin,vec3(.71,.151,.183),lip*smoothstep(.04,.65,1.-vFinish.y));
+   skin*=1.-.31*exp(-abs(y-1.621-.002*smoothstep(.011,.022,x))*1170.)*lip;
+   float wrap=clamp(.57+.43*dot(N,keyDir),0.,1.);
+   body=skin*(.18+.93*wrap*wrap)+.17*sheen+glow*back*.25;
+   body*=.24+.76*ao;
+   body+=pearl*rim*.22;
+ }else if(id<1.5){
+   vec2 eye=vec2(x-.031,y-1.6915);
+   float r=length(eye)*141.;
+   vec3 iris=mix(vec3(.01,.043,.09),glow,.24)*(1.2-.75*smoothstep(.6,1.,r));
+   iris*=smoothstep(.42,.58,r);
+   body=mix(iris,vec3(.83,.81,.85),smoothstep(.93,1.1,r))*(.29+.71*ao);
+   body+=2.1*exp(-length(eye-vec2(.002,.002))*880.);
+ }else if(id<2.5){
+   body=vec3(.019,.008,.029)*(.59+key);
+ }else if(id<3.5 || id>5.5){
+   float streak=.5+.5*cos(vFinish.y*175.93+sin(61.*y));
+   float silk=pow(max(0.,1.-abs(R.y-.38)),6.);
+   vec3 root=vec3(.015,.006,.047);
+   vec3 tip=mix(vec3(.31,.68,.96),vec3(.89,.53,.35),uRally);
+   vec3 hair=mix(root,tip,.08+.73*(1.-smoothstep(1.25,1.85,y)));
+   body=hair*(.36+key+.34*streak)+vec3(.64,.58,1.)*(.093*strip+.17*silk+.22*sheen);
+   body*=.26+.74*ao;
+   body+=pearl*(.14+.24*streak)*rim+glow*.39*back;
+ }else if(id<4.5){
+   body=gilt;
+ }else{
+   body=glow*(.44+key+uBeat)+pearl*(.22+rim+sheen);
+ }
  gl_FragColor=vec4(body,1.);
 }
 `;
