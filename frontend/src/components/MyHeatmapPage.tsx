@@ -247,13 +247,14 @@ export default function MyHeatmapPage() {
   // ── What the map draws ─────────────────────────────────────────────────────
   const quoteFor = useCallback((code: string): MarketMapItem | undefined => {
     if (market === "kr" && krQuotes?.index === activeIndex) return krQuotes.byCode.get(code) ?? indexByCode.get(code);
-    return indexByCode.get(code);
+    // US maps draw Alphabet as one tile, GOOGL; a heatmap saved with GOOG shows that tile.
+    return indexByCode.get(code) ?? (code === "GOOG" ? indexByCode.get("GOOGL") : undefined);
   }, [market, krQuotes, activeIndex, indexByCode]);
   const mapItems = useMemo(
-    () => (active?.stocks ?? []).map(s => quoteFor(s.code)).filter((item): item is MarketMapItem => Boolean(item)),
+    () => [...new Set((active?.stocks ?? []).map(s => quoteFor(s.code)).filter((item): item is MarketMapItem => Boolean(item)))],
     [active, quoteFor],
   );
-  const waiting = active ? active.stocks.length - mapItems.length : 0;
+  const waiting = active ? active.stocks.filter(s => !quoteFor(s.code)).length : 0;
   const universeLoading = Boolean(activeIndex) && universe?.index !== activeIndex;
   const quotesPending = market === "kr" ? Boolean(krQuotes?.pending) || (krCodesKey !== "" && krQuotes?.index !== activeIndex) : universeLoading;
   const quoteError = market === "kr" ? Boolean(krQuotes?.error) : Boolean(universe?.error);

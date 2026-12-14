@@ -32,6 +32,34 @@ def get_dow_map(limit: int = 30, fresh: bool = False) -> list[dict]:
     return get_dow_constituents(fresh=fresh)[:limit]
 
 
+# Alphabet is one company with two listed share classes, and the index rosters weight
+# each class separately. Every heatmap draws it once, as Finviz does: the GOOGL tile,
+# sized by both classes together (owner's call, 2026-12-15). The rosters above keep both
+# rows — lists and boards rank real listings, and GOOG is still a stock of its own.
+ALPHABET_TILE = "GOOGL"
+ALPHABET_CLASSES = ("GOOGL", "GOOG")
+
+
+def one_alphabet_tile(items: list[dict], shown: str = ALPHABET_TILE) -> list[dict]:
+    """`items` with Alphabet's two classes merged into the `shown` class's row.
+
+    Only the weight is summed; price, change and market cap (Yahoo reports the whole
+    company's on either class) stay the shown class's own. Returns the list unchanged
+    when it doesn't carry both, and never edits the cached rows."""
+    classes = {it["code"]: it for it in items if it.get("code") in ALPHABET_CLASSES}
+    if len(classes) < 2:
+        return items
+    merged = {**classes[shown], "marcap": sum(it["marcap"] for it in classes.values())}
+    out: list[dict] = []
+    for it in items:
+        if it.get("code") not in ALPHABET_CLASSES:
+            out.append(it)
+        elif merged is not None:
+            out.append(merged)  # where the larger class stood, so weight order holds
+            merged = None
+    return out
+
+
 # SK Hynix, standing in as a permanent Information Technology tile on both US maps — an
 # explicit, always-on request, not a real index membership: it's KRX-listed, not
 # NYSE/NASDAQ, so it can never appear in either scrape above on its own. Kept out of
@@ -247,12 +275,12 @@ def get_sp500_map_with_skhynix(limit: int = 503, fresh: bool = False) -> list[di
     listing not yet in the scrape. A quote miss (Yahoo not answering, or a crumb
     handshake failure) just omits that tile for the request rather than failing the
     whole map; it reappears once the miss clears."""
-    return _with_extra_tiles(get_sp500_map(limit, fresh=fresh), _SP500_TOTAL_MARKETCAP_USD)
+    return _with_extra_tiles(one_alphabet_tile(get_sp500_map(503, fresh=fresh))[:limit], _SP500_TOTAL_MARKETCAP_USD)
 
 
 def get_nasdaq100_map_with_skhynix(limit: int = 103, fresh: bool = False) -> list[dict]:
     """See get_sp500_map_with_skhynix."""
-    return _with_extra_tiles(get_nasdaq100_map(limit, fresh=fresh), _NASDAQ100_TOTAL_MARKETCAP_USD)
+    return _with_extra_tiles(one_alphabet_tile(get_nasdaq100_map(103, fresh=fresh))[:limit], _NASDAQ100_TOTAL_MARKETCAP_USD)
 
 
 def get_nasdaq100_map_with_listings(limit: int = 103, fresh: bool = False) -> list[dict]:
@@ -316,7 +344,8 @@ def get_us_sector_map(code: str, limit: int = US_SECTOR_PEER_LIMIT) -> dict:
     peer, same as the request asked for.
     """
     ticker = code.strip().upper()
-    ranked = get_sp500_constituents()
+    # On GOOG's own page its tile stays GOOG, so the page can mark the stock it is about.
+    ranked = one_alphabet_tile(get_sp500_constituents(), ticker if ticker in ALPHABET_CLASSES else ALPHABET_TILE)
 
     sector = _find_sector(ranked, ticker)
     if sector is None:

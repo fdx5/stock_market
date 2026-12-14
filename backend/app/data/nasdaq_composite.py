@@ -88,6 +88,9 @@ def select_roster(rows: list[dict], size: int = ROSTER_SIZE) -> list[dict]:
     picked: list[dict] = []
     seen_codes: set[str] = set()
     seen_companies: set[str] = set()
+    # Alphabet is always the GOOGL tile, also on a day class C is worth a little more.
+    if any(str(row.get("symbol") or "").strip().upper() == "GOOGL" and _number(row.get("marketCap")) > 0 for row in rows):
+        rows = [row for row in rows if str(row.get("symbol") or "").strip().upper() != "GOOG"]
     for row in sorted(rows, key=lambda r: _number(r.get("marketCap")), reverse=True):
         code = str(row.get("symbol") or "").strip().upper()
         name = str(row.get("name") or "").strip()
