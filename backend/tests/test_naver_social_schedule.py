@@ -14,7 +14,9 @@ def at(y, m, d, hh, mm):
 def test_every_sns_edition_has_a_blog_twin():
     from app.services import ops_timeline
 
-    assert {e for e, *_ in ops_timeline.SNS} == set(content.EDITIONS)
+    # 블로그 쌍둥이가 없는 SNS 전용 판(2026-12-15 D램 현물가격 일일 게시).
+    sns_only = {"dram_price"}
+    assert {e for e, *_ in ops_timeline.SNS} - sns_only == set(content.EDITIONS)
     for edition, (hhmm, *_rest) in content.EDITIONS.items():
         sns = next(t for e, t, *_ in ops_timeline.SNS if e == edition)
         assert hhmm == sns or (edition in ("morning", "evening")), edition
