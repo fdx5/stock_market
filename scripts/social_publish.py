@@ -19,12 +19,14 @@ from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 try:
+    import dram_price_social as dram
     import global_mcap_social as gmcap
     import movers_social as movers
     import social_learning as learning
     import weekly_market_social as weekly
     import world_indices_social as world
 except ModuleNotFoundError:  # Imported as scripts.social_publish by the test suite.
+    from scripts import dram_price_social as dram
     from scripts import global_mcap_social as gmcap
     from scripts import movers_social as movers
     from scripts import social_learning as learning
@@ -801,6 +803,8 @@ def deliver(day, edition, prepared=None, receipt=None):
         headline = world.headline(day, edition)
     elif edition in gmcap.EDITIONS:
         headline = gmcap.headline(day, edition)
+    elif edition in dram.EDITIONS:
+        headline = dram.headline(day, edition)
     elif edition in movers.EDITIONS:
         headline = movers.headline(day, edition)
     elif edition in HEATMAP_EDITIONS:
@@ -1039,6 +1043,8 @@ def prepare(day, edition, *, preview):
         return world.make(day, edition, caption_fits)
     if edition in gmcap.EDITIONS:
         return gmcap.make(day, caption_fits)
+    if edition in dram.EDITIONS:
+        return dram.make(day, caption_fits)
     if edition in movers.EDITIONS:
         return movers.make(day, edition, caption_fits)
     if edition == "midday":
@@ -1074,8 +1080,8 @@ def due_editions(now):
         start = dt.datetime.combine(day, dt.time(int(slot[:2]), int(slot[2:])), KST)
         if start <= now < start + dt.timedelta(hours=4):
             due.append((day, edition))
-    # Global market-cap TOP 100: 17:00 KST every day, within 4 hours.
-    for edition, slot in gmcap.EDITIONS.items():
+    # Global market-cap TOP 100 at 17:00 KST and DRAM spot prices at 09:00, every day, within 4 hours.
+    for edition, slot in {**gmcap.EDITIONS, **dram.EDITIONS}.items():
         start = dt.datetime.combine(day, dt.time(int(slot[:2]), int(slot[2:])), KST)
         if start <= now < start + dt.timedelta(hours=4):
             due.append((day, edition))

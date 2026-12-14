@@ -74,7 +74,7 @@ def fetch_model(timeout=10):
 
 def _kind(edition):
     for prefix, kind in (("us_movers", "movers"), ("movers", "movers"), ("world", "world"),
-                         ("global_mcap", "gmcap"), ("nasdaq_close", "heatmap"), ("midday", "heatmap"),
+                         ("global_mcap", "gmcap"), ("dram_price", "dram"), ("nasdaq_close", "heatmap"), ("midday", "heatmap"),
                          ("close", "close"), ("weekly", "weekly")):
         if edition.startswith(prefix):
             return kind
@@ -146,8 +146,40 @@ def _period(text):
     return "이번 주" if re.search(r"이번 ?주|주간", text) else "오늘"
 
 
-def hook_line(text, hook):
+def _dram_facts(text):
+    """The per-chip lines only ("DDR5 16Gb -1.52% ($54.83→$54.00)"), not the 1-week/1-month trend."""
+    return facts("\n".join(line for line in text.split("\n") if line.startswith("DDR")))
+
+
+def _dram_hook(text, hook):
+    """Chip prices are not a stock one holds, and the compared span is a print, a week or a month."""
+    found = _dram_facts(text)
+    if hook == "plain" or not found:
+        return None
+    m = re.search(r"(1주|1개월) 전 \d", text)
+    span = f"{m.group(1)} 새 " if m else ""
+    name, lead = found[0]  # unchanged chips read "보합" and are not facts
+    if hook == "question":
+        end = "어디까지 내려갈까요?" if lead < 0 else "어디까지 오를까요?"
+        return f"{name} 현물가 {span}{_fmt(lead)}, {end}"
+    if hook == "contrast":
+        up, down = max(found, key=lambda f: f[1]), min(found, key=lambda f: f[1])
+        if up[1] - down[1] >= 0.3:
+            return f"같은 D램인데 {span}{down[0]} {_fmt(down[1])}, {up[0]} {_fmt(up[1])}"
+        return f"D램 가격이 {span}함께 움직였습니다. {name} {_fmt(lead)}"
+    if hook == "stake":
+        return f"삼성전자·SK하이닉스를 본다면 D램 가격부터. {name} {span}{_fmt(lead)}"
+    if hook == "number":
+        return f"{span}{_fmt(lead)}. D램 현물가 {name}"
+    if hook == "story":
+        return f"직접 만든 D램 가격 차트로 봤더니, {name} {span}{_fmt(lead)}"
+    return None
+
+
+def hook_line(text, hook, kind=None):
     """The new first line, or None when this caption has no fact to build it from."""
+    if kind == "dram":
+        return _dram_hook(text, hook)
     found = facts(text)
     when = _period(text)
     if hook == "plain" or not found:
@@ -172,7 +204,12 @@ def hook_line(text, hook):
     return None
 
 
-def ask_line(text):
+def ask_line(text, kind=None):
+    if kind == "dram":
+        found = _dram_facts(text)
+        if found and found[0][1] < 0:
+            return "메모리 가격, 언제쯤 돌아설까요? 생각 남겨 주세요"
+        return "메모리 가격, 더 오를까요? 생각 남겨 주세요"
     found = facts(text)
     if not found:
         return "여러분은 어떻게 보세요? 생각 남겨 주세요"
@@ -247,7 +284,7 @@ def shape(text, service, variant, fits, headline=None):
     if service == "threads":
         body, links = _split_links(text)
         body = _strip_tags(body)
-        hook = hook_line(text, variant.get("hook", "question"))
+        hook = hook_line(text, variant.get("hook", "question"), variant.get("kind"))
         if not hook:
             variant["hook"] = "plain"
         if headline and headline not in [line.strip() for line in body.split("\n")[:2]]:
@@ -259,7 +296,7 @@ def shape(text, service, variant, fits, headline=None):
                 break
             parts = [_with_hook(body, None if attempt == "no_hook" else hook, lead)]
             if variant.get("ask") == "ask" and attempt == "full":
-                parts.append(ask_line(text))
+                parts.append(ask_line(text, variant.get("kind")))
             parts.append(topic)
             root = "\n\n".join(parts)
             if fits("threads", root):
@@ -267,13 +304,13 @@ def shape(text, service, variant, fits, headline=None):
                     variant["trimmed"] = attempt
                 return root, reply, variant
         return None, None, variant
-    hook = hook_line(text, variant.get("hook", "plain"))
+    hook = hook_line(text, variant.get("hook", "plain"), variant.get("kind"))
     if not hook:
         variant["hook"] = "plain"
     tags = _hashtags(text)
     body = _strip_tags(text)
     tag_line = (tags[0] if variant.get("tags") == "one" else " ".join(tags)) if tags else ""
-    ask = ask_line(text) if variant.get("ask") == "ask" else None
+    ask = ask_line(text, variant.get("kind")) if variant.get("ask") == "ask" else None
 
     def compose(with_hook, with_ask):
         out = _with_hook(body, hook, lead) if with_hook else body

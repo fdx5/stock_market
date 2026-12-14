@@ -37,6 +37,7 @@ SNS = [
     ("nasdaq_close", "07:00", "나스닥100 마감 히트맵", "us-prev"),
     ("morning", "07:15", "오늘의 핫이슈 아침판", "daily"),
     ("world_morning", "08:00", "세계 증시 성적표 아침", "daily"),
+    ("dram_price", "09:00", "D램 현물가격 일일 동향", "daily"),
     ("movers_open", "09:30", "국내 장 초반 급등락", "kr"),
     ("midday", "12:00", "코스피·코스닥 장중 점검 히트맵", "kr"),
     ("hot_noon", "12:15", "오늘의 핫이슈 점심판", "kr"),
@@ -59,6 +60,7 @@ SINCE = {
     "sns:midday": dt.datetime(2026, 11, 26, 12, 0, tzinfo=KST), "sns:nasdaq_close": dt.datetime(2026, 11, 26, 7, 0, tzinfo=KST),
 }
 SINCE["sns:global_mcap"] = dt.datetime(2026, 11, 29, 17, 0, tzinfo=KST)
+SINCE["sns:dram_price"] = dt.datetime(2026, 12, 15, 9, 0, tzinfo=KST)
 SINCE["sns:movers_close"] = dt.datetime(2026, 11, 25, 16, 0, tzinfo=KST)
 # The 23/5 night-session movers edition (13:50 write, 14:00 post) from 2026-12-09.
 SINCE["sns:us_movers_night"] = dt.datetime(2026, 12, 9, 14, 0, tzinfo=KST)
