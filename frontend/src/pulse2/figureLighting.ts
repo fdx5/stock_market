@@ -28,7 +28,7 @@ export const figureLighting = /* glsl */ `
    float bodice=y-.53*x-.022*sin(22.*x);
    float neckline=abs(y-1.409-.49*x+.019*cos(x*26.));
    float belt=abs(bodice-1.075);
-   float waist=abs(x-.082-.033*cos((y-1.)*12.)-.18*(p.z-.08));
+   float waist=abs(x-.083-.042*cos((y-.971)*16.)-.145*(p.z-.08));
    float flank=waist+max(0.,y-1.32)+max(0.,1.-y);
    float leg=abs(x-.115-.063*sin(5.6*y)-.24*p.z)+max(0.,y-1.03);
    float trim=min(min(neckline,belt),min(flank,leg));
@@ -61,40 +61,54 @@ export const figureLighting = /* glsl */ `
    body+=(glow+pearl)*exp(-core*85.)*(.67+uBeat+.69*uIgnition);
    body+=glow*rim*(.57+.34*uEnergy)+pearl*rim*rim*.72;
  }else if(id<.5){
-   // Soft wrap lighting, blush and the sculpted lip boundary.
-   float blush=exp(-dot((vec2(x,y)-vec2(.043,1.663))*vec2(52.,73.),
-                        (vec2(x,y)-vec2(.043,1.663))*vec2(52.,73.)));
-   vec3 skin=mix(vec3(1.,.592,.428),vec3(1.,.329,.286),.43*blush);
-   float bow=1.623+.0008*sin(x*254.)+.001*smoothstep(.012,.023,x);
-   float lip=(1.-smoothstep(.004,.009,abs(y-bow)))*(1.-smoothstep(.013,.024,x));
-   skin=mix(skin,vec3(.71,.151,.183),lip*smoothstep(.04,.65,1.-vFinish.y));
-   skin*=1.-.31*exp(-abs(y-1.621-.002*smoothstep(.011,.022,x))*1170.)*lip;
-   float wrap=clamp(.57+.43*dot(N,keyDir),0.,1.);
-   body=skin*(.18+.93*wrap*wrap)+.17*sheen+glow*back*.25;
-   body*=.24+.76*ao;
-   body+=pearl*rim*.22;
+   // Porcelain skin, a soft cheek flush and the separate inner ear shell.
+   vec2 cheek=(vec2(x,y)-vec2(.043,1.663))*vec2(52.,73.);
+   vec2 lid=(vec2(x,y)-vec2(.034,1.695))*vec2(47.,128.);
+   float blush=exp(-dot(cheek,cheek));
+   float shade=exp(-dot(lid,lid));
+   vec3 skin=mix(vec3(1.,.717,.598),vec3(1.,.323,.329),.51*blush);
+   skin=mix(skin,vec3(.34,.103,.156),.62*shade);
+   float edge=smoothstep(.002,.024,x);
+   float smile=1.623+.0037*edge;
+   float bow=smile+.0057+.0016*exp(-pow(abs(x-.005)*240.,2.))-.0067*edge;
+   float lower=smile-.0079*(1.-edge*edge);
+   float lip=smoothstep(lower-.0013,lower+.001,y)*(1.-smoothstep(bow-.001,bow+.0015,y));
+   lip*=smoothstep(.0,.16,1.-vFinish.y)*(1.-smoothstep(.021,.025,x));
+   skin=mix(skin,mix(vec3(.84,.212,.245),vec3(.61,.084,.135),smoothstep(smile-.002,smile+.001,y)),lip);
+   skin*=1.-.48*exp(-abs(y-smile)*910.)*lip;
+   skin+=.092*exp(-abs(y-1.619)*950.-x*75.)*lip;
+   if(id>.12) skin=mix(vec3(.93,.346,.293),skin,smoothstep(.28,.94,ao));
+   float wrap=clamp(.59+.41*dot(N,keyDir),0.,1.);
+   body=skin*(.297+.81*wrap*wrap)+(.115+.36*lip)*sheen+glow*back*.18;
+   body*=.32+.68*ao;
+   body+=pearl*rim*.19;
  }else if(id<1.5){
-   vec2 eye=vec2(x-.031,y-1.6915);
-   float r=length(eye)*141.;
-   vec3 iris=mix(vec3(.01,.043,.09),glow,.24)*(1.2-.75*smoothstep(.6,1.,r));
-   iris*=smoothstep(.42,.58,r);
-   body=mix(iris,vec3(.83,.81,.85),smoothstep(.93,1.1,r))*(.29+.71*ao);
-   body+=2.1*exp(-length(eye-vec2(.002,.002))*880.);
+   vec2 eye=vec2(x-.031,y-1.6895)/.0085;
+   float r=length(eye);
+   float rays=.5+.5*cos(39.*atan(eye.y,eye.x)+r*14.);
+   vec3 iris=mix(vec3(.009,.052,.089),vec3(.025,.72,.61),
+                 (.72+.28*rays)*(1.-smoothstep(-.85,.7,eye.y)));
+   iris=mix(vec3(.004,.008,.024),iris,smoothstep(.435,.56,r)*(1.-smoothstep(.76,.96,r)));
+   body=mix(iris,vec3(.955,.925,.916),smoothstep(.97,1.06,r))*(.47+.53*ao);
+   eye.x*=sign(p.x);
+   body+=1.72*(1.-smoothstep(.122,.265,length(eye-vec2(-.29,.34))));
+   body+=.77*(1.-smoothstep(.04,.14,length(eye-vec2(.29,-.39))));
  }else if(id<2.5){
-   body=vec3(.019,.008,.029)*(.59+key);
+   body=vec3(.065,.028,.036)*(.47+key);
  }else if(id<3.5 || id>5.5){
-   float streak=.5+.5*cos(vFinish.y*175.93+sin(61.*y));
+   float strand=vFinish.y*175.93+sin(61.*y);
+   float fine=1.-smoothstep(1.1,3.15,fwidth(strand));
+   float streak=.5+fine*(.32*cos(strand)+.18*cos(2.*strand+1.7));
    float silk=pow(max(0.,1.-abs(R.y-.38)),6.);
-   vec3 root=vec3(.015,.006,.047);
-   vec3 tip=mix(vec3(.31,.68,.96),vec3(.89,.53,.35),uRally);
-   vec3 hair=mix(root,tip,.08+.73*(1.-smoothstep(1.25,1.85,y)));
-   body=hair*(.36+key+.34*streak)+vec3(.64,.58,1.)*(.093*strip+.17*silk+.22*sheen);
-   body*=.26+.74*ao;
-   body+=pearl*(.14+.24*streak)*rim+glow*.39*back;
+   vec3 hair=mix(vec3(.37,.31,.535),vec3(.837,.85,.9),smoothstep(.05,.9,key+.29*ao));
+   hair=mix(hair,vec3(.21,.74,.92),.71*(1.-smoothstep(1.07,1.54,y)));
+   body=hair*(.35+.398*key+.274*streak)+vec3(.91,.94,1.)*(.155*strip+.195*silk+.118*sheen);
+   body*=.29+.71*ao;
+   body+=pearl*(.089+.138*streak)*rim+glow*.18*back;
  }else if(id<4.5){
-   body=gilt;
+   body=vec3(.98,.54,.135)*(.33+.91*key+1.52*strip)+pearl*(1.6*sheen+rim*.76);
  }else{
-   body=glow*(.44+key+uBeat)+pearl*(.22+rim+sheen);
+   body=vec3(.015,.96,.726)*(.32+key+uBeat)+pearl*(.11+rim+sheen);
  }
  gl_FragColor=vec4(body,1.);
 }

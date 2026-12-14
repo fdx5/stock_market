@@ -50,8 +50,8 @@ uniform vec3 uFocus; // the figure: light gathers round it, the rest falls back 
 // Drive both the outline and the surface with the same root-pinned sway.
 const HAIR = /* glsl */`
  if (uv.x > 5.5) {
-   float t = smoothstep(.035,.55,1.82-position.y+max(0.,-position.z-.095)*.67);
-   transformed.x += t*(.082*sin(1.58*uTime-3.2*t)+.027*cos(2.4*uTime-5.*t));
+   float t = 1.-smoothstep(1.08,1.62,position.y);
+   transformed.x += t*(.052*sin(1.58*uTime-3.2*t)+.021*cos(2.4*uTime-5.*t+position.x*6.));
    transformed.z -= t*(.043+.039*sin(1.84*uTime-4.2*t)+.09*uDescent);
  }`;
 const THIGH_FIX = /* glsl */`

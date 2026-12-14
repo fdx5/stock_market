@@ -13,10 +13,24 @@ addon_utils.enable("bl_ext.user_default.mpfb", default_set=True)
 from bl_ext.user_default.mpfb.services.humanservice import HumanService
 
 model = HumanService.create_human(macro_detail_dict={
-    "gender": 0., "age": .5, "muscle": .58, "weight": .47, "height": .69,
+    "gender": 0., "age": .5, "muscle": .58, "weight": .47, "height": .646,
     "proportions": .92, "cupsize": .68, "firmness": .74,
-    "race": {"asian": .62, "caucasian": .32, "african": .06}
+    "race": {"asian": 0., "caucasian": 1., "african": 0.}
 })
+# The facial targets are applied before rigging so the facial landmarks
+# follow the rest mesh. All values use the adult base.
+from bl_ext.user_default.mpfb.services.targetservice import TargetService
+targets = {
+    'nose-point-up': .24, 'nose-point-width-decr': .32, 'nose-nostrils-width-decr': .29,
+    'nose-width2-decr': .20, 'nose-curve-concave': .16, 'chin-width-decr': .23,
+    'mouth-angles-up': .23, 'mouth-cupidsbow-incr': .23,
+    'mouth-upperlip-volume-incr': .15, 'mouth-lowerlip-volume-incr': .19,
+}
+for name, weight in targets.items():
+    path = TargetService.target_full_path(name)
+    if not path:
+        raise ValueError(name)
+    TargetService.load_target(model, path, weight=weight, name=name)
 rig = HumanService.add_builtin_rig(model, "game_engine")
 for mod in model.modifiers:
     if mod.type == 'ARMATURE':
@@ -33,19 +47,44 @@ bm = bmesh.new()
 bm.from_mesh(mesh)
 for v in bm.verts:
     x, z, y = v.co
-    if .82 < y < 1.44 and abs(x) < .2:
-        v.co.x *= 1 - .065*exp(-((y-1.17)/.108)**2) + .043*exp(-((y-.94)/.115)**2)
-        if z < -.1:
-            v.co.y -= .022*exp(-((y-1.319)/.055)**2 - (x/.044)**2)
-    if 1.58 < y < 1.66 and z < -.125:
-        # A softer bow and slightly raised lip corners.
-        q = exp(-((y-1.621)/.015)**2 - (x/.029)**4)
-        v.co.z += q*(.0026*(x/.022)**2 - .18*(y-1.621))
-        v.co.y += q*.002
-    if 1.57 < y < 1.67:
-        v.co.x *= 1 - .055*exp(-((y-1.608)/.04)**2)
+    # Shape the suit in continuous bands without moving any joint pivot.
+    a = abs(x)
+    side = 1 if x >= 0 else -1
+    if .52 < y < 1.51 and a < .235:
+        waist = exp(-((y-1.161)/.090)**2)
+        hip = exp(-((y-.94)/.121)**2)
+        leg = exp(-((y-.774)/.14)**2)
+        bust = exp(-((y-1.339)/.082)**2)
+        front = max(0., min(1., (-z-.03)/.092))
+        v.co.x += x*(.151*hip - .154*waist - .067*bust*front)
+        v.co.x += side*.22*leg*(a-.115)*min(1.,a/.055)
+        v.co.y -= .023*bust*front*exp(-((a-.078)/.082)**2)
+        v.co.y -= .024*bust*front*exp(-(a/.041)**2)
+        v.co.z += .018*bust*front
+        v.co.y += .022*bust*front*exp(-((a-.138)/.036)**2)
+        v.co.y += .013*waist*front + .27*hip*max(0.,z) + .098*leg*(z+.05)
+    if y > 1.55 and z < -.08:
+        # Heart-shaped jaw and high cheekbones. Narrow the nose at the
+        # bridge while bringing its profile forward above the tip.
+        v.co.x *= 1 - .105*exp(-((y-1.611)/.04)**2)
+        v.co.y -= .003*exp(-((y-1.662)/.023)**2 - ((a-.044)/.02)**2)
+        bridge = exp(-(x/.011)**2-((y-1.68)/.026)**2)
+        v.co.y -= .0038*bridge
+        v.co.x -= x*.10*bridge
+        v.co.z += .003*exp(-(x/.013)**2-((y-1.662)/.016)**2)
+        # Lift the outer canthus and open both lids together.
+        orbit = exp(-((a-.031)/.028)**4-((y-1.689)/.016)**2)
+        v.co.x += side*.194*(a-.031)*orbit
+        v.co.z += (.40*(y-1.689)+.125*(a-.031))*orbit
+        smile = exp(-((y-1.623)/.016)**2-(a/.03)**4)
+        v.co.z += (.0037*(a/.024)**2-.14*(y-1.624))*smile
+        v.co.y += .002*smile
+        v.co.z += .004*exp(-((y-1.58)/.025)**2)
+    if 1.63 < y < 1.71 and a > .07 and -.066 < z < -.016:
+        # Seat the original pinna inside the sculpted helix.
+        v.co.x -= side*.7*(a-.07)
 soft = [v for v in bm.verts if (.79 < v.co.z < 1.04 and abs(v.co.x)<.078)
-        or (1.23 < v.co.z < 1.39 and v.co.y < -.14) or v.co.z < .045]
+        or (1.222 < v.co.z < 1.44 and v.co.y < -.106) or v.co.z < .045]
 for _ in range(8):
     bmesh.ops.smooth_vert(bm, verts=soft, factor=.46, use_axis_x=True, use_axis_y=True, use_axis_z=True)
 bm.to_mesh(mesh)
@@ -116,64 +155,118 @@ def lock(keys, mat=3, flat=.62, n=12, steps=6):
         rows.append([q.xyz+max(.09,q.w)*(axis*cos(i*2*pi/n)+side*flat*sin(i*2*pi/n)) for i in range(n)])
     surface(rows, mat)
 
-# A swept-back cap and side part. Mirror the temples, offset the forelocks.
-oval((0,1714,39),(84,104,92),3,56)
-oval((-11,1766,82),(42,44,57),3,48)
+# The ear tapers from a broad base to a fine point. The two rolls inside its front
+# surface catch the edge light even when viewed almost in profile.
+def ear(side):
+    rows = []
+    for i in range(41):
+        t = i/40
+        width = (24+16*sin(pi*t))*(1-t)**.87+.09
+        row = []
+        for j in range(40):
+            angle = side*2*pi*j/40
+            u, v = cos(angle), sin(angle)
+            rim = 8.0*exp(-((abs(u)-.83)/.136)**2)
+            cup = -5.3*exp(-((u-.03)/.55)**2)
+            depth = (12+rim+cup if v > 0 else 10)*v*(1-t)**.53
+            row.append((side*(65+90*t),1671+65*t**1.52+u*width,52-71*t+depth))
+        rows.append(row)
+    surface(rows, .25)
+
+# Circlet, swept temple locks and a pair of three-strand braids.
+oval((0,1711,37),(83,107,93),3,56)
+oval((0,1767,74),(49,38,56),3,40)
 for s in (-1,1):
     def strand(keys, *args):
         lock([(s*x,y,z,w) for x,y,z,w in keys], *args)
-    oval((s*31.8,1690,122.9),(15.4,14,16.3),1,32)
-    strand([(14,1708,146,1),(27,1711,146,2.2),(42,1710,140,1.8),(56,1704,128,.15)],2,1)
-    strand([(16,1689,138,.15),(25,1695,142,1),(35,1696,142,1.4),(44,1693,137,1.65),(51,1695,133,.1)],2,1)
-    # Curved gold ear cuff, inset stones and pendant.
-    oval((s*82,1677,58),(8,24,16),4)
-    oval((s*88,1677,60),(5,14,11),5)
-    strand([(82,1662,61,2),(83,1640,62,1.25),(83,1625,62,.8)],4,1,8)
-    oval((s*83,1628,62),(4.6,11,4.6),5,12)
-    for j in range(6):
-        w = j/5
-        bend = sin(w*pi)
-        strand([(-s*12,1744+53*w,121-49*w,8),
-                (-s*12-2,1752+61*w,151-68*w,14),
-                (37-7*w,1744+57*w-7*s,135-62*w,19-4*w),
-                (72-19*w,1716+71*w-7*s,99-55*w,16+2*bend),
-                (79-25*w,1695+84*w,39-35*w,15),
-                (64-27*w,1695+78*w,-24-13*w,14),(12,1770,-56,5)],3,.84,18)
-    strand([(s*-17,1770,132,7),(8,1744-5*s,152,10),(45,1726-5*s,143,11),(68,1706,119,8),
-            (72,1651,106,6),(61,1610,125,4),(69,1570+21*s,129,.1)])
-    strand([(57,1748,111,9),(73,1689,95,9),(81,1635,86,6),(75,1581,111,4),(54,1550,119,.1)])
-    strand([(0,1719,153,2),(31,1732,151,2.1),(67,1729,119,2.3),(84,1701,72,1.8)],4,1)
+    ear(s)
+    oval((s*31,1689,120.2),(19.5,18.1,18.5),1,36)
+    strand([(13,1709,154,.32),(24,1711,153,1.64),(40,1713,146,1.52),
+            (49,1711,139,.96),(58,1706,130,.05)],2,.84)
+    strand([(14,1687,137,.1),(23,1693,139,.78),(33,1696,140,1.08),
+            (43,1695,138,1.3),(50,1693,134,1.12),(56,1697,130,.08)],2,1)
+    for j in range(4):
+        strand([(41+j*2,1694-j*.28,137-j,.65),
+                (44+2*j,1696-j*.43,140-j,.47),(46+2.6*j,1698-j*.58,141-j,.04)],2,.55,7,3)
+    # Pierced lobe and slim pendant with a luminous drop.
+    oval((s*94,1667,40),(4,4,4),4,16)
+    strand([(94,1668,40,1.25),(94,1650,42,.8),(94,1635,43,1)],4,1,8)
+    strand([(94,1643,43,.3),(94,1630,43,4.4),(94,1624,43,3.1),(94,1621,43,.08)],5,1,12)
+    for j in range(2):
+        x = 108+j*7
+        strand([(x,1682+j*7,13-j*6,.7),(x,1682+j*7,23-j*6,1.55),
+                (x,1691+j*7,24-j*6,1.25),(x,1697+j*7,18-j*6,.15)],4,1,10)
+    # Vary the direction of each arch over the scalp rather than stacking bands.
+    for j in range(7):
+        w = j/6
+        strand([(-s*7,1745+59*w+8*sin(pi*w),139-93*w,9),
+                (15-s*7,1762+46*w+10*sin(pi*w),147-100*w,14),
+                (49-s*5,1758+40*w+6*sin(pi*w),125-95*w,15),
+                (75-17*w,1728+49*w,85-96*w,14),
+                (77-27*w,1712+32*w,19-62*w,13),
+                (54-28*w,1696,-48,12),(43,1650,-53,4)],3,.83,16)
+    # Narrow overlocks break up the silhouette across the part.
+    for j in range(4):
+        strand([(-s*7,1754+15*j,142-14*j,2.2),
+                (21,1776+11*j,153-13*j,3.7),(52,1762+11*j,135-13*j,4),
+                (76,1733+10*j,101-17*j,3),(81,1706+10*j,47-14*j,.2)],3,.67,9)
+    # Pointed wisps frame the cheeks, clearing both eyes and the ear.
+    strand([(-s*6,1758,140,8),(16,1751,154,9),(46,1739-5*s,143,10),
+            (67,1711,119,10),(68,1662,107,8),(60,1612,119,5),(70,1575+16*s,132,.08)])
+    strand([(48,1755,110,9),(74,1695,96,9),(81,1644,88,6),
+            (80,1602,105,4),(65,1558,116,.05)])
+    strand([(44,1744,126,4),(62,1698,122,2),(60,1658,121,1.4),(52,1620,133,.06)])
+    for j in range(4):
+        strand([(65,1730+j*4,111,5),(79+j,1710+j*4,93,7),
+                (79+j,1681+j*6,67,7),(74,1656+j*6,38,6),(68,1658+j*6,-12,2)])
+    # Gold boughs sweep from the moonstone to the temple.
+    strand([(0,1717,158,1.8),(28,1731,157,1.9),(60,1740,139,1.55),
+            (78,1730,104,1.6),(86,1710,67,1.2)],4,1)
+    strand([(0,1717,158,.9),(24,1724,155,1),(47,1736,149,.85),(65,1748,131,.12)],4,1)
     for j in range(3):
-        strand([(85,1690,66,2),(89+3*j,1714,57-7*j,4),
-                (94+6*j,1739-7*j,37-8*j,3.5),(85+10*j,1774-9*j,8-7*j,.1)],4,.5)
-    oval((s*86,1697,69),(5,8,5),5,16)
-oval((0,1724,155),(6,10,3.5),4)
-oval((0,1724,158),(3.8,7,2),5)
+        x, y, z = 10+12*j,1722+6*j,158-j*2
+        strand([(x,y,z,.4),(x+5,y+8,z,2.7),(x+7,y+18,z-5,.1)],4,.55,10)
+        oval((s*(x+2),y+1,z),(1.8,1.8,2.2),5,10)
+    for j in range(3):
+        braid = []
+        for i in range(34):
+            t = i/33
+            a = 2*pi*j/3 + 8*pi*t
+            braid.append((60+32*sin(pi*t)-5*t+3.7*cos(a),1744-41*t+4*sin(pi*t)+4.2*sin(a),
+                          132-156*t+4*cos(a),3.65))
+        strand(braid,3,.96,8,2)
+oval((0,1724,158),(6.7,12,4),4)
+oval((0,1724,161),(4.6,9,3.5),5)
+oval((0,1708,156),(1.7,2.5,1.8),5,12)
 
-# Feather the part back into the crown, overlapping the hairline.
-for j in range(7):
-    w = j/6
-    lock([(-32+6*w,1750+16*w,115,6),(-16,1761+34*w,149-28*w,12),
-          (7+18*w,1743+61*w,153-52*w,13),(49+4*w,1721+64*w,136-71*w,12),
-          (74,1711+47*w,91-43*w,8),(78,1697+41*w,71-49*w,1)],3,.67,16)
-# Long, layered comet tail gathered in a pair of metal bands.
-oval((0,1776,-45),(43,43,39),3,32)
-for y in (1782,1793):
-    oval((0,y,-64),(46,7,37),4,32)
-for j in range(18):
-    a = 2*pi*j/18
-    c, s = cos(a), sin(a)
-    end = 1190+104*cos(3*a)+62*c
-    lock([(23*c,1777,-64+13*s,9),(37*c,1825+21*s,-105,17),
-          (53*c,1786+21*s,-166+24*s,22),(50*c+12,1660,-192+40*s,21),
-          (67*c+44,1515,-185+41*s,18),(68*c+13,1375+28*s,-237+48*s,14),
-          (94*c-24+30*cos(3*a),end,-252+70*s,.1)],6,.78,14,8)
+# Loose waves flow down the back in overlapping layers. The roots follow
+# the head, then blend to the chest so looking up cannot swing the tips
+# through the shoulders.
+for j in range(21):
+    w = (j-10)/10
+    phase = j*2.4
+    end = 1090+145*w*w+65*sin(phase)
+    lock([(47*w,1789,9,10),(77*w,1746,-44+23*w*w,17),
+          (85*w,1668,-67+67*w*w+11*sin(phase),17),
+          (105*w+11*sin(phase),1558,-99+27*w*w+25*cos(phase),19),
+          (128*w+24,1442,-166+34*sin(phase),19),
+          (146*w+8,1323,-159+38*cos(phase),15),
+          (145*w-20,end+57,-184+31*sin(phase),9),
+          (151*w+17*sin(phase),end,-205+35*cos(phase),.08)],6,.8,14,7)
 
 acc_mesh = bpy.data.meshes.new("Filigree")
 acc_mesh.from_pydata(points, [], faces)
 acc = bpy.data.objects.new("Filigree", acc_mesh)
 bpy.context.collection.objects.link(acc)
-acc.vertex_groups.new(name="head").add(range(len(points)),1,'REPLACE')
+head_group = acc.vertex_groups.new(name="head")
+chest_group = acc.vertex_groups.new(name="spine_03")
+for index, ((x, z, y), (kind, _)) in enumerate(zip(points, finish)):
+    t = min(1., max(0., (1.69-y)/.22)) if kind == 6 else 0.
+    weight = t*t*(3-2*t)
+    if weight < 1:
+        head_group.add([index],1-weight,'REPLACE')
+    if weight:
+        chest_group.add([index],weight,'REPLACE')
 layer = acc_mesh.uv_layers.new(name="Finish")
 for loop in acc_mesh.loops:
     layer.data[loop.index].uv = finish[loop.vertex_index]
