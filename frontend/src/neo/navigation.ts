@@ -27,11 +27,11 @@ const BASE_NEO_GROUPS = [
   ] },
  ] as const;
 /** Menu destinations we want people to visit most: rendered in glowing gold. */
-export const NEO_FEATURED = new Set(["/", "/themes", "/hot-issues", "/map", "/sp500-map", "/nasdaq100-map", "/my-heatmap", "/ai-prediction"]);
+export const NEO_FEATURED = new Set(["/", "/themes", "/hot-issues", "/map", "/sp500-map", "/nasdaq100-map", "/my-heatmap", "/ai-prediction", "/wave-zone/rail"]);
 /** Menu labels that carry the rainbow-star emblem. */
-export const NEO_EMBLEM = new Set(["/", "/themes", "/map", "/nasdaq100-map", "/my-heatmap", "/ai-prediction"]);
+export const NEO_EMBLEM = new Set(["/", "/themes", "/map", "/nasdaq100-map", "/my-heatmap", "/ai-prediction", "/wave-zone/rail"]);
 /** Menu labels that carry the "N" (new) badge. */
-export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap"]);
+export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wave-zone/rail"]);
 const RESEARCH_SECTION: Record<string,string> = {};
 export const NEO_GROUPS = BASE_NEO_GROUPS.map(group => ({...group, links:[...group.links, ...SERVICES.filter(s => (RESEARCH_SECTION[s.path] ?? "intelligence") === group.id).map(s => [s.path,s.name,s.name] as const)]}));
 export function routeLabel(path: string, lang: "ko" | "en") {
