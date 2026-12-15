@@ -1,13 +1,10 @@
 import * as THREE from "three";
 import { airGlsl, airUniforms } from "./air";
-import { fetchRail, type Land } from "./land";
+import { fetchRail, landCentre, near, type Land } from "./land";
 import { landLightGlsl } from "./terrain";
 
-/** Photorealistic Multi-Curtain Waterfalls, Churning Plunge Pools & Volumetric Mist Plumes:
- *  Every fall uses gravity-accelerated layered liquid curtains with micro-normal specular glints,
- *  translucent glacial aqua-teal subsurface scatter, boiling horizontal plunge-pool splash rings,
- *  and multi-tiered backlit mist plumes rising from cliff ledges and sea impact zones. */
-type Run = { width: number; points: THREE.Vector3[]; out: number; sheets: number; mist: number };
+/** A ground fall ends at its measured impact. A suspended island stream diffuses into mist. */
+type Run = { width: number; points: THREE.Vector3[]; out: number; sheets: number; mist: number; main?: boolean; impact?: THREE.Vector3 };
 const gravity = 9.8;
 
 /** The monumental Great Fall amphitheater at the head of the fjord + residence infinity spill. */
@@ -36,7 +33,7 @@ function great(land: Land): Run[] {
       points.push(new THREE.Vector3(x0 + ux * d, Math.max(y, 0), z0 + uz * d));
       if (y <= 0) break;
     }
-    runs.push({ width, points, out: 0, sheets, mist });
+    runs.push({ width, points, out: 0, sheets, mist, main: side === 0 });
   }
   // Residence infinity terrace waterfall spilling dramatically into the sea
   runs.push({
@@ -45,6 +42,59 @@ function great(land: Land): Run[] {
     out: 0, sheets: 3, mist: 10,
   });
   return runs;
+}
+
+// The source paths stop at the foot of a drop, sometimes high up the mountain.
+// Mark a continuous channel on the actual ground, including the downhill runout.
+// One single-channel mask for the whole valley, built once without an asset request.
+function connectFalls(runs: Run[], land: Pick<Land, "heightAt">) {
+  const n = 1024, cell = near.span / n, mask = new Uint8Array(n*n);
+  const dab = (p: THREE.Vector3, radius: number, strength: number) => {
+    const x = (p.x-landCentre.x)/cell+n/2-.5, z = (p.z-landCentre.z)/cell+n/2-.5;
+    const r = radius/cell;
+    for (let j = Math.max(0,Math.floor(z-r)); j <= Math.min(n-1,z+r); ++j) {
+      for (let i = Math.max(0,Math.floor(x-r)); i <= Math.min(n-1,x+r); ++i) {
+        const v = 1-((x-i)**2+(z-j)**2)/(r*r);
+        if (v > 0) mask[j*n+i] = Math.max(mask[j*n+i], Math.round(255*v*v*strength));
+      }
+    }
+  };
+  for (const run of runs) {
+    const path = run.points, last = path[path.length-1], prev = path[path.length-2];
+    // Intersect a submerged final segment with the surface before placing the spray.
+    const foot = last.clone();
+    if (last.y < 0 && prev.y > 0) foot.lerp(prev, -last.y/(prev.y-last.y));
+    foot.y = Math.max(0, land.heightAt(foot.x,foot.z));
+    run.impact = foot;
+    last.copy(foot);
+    // Overshoot the contact slightly, so a wave trough or fine terrain displacement
+    // cannot expose a flat end to the curtain.
+    const end = foot.clone(); end.y -= foot.y === 0 ? 2.4 : 1.8;
+    path.push(end);
+    if (foot.y === 0) continue;
+    let head = foot.clone(), heading = Math.atan2(foot.z-prev.z,foot.x-prev.x);
+    const channel = [head];
+    for (let k=0; k<32 && head.y>0; ++k) {
+      let score = 0, best = head, direction = heading;
+      for (let a=-6; a<=6; ++a) {
+        const turn = a*Math.PI/7, angle = heading+turn;
+        const x = head.x+4*Math.cos(angle), z = head.z+4*Math.sin(angle);
+        const y = land.heightAt(x,z);
+        const gain = (head.y-y)*(.65+.35*Math.cos(turn));
+        if (gain > score+.005) { best = new THREE.Vector3(x,y,z); direction=angle; score=gain; }
+      }
+      if (best === head) break;
+      channel.push(best); head=best; heading=direction;
+    }
+    for (let k=0;k<channel.length;k++) {
+      const fade = head.y<=0 ? 1 : Math.min(1,(channel.length-k)/6);
+      dab(channel[k], run.width*(.82+.5*Math.exp(-k*.48))+3, Math.max(k===0 ? 1 : 0,fade));
+    }
+  }
+  const texture = new THREE.DataTexture(mask,n,n,THREE.RedFormat);
+  texture.magFilter = THREE.LinearFilter; texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true; texture.needsUpdate = true;
+  return texture;
 }
 
 export function sheetGeometry(runs: Run[]) {
@@ -65,22 +115,26 @@ export function sheetGeometry(runs: Run[]) {
           const speed = Math.min(36, 3.2 + Math.sqrt(2 * gravity * Math.max(0, head - pts[i].y)) * .84);
           time += l / speed;
         }
-        const f = (head - pts[i].y) / drop, a = pts[Math.max(0, i - 1)], b = pts[Math.min(rows, i + 1)];
-        v.copy(b).sub(a).normalize(); front.crossVectors(v, side).normalize();
-        if (front.dot(flow) < 0 && Math.abs(front.y) < .9) front.negate();
-        if (front.y < -.2) front.negate();
-        // Volumetric widening & slight outward spray billow on outer veil sheets
-        const w = run.width * (.86 + .62 * f + s * .14);
+        const f = THREE.MathUtils.clamp((head - pts[i].y) / drop,0,1), a = pts[Math.max(0, i - 1)], b = pts[Math.min(rows, i + 1)];
+        v.copy(b).sub(a).normalize();
+        // Keep one stable outward normal even when a terrain sample rolls uphill.
+        front.copy(flow).multiplyScalar(Math.max(0,-v.y));
+        front.y = Math.max(0,v.dot(flow)); front.normalize();
+        const left = rows-i;
+        const contact = run.impact ? THREE.MathUtils.smoothstep(left,0,Math.min(rows*.28,7)) : 1;
+        const spread = .88+.38*f+s*.09;
+        const w = run.width * spread * (1+.17*(1-contact));
         for (let c = 0; c <= columns; c++) {
           const u = c / columns * 2 - 1;
-          const bulge = (1 - u * u) * w * .24 + s * (.65 + 1.85 * f) + run.out;
+          const corrugation = Math.sin(u*8.3+r*1.4+s)*.045*w;
+          const bulge = ((1-u*u)*w*.13 + corrugation + s*(.36+1.05*f) + run.out)*contact;
           position.push(
-            pts[i].x + side.x * u * w * .5 + front.x * bulge,
-            pts[i].y + front.y * bulge,
-            pts[i].z + side.z * u * w * .5 + front.z * bulge,
+            pts[i].x + side.x*u*w*.5 + front.x*bulge,
+            pts[i].y + front.y*bulge,
+            pts[i].z + side.z*u*w*.5 + front.z*bulge,
           );
           data.push(u, time, w, f);
-          extra.push(r * 3.71 + s * 1.49, sf, drop);
+          extra.push(r * 3.71 + s * 1.49, sf, run.impact ? 1-contact : -f);
         }
       }
       for (let i = 0; i < rows; i++) {
@@ -131,21 +185,26 @@ export function waterMaterial(uniforms: Record<string, THREE.IUniform>, lightIn:
         float body = mix(core, bead * .58 + silk * .50, smoothstep(.16, .84, f) * .64);
         // Ragged organic outer curtain borders (zero straight ribbon edges!)
         float edgeNoise = .40 * braidA + .30 * silk;
-        float edge = 1. - smoothstep(.28 + edgeNoise, 1.0, abs(fl.x));
+        float edge = 1. - smoothstep(.15 + edgeNoise*.8, .76+.24*braidB, abs(fl.x+.095*(bead-.5)*f));
         float dens = smoothstep(.24 + .12 * sh.y + .04 * f, .74, body) * edge;
 
         // Whitewater aeration: surging foamy crests & explosive bottom impact billow
         float foamBurst = smoothstep(.50, .86, silk * .58 + bead * .58 + braidB * .22) * (.38 + .62 * f);
-        float bottomBillow = smoothstep(.74, 1.0, f) * (.32 + .60 * braidB);
+        float bottomBillow = smoothstep(.74, 1.0, f) * (.22 + .48 * braidB);
         dens = max(dens, edge * bottomBillow * .68);
         dens *= smoothstep(0., .03, f) * .45 + .55;
-        dens *= 1. - smoothstep(.96, 1., f) * .45;
+        // Thin the hanging threads at different heights. Grounded falls keep an
+        // aerated core right through the impact, without a straight alpha cutoff.
+        float breakup = clamp(.41*silk+.38*braidB+.36*bead,0.,1.);
+        dens *= 1.-smoothstep(.54+.26*breakup,.895+.105*breakup,-sh.z);
+        dens *= mix(.60,1.12,smoothstep(.12,.76,breakup));
+        dens += max(0.,sh.z)*edge*(.14+.24*breakup);
 
         float lit = lightIn(wp);
         vec3 V = normalize(eye - wp);
         float through = pow(max(0., dot(-V, moonDir)), 3.2);
         // Sparkling silver droplet glints catching moonlight along the falling water!
-        float glint = pow(smoothstep(.60, .94, silk * bead * 1.65 + relief * .25), 2.8) * lit * smoothstep(1150., 50., dist);
+        float glint = pow(smoothstep(.60, .94, silk * bead * 1.65 + relief * .25), 2.8) * lit * (1.-smoothstep(50.,1150.,dist));
 
         // Photorealistic glacial waterfall palette: deep translucent aqua-emerald lip -> bright silver-white aerated foam -> cyan-tinted plunge veil!
         vec3 deepGlacier = vec3(.14, .62, .78);
@@ -157,7 +216,7 @@ export function waterMaterial(uniforms: Record<string, THREE.IUniform>, lightIn:
         water += vec3(.02, .36, .46) * smoothstep(.42, 1., f) * (.35 + .65 * tide) * .72;
 
         float alpha = clamp(dens, 0., 1.) * (.96 - .22 * sh.y) * smoothstep(4., 22., dist);
-        o = vec4(throughAir(water * (.78 + .54 * body), wp) * alpha, alpha);
+        o = vec4(throughAir(water * (.34 + .50 * body + .30*breakup), wp) * alpha, alpha);
       }`,
   });
 }
@@ -189,14 +248,14 @@ function plungePoolMesh(pools: { x: number; y: number; z: number; radius: number
         float n1 = texture(noiseMap, vec2(ang * .32 + seed, r * 1.4 - clock * .42)).b;
         float n2 = texture(noiseMap, wp.xz * .06 - vec2(clock * .08, -clock * .06)).r;
         // Boiling central impact froth + animated concentric expanding whitewater ripple rings!
-        float boil = smoothstep(.52, .05, r) * (.55 + .65 * n1);
+        float boil = (1.-smoothstep(.05,.52,r)) * (.55 + .65 * n1);
         float waves = sin(r * 26. - clock * 4.8 + n2 * 4.2) * .5 + .5;
-        float rings = pow(waves, 2.6) * smoothstep(1.0, .25, r) * smoothstep(.08, .28, r) * (.45 + .65 * n2);
-        float foam = clamp(boil * 1.15 + rings * .72, 0., 1.) * smoothstep(1.0, .62, r);
+        float rings = pow(waves, 2.6) * (1.-smoothstep(.25,1.,r)) * smoothstep(.08, .28, r) * (.45 + .65 * n2);
+        float foam = clamp(boil * 1.15 + rings * .72, 0., 1.) * (1.-smoothstep(.62,1.,r));
         float lit = lightIn(wp);
         vec3 col = mix(vec3(.12, .68, .82), vec3(.90, .97, 1.0), smoothstep(.18, .75, boil + rings * .65));
         col *= keyLight * lit * .82 + fill * 2.1 + auroraLow * aurora * .16;
-        col += vec3(.04, .42, .52) * smoothstep(.85, .15, r) * .35;
+        col += vec3(.04, .42, .52) * (1.-smoothstep(.15,.85,r)) * .35;
         float a = clamp(foam * .86, 0., .92) * smoothstep(5., 26., length(wp - eye));
         o = vec4(throughAir(col, wp) * a, a);
       }`,
@@ -227,7 +286,7 @@ export function mistMesh(puffs: { x: number; y: number; z: number; size: number;
       float lightIn(vec3 p){ ${lightIn} }
       void main(){ float r = length(uvq); if (r > 1.) discard;
         float n = texture(noiseMap, uvq * .14 + seed + clock * .004).r * .58 + texture(noiseMap, uvq * .36 + seed * 3.1).b * .52;
-        float a = smoothstep(1., .08, r) * smoothstep(.22, .78, n + .28 * (1. - r)) * smoothstep(0., .16, life) * smoothstep(1., .40, life) * .42;
+        float a = (1.-smoothstep(.08,1.,r)) * smoothstep(.22, .78, n + .28 * (1. - r)) * smoothstep(0., .16, life) * (1.-smoothstep(.40,1.,life)) * .31;
         a *= smoothstep(6., 42., length(wp - eye));
         float back = pow(max(0., dot(normalize(wp - eye), moonDir)), 2.8);
         vec3 tint = mix(vec3(.72, .90, 1.0), vec3(.56, .96, .92), aurora * .35);
@@ -235,6 +294,64 @@ export function mistMesh(puffs: { x: number; y: number; z: number; size: number;
         o = vec4(throughAir(c, wp) * a, a); }`,
   });
   const mesh = new THREE.Mesh(g, material); mesh.frustumCulled = false; mesh.renderOrder = 8;
+  return mesh;
+}
+
+// A persistent fan of turbulent jets bridges the sheet and the spray. Each
+// arc launches from the same footprint as its curtain, then breaks into droplets.
+function splashMesh(runs: Run[], mobile: boolean, uniforms: Record<string, THREE.IUniform>) {
+  const pos: number[] = [], idx: number[] = [], at: number[] = [], arc: number[] = [];
+  const steps = mobile ? 5 : 8;
+  for (let j=0;j<=steps;j++) {
+    pos.push(-1,j/steps,0,1,j/steps,0);
+    const k = j*2;
+    if (j) idx.push(k-2,k-1,k,k,k-1,k+1);
+  }
+  for (const run of runs) {
+    const foot = run.impact!, start = run.points[0], w = run.width;
+    const facing = Math.atan2(foot.z-start.z,foot.x-start.x);
+    const count = Math.ceil(w*(mobile ? 1.4 : 2.6));
+    for (let i=0;i<count;i++) {
+      const u = (i+.5)/count*2-1, seed = (i*.618034+Math.abs(foot.x)*.37)%1;
+      const angle = facing+u*.85+(seed-.5)*1.52;
+      const length = (2+w*.72)*(.45+.67*seed);
+      at.push(foot.x-Math.sin(facing)*u*w*.53,foot.y-.24,foot.z+Math.cos(facing)*u*w*.53,seed);
+      arc.push(Math.cos(angle)*length,Math.sin(angle)*length,1+w*(.11+.24*(i*.367%1)),.62+w*.055);
+    }
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3)); g.setIndex(idx);
+  g.setAttribute("at",new THREE.InstancedBufferAttribute(new Float32Array(at),4));
+  g.setAttribute("arc",new THREE.InstancedBufferAttribute(new Float32Array(arc),4));
+  g.instanceCount = at.length/4;
+  const mesh = new THREE.Mesh(g,new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, transparent:true, depthWrite:false, side:THREE.DoubleSide, uniforms,
+    vertexShader: `${airGlsl}
+      in vec4 at, arc; out vec3 spray; out vec3 wp;
+      void main(){
+        float t=position.y;
+        float pulse=.81+.19*sin(clock*(2.9+at.w)+at.w*42.);
+        wp=at.xyz+vec3(arc.x*t,arc.z*4.*t*(1.-t),arc.y*t)*pulse;
+        vec4 v=viewMatrix*vec4(wp,1.);
+        v.x+=position.x*arc.w*(.65+t);
+        spray=vec3(position.xy,at.w);
+        gl_Position=projectionMatrix*v;
+      }`,
+    fragmentShader: `precision highp float; ${airGlsl}
+      in vec3 spray; in vec3 wp; out vec4 o;
+      void main(){
+        vec2 uv=vec2(spray.x*.083+spray.z,spray.y*.23-clock*.19);
+        vec4 n=texture(noiseMap,uv);
+        float a=(1.-smoothstep(.08,.94,abs(spray.x)))*(1.-smoothstep(.54,.98,spray.y));
+        a*=smoothstep(.18+.41*spray.y,.87,n.b*.62+n.a*.66);
+        float d=distance(eye,wp);
+        a*=smoothstep(3.,16.,d)*(1.-smoothstep(410.,920.,d));
+        vec3 c=vec3(.62,.88,1.)*(keyLight*(.49+.57*n.r)+fill*2.2);
+        o=vec4(throughAir(c,wp),a*.85);
+      }`,
+  }));
+  mesh.name="Sky Rail impact spray"; mesh.frustumCulled=false; mesh.renderOrder=8;
+  mesh.material.forceSinglePass=true;
   return mesh;
 }
 
@@ -253,6 +370,7 @@ export async function buildFalls(scene: THREE.Scene, land: Land, mobile: boolean
     }
     if (points.length > 2) runs.push({ width: f.w * 1.28, points, out: 2.1, sheets: mobile ? 2 : 3, mist: 8 });
   }
+  const drainage = connectFalls(runs,land);
   const light = "vec2 q = abs(p.xz - vec2(0., -1280.)); return mix(.38, 1., bakedLight(p.xz, 1. - smoothstep(2380., 2530., max(q.x, q.y))).r) * cloudShade(p);";
   const uniforms = { ...airUniforms, lightNear: { value: land.lightNear }, lightFar: { value: land.lightFar }, cover5: { value: land.cover } };
   const sheets = new THREE.Mesh(sheetGeometry(runs), waterMaterial(uniforms, light));
@@ -261,13 +379,13 @@ export async function buildFalls(scene: THREE.Scene, land: Land, mobile: boolean
   const puffs: Parameters<typeof mistMesh>[0] = [];
   const pools: { x: number; y: number; z: number; radius: number }[] = [];
   for (const run of runs) {
-    const foot = run.points[run.points.length - 1];
+    const foot = run.impact!;
     const n = mobile ? Math.ceil(run.mist * .58) : run.mist;
-    const size = run.mist > 24 ? 32 : run.mist > 10 ? 18 : 7 + run.width * 1.1;
+    const size = run.mist > 24 ? 19 : run.mist > 10 ? 12 : 4 + run.width * .83;
     // Base impact mist plumes
     for (let i = 0; i < n; i++) {
       const a = i * 2.4, r = run.width * .62 * Math.sqrt(i / n);
-      puffs.push({ x: foot.x + Math.cos(a) * r, y: foot.y + 2 + (i % 4) * 3.5, z: foot.z + Math.sin(a) * r, size: size * (.72 + .62 * (i * .618 % 1)), rise: size * 1.8 });
+      puffs.push({ x: foot.x + Math.cos(a) * r, y: foot.y + .4 + (i % 4) * size*.09, z: foot.z + Math.sin(a) * r, size: size * (.72 + .62 * (i * .618 % 1)), rise: size * 1.28 });
     }
     // Mid-cliff bounce spray puffs on tall falls!
     if (run.points.length > 6 && run.points[0].y - foot.y > 45) {
@@ -278,18 +396,20 @@ export async function buildFalls(scene: THREE.Scene, land: Land, mobile: boolean
       }
     }
     // Horizontal churning plunge-pool foam ring for falls hitting sea/fjord water
-    if (foot.y < 6) {
+    if (foot.y === 0) {
       pools.push({ x: foot.x, y: .32, z: foot.z, radius: Math.max(12, run.width * 2.35) });
     }
   }
+  const splash = splashMesh(runs,mobile,uniforms); scene.add(splash);
   const mist = mistMesh(puffs, uniforms, light); mist.name = "Sky Rail spray"; scene.add(mist);
   const plunge = pools.length ? plungePoolMesh(pools, uniforms, light) : null;
   if (plunge) { plunge.name = "Sky Rail plunge pools"; scene.add(plunge); }
 
   return {
-    runs,
+    plunge: runs.find(run => run.main)?.impact ?? new THREE.Vector3(-1046,0,-1004), drainage,
     dispose() {
-      for (const m of [sheets, mist, ...(plunge ? [plunge] : [])]) {
+      drainage.dispose();
+      for (const m of [sheets, splash, mist, ...(plunge ? [plunge] : [])]) {
         scene.remove(m); m.geometry.dispose(); (m.material as THREE.Material).dispose();
       }
     },

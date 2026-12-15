@@ -5,12 +5,7 @@ import type { Land } from "./land";
 import { pointAt, routeLength } from "./route";
 import { surfaceGlsl, surfaceUniforms } from "./surface";
 
-/** 2050 Neo-Futuristic Coastal Metropolis:
- *  - Sculptural multi-archetype supertall skyline (aerodynamic wing-blades, faceted tri-star crystal shards,
- *    twisting helical glass-titanium ribbons, stepped biophilic arcologies) — zero plain cylindrical tubes!
- *  - Iconic 520m tri-petal Aether Hyper-Spire encircled by suspended luminous orbital halo rings & sky-beam
- *  - Curved parabolic illuminated glass sky-bridges, floating hero-tower crown halos, radial marina piers,
- *    volumetric skyline beacons, sweeping multi-altitude aerial traffic, and live holographic market quote rings. */
+/** Waterfront financial district. The podium, towers and skylobbies share an instanced shell. */
 export type CityQuote = { label: string; value?: number | null; change?: number | null; us?: boolean };
 const cx = 812, cz = -1785;
 const additive = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor } as const;
@@ -27,15 +22,12 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   const line: THREE.Vector3[] = [];
   for (let s = 0; s < routeLength; s += 12) { const p = pointAt(s, new THREE.Vector3()); if (Math.hypot(p.x - cx, p.z - cz) < 780) line.push(p); }
 
-  // =========================================================================
-  // 1. MULTI-ARCHETYPE NEO-FUTURISTIC SUPERTALLS & 520M AETHER HYPER-SPIRE
-  // =========================================================================
-  // Phones and tablets: a third of the facets; the facade detail lives in the shader, not the mesh.
-  const sides = mobile ? 24 : 36, rows = mobile ? 9 : 18, pos: number[] = [], idx: number[] = [];
+  // Four segments per corner, with setbacks modelled as separate occupied volumes.
+  const sides = 16, rows = 1, pos: number[] = [], idx: number[] = [];
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= sides; i++) pos.push(i / sides, j / rows, 0);
   for (let j = 0; j < rows; j++) for (let i = 0; i < sides; i++) { const k = j * (sides + 1) + i, m = k + sides + 1; idx.push(k, m, k + 1, k + 1, m, m + 1); }
   const top = pos.length / 3;
-  // A continuous rim and a recessed, radial skylight, even on sloped crowns.
+  // A perimeter parapet and recessed roof deck.
   for (let row = 0; row < 3; row++) {
     for (let i = 0; i <= sides; i++) pos.push(i / sides, 1, [1, 1.12, 1.22][row]);
     if (row < 2) for (let i = 0; i < sides; i++) {
@@ -46,6 +38,11 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   const inner = top + 2 * (sides + 1), center = inner + sides + 1;
   pos.push(0, 1, 2);
   for (let i = 0; i < sides; i++) idx.push(inner + i, center, inner + i + 1);
+  // Close the underside of the cantilevered observation decks.
+  const underside = pos.length / 3;
+  for (let i = 0; i <= sides; i++) pos.push(i / sides, 0, 3);
+  pos.push(0, 0, 4);
+  for (let i = 0; i < sides; i++) idx.push(underside+i, underside+i+1, underside+sides+1);
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
 
@@ -53,84 +50,87 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   const placed: { x: number; z: number; r: number; h: number; y: number }[] = [];
   const heroHalos: { x: number; y: number; z: number; r: number; tilt: number; color: number }[] = [];
 
-  // arch encoded in cut.z: 0=Wing-Blade Sail, 1=Tri-Star Crystal Shard, 2=Faceted Diamond Monolith, 3=Stepped Arcology Hex
-  const tower = (x: number, z: number, w: number, d: number, h: number, style: number, yaw: number, taper: number, twist: number, arch: number) => {
+  // 0 chamfered office, 1 curved glass, 2 oval hotel, 3 cut-corner residential.
+  // The last form component selects regular glazing, landmark fins or a louvred mechanical floor.
+  const tower = (x: number, z: number, w: number, d: number, h: number, yaw: number, arch: number, main = false) => {
     const y = land.heightAt(x, z) - 3, id = rnd();
-    const put = (y0: number, hh: number, kw: number, kd: number, st: number, tp: number, ar = arch, tw = twist) => {
-      a.push(x, y + y0, z, hh); b.push(w * kw, d * kd, yaw, st); c.push(tp, st === 2 ? 0 : tw, ar, id);
+    const put = (floor: number, roof: number, width: number, depth: number, shift = 0, style = 0, outline = arch) => {
+      const offset = shift * w;
+      a.push(x + Math.cos(yaw)*offset, y + floor, z + Math.sin(yaw)*offset, roof - floor);
+      b.push(w*width, d*depth, yaw, style);
+      c.push(outline, id);
     };
-    if (style) {
-      // Iconic 520m Tri-Petal Aether Hyper-Spire: sculpted flared podium, sweeping twisted tri-wing monolith, needle crown
-      put(0, 62, 1.42, 1.42, 1, .84, 1, .6);
-      put(54, h - 54, 1.04, 1.04, 1, taper, 1, twist);
-      put(h - 10, 96, .08, .08, 2, .08, 1, 0);
+    if (main) {
+      // A pair of independent piers, a public concourse, double-height skybridges
+      // and a rooftop observatory. The void between them stays open to the sky.
+      put(0, 54, 1.06, 1.16, 0, 1, 1);
+      for (const sign of [-1, 1]) {
+        put(53, 255, .39, 1, sign*.285, 1);
+        put(254, 451, .36, .86, sign*.285, 1);
+        put(450, 502, .33, .79, sign*.285, 1);
+      }
+      put(164, 182, .32, .75, 0, 1);
+      put(301, 324, .36, .68, 0, 1);
+      put(447, 468, 1.04, 1.04, 0, 1, 1);
+      put(500, h, .91, .91, 0, 1, 1);
+      put(h-.5, h+5, .42, .51, 0, 2);
       return;
     }
-    const kind = (id * 13.73) % 1;
-    if (h > 105 && kind < .30) {
-      // Sweeping Aerodynamic Wing-Blade Sail Tower (wide sleek razor foil with slanted crystal crown!)
-      put(0, h * .16, 1.15, 1.10, 0, .92, 0, twist * .2);
-      put(h * .14, h * .86, 1.0, .62, 0, Math.min(taper, .56), 0, twist * .85);
-      if (h > 155) put(h - 2, 26 + h * .12, .035, .035, 2, .12, 1, 0);
-    } else if (h > 95 && kind < .58) {
-      // Sculptural Tri-Star Crystalline Shard Spire (3 flared curved glass-titanium wings tapering sharply!)
-      put(0, h * .22, 1.12, 1.12, 0, .88, 1, twist * .3);
-      put(h * .20, h * .80, .95, .95, 0, Math.min(taper, .48), 1, twist);
-      if (h > 140) put(h - 3, 28 + h * .14, .038, .038, 2, .10, 1, 0);
-    } else if (h > 80 && kind < .82) {
-      // Stepped Terraced Biophilic Arcology with illuminated hanging sky-gardens & recessed crown lantern!
-      const h1 = h * .30, h2 = h * .66;
-      put(0, h1, 1.14, 1.08, 0, .94, 3, 0);
-      put(h1 - 1, h2 - h1, .86, .82, 0, .86, 2, twist * .4);
-      put(h2 - 1, h - h2, .64, .60, 0, .68, 2, twist * .6);
-      if (h > 135) put(h - 1, 20 + h * .10, .036, .036, 2, .14, 1, 0);
+    const base = Math.min(26, h*.21), top = h - Math.min(2+4*id, h*.08);
+    const rooftop = id < .32 ? 0 : 2;
+    put(0, base, 1, 1, 0, 0, 0);
+    if (arch === 0 || h < 62) {
+      put(base-.5, id<.41 ? h : top, .91, .89);
+      if (id>=.41) put(top-.5, h, .46, .51, .15, 2);
+    } else if (arch === 1) {
+      // Recessed transfer floor below a gently overhanging panoramic restaurant.
+      put(base-.5, h*.78, .88, .91);
+      put(h*.78-.4, h*.83, .73, .77, 0, 2);
+      put(h*.83-.4, top, .93, .95);
+      put(top-.5, h, .54, .56, -.085, rooftop);
+    } else if (arch === 2) {
+      put(base-.4, h, .94, .94);
     } else {
-      // Faceted Diamond Prism Blade with cantilevered penthouse crown
-      put(0, h, 1.02, .78, 0, taper, 2, twist * .7);
-      if (h > 90) put(h - .8, 9, .54, .48, 2, .78, 2, 0);
+      const sign = id < .5 ? -1 : 1;
+      put(base-.4, h*.49, .95, .93);
+      put(h*.49-.4, h*.79, .83, .84, sign*.055);
+      put(h*.79-.4, top, .69, .74, sign*.114);
+      put(top-.5, h, .41, .38, sign*.164, rooftop);
     }
   };
-  tower(cx, cz, 78, 78, 515, 1, .3, .42, 2.2, 1);
+  tower(cx, cz, 112, 68, 515, 1.02, 0, true);
   placed.push({ x: cx, z: cz, r: 74, h: 515, y: land.heightAt(cx, cz) });
-  // Suspended illuminated architectural orbital halos around the central 520m Hyper-Spire!
-  heroHalos.push(
-    { x: cx, y: 178, z: cz, r: 62, tilt: .12, color: 0 },
-    { x: cx, y: 312, z: cz, r: 48, tilt: -.14, color: 1 },
-    { x: cx, y: 448, z: cz, r: 34, tilt: .08, color: 0 },
-  );
+  heroHalos.push({ x: cx, y: land.heightAt(cx, cz) + 456, z: cz, r: 75, tilt: .035, color: 1 });
 
   for (let tries = 0; tries < 6400 && placed.length < (mobile ? 250 : 470); tries++) {
     const r = 82 + 495 * Math.sqrt(rnd()), an = rnd() * Math.PI * 2, x = cx + Math.cos(an) * r, z = cz + Math.sin(an) * r, ground = land.heightAt(x, z);
     if (ground < 3 || ground > 32) continue;
     if (Math.abs(Math.sin(an * 4)) < .09 || Math.abs((r - 132) % 96 - 48) > 41) continue;
-    // Asymmetric sculptural footprints: wide aerodynamic blades mixed with bold crystal monoliths!
-    const wideBlade = rnd() < .42;
-    const w = wideBlade ? 24 + rnd() * 20 : 16 + rnd() * 20;
-    const d = wideBlade ? 12 + rnd() * 10 : 16 + rnd() * 20;
+    const w = 28 + rnd()*26, d = 24 + rnd()*18;
     const half = Math.hypot(w, d) / 2;
-    if (placed.some(p => Math.hypot(p.x - x, p.z - z) < p.r * .62 + half + 6)) continue;
+    if (placed.some(p => Math.hypot(p.x - x, p.z - z) < p.r + half + 3)) continue;
     let h = r < 185 ? 85 + rnd() * 120 : r < 285 ? 88 + rnd() * 98 : (105 + rnd() ** 2 * 290) * Math.exp(-(((r - 280) / 345) ** 2)) + 32;
     for (const p of line) {
       const gap = Math.hypot(p.x - x, p.z - z) - half;
       if (gap < 40) h = Math.min(h, p.y - ground - 36); else if (gap < 68 && r > 190) h = Math.min(h, p.y - ground + 58);
     }
     if (h < 22) continue;
-    const s = rnd(), arch = Math.floor(rnd() * 4);
-    const yaw = Math.atan2(z - cz, x - cx) + (rnd() < .5 ? 0 : Math.PI / 2);
-    const taper = s < .46 ? .46 + rnd() * .26 : .74 + rnd() * .20;
-    const twist = s > .58 ? (1.8 + rnd() * 1.4) * (rnd() < .5 ? 1 : -1) : 0;
-    tower(x, z, w, d, h, 0, yaw, taper, twist, arch);
+    // Neighbouring blocks share a street axis. Fewer tall buildings at the waterfront.
+    const arch = Math.floor(rnd() * 4);
+    const yaw = Math.round(an * 6 / Math.PI) * Math.PI / 6 + (rnd() < .5 ? 0 : Math.PI/2);
+    h = Math.min(h, Math.min(w,d)*(7.8+4.25*rnd())) * (r > 422 ? .62 + .38*rnd() : 1);
+    tower(x, z, w, d, h, yaw, arch);
     placed.push({ x, z, r: half, h, y: ground });
     // Crown floating luminous orbital rings around select tall marquee towers!
-    if (h > 205 && heroHalos.length < (mobile ? 8 : 14) && r > 130) {
+    if (h > 205 && heroHalos.length < (mobile ? 4 : 6) && r > 130) {
       heroHalos.push({ x, y: ground + h * .82, z, r: Math.max(w, d) * .68 + 6, tilt: (rnd() - .5) * .32, color: heroHalos.length % 3 });
     }
   }
   // Keep the merged draw, but submit only the sections inside the lens.
-  // Allow for the swept crowns, twisted wings and overhanging podiums.
+  // Each volume is culled separately, including the overhanging observation decks.
   const source = [a, b, c];
   const buffers = source.map((data, i) => {
-    const attribute = new THREE.InstancedBufferAttribute(new Float32Array(data), 4);
+    const attribute = new THREE.InstancedBufferAttribute(new Float32Array(data), i === 2 ? 2 : 4);
     attribute.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute(["at", "form", "cut"][i], attribute);
     return attribute;
@@ -149,67 +149,52 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         submitted[count] = i;
         changed = true;
         for (let j = 0; j < 3; j++) {
-          const data = source[j], k = i * 4;
-          buffers[j].setXYZW(count, data[k], data[k+1], data[k+2], data[k+3]);
+          const data = source[j], k = i * buffers[j].itemSize;
+          if (j === 2) buffers[j].setXY(count,data[k],data[k+1]);
+          else buffers[j].setXYZW(count, data[k], data[k+1], data[k+2], data[k+3]);
         }
       }
       count++;
     }
     if (changed) for (const attr of buffers) {
-      attr.clearUpdateRanges(); attr.addUpdateRange(0, count * 4); attr.needsUpdate = true;
+      attr.clearUpdateRanges(); attr.addUpdateRange(0, count * attr.itemSize); attr.needsUpdate = true;
     }
     g.instanceCount = count;
   }
 
   keep(new THREE.Mesh(g, new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: surfaceUniforms(),
-    vertexShader: `precision highp float; ${airGlsl} in vec4 at, form, cut; out vec3 wp; flat out vec4 seeds; out vec3 face; out float up, cap, seam; flat out float tall;
-      // 4 distinct neo-futuristic cross-sections (zero plain cylinders!)
-      vec2 outline(float u, float arch){
-        float q = u * 6.2831853; vec2 c = vec2(cos(q), sin(q));
-        if (arch < .5) {
-          // Archetype 0: Aerodynamic Sweeping Wing-Blade / Lens Sail (sharp leading edges!)
-          float cs = cos(q), sn = sin(q);
-          return vec2(cs * 1.24, sign(sn) * pow(abs(sn), 1.38) * .68 * (1. - .26 * cs * cs));
-        } else if (arch < 1.5) {
-          // Archetype 1: Sculptural Tri-Star Crystal Shard (3 sweeping curved glass-titanium wings!)
-          float r = .74 + .36 * cos(3. * q);
-          return c * r;
-        } else if (arch < 2.5) {
-          // Archetype 2: Faceted Crystalline Diamond / Lozenge Blade
-          vec2 d = c / (abs(c.x) * .88 + abs(c.y) * 1.05 + .001);
-          return mix(d, c / max(abs(c.x), abs(c.y)), .28) * 1.05;
-        } else {
-          // Archetype 3: Chamfered Octagonal Arcology Monolith
-          return c / max(max(abs(c.x), abs(c.y)), (abs(c.x) + abs(c.y)) * .74);
-        }
-      }
+    vertexShader: `precision highp float; ${airGlsl} in vec4 at, form; in vec2 cut; out vec3 wp; flat out vec4 seeds; out vec3 face; out float up, cap, seam; flat out float tall; out vec2 plan;
       void main(){
-        float t = position.y;
-        // Parabolic aerodynamic taper (sleek sculpted waist + soaring needle crown)
-        float curveTaper = form.w > .5 ? smoothstep(0., 1., t) * .92 + .18 * pow(t, 3.) : pow(smoothstep(.04, 1., t), 1.25);
-        float k = mix(1., cut.x, curveTaper);
-        // Subtle mid-tower sculptural aerodynamic bulge on wing-blade sails
-        if (form.w < .5 && cut.z < .5) k *= 1. + .12 * sin(t * 3.14159);
-        float radius = 1. - max(0., position.z - 1.);
-        k *= radius;
-        vec2 o = outline(position.x, cut.z);
-        vec2 p = o * .5 * form.xy * k;
-        if (form.w > .5 && form.w < 1.5) p *= .24 + .76 * k;
-        float a = form.z + cut.y * t, cs = cos(a), sn = sin(a);
-        p = mat2(cs, sn, -sn, cs) * p;
-        // Dramatic diagonal laser-cut glass crowns on blade & shard supertalls!
-        float slant = form.w < .5 && cut.w > .42 ? smoothstep(.62, 1., t) * (radius * o.x * form.x * .34) : 0.;
-        wp = vec3(at.x + p.x, at.y + t * at.w + slant - smoothstep(1.12, 1.22, position.z) * min(.82, form.x * .046), at.z + p.y);
-        seeds = vec4(cut.w, form.w, cut.z, at.w); up = t * at.w; cap = position.z; tall = at.w;
-        // Track architectural ridge edges for crisp luminous vertical titanium fins!
-        seam = cut.z < .5 ? abs(cos(position.x * 6.2831853)) : cut.z < 1.5 ? (.5 + .5 * cos(position.x * 18.84955)) : pow(max(abs(cos(position.x * 6.2831853)), abs(sin(position.x * 6.2831853))), 4.);
-        float per = (form.x + form.y) * 2.1;
-        float bays = max(10., floor(per / 1.55));
-        face = vec3(position.x * bays, at.y + up, bays);
+        float quarter = floor(position.x*4.);
+        float j = position.x*16. - quarter*4.;
+        float bevel = cut.x < .5 ? .105 : cut.x < 1.5 ? .49 : cut.x < 2.5 ? .91 : .26;
+        float inset = cut.x < .5 || cut.x > 2.5 ? .5 : .293;
+        vec2 corner = j < .5 ? vec2(1.,0.) : j < 1.5 ? vec2(1.,1.-bevel)
+                    : j < 2.5 ? vec2(1.-bevel*inset) : vec2(1.-bevel,1.);
+        float angle = quarter*1.57079633;
+        vec2 o = mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*corner;
+        bool bottom = position.z >= 3.;
+        float radius = bottom ? 4.-position.z : 1.-max(0.,position.z-1.);
+        plan = o*radius;
+        vec2 p = plan*.5*form.xy;
+        float cs = cos(form.z), sn = sin(form.z);
+        p = mat2(cs,sn,-sn,cs)*p;
+        float recess = bottom ? 0. : smoothstep(1.12,1.22,position.z)*min(.65,form.x*.034);
+        up = position.y*at.w;
+        wp = vec3(at.x+p.x,at.y+up-recess,at.z+p.y);
+        seeds = vec4(cut.y,form.w,cut.x,at.w); cap = position.z; tall = at.w;
+        seam = j == 2. ? 1. : j == 0. ? 0. : .72;
+        // Match the window count to the physical length of each side.
+        vec2 dims = mod(quarter,2.) < .5 ? form.yx : form.xy;
+        float halfRound = bevel*length(form.xy)*.265;
+        float run = j < .5 ? 0. : .5*dims.x*(1.-bevel) + (j-1.)*halfRound;
+        float span = .5*(dims.x+dims.y)*(1.-bevel) + 2.*halfRound;
+        float count = max(4.,floor(span/1.65));
+        face = vec3((quarter+run/span)*count,wp.y,4.*count);
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
       }`,
-    fragmentShader: `precision highp float; ${airGlsl}${surfaceGlsl} in vec3 wp; flat in vec4 seeds; in vec3 face; in float up, cap, seam; flat in float tall; out vec4 o;
+    fragmentShader: `precision highp float; ${airGlsl}${surfaceGlsl} in vec3 wp; flat in vec4 seeds; in vec3 face; in float up, cap, seam; flat in float tall; in vec2 plan; out vec4 o;
       float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       void main(){
         vec3 v = normalize(eye - wp), n = normalize(cross(dFdx(wp), dFdy(wp)));
@@ -217,26 +202,44 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         float dist = length(wp - eye);
         float arch = seeds.z;
         if (cap > .5){
+          if (cap > 2.5) { o = vec4(throughAir(vec3(.034,.056,.089),wp),1.); return; }
           float r = 2. - cap, aa = min(.12, fwidth(r));
           vec3 roof = surface(n, v, vec3(.055, .095, .14), .17, .68, 1.);
           vec3 strip = seeds.x < .55 ? vec3(.22, .74, 1.) : vec3(1., .67, .28);
           float rim = 1. - smoothstep(.016, .028 + aa, abs(r - .906));
-          float joints = abs(fract(wp.x * .45) - .5);
-          float vent = 1. - smoothstep(.04, .11, joints);
-          roof *= 1. - .34 * vent * (1. - smoothstep(.035, .14, aa));
-          roof += strip * (rim * 1.15 + .20 * (1. - smoothstep(.58, .64, r)));
+          vec2 panel = abs(fract(plan*vec2(4.,7.))-.5);
+          float detail = 1.-smoothstep(.026,.13,aa);
+          float joints = smoothstep(.38,.49,max(panel.x,panel.y));
+          float border = max(abs(plan.x),abs(plan.y));
+          if (seeds.y>1.5) {
+            // Two banks of roof fans separated by a service walkway.
+            vec2 uv = vec2(abs(plan.x)-.35,abs(plan.y)-.31);
+            float fan = length(uv);
+            roof *= .54+.35*joints;
+            roof = mix(roof,vec3(.022,.042,.061)+.042*step(.5,fract(fan*21.)),(1.-smoothstep(.19,.24,fan))*detail);
+          } else if (arch>1.5 && arch<2.5) {
+            // Round atrium with a luminous inner ring and radial metal ribs.
+            float hub = length(plan);
+            float ribs = smoothstep(.94,1.,cos(atan(plan.x,plan.y)*16.));
+            roof += strip*(.12+.26*ribs*detail)*(1.-smoothstep(.55,.63,hub));
+            roof += strip*(1.-smoothstep(.014,.045+aa,abs(hub-.57)))*.51;
+          } else {
+            float garden = smoothstep(.38,.57,border)*(1.-smoothstep(.68,.76,border));
+            float leaves = texture(noiseMap,wp.xz*.061).g;
+            roof = mix(roof,vec3(.02,.145,.104)*(.62+leaves),garden*step(.38,seeds.x));
+            roof *= 1.-.4*joints*detail;
+          }
+          roof += strip*rim*(seeds.y>1.5 ? .16 : .66);
           o = vec4(throughAir(roof, wp), 1.); return;
         }
         if (seeds.y > 1.5){
-          // Sculpted luminous titanium antenna spire + aviation pulse beacon
-          float blink = .5 + .5 * sin(clock * 2.6 + seeds.x * 40.);
-          vec3 mast = surface(n, v, vec3(.22, .26, .34), .10, .92, 1.)
-            + vec3(1., .20, .14) * smoothstep(tall - 3.2, tall, up) * blink * 5.6
-            + mix(vec3(.18, .92, 1.), vec3(.98, .78, .44), step(.55, seeds.x)) * (.55 + .55 * smoothstep(tall - 2.0, tall, up));
-          o = vec4(throughAir(mast, wp), 1.); return;
+          vec3 casing = surface(n,v,vec3(.13,.16,.22),.32,.64,1.);
+          float grille = .5+.5*cos(up*5.);
+          float slot = 1.-smoothstep(.32,.48,abs(fract(face.x*.43)-.5));
+          vec3 lamp = mix(vec3(.26,.68,.92),vec3(1.,.66,.32),step(.53,seeds.x));
+          o = vec4(throughAir(casing*(.55+.36*grille)+lamp*slot*.078,wp),1.); return;
         }
 
-        // Next-gen mirror-sapphire, obsidian & silver-platinum curtain wall (crisp futuristic aesthetic — zero muddy brown!)
         float kind = fract(seeds.x * 9.7);
         vec2 q = vec2(face.x / (kind < .35 ? 1.5 : kind < .70 ? 2.8 : 2.1), face.y / 3.8);
         vec2 id = floor(q), f = fract(q), w = fwidth(q);
@@ -271,12 +274,12 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         // Brushed bright silver-titanium architectural slabs & mullions catching moonlight & twilight horizon!
         vec3 titanium = surface(n, v, vec3(.15, .18, .23), .26, .82, 1.);
 
-        // Sculptural brushed-platinum exterior diagrid exoskeleton on tall curved/shard towers!
+        // Diagrid cladding on the oval hotels.
         float diag = 0.;
-        if (tall > 110. && (arch < 1.5 || kind > .42)) {
+        if (tall > 105. && arch > 1.5 && arch < 2.5) {
           float d1 = abs(fract(face.x * .14 + up * .034) - .5);
           float d2 = abs(fract(face.x * .14 - up * .034) - .5);
-          diag = smoothstep(.042, .012, min(d1, d2)) * (1. - blur * .68);
+          diag = (1.-smoothstep(.012,.042,min(d1,d2))) * (1. - blur * .68);
         }
         // Project the eye ray behind the glazing. Slabs, partitions and a strip
         // of ceiling light occlude one another as the train passes each office.
@@ -292,34 +295,27 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           depthGrad *= mix(shade, 1., max(blur, smoothstep(200.,420.,dist)));
         }
         vec3 c = mix(titanium, glass, mix(pane, .86, blur));
+        c *= mix(vec3(.71,.84,.99),vec3(1.,.86,.75),smoothstep(.34,.83,seeds.x));
+        c *= .73+.21*smoothstep(.02,.74,up/tall);
         c = mix(c, surface(n, v, vec3(.30, .35, .44), .18, .90, 1.), diag * .80);
         c += tint * lit * (.92 + .42 * cosmic) * depthGrad;
 
-        // Luminous carved sky-lobby atriums & glowing biophilic emerald hanging sky-gardens!
-        vec3 lobbyColor = fract(seeds.x * 17.) < .55 ? vec3(.10, .96, .78) : vec3(.22, .86, 1.0);
-        c += lobbyColor * skyLobby * pane * (1. - blur * .4) * 1.15;
-        float garden = exp(-pow((mod(up, 64.) - 32.) * .38, 2.)) * step(.52, fract(seeds.x * 4.9)) * step(36., up) * step(up, tall - 18.);
-        c += mix(vec3(.08, .96, .72), vec3(.28, .90, 1.0), step(.5, fract(seeds.x * 13.))) * garden * 1.25;
-
-        // Crisp futuristic accent palette: electric cyan, aurora mint, champagne gold, subtle violet
-        vec3 neon = seeds.x < .42 ? vec3(.14, .92, 1.0)
-                  : seeds.x < .70 ? vec3(1.0, .78, .40)
-                  : seeds.x < .88 ? vec3(.18, .96, .78)
-                  : vec3(.72, .48, 1.0);
-        // Razor-sharp vertical illuminated spine fins tracing the sculpted architectural wings!
-        float ridgeBlade = smoothstep(.91, .995, seam) * smoothstep(14., tall * .96, up);
-        c += neon * ridgeBlade * (.55 + .85 * step(.42, fract(seeds.x * 11.7)));
-        // Sleek chamfered crown light trim (refined thin architectural band instead of bulky blocks)
-        float crownTrim = exp(-pow((tall - up - 2.2) * 1.35, 2.));
-        c += neon * crownTrim * step(.22, fract(seeds.x * 5.7)) * 1.45;
-
-        // Iconic 520m Aether Hyper-Spire: twin crystalline plasma helices + radiant platinum-cyan summit
-        if (seeds.y > .5){
-          float sp1 = (fract(face.x / face.z * 3. + up * .0052 - clock * .038) - .5) * 18.;
-          float sp2 = (fract(face.x / face.z * 3. - up * .0040 + clock * .026) - .5) * 20.;
-          c += mix(vec3(.16, .92, 1.), vec3(1., .84, .52), smoothstep(60., 490., up)) * exp(-sp1 * sp1) * 2.8;
-          c += vec3(.26, .96, .82) * exp(-sp2 * sp2) * 1.45;
-          c += vec3(.86, .96, 1.0) * exp(-(tall - up) * .028) * 2.6 * step(300., tall);
+        // Recessed aluminium floor edges and shadowed balcony rails.
+        vec3 neon = seeds.x < .36 ? vec3(.17,.81,1.) : seeds.x < .68 ? vec3(1.,.63,.27)
+                  : seeds.x < .85 ? vec3(.16,.92,.75) : vec3(.67,.45,1.);
+        float resolved = 1.-blur;
+        float slabEdge = (1.-smoothstep(.024,.08+w.y,min(f.y,1.-f.y)))*resolved;
+        float fins = (1.-smoothstep(.016,.045+w.x*.3,abs(fract(face.x*.25)-.5)))*resolved;
+        float edge = smoothstep(.84,.996,seam);
+        c += skyLobby*pane*(.30*neon + .24*tint);
+        c += (titanium+.07)*slabEdge*(arch>2.5 ? .88 : .30);
+        c += (titanium+.10)*fins*(arch<1.5 ? .86 : .24);
+        if (arch>2.5) c *= 1.-.32*resolved*smoothstep(.76,.94,f.y);
+        float trim = 1.-smoothstep(.18,.52+min(.9,fwidth(up)),abs(tall-up-1.4));
+        c += neon*(trim*.85+edge*(.13+.42*step(.55,kind)));
+        if (seeds.y > .5) {
+          vec3 pearl = mix(vec3(.15,.79,1.),vec3(1.,.64,.29),smoothstep(280.,495.,wp.y));
+          c += pearl*(.72*fins+1.12*edge+.86*trim+.4*step(tall,26.)*pane);
         }
         // Media facades: a band of LED wall scrolling in the market's colours, red rising and blue falling.
         float media = step(.74, fract(seeds.x * 3.1)) * smoothstep(tall * .36, tall * .38, up) * smoothstep(tall * .56, tall * .54, up) * step(90., tall);
@@ -341,7 +337,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   })), "Sky Rail city");
 
   // =========================================================================
-  // 2. FLOATING HOLOGRAPHIC ORBITAL HALO RINGS AROUND HYPER-SPIRE & HERO TOWERS
+  // 2. FLOATING HOLOGRAPHIC ORBITAL HALO RINGS AROUND OBSERVATORY & HERO TOWERS
   // =========================================================================
   if (heroHalos.length) {
     const ringGeo = new THREE.TorusGeometry(1, .032, 10, 72).rotateX(Math.PI / 2);
@@ -375,7 +371,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           float seg = smoothstep(.18, .42, abs(fract(ang * 1.273) - .5));
           vec3 tint = colId < .5 ? vec3(.14, .92, 1.0) : colId < 1.5 ? vec3(1.0, .78, .38) : vec3(.22, .96, .78);
           float fade = 1. - airDepth(length(wp - eye), eye.y, wp.y) * .75;
-          o = vec4(tint * (.22 + .78 * pulse * seg) * fade * smoothstep(20., 140., length(wp - eye)), 0.);
+          o = vec4(tint * (.11 + .42 * pulse * seg) * fade * smoothstep(20., 140., length(wp - eye)), 0.);
         }`,
     })), "Sky Rail skyline halos", 7);
   }
@@ -394,7 +390,11 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         const p2 = tallOnes[j], d = Math.hypot(p1.x - p2.x, p1.z - p2.z);
         if (d < 50 || d > 125) continue;
         const y = Math.min(p1.h, p2.h) * (.54 + (i % 3) * .12) + Math.min(p1.y, p2.y);
-        if (line.some(lp => Math.hypot((p1.x + p2.x) * .5 - lp.x, (p1.z + p2.z) * .5 - lp.z) < 44 && Math.abs(y - lp.y) < 30)) continue;
+        // Test the full span, including the rise of the middle span, against the train.
+        if (line.some(lp => {
+          const u = THREE.MathUtils.clamp(((lp.x-p1.x)*(p2.x-p1.x)+(lp.z-p1.z)*(p2.z-p1.z))/(d*d),0,1);
+          return Math.abs(y-lp.y)<44 && Math.hypot(p1.x+(p2.x-p1.x)*u-lp.x,p1.z+(p2.z-p1.z)*u-lp.z)<42;
+        })) continue;
         const dx = p2.x - p1.x, dz = p2.z - p1.z, nx = -dz / d * 2.3, nz = dx / d * 2.3;
         const archLift = Math.min(11, d * .09);
         const base = sbPos.length / 3;
@@ -411,7 +411,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           sbUv.push(u, 0, u, 0, u, 1, u, 1);
         }
         for (let k = 0; k < segs; k++) {
-          const r0 = base + k * 4, r1 = r0 + 4;
+          const r0 = base + k * 4;
           for (const [q0, q1, q2, q3] of [[0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]) {
             sbIdx.push(r0 + q0, r0 + q1, r0 + q2, r0 + q0, r0 + q2, r0 + q3);
           }
@@ -425,14 +425,20 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
       sg.setAttribute("uv", new THREE.Float32BufferAttribute(sbUv, 2));
       sg.setIndex(sbIdx);
       keep(new THREE.Mesh(sg, new THREE.ShaderMaterial({
-        glslVersion: THREE.GLSL3, ...additive, side: THREE.DoubleSide, uniforms: airUniforms,
+        glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: airUniforms,
         vertexShader: "out vec3 wp; out vec2 u; void main(){ wp = position; u = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }",
         fragmentShader: `precision highp float; ${airGlsl} in vec3 wp; in vec2 u; out vec4 o;
           void main(){
-            float transit = .45 + .55 * pow(.5 + .5 * sin(u.x * 24. - clock * 4.2), 3.);
-            float railEdge = exp(-u.y * 8.) + exp(-(1. - u.y) * 8.);
-            vec3 c = mix(vec3(.14, .90, 1.0), vec3(1.0, .78, .42), .28) * (.32 + .65 * transit + .72 * railEdge) * (1. - airDepth(length(wp - eye), eye.y, wp.y));
-            o = vec4(c, 0.);
+            vec3 n = normalize(cross(dFdx(wp),dFdy(wp)));
+            float glazing = 1.-smoothstep(.52,.82,abs(n.y));
+            float beam = 1.-smoothstep(.028,.10,abs(fract(u.x*26.)-.5));
+            float strip = 1.-smoothstep(.035,.12,abs(abs(u.y-.5)-.38));
+            float light = .56+.34*sin(floor(u.x*26.)*5.9);
+            vec3 titanium = vec3(.059,.11,.18)+skyLight(n)*.44;
+            vec3 glass = mix(vec3(.03,.16,.25),vec3(.56,.40,.19),light);
+            vec3 c = mix(titanium,glass,glazing*(1.-beam));
+            c += vec3(.22,.86,1.)*strip*glazing;
+            o = vec4(throughAir(c,wp),1.);
           }`,
       })), "Sky Rail skybridges", 6);
     }
@@ -449,9 +455,9 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
       void main(){ vec3 v = normalize(eye - wp); float edge = pow(abs(dot(normalize(wn), v)), 1.9);
         float rise = smoothstep(0., .12, u.y) * pow(1. - u.y, 1.75);
         float shimmer = .75 + .25 * sin(u.y * 28. - clock * 2.6);
-        vec3 c = mix(vec3(.18, .90, 1.), vec3(.86, .96, 1.0), .35) * edge * rise * shimmer * .62 * (1. - airDepth(length(wp - eye), eye.y, wp.y) * .62);
+        vec3 c = mix(vec3(.18, .90, 1.), vec3(.86, .96, 1.0), .35) * edge * rise * shimmer * .25 * (1. - airDepth(length(wp - eye), eye.y, wp.y) * .62);
         o = vec4(c, 0.); }`,
-  })), "Sky Rail spire beam", 7);
+  })), "Sky Rail observatory beam", 7);
   beamMesh.position.set(cx, 910, cz);
 
   // Sweeping futuristic volumetric sky-searchlights rising from the metropolis skyline
@@ -482,7 +488,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           vec3 v = normalize(eye - wp); float body = pow(abs(dot(normalize(wn), v)), 1.7);
           float rise = smoothstep(0., .08, u.y) * pow(1. - u.y, 1.9);
           vec3 tint = mod(id, 3.) < 1. ? vec3(.14, .88, 1.) : mod(id, 3.) < 2. ? vec3(.22, .96, .80) : vec3(1., .74, .40);
-          o = vec4(tint * body * rise * .24 * (1. - airDepth(length(wp - eye), eye.y, wp.y) * .65), 0.);
+          o = vec4(tint * body * rise * .097 * (1. - airDepth(length(wp - eye), eye.y, wp.y) * .65), 0.);
         }`,
     })), "Sky Rail skyline beacons", 7);
   }
@@ -555,7 +561,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   })), "Sky Rail traffic", 6);
 
   // =========================================================================
-  // 6. LIVE HOLOGRAPHIC MARKET QUOTE RINGS ORBITING THE HYPER-SPIRE
+  // 6. LIVE HOLOGRAPHIC MARKET QUOTE RINGS AROUND THE TWIN TOWERS
   //    (High-contrast obsidian hologram glass ribbon + radiant gold/cyan/neon typography + HDR multi-tap glow!)
   // =========================================================================
   const canvas = document.createElement("canvas");
@@ -570,11 +576,13 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
     ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
     ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
   };
-  let told = "";
+  let told = "", hasQuotes = false;
+  const ribbons = new Set<THREE.Object3D>();
   const quotes = (list: CityQuote[]) => {
     const key = JSON.stringify(list); if (key === told) return; told = key;
     const { width: W, height: H } = canvas, sc = H / 384;
     const usable = list.filter(q => q.value != null);
+    hasQuotes = usable.length > 0;
     const n = Math.max(1, Math.min(mobile ? 3 : 5, usable.length)), step = W / n;
     ctx.clearRect(0, 0, W, H);
     ctx.textBaseline = "middle";
@@ -666,6 +674,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           o = vec4(col, outAlpha);
         }`,
     })), "Sky Rail quotes", 8);
+    ribbons.add(m);
     m.position.set(cx, y, cz);
   }
   // =========================================================================
@@ -676,7 +685,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   return {
     select,
     quotes(list: CityQuote[]) { quotes(list); const k = list.find(q => q.label === "KOSPI"); if (k?.change != null) display.mood.value = k.change; },
-    show(on: boolean) { for (const m of parts) m.visible = on; },
+    show(on: boolean) { for (const m of parts) m.visible = on && (hasQuotes || !ribbons.has(m)); },
     update(height: number, fov: number, time: number) { display.update(time); scale.value = height / (2 * Math.tan(fov * Math.PI / 360)); },
     dispose() { gone.forEach(f => f()); },
   };

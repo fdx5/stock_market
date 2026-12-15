@@ -30,6 +30,7 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
     const r = land.bounds(x, z, size);
     return r[1] < 8 ? null : r;   // open water
   });
+  const drainage = { value: null as THREE.Texture | null };
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: {
@@ -37,7 +38,7 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
       normalNear: { value: land.normalNear }, normalFar: { value: land.normalFar },
       lightNear: { value: land.lightNear }, lightFar: { value: land.lightFar }, cover5: { value: land.cover },
       surfaces: { value: land.surfaces },
-      canopy: { value: canopy },
+      canopy: { value: canopy }, drainage,
     },
     vertexShader: `precision highp float; precision highp int;
       ${airGlsl}${landGlsl}${patchGlsl}
@@ -52,13 +53,13 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
       }`,
     fragmentShader: `precision highp float;
       ${airGlsl}${landLightGlsl}
-      uniform sampler2D normalNear, normalFar, canopy; uniform mediump sampler2DArray surfaces;
+      uniform sampler2D normalNear, normalFar, canopy, drainage; uniform mediump sampler2DArray surfaces;
       in vec3 wp; out vec4 o;
       vec3 unpackN(vec2 e){ vec2 n = e * 2. - 1.; return vec3(n.x, sqrt(max(.02, 1. - dot(n, n))), n.y); }
       struct Skin { vec3 n; float lum, h; };
       Skin lay(float layer, vec3 p, vec3 w, float k){
         Skin s; s.n = vec3(0.); s.lum = s.h = 0.;
-        float lo = min(w.x, min(w.y, w.z)); vec3 q = max(w - lo, 0.); q /= q.x + q.y + q.z;
+        float lo = min(w.x, min(w.y, w.z)); vec3 q = max(w - lo, 0.); q /= max(.00001,q.x + q.y + q.z);
         if (q.x > .01){ vec4 t = texture(surfaces, vec3(p.zy / k, layer)); vec2 n = t.xy * 2. - 1.; s.n += vec3(0., n.y, n.x) * q.x; s.lum += t.z * q.x; s.h += t.w * q.x; }
         if (q.y > .01){ vec4 t = texture(surfaces, vec3(p.xz / k, layer)); vec2 n = t.xy * 2. - 1.; s.n += vec3(n.x, 0., n.y) * q.y; s.lum += t.z * q.y; s.h += t.w * q.y; }
         if (q.z > .01){ vec4 t = texture(surfaces, vec3(p.xy / k, layer)); vec2 n = t.xy * 2. - 1.; s.n += vec3(n.x, n.y, 0.) * q.z; s.lum += t.z * q.z; s.h += t.w * q.z; }
@@ -88,13 +89,17 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
         Skin face = lay(2., wp, tw, 6.2);
 
         // Geological sedimentary strata bands & vertical cliff jointing so sheer rock faces look sculpted & sharp!
-        vec2 side = normalize(N.xz + 1e-4);
-        float along = dot(wp.xz, vec2(-side.y, side.x));
-        float strataWave = sin((wp.y + big.r * 24. + mid.g * 6.5) * .28);
-        float strataBand = smoothstep(-.35, .65, strataWave) * smoothstep(.24, .62, steep);
-        float joint = texture(noiseMap, vec2(along * .048 + big.g * .4, wp.y * .0038)).b;
-        float jointCrack = smoothstep(.22, .06, abs(fract(along * .038 + joint * .55) - .5)) * smoothstep(.35, .75, steep) * midway;
-
+        // Anchor the rock joints to world coordinates. Multiplying a changing
+        // surface normal by world position made stripes swim across steep slopes.
+        vec2 jointUV = mat2(.8,.6,-.6,.8)*wp.xz + (big.rg-.5)*8. + (mid.rg-.5)*1.4;
+        float along = jointUV.x + .31*jointUV.y;
+        float strataWave = sin((wp.y+big.r*24.+mid.g*3.2+wp.x*.074-wp.z*.045)*.28);
+        float cliff = smoothstep(.24,.62,steep);
+        float strataBand = smoothstep(-.35,.65,strataWave)*cliff;
+        vec2 joint = texture(noiseMap,jointUV*.003+wp.y*.00031).rg;
+        vec2 fault = abs(fract(jointUV*vec2(.058,.083)+joint*1.6)-.5);
+        float jointCrack = (1.-smoothstep(.008,.08,min(fault.x,fault.y)))*cliff*midway;
+        float seam = (1.-smoothstep(.008,.097,abs(strataWave+.69)))*cliff*midway;
         float lum = wall.lum * .40 + mix(bed.lum, slab.lum, smoothstep(.45, .2, steep)) * .42 * (.35 + .65 * midway) + (1. - midway) * .12 + mix(.10, face.lum * .26, closeUp);
         float hgt = wall.h * .35 + mix(bed.h, slab.h, smoothstep(.45, .2, steep)) * .45 + face.h * .2;
         vec3 g = wall.n * 1.38 + mix(bed.n, slab.n * 1.45, smoothstep(.45, .2, steep)) * 1.18 * mix(.48, 1., midway) + face.n * 1.28 * closeUp;
@@ -107,7 +112,11 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
         vec3 rock = mix(vec3(.012, .017, .028), vec3(.175, .184, .210), smoothstep(.14, .88, lum));
         rock = mix(rock, rock * vec3(1.34, .95, .72), smoothstep(.45, .78, big.b * .5 + mid.g * .5) * .56);
         rock = mix(rock * .72, rock * vec3(1.12, 1.15, 1.24), strataBand * .52);
-        rock *= 1. - jointCrack * .55;
+        rock *= 1.-jointCrack*.47-seam*.28;
+        // Pale quartz ledges and copper oxide caught in pockets below the snowline.
+        float ore = smoothstep(.49,.75,big.b*.42+mid.r*.38+fine.g*.2)*cliff;
+        rock += vec3(.080,.041,.013)*ore*(1.-jointCrack);
+        rock += vec3(.048,.063,.072)*seam*smoothstep(.45,.72,mid.b);
         rock *= .52 + .72 * smoothstep(.16, .58, hgt);
 
         // Tall faces weather in dark mineral water-runoff streaks
@@ -150,26 +159,28 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
         col = mix(col, snowC, snow);
 
         // Photorealistic glacial snowmelt streams & braided mountain cascades with wet darkened rock banks!
-        float streamField = L.b + (fine.r - .5) * .28 + (mid.b - .5) * .18;
+        float runoff = texture(drainage,q / 5120. + .5).r*w;
+        float streamField = max(L.b,runoff) + (fine.r - .5) * .28 + (mid.b - .5) * .18;
         float run = smoothstep(.11, .50, streamField) * smoothstep(5800., 650., dist) * w;
-        float bankWet = smoothstep(.05, .22, streamField) * (1. - run * .58) * smoothstep(3400., 360., dist) * w;
+        float bankWet = max(smoothstep(.04,.32,runoff),smoothstep(.05,.22,streamField)) *
+          (1.-run*.58)*(1.-smoothstep(360.,3400.,dist))*w;
         col *= mix(1., .40, bankWet);
         float froth = 0., streamGlint = 0.;
         if (run > .01){
-          vec2 down = normalize(-N.xz + 1e-4);
-          float across = dot(wp.xz, vec2(-down.y, down.x)), spd = 4.2 + 13.5 * steep;
-          float flowY = wp.y * (1. + steep * 1.35) + clock * spd;
+          float across = wp.x*.82-wp.z*.57+(mid.g-.5)*2.;
+          float flowY = wp.y + clock*6.2;
           float t0 = texture(noiseMap, vec2(across * .12, flowY * .028)).b;
           float t1 = texture(noiseMap, vec2(across * .32 + .4, flowY * .068)).b;
           float t2 = texture(noiseMap, vec2(across * .68 + .17, flowY * .125)).a;
           float rapids = t0 * .46 + t1 * .38 + t2 * .30;
-          froth = smoothstep(.32, .70, rapids) * smoothstep(.015, .22, steep) * run;
+          froth = smoothstep(.30,.68,rapids)*max(smoothstep(.015,.22,steep),runoff*.94)*run;
+          froth = max(froth,runoff*(.36+.48*t1));
           col = mix(col, mix(vec3(.010, .068, .092), vec3(.038, .165, .205), t0), run * .92);
           streamGlint = smoothstep(.56, .90, t1 * t2 * 1.75) * run * smoothstep(1400., 70., dist);
         }
 
         // Glossy wet intertidal coastal basalt rim
-        float wet = smoothstep(3.6, .4, wp.y + (mid.b - .5) * 2.4);
+        float wet = max(.64*bankWet,1.-smoothstep(.4,3.6,wp.y+(mid.b-.5)*2.4));
         col *= mix(1., .32, wet);
 
         float shade = L.r * cloudShade(wp);
@@ -236,5 +247,5 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
   mesh.frustumCulled = false;
   mesh.name = "Sky Rail mountains";
   scene.add(mesh);
-  return { select: (eye: THREE.Vector3, f: THREE.Frustum) => patches.select(eye, f), get patches() { return patches.count; }, dispose() { patches.dispose(); } };
+  return { drainage, select: (eye: THREE.Vector3, f: THREE.Frustum) => patches.select(eye, f), get patches() { return patches.count; }, dispose() { patches.dispose(); } };
 }

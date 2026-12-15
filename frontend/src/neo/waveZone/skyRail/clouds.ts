@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { air, airGlsl, airUniforms } from "./air";
 import { Pass } from "./gpu";
 
-/** A deck of cloud between 292 and 478 m, marched at reduced size and accumulated over frames. The line
+/** A deck of cloud between 244 and 508 m, marched at reduced size and accumulated over frames. The line
  * climbs through it and runs above its tops. */
 export function buildClouds(noise: THREE.Texture, mobile: boolean) {
   const scale = mobile ? 3 : 2;
@@ -18,10 +18,10 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
     uniform sampler3D shape; uniform highp sampler2D depth; uniform sampler2D history, historyDepth, probe;
     uniform mat4 invProjection, camWorld, lastView; uniform float frame; uniform vec2 nearFar; uniform vec4 bolt;
     in vec2 uvp; layout(location=0) out vec4 o; layout(location=1) out vec4 od;
-    const float LOW = 292., HIGH = 478.;
+    const float LOW = 244., HIGH = 508.;
     float region(vec2 p){
       // Thick over the northern strait, thinning out toward the lounge so its sky stays open.
-      return smoothstep(-900., -1700., p.y) * .54 + smoothstep(300., -900., p.y) * .06 - .05 - 1.1 * (1. - cosmic) * (1. - smoothstep(420., 980., length(p - vec2(812., -1785.))));
+      return (1.-smoothstep(-1700.,-900.,p.y)) * .54 + (1.-smoothstep(-900.,300.,p.y)) * .06 - .05 - 1.1 * (1. - cosmic) * (1. - smoothstep(420., 980., length(p - vec2(812., -1785.))));
     }
     float density(vec3 p, bool fine){
       float h = (p.y - LOW) / (HIGH - LOW); if (h < 0. || h > 1.) return 0.;
@@ -31,15 +31,25 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
       if (cov <= .02) return 0.;
       // Heads of different size and height stand out of the deck.
       float heads = textureLod(noiseMap, w * .00031 + (mid - .5) * .06, 0.).a, small = textureLod(noiseMap, w * .00117 + .4, 0.).a;
-      float top = .20 + .62 * smoothstep(.18, .78, heads * .72 + small * .34) * (.45 + .9 * smoothstep(.30, .66, big)) ;
-      float prof = smoothstep(0., .12, h) * (1. - smoothstep(top * .62, top + .05, h));
-      float s = textureLod(shape, vec3(w.x, p.y * 1.4, w.y) * .0041, 0.).r;
-      float d = clamp(s * 1.12 * prof - (1. - clamp(cov, 0., .93)) * .92, 0., 1.);
-      if (d <= 0.) return 0.;
-      if (fine){ float e = textureLod(shape, vec3(w.x, p.y, w.y) * .0149 + vec3(0., -clock * .004, 0.), 0.).g; d = clamp(d - (1. - e) * .42 * (1. - d * 1.2), 0., 1.); }
-      // Inside the deck the line runs through clear halls: walls of cloud stream past instead of a grey wash.
-      float near = length(p - eye) + (textureLod(noiseMap, w * .0021 + .7, 0.).b - .5) * 70.;
-      return d * 1.55 * smoothstep(34., 150., near);
+      // Ragged bases carry trailing wisps under the main deck. Both boundaries
+      // vary in world space, so the train never crosses a flat ceiling.
+      float floorH = .08+.34*mid+.16*(small-.5)+.10*(heads-.5);
+      float top = min(.985, floorH+.19+.415*smoothstep(.20,.76,heads*.66+small*.38)
+                        *(.45+.87*smoothstep(.30,.66,big)));
+      float prof = smoothstep(floorH-.105,floorH+.18,h)*(1.-smoothstep(mix(floorH,top,.62),top,h));
+      if (prof<=.001) return 0.;
+      vec3 local = vec3(w.x,p.y*1.23,w.y)*.0041;
+      vec2 curls = textureLod(shape,local,0.).rg;
+      float body = curls.r*1.20 + (curls.g-.5)*.46;
+      float d = clamp(body*prof-(1.-clamp(cov,0.,.91))*.97,0.,1.);
+      if (d<=0.) return 0.;
+      if (fine) {
+        float eddy = textureLod(shape,local*2.37-vec3(0.,clock*.006,0.),0.).g;
+        d = max(0.,d-(1.-eddy)*.52*(1.-d*.82));
+      }
+      float range = length(p-eye);
+      float near = range + (curls.g-.5)*54.;
+      return d * 1.27 * smoothstep(18.,116.,near);
     }
     // Dual-lobe Henyey-Greenstein phase for cinema silver-lining forward scatter + soft back-scatter glow
     float phase(float c){
@@ -62,6 +72,11 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
       if (t1 > t0){
         const int STEPS = ${mobile ? 26 : 56};
         float ph = phase(dot(d, moonDir));
+        float crossing = smoothstep(226.,316.,eye.y)*(1.-smoothstep(412.,507.,eye.y))*(1.-cosmic);
+        // Keep the line of travel readable through gaps between the cloud banks.
+        float opening = crossing*(1.-smoothstep(.12,.72,length(uvp*2.-1.)));
+        float lightAngle = max(0.,dot(d,moonDir));
+        vec3 rimColor = mix(auroraLow,auroraHigh,.30+.28*d.x)*aurora*.25+keyLight*.46;
         vec3 above = textureLod(probe, vec2(atan(d.x, -d.z) / 6.2831853 + .5, .72), 4.).rgb * 1.15 + fill * .62, below = fill * .34 + horizon * .07;
         // Steps grow with distance: fine close by, long toward the horizon.
         float span = t1 - t0, g = clamp(span / 900., 1.02, ${mobile ? "9." : "7."});
@@ -70,7 +85,7 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
           float a = (pow(g, u) - 1.) / (g - 1.), s0 = (pow(g, u0) - 1.) / (g - 1.), s1 = (pow(g, u1) - 1.) / (g - 1.);
           float t = t0 + span * a, dt = span * (s1 - s0);
           vec3 p = eye + d * t;
-          float q = density(p, t < 3200.) * smoothstep(reach, reach * .62, t) * smoothstep(2., 34., t);
+          float q = density(p, t < 3200.) * (1.-smoothstep(reach*.62,reach,t)) * smoothstep(2., 34., t);
           if (q > .004){
             float ls = 0.; ${mobile ? "ls += density(p + moonDir * 34., false) * 60.; ls += density(p + moonDir * 110., false) * 110.;" : "ls += density(p + moonDir * 16., true) * 26.; ls += density(p + moonDir * 46., false) * 44.; ls += density(p + moonDir * 110., false) * 88.; ls += density(p + moonDir * 230., false) * 150.;"}
             float od1 = ls * .020; float lt = max(exp(-od1), .30 * exp(-od1 * .26));
@@ -91,7 +106,17 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
             L += mix(vec3(.28,.54,.95),vec3(1.,.51,.27),dusk) * silver * (1.+1.5*ph);
             L *= .78+.22*smoothstep(.06,.85,h);
             L *= mix(vec3(1.),vec3(.37,.43,.68)+.31*h,blueHour);
-            float sig = q * .034, tr = exp(-sig * dt);
+            float edge = lt*(1.-powder)*smoothstep(.12,.78,h);
+            L += rimColor*edge*(.84+2.5*lightAngle*lightAngle);
+            // Preserve the dark troughs between illuminated cloud tops, even looking toward the moon.
+            float arc = (1.-cosmic)*smoothstep(224.,405.,eye.y);
+            float skylight = clamp(.22+.52*lt+.18*h-.19*q, .14, .92);
+            L *= mix(vec3(1.),vec3(.63,.76,.96)*skylight,arc);
+            L += arc*edge*(auroraLow*.25+auroraHigh*.39);
+            L *= 1.-.30*arc*smoothstep(1.2,4.2,max(L.r,max(L.g,L.b)));
+            float sig = q*.030*(.42+.58*smoothstep(.19,.62,h));
+            sig *= 1.-opening*.74*(1.-smoothstep(170.,680.,t));
+            float tr = exp(-sig * dt);
             L = mix(L, airColor(d), airDepth(t, eye.y, p.y));
             sum += T * (1. - tr) * L; mean += t * T * (1. - tr); mw += T * (1. - tr);
             T *= tr; if (T < .012) { T = 0.; break; }
@@ -103,7 +128,7 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
       vec4 lp = lastView * vec4(eye + d * dist, 1.); vec2 luv = lp.xy / lp.w * .5 + .5;
       if (frame > 0. && lp.w > 0. && all(greaterThan(luv, vec2(0.))) && all(lessThan(luv, vec2(1.)))){
         vec4 old = texture(history, luv); float oz = texture(historyDepth, luv).g, cz = min(limit, 2e4);
-        float keep = .90 * step(abs(oz - cz), max(60., cz * .16));
+        float keep = mix(.68,.90,smoothstep(70.,410.,dist)) * step(abs(oz - cz), max(60., cz * .16));
         if (abs(old.a - cur.a) > .55) keep *= .6;
         cur = mix(cur, old, keep);
       }

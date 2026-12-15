@@ -112,14 +112,14 @@ vec4 breaker(vec2 p, float shore, float open){
   return vec4(peak * env * 2.5, env * 2.5 * 4. * c * c * c * (-.5 * sin(ph)) * .132, ph / 6.2831853, env);
 }`;
 
-export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land: Land, probe: { value: THREE.Texture | null }, mobile: boolean) {
+export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land: Land, probe: { value: THREE.Texture | null }, mobile: boolean, plunge: THREE.Vector3) {
   const waves = buildWaves(renderer, mobile), three = waves.bands > 2;
   const flat = [-4, 5];
   const patches = new Patches(32, mobile ? 2 : 1.25, mobile ? 10 : 11, mobile ? 1.7 : 2.4, (x, z, size) => land.bounds(x, z, size)[0] > 14 ? null : flat);
   const froth = bakeFoam(renderer, mobile ? 512 : 1024);
   const uniforms: Record<string, THREE.IUniform> = {
     ...airUniforms, lightNear: { value: land.lightNear }, lightFar: { value: land.lightFar },
-    cover5: { value: land.cover }, ridge: { value: land.ridge }, probe, foam: { value: froth.texture }, pool: { value: new THREE.Vector3(-1046, -1004, 62) },
+    cover5: { value: land.cover }, ridge: { value: land.ridge }, probe, foam: { value: froth.texture }, pool: { value: new THREE.Vector3(plunge.x, plunge.z, 60) },
   };
   waves.maps.forEach((m, i) => { uniforms["disp" + i] = { value: m.textures[0] }; uniforms["slope" + i] = { value: m.textures[1] }; });
   const S = waves.size.map(v => (1 / v).toFixed(7));
@@ -247,7 +247,14 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
         float broke = brk.w * smoothstep(74. * open + 16., 26. * open + 2., shore);
         float beaten = broke * (exp(-turn * 2.5) * .95 + smoothstep(.90, 1., turn) * .9);
         float run = exp(-pow((shore - 1. - 3.2 * open * sin(clock * .50 + gust.r * 9.)) / (1.6 + 2.6 * open), 2.)) * step(shore, 40.);
-        float pd = length(rest - pool.xy) / pool.z, boil = exp(-pd * pd * 2.6) + .35 * smoothstep(2.2, .7, pd);
+        // The same impact point drives the curtain, the plume and advected surface foam.
+        vec2 delta = rest - pool.xy;
+        float pd = length(delta + (gust.rg-.5)*9.)/pool.z;
+        float boil = exp(-pd*pd*2.6)+.35*(1.-smoothstep(.7,2.1,pd));
+        if (pd<1.9) {
+          float wave = .5+.5*cos(pd*29.-clock*3.9+thick*5.);
+          boil += .23*wave*wave*(1.-smoothstep(.36,1.9,pd));
+        }
         float amount = clamp(max(max(fold * .92, raft), max(beaten, max(run * .9, boil))), 0., 1.) * inside + fold * (1. - inside) * .6;
         float white = smoothstep(1.06 - amount, 1.50 - amount, lace) * .80 + smoothstep(1.22 - amount, 1.62 - amount, thick + .18) * 1.0;
         white = clamp(white, 0., 1.) * smoothstep(0., .06, amount);

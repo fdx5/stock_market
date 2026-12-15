@@ -84,8 +84,9 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     const woods = inflate("trees.bin", 0, signal).then(raw => ({ raw }), error => ({ error }));
     const terrain = await buildTerrain(scene, land, mobile, manager, signal); cleanup.push(terrain.dispose);
     const falls = await buildFalls(scene, land, mobile, signal); cleanup.push(falls.dispose);
+    terrain.drainage.value = falls.drainage;
     stage = "sea"; report(.5);
-    const sea = buildSea(scene, renderer, land, air.probe, mobile); cleanup.push(sea.dispose);
+    const sea = buildSea(scene, renderer, land, air.probe, mobile, falls.plunge); cleanup.push(sea.dispose);
     const track = buildTrack(scene, mobile); cleanup.push(track.dispose);
     const trees = await woods;
     if ("error" in trees) throw trees.error;
@@ -144,12 +145,12 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       const near = Math.min(Math.abs(s - gateIn), Math.abs(s - gateOut));
       // Subtle translucent dimensional prism shimmer (never a blinding white screen cut!)
       air.flash.value = free.on ? 0 : Math.max(0, 1 - near / 75) ** 2.2 * .055;
-      // Storm inside the cloud deck: a strike every few seconds, a double flicker, lit from within the billows.
+      // Storm inside the cloud deck: distant sheet lightning stays inside the cloud banks.
       const altitude = camera.position.y;
       const storm = !calm && s > mark("summit") + 600 && s < mark("clouds") + 500 && altitude > 240 && altitude < 540;
-      if (storm && clock > boltNext) { boltAt = clock; boltNext = clock + 2.2 + Math.random() * 3.4; clouds.bolt.set(camera.position.x + (Math.random() - .5) * 700, 300 + Math.random() * 150, camera.position.z + (Math.random() - .5) * 700, 0); }
-      const since = clock - boltAt, strike = since < 0 ? 0 : Math.exp(-since * 10) + .7 * Math.exp(-Math.max(0, since - .14) * 14) * +(since > .14);
-      clouds.bolt.w = storm || since < 1 ? strike : 0; if (!free.on && altitude > 280 && altitude < 490) air.flash.value += strike * .018;
+      if (storm && clock > boltNext) { boltAt = clock; boltNext = clock + 5.8 + Math.random() * 4.6; clouds.bolt.set(camera.position.x + (Math.random() - .5) * 700, 300 + Math.random() * 150, camera.position.z + (Math.random() - .5) * 700, 0); }
+      const since = clock - boltAt;
+      clouds.bolt.w = !calm && since > 0 && since < 1.2 ? .065*Math.sin(Math.PI*since/1.2)**2 : 0;
       product.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(product);
       city.update(height, fov, time); city.show(air.cosmic.value < .92);
       if (air.cosmic.value < .92) city.select(frustum);
