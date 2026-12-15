@@ -37,6 +37,8 @@ export const BGM_TRACKS: readonly BgmTrack[] = [
 export const BGM_SESSION_KEY = "kospimap.bgm.session.v3";
 /** The opener of every new visit: DARK SIGNAL · SoundFlow Lab (owner's request, 12-04/12-05). */
 export const BGM_OPENER_ID = "bcmTHIqefMk";
+/** Sky Rail always opens with Best Trance 2026 (owner's request, 12-15). */
+export const SKY_RAIL_BGM_ID = "syGyHZYsob0";
 type StorageAccess = Pick<Storage, "getItem" | "setItem">;
 
 /** A new visit always opens with DARK SIGNAL (BGM_OPENER_ID); every other song follows in

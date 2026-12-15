@@ -244,3 +244,20 @@ test('skipping the opening from the drone advances to the shuffled second track'
   r.store.next();
   assert.equal(r.store.getDeskBgmState().track.id, order[1]);
 });
+test('boarding the Sky Rail switches to Best Trance, or queues it while the music is off', async () => {
+  const r = await playerRuntime();
+  r.store.warmDeskBgm(); r.store.startDroneBgm(); await r.flush(); r.ready(); r.emit(1);
+  assert.notEqual(r.store.getDeskBgmState().track.id, playlist.SKY_RAIL_BGM_ID);
+  r.store.playBgmTrack(playlist.SKY_RAIL_BGM_ID);
+  assert.equal(r.store.getDeskBgmState().track.id, playlist.SKY_RAIL_BGM_ID);
+  assert.deepEqual(r.calls.at(-1), ['load', playlist.SKY_RAIL_BGM_ID]);
+  r.emit(1);
+  const loads = r.calls.filter(c => c[0] === 'load').length;
+  r.store.playBgmTrack(playlist.SKY_RAIL_BGM_ID);
+  assert.equal(r.calls.filter(c => c[0] === 'load').length, loads, 'the opener already playing is not restarted');
+  const off = await playerRuntime(memoryStorage(), false);
+  off.store.playBgmTrack(playlist.SKY_RAIL_BGM_ID);
+  assert.equal(off.store.getDeskBgmState().track.id, playlist.SKY_RAIL_BGM_ID);
+  assert.equal(off.store.getDeskBgmState().on, false, 'music the reader turned off stays off');
+  assert.equal(off.calls.length, 0);
+});

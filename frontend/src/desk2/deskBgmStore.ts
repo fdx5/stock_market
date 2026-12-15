@@ -314,6 +314,24 @@ export function startDroneBgm() {
   reconcilePlayback();
 }
 
+/** Make one song the current track (e.g. Best Trance as the Sky Rail opener). If the music
+ * is on it switches straight away unless that song is already loaded; if it is off, the
+ * song simply waits as the current track for the next press. */
+export function playBgmTrack(id: string) {
+  if (!BGM_TRACKS.some(track => track.id === id)) return;
+  bgmSession.seek(id);
+  set({ track: bgmSession.track, position: bgmSession.position });
+  if (!state.on) return;
+  if (loadedId === id && ready) {
+    if (!state.playing) startDroneBgm();
+    return;
+  }
+  wantsPlayback = true;
+  set({ playing: true, blocked: false });
+  if (!player) { build(); return; }
+  load();
+}
+
 /** Advance in the session order; a finished lap is shuffled again. */
 export function next() {
   select(1);

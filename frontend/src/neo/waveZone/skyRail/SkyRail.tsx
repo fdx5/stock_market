@@ -6,6 +6,8 @@ import type { SkyMode } from "../ocean";
 import type { Ride, RideStage } from "./ride";
 import { chapters, peakAltitude, peakKmh, timeAtDistance, rideSeconds, type ChapterId } from "./route";
 import "./skyRail.css";
+import { SKY_RAIL_BGM_ID } from "../../../bgmPlaylist";
+import { playBgmTrack } from "../../../desk2/deskBgmStore";
 
 const names: Record<ChapterId, [string, string, string, string]> = {
   depart: ["에테르 터미널", "Aether Terminal", "진공 튜브를 타고 밤바다 위로 발진합니다", "Launching through the vacuum tube over the sea"],
@@ -76,6 +78,9 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
       return "leaving";
     });
   }, []);
+
+  // Boarding always opens with Best Trance (owner's request); later songs follow the session order.
+  useEffect(() => { playBgmTrack(SKY_RAIL_BGM_ID); }, []);
 
   useEffect(() => {
     const stop = new AbortController(), canvas = document.createElement("canvas");
