@@ -117,10 +117,40 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
       heroHalos.push({ x, y: ground + h * .82, z, r: Math.max(w, d) * .68 + 6, tilt: (rnd() - .5) * .32, color: heroHalos.length % 3 });
     }
   }
-  g.setAttribute("at", new THREE.InstancedBufferAttribute(new Float32Array(a), 4));
-  g.setAttribute("form", new THREE.InstancedBufferAttribute(new Float32Array(b), 4));
-  g.setAttribute("cut", new THREE.InstancedBufferAttribute(new Float32Array(c), 4));
+  // Keep the merged draw, but submit only the sections inside the lens.
+  // Allow for the swept crowns, twisted wings and overhanging podiums.
+  const source = [a, b, c];
+  const buffers = source.map((data, i) => {
+    const attribute = new THREE.InstancedBufferAttribute(new Float32Array(data), 4);
+    attribute.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute(["at", "form", "cut"][i], attribute);
+    return attribute;
+  });
   g.instanceCount = a.length / 4;
+  const bounds = Array.from({ length: g.instanceCount }, (_, i) => {
+    const k = 4 * i, x = a[k], y = a[k+1], z = a[k+2], w = Math.max(b[k], b[k+1]);
+    return new THREE.Box3(new THREE.Vector3(x-w,y-w,z-w), new THREE.Vector3(x+w,y+a[k+3]+w,z+w));
+  });
+  const submitted = new Int32Array(bounds.length).fill(-1);
+  function select(frustum: THREE.Frustum) {
+    let count = 0, changed = false;
+    for (let i = 0; i < bounds.length; ++i) {
+      if (!frustum.intersectsBox(bounds[i])) continue;
+      if (submitted[count] !== i) {
+        submitted[count] = i;
+        changed = true;
+        for (let j = 0; j < 3; j++) {
+          const data = source[j], k = i * 4;
+          buffers[j].setXYZW(count, data[k], data[k+1], data[k+2], data[k+3]);
+        }
+      }
+      count++;
+    }
+    if (changed) for (const attr of buffers) {
+      attr.clearUpdateRanges(); attr.addUpdateRange(0, count * 4); attr.needsUpdate = true;
+    }
+    g.instanceCount = count;
+  }
 
   keep(new THREE.Mesh(g, new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: surfaceUniforms(),
@@ -642,6 +672,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
     })), "Sky Rail market fireworks", 9);
   }
   return {
+    select,
     quotes(list: CityQuote[]) { quotes(list); const k = list.find(q => q.label === "KOSPI"); if (k?.change != null) mood.value = k.change; },
     show(on: boolean) { for (const m of parts) m.visible = on; },
     update(height: number, fov: number) { scale.value = height / (2 * Math.tan(fov * Math.PI / 360)); },

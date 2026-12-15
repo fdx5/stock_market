@@ -61,10 +61,10 @@ export class Builder {
 /** The shader for Builder meshes standing in the world; `place` may bend or move `p` and `n` (world space). */
 export type Skins = { color: THREE.Texture; detail: THREE.Texture; dispose(): void };
 /** The facade sheets as two texture arrays, mipmapped on the GPU. */
-export async function loadSkins(renderer: THREE.WebGLRenderer, mobile: boolean, manager: THREE.LoadingManager): Promise<Skins> {
+export async function loadSkins(renderer: THREE.WebGLRenderer, mobile: boolean, manager: THREE.LoadingManager, signal: AbortSignal): Promise<Skins> {
   const size = mobile ? 1024 : 2048, loader = new THREE.TextureLoader(manager);
   const pack = async (kind: string) => {
-    const sheet = await loadRailTexture(loader, `facade-${kind}-${size}.webp`); sheet.flipY = false; sheet.generateMipmaps = false; sheet.minFilter = THREE.LinearFilter;
+    const sheet = await loadRailTexture(loader, `facade-${kind}-${size}.webp`, signal); sheet.flipY = false; sheet.generateMipmaps = false; sheet.minFilter = THREE.LinearFilter;
     const target = new THREE.WebGLArrayRenderTarget(size, size, 5, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: mobile ? 4 : 12 });
     const pass = new Pass(`precision highp float; uniform sampler2D sheet; uniform float layer; in vec2 uvp; out vec4 o; void main(){ o = textureLod(sheet, vec2(uvp.x, (layer + clamp(uvp.y, .0002, .9998)) / 5.), 0.); }`, { sheet: { value: sheet }, layer: { value: 0 } });
     for (let i = 0; i < 5; i++) { pass.uniforms.layer.value = i; pass.render(renderer, target, i); }

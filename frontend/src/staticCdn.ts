@@ -17,9 +17,9 @@ export const WAVE_STATIC_PIN = "a3e87bcb79fa1660bed2ab1be248b53d3efbbf90";
 export const REEF_STATIC_PIN = "cf37d867d8dbe525e5733dfba9f9f9c16157cefc";
 // asset/wave-fjord-20261212 is separate to keep both packages under 50 MB.
 export const FJORD_STATIC_PIN = "6b22ff287d9515013f0303dfe9a7c4f551be4491";
-/** The Sky Rail's ground, surfaces and falls (/3d/wave-zone/rail/, ~18 MB) on their own asset branch
- * (asset/wave-rail-20261215) to stay well under jsDelivr's 50 MB package limit. */
-export const RAIL_STATIC_PIN = "2ec7f4bed62767cbbf3a0e1843acb35cc01b0b80";
+/** The Sky Rail's terrain, sky and surfaces (~21 MB) on their own asset branch
+ * (asset/rail-lumen-20261215) to stay well under jsDelivr's 50 MB package limit. */
+export const RAIL_STATIC_PIN = "30450a1ca011a0d6473f06de2cd768883249da39";
 export const EXCHANGE_ATELIER_PIN = "caf8192d9f848deeee66e0cd28e2e194e5b3ae4f";
 export const FINISH_STATIC_PIN = "24e8794da445895591f57f955e662fcb176ae698";
 const FINISH_FILES = new Set([
@@ -92,7 +92,9 @@ export function cdn(path: string): string {
   if (FJORD_FILES.has(path)) return FJORD_ROOT + path;
   if (OVER_CDN_LIMIT.has(path)) return path;
   if (path.startsWith("/3d/wave-zone/reef-splash-")) return REEF_ROOT + path;
-  if (path.startsWith("/3d/wave-zone/rail/")) return RAIL_STATIC_PIN && !import.meta.env.VITE_STATIC_CDN ? `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${RAIL_STATIC_PIN}/frontend/public` + path : path;
+  if (path.startsWith("/3d/wave-zone/rail/") || path === "/img/sky/milkyway-2k.webp" || path === "/img/sky/milkyway-4k.webp") {
+    return import.meta.env.VITE_STATIC_CDN ? ROOT + path : `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${RAIL_STATIC_PIN}/frontend/public` + path;
+  }
   if (path.startsWith("/3d/wave-zone/") || WAVE_SHARED_FILES.has(path)) return WAVE_ROOT + path;
   return (SCENE_FILES.has(path) ? SCENE_ROOT : ROOT) + path;
 }

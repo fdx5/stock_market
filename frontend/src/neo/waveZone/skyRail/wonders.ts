@@ -184,16 +184,18 @@ export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean) {
         float d = length(p - eye);
         float isRush = step(.52, kind) * rush;
         // High-speed aerodynamic light streaks elongate dramatically as velocity climbs 100 -> 300 km/h!
-        vec3 streak = -speed * (.022 + .046 * isRush) + vec3(0., .001, 0.), v = normalize(eye - p);
+        vec3 streak = -speed * (.005 + .014 * isRush) + vec3(0., .001, 0.), v = normalize(eye - p);
         float len = length(streak); vec3 along = streak / len, side = normalize(cross(along, v));
         float s = mix(.020, .044, kind) * (1. + .65 * dust) * (1. - .35 * isRush), w = max(s, d * pixel * 1.3); q = position.xy;
         p += side * q.x * w + along * q.y * (w + len * .62);
         vec3 rushC = mix(vec3(.24, .88, 1.), vec3(1., .76, .46), fract(kind * 19.3)) * (.35 + 1.35 * rush) * isRush;
         vec3 moodC = snow * vec3(.78, .90, 1.) * .55 + dust * mix(vec3(.35, .85, 1.), vec3(1., .45, .85), fract(kind * 13.)) * 1.9 + ember * vec3(1., .66, .32) * 1.15;
         float keepMood = step(kind, snow + dust + ember);
-        float keepRush = step(1. - rush * .48, kind);
+        float keepRush = step(1. - rush * .18, kind);
         tint = (moodC * keepMood + rushC * keepRush) * (s / w) * (s / w + .32) * w / (w + len * .16) * smoothstep(B * .5, B * .26, d) * smoothstep(5.8, 10.5, d);
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+        vec2 ndc = gl_Position.xy / max(.01, gl_Position.w);
+        tint *= .68 * smoothstep(.16, .94, dot(ndc, ndc)); }`,
     fragmentShader: "precision highp float; in vec2 q; in vec3 tint; out vec4 o; void main(){ float r = dot(q, q); o = vec4(tint * exp(-r * 3.2) * 1.5, 0.); }",
   })), "Sky Rail motes", 11);
 

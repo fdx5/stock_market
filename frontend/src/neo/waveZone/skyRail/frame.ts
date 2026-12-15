@@ -32,33 +32,31 @@ export function buildFrame(renderer: THREE.WebGLRenderer, mobile: boolean, lite:
   });
   const down = new Pass(`precision highp float; uniform sampler2D map; uniform vec2 px; uniform float first; in vec2 uvp; out vec4 o;
     vec3 s(vec2 d){ vec3 c = min(texture(map, uvp + d * px).rgb, vec3(24.)); if (first > .5){ float l = max(c.r, max(c.g, c.b)); c *= smoothstep(.55, 1.7, l); } return c; }
-    void main(){ vec3 a = s(vec2(0.)) * .125 + (s(vec2(-1,-1)) + s(vec2(1,-1)) + s(vec2(-1,1)) + s(vec2(1,1))) * .125;
-      a += (s(vec2(-2,0)) + s(vec2(2,0)) + s(vec2(0,-2)) + s(vec2(0,2))) * .0625 + (s(vec2(-2,-2)) + s(vec2(2,-2)) + s(vec2(-2,2)) + s(vec2(2,2))) * .03125; o = vec4(a, 1.); }`,
+    ${mobile ? `void main(){
+      vec3 a = s(vec2(0.)) * .4 + (s(vec2(-1,-1)) + s(vec2(1,-1)) + s(vec2(-1,1)) + s(vec2(1,1))) * .15;
+      o = vec4(a,1.);
+    }` : `void main(){ vec3 a = s(vec2(0.)) * .125 + (s(vec2(-1,-1)) + s(vec2(1,-1)) + s(vec2(-1,1)) + s(vec2(1,1))) * .125;
+      a += (s(vec2(-2,0)) + s(vec2(2,0)) + s(vec2(0,-2)) + s(vec2(0,2))) * .0625 + (s(vec2(-2,-2)) + s(vec2(2,-2)) + s(vec2(-2,2)) + s(vec2(2,2))) * .03125; o = vec4(a, 1.); }`}`,
     { map: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } });
   const up = new Pass(`precision highp float; uniform sampler2D map, base; uniform vec2 px; in vec2 uvp; out vec4 o;
     vec3 s(float x, float y){ return texture(map, uvp + vec2(x, y) * px).rgb; }
-    void main(){ vec3 a = (s(-1.,-1.) + s(1.,-1.) + s(-1.,1.) + s(1.,1.) + 2. * (s(-1.,0.) + s(1.,0.) + s(0.,-1.) + s(0.,1.)) + 4. * s(0.,0.)) / 16.; o = vec4(texture(base, uvp).rgb + a * .86, 1.); }`,
+    // Four bilinear taps reproduce the separable 1:2:1 tent exactly.
+    void main(){
+      vec3 a = .25 * (s(-.5,-.5) + s(.5,-.5) + s(-.5,.5) + s(.5,.5));
+      o = vec4(texture(base, uvp).rgb + a * .86, 1.);
+    }`,
     { map: { value: null }, base: { value: null }, px: { value: new THREE.Vector2() } });
   const tone = new Pass(`precision highp float; uniform sampler2D map, bloom; uniform float exposure, flash, fade, seed, warp; uniform vec2 size; in vec2 uvp; out vec4 o;
     vec3 fit(vec3 v){ vec3 a = v * (v + .0245786) - .000090537, b = v * (.983729 * v + .4329510) + .238081; return a / b; }
     void main(){
       vec2 q = uvp - .5;
       float r2 = dot(q, q);
-      // Cinema-grade peripheral speed-rush radial blur + subtle optical dispersion at 180-300 km/h (center stays razor sharp!)
+      // Keep the entire panorama sharp, even at the fastest point of the run.
       vec3 base = texture(map, uvp).rgb;
-      if (warp > .01 && r2 > .05){
-        float edge = smoothstep(.05, .36, r2) * warp;
-        vec2 dir = q * (.016 * edge);
-        vec3 blur = base * .40 + texture(map, uvp - dir * .55).rgb * .28 + texture(map, uvp - dir * 1.15).rgb * .20 + texture(map, uvp - dir * 1.85).rgb * .12;
-        vec2 ca = q * (.0042 * edge);
-        blur.r = mix(blur.r, texture(map, uvp + ca).r, .45);
-        blur.b = mix(blur.b, texture(map, uvp - ca).b, .45);
-        base = mix(base, blur, edge * .78);
-      }
       // Subtle horizontal anamorphic lens glint on intense HDR highlights (portals, city beacons, moon)
       vec3 b0 = texture(bloom, uvp).rgb;
       vec3 anam = (texture(bloom, uvp + vec2(.018, 0.)).rgb + texture(bloom, uvp - vec2(.018, 0.)).rgb) * .22;
-      vec3 c = base + b0 * .145 + anam * .055;
+      vec3 c = base + b0 * .093 + anam * .04;
       c *= 1. - r2 * (.38 + .14 * warp);
       c = mix(c, vec3(1.9, 1.75, 2.4), flash);
       c *= exposure / .58;

@@ -25,10 +25,10 @@ const table: [number, Air][] = [
   [at("clouds"), key({ aurora: 2.1, plate: .55, low: [.05, 1.05, .72], high: [.52, .16, 1.05], horizon: [.075, .145, .30], glow: [.24, .13, .34], fog: .00007, cover: .64, stars: 1.25, fill: [.10, .18, .31] })],
   [gateIn - 140, key({ aurora: 2.3, plate: .40, low: [.06, 1.05, .80], high: [.70, .18, 1.1], horizon: [.085, .150, .32], glow: [.26, .13, .40], fog: .00006, cover: .68, stars: 1.3, fill: [.10, .18, .32] })],
   // Beyond the gate: smooth cinematic crossfade into a violet nebula sky with a ringed world.
-  [gateIn + 140, key({ zenith: [.052, .016, .120], horizon: [.30, .105, .42], glow: [.95, .30, .52], key: [1.15, .86, 1.45], fill: [.18, .11, .32],
-    aurora: 1.5, low: [.95, .22, .85], high: [.18, .52, 1.2], stars: 1.7, cosmic: 1, plate: 0, fog: .00006, cover: .70 })],
-  [gateOut - 140, key({ zenith: [.034, .022, .140], horizon: [.22, .145, .48], glow: [.85, .38, .62], key: [1.05, .95, 1.50], fill: [.15, .13, .34],
-    aurora: 1.7, low: [.22, .62, 1.1], high: [1.0, .24, .85], stars: 1.6, cosmic: 1, plate: 0, fog: .00006, cover: .66 })],
+  [gateIn + 140, key({ zenith: [.052, .016, .120], horizon: [.30, .105, .42], glow: [.56, .21, .38], key: [1.15, .86, 1.45], fill: [.18, .11, .32],
+    aurora: .52, low: [.95, .22, .85], high: [.18, .52, 1.2], stars: 1.7, cosmic: 1, plate: 0, fog: .00006, cover: .70 })],
+  [gateOut - 140, key({ zenith: [.034, .022, .140], horizon: [.22, .145, .48], glow: [.48, .24, .46], key: [1.05, .95, 1.50], fill: [.15, .13, .34],
+    aurora: .68, low: [.22, .62, 1.1], high: [1.0, .24, .85], stars: 1.6, cosmic: 1, plate: 0, fog: .00006, cover: .66 })],
   // And smoothly out of it into a long rose-gold evening over the metropolis.
   [gateOut + 140, key({ zenith: [.026, .050, .130], horizon: [.42, .235, .26], glow: [1.75, .66, .26], key: [1.38, 1.02, .92], fill: [.20, .165, .23],
     aurora: .55, low: [.10, .62, .62], high: [.72, .26, .62], stars: .75, plate: .70, dusk: 1, fog: .00006, cover: .30 })],

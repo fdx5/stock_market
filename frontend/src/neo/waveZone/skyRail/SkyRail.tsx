@@ -26,6 +26,14 @@ const starts = chapters.map(({ id, s }) => {
   for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (progressAt(m).s < s) lo = m; else hi = m; }
   return { id, at: id === "depart" ? 0 : hi };
 });
+// Give every chapter an equal touch target on narrow screens. Interpolate
+// the scrubber within that chapter, preserving the real time readout.
+const compactProgress = (time: number) => {
+  let i = 0;
+  while (i + 1 < starts.length && starts[i + 1].at <= time) i++;
+  const end = starts[i + 1]?.at ?? rideSeconds;
+  return (i + (time - starts[i].at) / (end - starts[i].at)) / starts.length;
+};
 const stages: Record<RideStage, [string, string]> = {
   ground: ["피오르의 산과 해안을 펼치는 중", "Unfolding the fjord's mountains and shore"],
   sea: ["바다와 폭포를 흐르게 하는 중", "Setting the sea and the falls in motion"],
@@ -59,8 +67,9 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
   const [attempt, retry] = useState(0), [progress, setProgress] = useState(.02), [stage, setStage] = useState<RideStage>("ground");
   const [phase, setPhase] = useState<"loading" | "riding" | "leaving" | "failed">("loading");
   const [chapter, setChapter] = useState<ChapterId>("depart"), [card, showCard] = useState(false);
-  const [paused, setPaused] = useState(false), [seated, setSeated] = useState(false), [exterior, setExterior] = useState(false), [cinema, setCinema] = useState(true), [guiding, setGuiding] = useState(true);
+  const [paused, setPaused] = useState(false), [seated, setSeated] = useState(false), [exterior, setExterior] = useState(false), [cinema, setCinema] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches), [guiding, setGuiding] = useState(true);
   const [board, setBoard] = useState<WaveMarket | null>(null), [news, showNews] = useState(false), [focusNews, setFocusNews] = useState(false), [stock, setStock] = useState<MarketSelection | null>(null), [bare, setBare] = useState(false);
+  const [idle, setIdle] = useState(false);
   const returning = useRef(onReturn); returning.current = onReturn;
 
   const leave = useCallback((arrived: boolean) => {
@@ -88,6 +97,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
       onTick(info) {
         // Written straight to the page: no render for five updates a second.
         bar.current?.style.setProperty("--at", String(info.time / rideSeconds));
+        bar.current?.style.setProperty("--compact", String(compactProgress(info.time)));
         if (alt.current) alt.current.textContent = String(Math.round(info.altitude));
         if (pace.current) {
           const kmh = Math.round(info.speed * 3.6);
@@ -97,11 +107,11 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
         if (left.current) left.current.textContent = clock(Math.max(0, rideSeconds - info.time));
         setChapter(info.chapter);
       },
-      onStock: setStock, onCinema: setGuiding, onArrive() { /* seamless loop through terminal */ }, onLost: again,
+      onStock: setStock, onCinema: setGuiding, onArrive() { /* remain aboard */ }, onLost: again,
     }, stop.signal)).then(made => {
       built = made; if (stop.signal.aborted) { made.dispose(); return; }
       ride.current = made;
-      timer = window.setTimeout(() => { setPhase("riding"); canvas.focus({ preventScroll: true }); timer = window.setTimeout(() => made.start(), 320); }, 180);
+      timer = window.setTimeout(() => { setPhase("riding"); canvas.focus({ preventScroll: true }); made.start(); }, 180);
     }).catch(error => { if (!stop.signal.aborted) { console.error("Sky Rail", error); setPhase("failed"); } });
     return () => { stop.abort(); clearTimeout(timer); ride.current = null; built?.dispose(); canvas.remove(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -118,18 +128,43 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
   useEffect(() => { ride.current?.setSeated(seated); }, [seated, phase]);
   useEffect(() => { ride.current?.setExterior(exterior); if (exterior) setSeated(false); }, [exterior, phase]);
   useEffect(() => { ride.current?.setSky(sky); }, [sky]);
-  useEffect(() => { if (phase === "riding" && paused) ride.current?.setPaused(true); else if (phase === "riding" && ride.current && !paused) ride.current.setPaused(false); }, [paused]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (phase === "riding") ride.current?.setPaused(paused); }, [paused, phase]);
   useEffect(() => {
-    if (phase !== "riding") return;
-    showCard(true); const timer = window.setTimeout(() => showCard(false), 5200); return () => clearTimeout(timer);
-  }, [chapter, phase]);
+    if (!active || phase !== "riding") return;
+    showCard(true); const timer = window.setTimeout(() => showCard(false), 3000); return () => clearTimeout(timer);
+  }, [chapter, phase, active]);
   useEffect(() => {
+    if (!active) return;
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return; e.stopImmediatePropagation();
       if (stock) setStock(null); else if (focusNews) setFocusNews(false); else if (news) showNews(false); else if (board) setBoard(null); else if (bare) setBare(false);
     };
     window.addEventListener("keydown", key, true); return () => window.removeEventListener("keydown", key, true);
-  }, [stock, focusNews, news, board, bare]);
+  }, [stock, focusNews, news, board, bare, active]);
+  // A tap reveals the controls. Never hide them during an active gesture, while
+  // reading a market panel, or while navigating the controls with the keyboard.
+  useEffect(() => {
+    setIdle(false);
+    if (!active || phase !== "riding" || paused || board || news) return;
+    let timeout = 0;
+    const down = new Set<number>();
+    const controller = new AbortController();
+    const opts = { signal: controller.signal, capture: true, passive: true };
+    const wake = () => {
+      setIdle(false);
+      clearTimeout(timeout);
+      timeout = window.setTimeout(() => {
+        if (!down.size && !document.querySelector(".sr button:focus-visible,.ng-audio-toolbar :focus-visible")) setIdle(true);
+      }, 3400);
+    };
+    window.addEventListener("pointerdown", e => { down.add(e.pointerId); wake(); }, opts);
+    for (const event of ["pointerup", "pointercancel"] as const)
+      window.addEventListener(event, e => { down.delete(e.pointerId); wake(); }, opts);
+    window.addEventListener("blur", () => { down.clear(); wake(); }, opts);
+    for (const event of ["pointermove", "keydown", "focusin", "focusout", "wheel"]) window.addEventListener(event, wake, opts);
+    wake();
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [active, phase, paused, board, news]);
   const stick = (e: PointerEvent<HTMLDivElement>) => {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const r = e.currentTarget.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / (r.width * .35), y = (e.clientY - r.top - r.height / 2) / (r.height * .35), k = Math.max(1, Math.hypot(x, y));
@@ -138,7 +173,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
   const focus = () => host.current?.querySelector<HTMLCanvasElement>(".sr-view")?.focus({ preventScroll: true });
   const pct = Math.round(progress * 100), index = chapters.findIndex(c => c.id === chapter);
 
-  return <div className="sr" data-phase={phase} data-inactive={!active || undefined} data-bare={bare || undefined} role="region" aria-label={L("스카이 레일 탑승 중", "Aboard the Sky Rail")}>
+  return <div className="sr" data-phase={phase} data-inactive={!active || undefined} data-idle={idle || undefined} data-bare={bare || undefined} role="region" aria-label={L("스카이 레일 탑승 중", "Aboard the Sky Rail")}>
     <div ref={host} className="sr-host" />
     {phase === "loading" && active && <div className="sr-loader" role="status" aria-live="polite">
       <div className="sr-loader-aurora" aria-hidden="true" />
@@ -190,7 +225,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
       <div className="sr-top">
         <dl className="sr-gauges"><div><dt>{L("고도", "Alt")}</dt><dd><b ref={alt}>17</b>m</dd></div><div><dt>{L("속도", "Speed")}</dt><dd><b ref={pace}>0</b>km/h</dd></div></dl>
         <div className="sr-buttons">
-          <button aria-pressed={bare} title={L("화면 비우기", "Clear view")} aria-label={L("화면 비우기", "Clear view")} onClick={() => { setBare(!bare); focus(); }}><Glyph name={bare ? "eye" : "hide"} /></button>
+          <button aria-pressed={bare} title={L("화면 비우기", "Clear view")} aria-label={L("화면 비우기", "Clear view")} onClick={() => { setBare(!bare); setBoard(null); showNews(false); setFocusNews(false); focus(); }}><Glyph name={bare ? "eye" : "hide"} /></button>
           <button className="sr-exit" onClick={() => leave(false)}><Glyph name="exit" /><span>{L("라운지로", "Lounge")}</span></button>
         </div>
       </div>
@@ -199,7 +234,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
         <button title={L("지금 보는 창으로 옮기기", "Move to the window in view")} onClick={() => { ride.current?.moveBoard(); focus(); }}><Glyph name="move" /><span>{L("이 창으로", "Here")}</span></button>
       </div>}
       <div className="sr-dock">
-        <button aria-pressed={exterior} title={L("열차 밖에서 360° 드래그·확대하며 감상합니다", "Orbit 360° outside the train; drag & scroll to zoom")} onClick={() => { setExterior(!exterior); focus(); }}><Glyph name="orbit" /><span>{exterior ? L("객실 내부", "Cabin") : L("외부 360°", "360° View")}</span></button>
+        <button aria-pressed={exterior} title={L("열차 밖에서 360° 드래그·확대하며 감상합니다", "Orbit 360° outside the train; drag & scroll to zoom")} onClick={() => { setExterior(!exterior); setBoard(null); focus(); }}><Glyph name="orbit" /><span>{exterior ? L("객실 내부", "Cabin") : L("외부 360°", "360° View")}</span></button>
         {!exterior && <button aria-pressed={!!board} onClick={() => { setBoard(board ? null : "KOSPI"); focus(); }}><Glyph name="screen" /><span>{L("지표 창문", "Markets")}</span></button>}
         <button aria-pressed={news} onClick={() => { showNews(!news); setFocusNews(false); }}><Glyph name="news" /><span>{L("핫 뉴스", "Hot news")}</span></button>
         {!exterior && <button aria-pressed={seated} onClick={() => { setSeated(!seated); focus(); }}><Glyph name="seat" /><span>{seated ? L("일어서기", "Stand") : L("앉기", "Sit")}</span></button>}
@@ -207,7 +242,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
         <button aria-pressed={paused} onClick={() => { setPaused(!paused); focus(); }}><Glyph name={paused ? "play" : "pause"} /><span>{paused ? L("출발", "Go") : L("정차", "Hold")}</span></button>
       </div>
       <div className="sr-line" ref={bar}>
-        <div className="sr-track"><i />{starts.map(({ id, at }) => <button key={id} aria-current={id === chapter || undefined} style={{ left: `${at / rideSeconds * 100}%` }} title={pick([names[id][0], names[id][1]])} aria-label={L(`${names[id][0]}로 이동`, `Go to ${names[id][1]}`)} onClick={() => { ride.current?.seek(at + .5); focus(); }}><em>{lang === "ko" ? names[id][0] : names[id][1]}</em></button>)}</div>
+        <div className="sr-track"><i />{starts.map(({ id, at }, i) => <button key={id} aria-current={id === chapter || undefined} style={{ left: `${at / rideSeconds * 100}%`, "--stop": `${100 * i / starts.length}%` } as React.CSSProperties} title={pick([names[id][0], names[id][1]])} aria-label={L(`${names[id][0]}로 이동`, `Go to ${names[id][1]}`)} onClick={() => { ride.current?.seek(at + .5); focus(); }}><em>{lang === "ko" ? names[id][0] : names[id][1]}</em></button>)}</div>
         <time ref={left}>{clock(rideSeconds)}</time>
       </div>
       {!exterior && <div className="sr-stick" aria-label={L("객차 안 이동", "Walk in the car")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setSeated(false); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { ride.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}

@@ -60,12 +60,12 @@
 .wz .sr-buttons button{background:#061019a8;padding:0 12px}
 .wz .sr-buttons button:hover{background:#1c3442d9}
 
-.sr-card{position:absolute;left:clamp(20px,5vw,84px);top:clamp(84px,17vh,190px);z-index:3;display:grid;gap:4px;pointer-events:none;opacity:0;transform:translateY(8px);transition:opacity .9s ease,transform .9s ease;text-shadow:0 2px 22px #000c,0 0 4px #0008}
-.sr-card[data-on]{opacity:1;transform:none}
-.sr-card small{font-size:12px;letter-spacing:.08em;color:#9fefff;font-variant-numeric:tabular-nums}
-.sr-card strong{font-size:clamp(25px,3.5vw,50px);line-height:1.08;font-weight:600;letter-spacing:-.04em;color:#fff}
-.sr-card p{margin:2px 0 0;font-size:clamp(13.5px,1.15vw,17px);color:#e7f1f5}
-
+/* Compact chapter caption beside the gauges. */
+.sr-card{position:absolute;left:max(16px,env(safe-area-inset-left));top:calc(max(12px,env(safe-area-inset-top)) + 56px);z-index:3;display:flex;align-items:center;gap:9px;pointer-events:none;opacity:0;transition:opacity .6s;text-shadow:0 1px 6px #000,0 1px 2px #000}
+.sr-card[data-on]{opacity:1}
+.sr-card small{font-size:11px;letter-spacing:.08em;color:#9fefff;font-variant-numeric:tabular-nums}
+.sr-card strong{font-size:16px;font-weight:600;color:white}
+.sr-card p{display:none}
 .sr-dock{position:absolute;left:50%;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 40px);transform:translateX(-50%);display:flex;padding:4px;border-radius:14px;background:#061019c4;border:1px solid #9edcf02e}
 .wz .sr-dock button[aria-pressed=true]{color:#a8f2ff;background:#4ed3f421}
 .wz .sr-dock button[data-live] svg{animation:sr-glow 1.6s ease-in-out infinite alternate}
@@ -115,3 +115,38 @@
 }
 @media(prefers-reduced-motion:reduce){.sr-ring-outer,.sr-ring-gold,.sr-pod-trail,.sr-loader-aurora{animation:none}.sr-card{transition:opacity .3s}}
 @media(hover:none){.sr-track em{display:none}}
+
+.sr[data-idle] :is(.sr-top,.sr-buttons,.sr-dock,.sr-line,.sr-stick,.sr-card),
+html[data-design="neo"]:has(.wz[data-expanded] .sr:is([data-idle],[data-bare]):not([data-inactive])) .ng-top-rail{
+  opacity:0!important;pointer-events:none!important
+}
+.sr[data-idle] .sr-view{cursor:none}
+html[data-design="neo"]:has(.wz[data-expanded] .sr) .ng-top-rail{transition:opacity .35s}
+.sr-top{left:max(12px,2vw,env(safe-area-inset-left));right:max(12px,2vw,env(safe-area-inset-right))}
+@media(max-width:760px){
+  .sr-dock{max-width:calc(100% - 12px)}
+  .wz .sr-dock button{min-width:0;padding-inline:clamp(3px,1.65vw,9px);flex:1 1 auto}
+  .sr-card{top:calc(max(12px,env(safe-area-inset-top)) + 90px)}
+  .sr-gauges dt{display:none}
+}
+@media(max-height:500px){
+  .sr-card{display:none}
+  .sr-stick{bottom:102px;left:max(12px,env(safe-area-inset-left))}
+}
+
+@media(max-width:1100px){
+  .wz .sr-track button{left:var(--stop)!important;width:min(38px,9.09%)}
+  .sr-track>i{transform:scaleX(var(--compact,0))}
+}
+@media(max-height:500px) and (orientation:landscape){
+  html[data-design="neo"]:has(.wz[data-expanded] .sr:not([data-inactive])) .ng-top-rail{
+    left:50%;right:auto;transform:translateX(-50%);top:max(12px,env(safe-area-inset-top))
+  }
+  .sr-gauges dt{display:none}
+}
+@media(max-width:365px),(max-height:500px) and (max-width:680px){
+  .sr-gauges{padding:7px 8px;gap:7px}
+  .sr-gauges dd{display:flex;align-items:baseline;white-space:nowrap;font-size:10px}
+  .sr-gauges b{font-size:14px}
+  .wz .sr-buttons button{padding-inline:9px}
+}

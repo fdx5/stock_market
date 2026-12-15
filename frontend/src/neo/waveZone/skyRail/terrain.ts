@@ -1,7 +1,6 @@
 import * as THREE from "three";
-import { cdn } from "../../../staticCdn";
 import { airGlsl, airUniforms } from "./air";
-import { landGlsl, Patches, patchGlsl, type Land } from "./land";
+import { loadRailTexture, landGlsl, Patches, patchGlsl, type Land } from "./land";
 
 /** Cinema-grade photorealistic alpine terrain:
  *  - Multi-scale craggy basalt strata + vertical cliff joints + mineral scree aprons
@@ -21,15 +20,11 @@ float cloudShade(vec3 p){
   return 1. - .62 * smoothstep(.66 - cover * .34, .78 - cover * .22, n) * smoothstep(420., 330., p.y);
 }`;
 
-export function buildTerrain(scene: THREE.Scene, land: Land, mobile: boolean, manager: THREE.LoadingManager) {
+export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boolean, manager: THREE.LoadingManager, signal: AbortSignal) {
   const loader = new THREE.TextureLoader(manager);
-  const map = (path: string, color: boolean) => {
-    const t = loader.load(cdn(path));
-    if (color) t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = mobile ? 4 : 8;
-    return t;
-  };
-  const canopy = map("/3d/wave-zone/finishes/headland-canopy.webp", true);
+  const canopy = await loadRailTexture(loader, "/3d/wave-zone/finishes/headland-canopy.webp", signal);
+  canopy.colorSpace = THREE.SRGBColorSpace;
+  canopy.anisotropy = mobile ? 4 : 8;
   canopy.wrapS = canopy.wrapT = THREE.MirroredRepeatWrapping;
   const patches = new Patches(32, mobile ? 2.5 : 1.25, mobile ? 9 : 10, mobile ? 1.75 : 2.6, (x, z, size) => {
     const r = land.bounds(x, z, size);

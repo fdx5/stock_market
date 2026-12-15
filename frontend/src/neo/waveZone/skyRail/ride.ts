@@ -20,6 +20,7 @@ import { buildCoast } from "./coast";
 import { buildForest } from "./forest";
 import { buildCity } from "./city";
 import { buildWonders } from "./wonders";
+import { buildTideKites } from "./tideKites";
 import { buildTerrain } from "./terrain";
 
 export type RideStage = "ground" | "sea" | "train" | "shaders" | "ready";
@@ -34,8 +35,9 @@ export type RideOptions = {
 };
 
 export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions, signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException("aborted", "AbortError");
   const mobile = matchMedia("(pointer:coarse)").matches, { lite } = options;
-  let maxDpr = lite >= 2 ? 1 : lite ? 1.2 : mobile ? 1.5 : 2;
+  const maxDpr = lite >= 2 ? 1 : lite ? 1.2 : mobile ? 1.5 : 2;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!renderer.extensions.has("EXT_color_buffer_float") && !renderer.extensions.has("EXT_color_buffer_half_float")) { renderer.dispose(); throw Error("HDR targets unavailable"); }
   renderer.extensions.has("OES_texture_float_linear");
@@ -54,23 +56,29 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     renderer.forceContextLoss();
   };
   const manager = new THREE.LoadingManager();
-  let idle = false;
-  manager.onStart = () => { idle = false; }; manager.onLoad = () => { idle = true; };
   let stage: RideStage = "ground", shown = .02;
   const report = (p: number, file = "") => { shown = Math.max(shown, p); options.onProgress(shown, stage, file); };
   manager.onProgress = (url, loaded, total) => report(.04 + .74 * loaded / Math.max(total, 34), url.split("?")[0].split("/").pop() ?? "");
 
   try {
     const pause = () => new Promise<void>(r => setTimeout(r));
-    const noise = bakeNoise2D(renderer); air.noiseMap.value = noise.texture; cleanup.push(() => { noise.dispose(); air.noiseMap.value = null; });
+    const noise = bakeNoise2D(renderer); air.noiseMap.value = noise.texture; cleanup.push(() => { noise.dispose(); if (air.noiseMap.value === noise.texture) air.noiseMap.value = null; });
     const billows = bakeNoise3D(renderer, mobile ? 64 : 96); cleanup.push(() => billows.dispose());
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(70, 1, .9, 42000);
-    const sky = buildSky(scene, mobile, manager); cleanup.push(sky.dispose);
-    await pause();
-    const land = await loadLand(renderer, manager, signal, mobile); cleanup.push(land.dispose);
+    // Overlap sky decode with terrain I/O, and keep cleanup valid if either
+    // task fails or the visitor leaves during loading.
+    const [skyResult, landResult] = await Promise.allSettled([
+      buildSky(scene, mobile, manager, signal),
+      loadLand(renderer, manager, signal, mobile),
+    ]);
+    if (skyResult.status === "fulfilled") cleanup.push(skyResult.value.dispose);
+    if (landResult.status === "fulfilled") cleanup.push(landResult.value.dispose);
+    if (skyResult.status === "rejected") throw skyResult.reason;
+    if (landResult.status === "rejected") throw landResult.reason;
+    const sky = skyResult.value, land = landResult.value;
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
-    const terrain = buildTerrain(scene, land, mobile, manager); cleanup.push(terrain.dispose);
+    const terrain = await buildTerrain(scene, land, mobile, manager, signal); cleanup.push(terrain.dispose);
     const falls = await buildFalls(scene, land, mobile, signal); cleanup.push(falls.dispose);
     stage = "sea"; report(.5);
     const sea = buildSea(scene, renderer, land, air.probe, mobile); cleanup.push(sea.dispose);
@@ -78,9 +86,11 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     const forest = await buildForest(scene, land, mobile, signal); cleanup.push(forest.dispose);
     const coast = buildCoast(scene, land, mobile); cleanup.push(coast.dispose);
     const city = buildCity(scene, land, mobile); cleanup.push(city.dispose);
+    const kites = buildTideKites(scene, mobile); cleanup.push(kites.dispose);
     const wonders = buildWonders(scene, land, mobile); cleanup.push(wonders.dispose);
-    const skins = import.meta.env.DEV && location.search.includes("noskin") ? undefined : await loadSkins(renderer, mobile, manager); if (skins) cleanup.push(skins.dispose);
+    const skins = import.meta.env.DEV && location.search.includes("noskin") ? undefined : await loadSkins(renderer, mobile, manager, signal); if (skins) cleanup.push(skins.dispose);
     const residence = buildResidence(scene, mobile, skins); cleanup.push(residence.dispose);
+    stage = "train"; report(.78);
     const car = buildCabin(scene, land, mobile); cleanup.push(car.dispose);
     const clouds = buildClouds(billows.texture, mobile); cleanup.push(clouds.dispose);
     const frame = buildFrame(renderer, mobile, lite); cleanup.push(frame.dispose);
@@ -97,7 +107,9 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     const fit = () => {
       const box = canvas.getBoundingClientRect(); if (!box.width || !box.height) return;
       const ratio = Math.min(devicePixelRatio, maxDpr);
-      renderer.setPixelRatio(1); width = Math.round(box.width * ratio); height = Math.round(box.height * ratio);
+      const w = Math.round(box.width * ratio), h = Math.round(box.height * ratio);
+      if (width === w && height === h) return;
+      width = w; height = h;
       renderer.setSize(width, height, false); frame.resize(width, height); clouds.resize(width, height);
       camera.aspect = seat.aspect = box.width / box.height;
     };
@@ -105,6 +117,7 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     resize.observe(canvas); cleanup.push(() => resize.disconnect());
 
     const mark = (id: ChapterId) => chapters.find(c => c.id === id)!.s;
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let boltAt = -9, boltNext = 0;
     const draw = (dt: number) => {
       renderer.info.reset();
@@ -123,19 +136,22 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       updateAir(s, skyMode);
       const near = Math.min(Math.abs(s - gateIn), Math.abs(s - gateOut));
       // Subtle translucent dimensional prism shimmer (never a blinding white screen cut!)
-      air.flash.value = free.on ? 0 : Math.max(0, 1 - near / 75) ** 2.2 * .24;
+      air.flash.value = free.on ? 0 : Math.max(0, 1 - near / 75) ** 2.2 * .055;
       // Storm inside the cloud deck: a strike every few seconds, a double flicker, lit from within the billows.
-      const storm = s > mark("summit") + 600 && s < mark("clouds") + 500 && height > 240 && height < 540;
+      const altitude = camera.position.y;
+      const storm = !calm && s > mark("summit") + 600 && s < mark("clouds") + 500 && altitude > 240 && altitude < 540;
       if (storm && clock > boltNext) { boltAt = clock; boltNext = clock + 2.2 + Math.random() * 3.4; clouds.bolt.set(camera.position.x + (Math.random() - .5) * 700, 300 + Math.random() * 150, camera.position.z + (Math.random() - .5) * 700, 0); }
       const since = clock - boltAt, strike = since < 0 ? 0 : Math.exp(-since * 10) + .7 * Math.exp(-Math.max(0, since - .14) * 14) * +(since > .14);
-      clouds.bolt.w = storm || since < 1 ? strike : 0; if (!free.on && height > 280 && height < 490) air.flash.value += strike * .07;
+      clouds.bolt.w = storm || since < 1 ? strike : 0; if (!free.on && altitude > 280 && altitude < 490) air.flash.value += strike * .018;
       product.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(product);
       city.update(height, fov); city.show(air.cosmic.value < .92);
+      if (air.cosmic.value < .92) city.select(frustum);
       const within = (a: number, b: number, soft: number) => Math.max(0, Math.min(1, (s - a) / soft, (b - s) / soft));
+      kites.update(time, s);
       wonders.update(s, time, v, cabin, camera, height, { snow: .8 * within(mark("summit") - 300, mark("clouds") + 320, 260), dust: within(gateIn - 140, gateOut + 140, 110), ember: .26 * within(gateOut + 10, mark("harbour") + 280, 180) });
       forest.select(camera); coast.update(clock, height, fov); track.update(s, v, camera, height);
-      // Speed-reactive radial warp sensation (180 -> 300 km/h), disabled in free-camera inspection
-      frame.tone.warp.value = free.on ? 0 : THREE.MathUtils.damp(frame.tone.warp.value, THREE.MathUtils.smoothstep(v, 48, 83), 4, dt);
+      // Slight peripheral shading at speed. No radial blur.
+      frame.tone.warp.value = free.on || calm ? 0 : THREE.MathUtils.damp(frame.tone.warp.value, THREE.MathUtils.smoothstep(v, 48, 83), 4, dt);
       car.update(s, v, cabin, height, fov); sky.update(renderer, camera); sea.update(clock); sea.select(camera.position, frustum); terrain.select(camera.position, frustum);
       renderer.setRenderTarget(frame.world); renderer.clear(true, true, false); renderer.render(scene, camera);
       clouds.render(renderer, camera, frame.depthTexture);
@@ -153,21 +169,21 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       const ms = previous ? now - previous : 16.7; previous = now;
       const dt = Math.min(.1, ms / 1000);
       if (running) {
-        time += dt;
+        time += ms / 1000;
         // Seamless continuous loop through the Aether Terminal with zero forced blackout!
         if (time >= rideSeconds) {
-          time = 4.2;
+          time %= rideSeconds;
           if (!arrived) { arrived = true; options.onArrive(); }
         }
       }
       const { s, v } = draw(dt);
       deltas[cursor] = ms; cursor = (cursor + 1) % 120; filled = Math.min(120, filled + 1);
-      // Keeping 60 fps on tablets and phones: thin the forest first, and only then, as a last resort, draw fewer pixels.
+      // Keeping 60 fps on tablets and phones: adjust distant vegetation only. Keep the selected output size.
       if (mobile && running && ms < 250) {
         slowAvg += (ms - slowAvg) * .03;
-        if (now - stepAt > 2500 && slowAvg > 18.2 && level < 3) {
+        if (now - stepAt > 2500 && slowAvg > 18.2 && level < 2) {
           level++; stepAt = now; slowAvg = 16.7;
-          if (level === 1) forest.setDensity(.6); else if (level === 2) forest.setDensity(.4); else { maxDpr = Math.max(1.15, Math.min(devicePixelRatio, maxDpr) * .85); fit(); }
+          forest.setDensity(level === 1 ? .72 : .48);
         }
       }
       if (now - told > 200) {
@@ -186,7 +202,6 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     canvas.addEventListener("webglcontextlost", onLost); cleanup.push(() => canvas.removeEventListener("webglcontextlost", onLost));
 
     stage = "shaders"; report(.82);
-    await new Promise<void>(done => { let n = 0; const poll = () => { if (signal.aborted || idle && n++ > 1) done(); else setTimeout(poll, 60); }; poll(); });
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
     // Pre-compile EVERY shader and object in one single upfront pass (even initially hidden objects) so ZERO hitches occur mid-ride!
     residence.showBoard(rider.windows.texture, true);
@@ -194,13 +209,20 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     city.show(true);
     await Promise.race([Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(car.scene, seat)]), new Promise(r => setTimeout(r, 12000))]);
     car.setExterior(false);
+    // Exercise the actual offscreen targets and full-screen passes before
+    // starting the clock. compileAsync alone misses the clouds and bloom.
+    fit();
+    if (!signal.aborted && width) {
+      draw(0);
+      await pause();
+    }
     report(.96);
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
     visibility();
     stage = "ready"; report(1);
 
     const api = {
-      start() { if (time < 4.0) time = 4.0; running = true; fadeTo = 1; },
+      start() { previous = 0; running = true; fadeTo = 1; },
       /** Instant seamless chapter jump — zero fade-to-black loading screen! */
       seek(t: number) { time = THREE.MathUtils.clamp(t, 0, rideSeconds - 1); arrived = false; clouds.cut(); rider.settle(); },
       leave() { fadeTo = 0; },

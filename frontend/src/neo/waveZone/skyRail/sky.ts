@@ -1,27 +1,41 @@
 import * as THREE from "three";
-import { cdn } from "../../../staticCdn";
+import { firmament } from "./firmament";
+import { loadRailTexture } from "./land";
 import { air, airGlsl, airUniforms, auroraGlsl, loungeSkyGlsl } from "./air";
 import { Pass } from "./gpu";
 
 const probeWidth = 512, probeHeight = 128;
 /** The sky itself, and a small panorama of it (gradient, glow and aurora) that water and clouds read. */
-export function buildSky(scene: THREE.Scene, mobile: boolean, manager: THREE.LoadingManager) {
+export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THREE.LoadingManager, signal: AbortSignal) {
   const loader = new THREE.TextureLoader(manager);
-  const milky = loader.load(cdn(mobile ? "/img/sky/milkyway-2k.webp" : "/img/sky/milkyway-4k.webp"));
-  milky.colorSpace = THREE.SRGBColorSpace; milky.wrapS = THREE.RepeatWrapping; milky.anisotropy = 4;
-  const coast = loader.load(cdn("/3d/wave-zone/fjord.webp"));
-  coast.colorSpace = THREE.SRGBColorSpace; coast.anisotropy = 8;
-  const lunar = loader.load(cdn("/3d/moon.webp"));
-  lunar.colorSpace = THREE.SRGBColorSpace; lunar.anisotropy = 4;
+  const size = mobile ? 1024 : 2048;
+  const [shoal, nacre, milky, coast, lunar] = await Promise.all([
+    loadRailTexture(loader, `shoal-${size}.webp`, signal),
+    loadRailTexture(loader, `nacre-${size}.webp`, signal),
+    loadRailTexture(loader, mobile ? "/img/sky/milkyway-2k.webp" : "/img/sky/milkyway-4k.webp", signal),
+    loadRailTexture(loader, "/3d/wave-zone/fjord.webp", signal),
+    loadRailTexture(loader, "/3d/moon.webp", signal),
+  ]);
+  shoal.wrapS = nacre.wrapS = THREE.RepeatWrapping;
+  const atlas = { shoal: { value: shoal }, nacre: { value: nacre } };
+  milky.colorSpace = coast.colorSpace = lunar.colorSpace = THREE.SRGBColorSpace;
+  milky.wrapS = THREE.RepeatWrapping;
+  milky.anisotropy = lunar.anisotropy = 4; coast.anisotropy = mobile ? 4 : 8;
+  // On touch devices the reflection pass also supplies the integrated
+  // aurora. Keep the stars, moon, dust and fine ribbons at native resolution.
+  const target = new THREE.WebGLRenderTarget(mobile ? 768 : probeWidth, mobile ? 192 : probeHeight, {
+    type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping,
+  });
+  air.probe.value = target.texture;
   const invProjection = { value: new THREE.Matrix4() }, camWorld = { value: new THREE.Matrix4() }, jitter = { value: 0 };
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthWrite: false, depthFunc: THREE.LessEqualDepth,
-    uniforms: { ...airUniforms, milky: { value: milky }, lunar: { value: lunar }, coast: { value: coast }, invProjection, camWorld, jitter },
+    uniforms: { ...airUniforms, ...atlas, panorama: air.probe, milky: { value: milky }, lunar: { value: lunar }, coast: { value: coast }, invProjection, camWorld, jitter },
     vertexShader: `uniform mat4 invProjection, camWorld; out vec3 ray;
       void main(){ vec4 p = invProjection * vec4(position.xy, 1., 1.); ray = mat3(camWorld) * (p.xyz / p.w); gl_Position = vec4(position.xy, 1., 1.); }`,
     fragmentShader: `precision highp float;
-      ${airGlsl}${auroraGlsl}${loungeSkyGlsl}
-      uniform sampler2D milky, lunar, coast; uniform float jitter;
+      ${airGlsl}${auroraGlsl}${loungeSkyGlsl}${firmament}
+      uniform sampler2D milky, lunar, coast, panorama; uniform float jitter;
       in vec3 ray; out vec4 o;
       float h13(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       vec3 starField(vec3 d, float scale, float keep){
@@ -63,34 +77,28 @@ export function buildSky(scene: THREE.Scene, mobile: boolean, manager: THREE.Loa
         col += (starField(d, 190., .972) + starField(d, ${mobile ? "90., .965" : "430., .962"}) * .5) * stars * clearSky * mix(.95, .28, plate);
         if (plate > .001) col = mix(col, nightPlate(coast, d, 0.) + keyLight * .03 * pow(max(0., dot(d, moonDir)), 5.), plate);
         if (cosmic > .001){
-          // The other sky: a ringed giant, two small moons and a slow nebula.
-          float neb = texture(noiseMap, uv * vec2(1.4, .9) + .1).r * .6 + texture(noiseMap, uv * vec2(4.3, 2.9) + clock * .0007).g * .4;
-          float neb2 = texture(noiseMap, uv * vec2(2.1, 1.3) + .6).g;
-          vec3 c2 = col + clearSky * (vec3(.95, .16, .52) * pow(smoothstep(.40, .80, neb), 2.) + vec3(.10, .42, .95) * pow(smoothstep(.45, .8, neb2), 2.)) * .62;
-          vec3 at = normalize(vec3(-.30, .30, -.92)), L = normalize(vec3(.85, .42, .28)), pole = normalize(vec3(.30, .90, .34));
-          vec4 p = planet(d, at, .235, L, vec3(.92, .54, .44), vec3(.42, .22, .52), 1.1);
-          float den = dot(d, pole), tt = dot(at, pole) / (abs(den) < 1e-4 ? 1e-4 : den); vec3 rp = (d * tt - at) / .235; float rr = length(rp);
-          float ring = tt > 0. ? smoothstep(1.28, 1.34, rr) * smoothstep(2.35, 2.2, rr) : 0.;
-          ring *= (.35 + .65 * smoothstep(.3, .6, texture(noiseMap, vec2(rr * .55, .5)).g)) * (1. - .85 * smoothstep(.04, .0, abs(rr - 1.86)));
-          bool front = tt < dot(d, at);
-          float shadow = smoothstep(.85, 1.1, length(rp - L * dot(rp, L))) + step(0., dot(rp, L));
-          vec3 rc = mix(vec3(.95, .74, .62), vec3(.55, .55, .95), smoothstep(1.3, 2.3, rr)) * .75 * clamp(shadow, .08, 1.);
-          if (!front) c2 = mix(c2, rc, ring * .8);
-          c2 = mix(c2, p.rgb, p.a) + p.rgb * (1. - p.a);
-          if (front) c2 = mix(c2, rc, ring * .8);
-          vec4 m1 = planet(d, normalize(vec3(.62, .46, -.55)), .042, L, vec3(.55, .75, .95), vec3(.30, .42, .70), .6), m2 = planet(d, normalize(vec3(.86, .22, .30)), .085, L, vec3(.40, .80, .82), vec3(.20, .42, .62), .9);
+          vec3 c2 = col * vec3(.47,.54,.74);
+          vec3 L = normalize(vec3(-.55,.64,-.38));
+          vec4 m1 = planet(d, normalize(vec3(.72, .38, -.63)), .042, L, vec3(.55, .75, .95), vec3(.30, .42, .70), .6), m2 = planet(d, normalize(vec3(.46, .24, .88)), .085, L, vec3(.40, .80, .82), vec3(.20, .42, .62), .9);
           c2 = mix(c2, m1.rgb, m1.a) + m1.rgb * (1. - m1.a); c2 = mix(c2, m2.rgb, m2.a) + m2.rgb * (1. - m2.a);
           col = mix(col, c2, cosmic * smoothstep(-.01, .05, alt));
         }
         float n0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter);
-        col += auroraAt(d, ${mobile ? 14 : 30}, n0) * (1.25 - .55 * plate) + ribbon(d, clock) * aurora * plate * 1.45;
+        ${mobile ? `
+        if (alt > .015){
+          vec2 tc = vec2(atan(d.x,-d.z)/6.2831853+.5, sqrt(asin(clamp(alt,0.,1.))/1.5707963));
+          vec4 horizonSample = textureLod(panorama,tc,0.);
+          col += horizonSample.a * mix(auroraLow,auroraHigh,.38) * (1.25 - .55 * plate);
+        }` : `col += auroraAt(d,30,n0) * (1.25 - .55 * plate);`}
+        col += ribbon(d, clock) * aurora * plate * 1.45;
+        col += stardust(d);
         // Transcendent futuristic celestial orbital halo arc arching majestically across the upper sky!
         if (alt > .02){
           vec3 ringN = normalize(vec3(.26, .66, -.70));
           float planeD = abs(dot(d, ringN));
           float arcFade = smoothstep(.02, .22, alt) * (1. - .35 * cosmic);
           float mainArc = exp(-planeD * planeD * 42000.) * .42 + exp(-planeD * planeD * 3200.) * .085;
-          float twinArc = exp(-pow(planeD - .014, 2.) * 65000.) * .26;
+          float twinArc = exp(-pow(abs(planeD - .014), 2.) * 65000.) * .26;
           float ang = atan(d.x, -d.z);
           float pulse = .55 + .45 * sin(ang * 24. - clock * .45);
           float nodes = pow(.5 + .5 * sin(ang * 48. + clock * .25), 14.) * exp(-planeD * planeD * 18000.) * .95;
@@ -101,7 +109,7 @@ export function buildSky(scene: THREE.Scene, mobile: boolean, manager: THREE.Loa
         float sep = length(d - moonDir);
         col += keyLight * (exp(-sep * 32.) * .48 + exp(-sep * 8.5) * .095 + exp(-sep * 3.2) * .026) * (1. - cosmic * .45);
         // Subtle atmospheric moon-ring diffraction corona through high ice crystals
-        float corona = exp(-pow((sep - .095) * 28., 2.)) * .055 * (1. - cosmic);
+        float corona = exp(-pow(abs(sep - .095) * 28., 2.)) * .055 * (1. - cosmic);
         col += mix(vec3(.55, .75, 1.), vec3(1., .76, .58), smoothstep(.07, .12, sep)) * corona;
         if (sep < .034){
           vec3 e = normalize(cross(moonDir, vec3(0., 1., 0.))), n = cross(e, moonDir); vec2 q = vec2(dot(d, e), dot(d, n)) / .0285;
@@ -122,7 +130,7 @@ export function buildSky(scene: THREE.Scene, mobile: boolean, manager: THREE.Loa
           vec3 rel = d - a; float along = dot(rel, dir) - age * .42, off = length(rel - dir * dot(rel, dir) - a * dot(rel, a));
           col += vec3(1.6, 1.9, 2.4) * exp(-off / max(.0011, fwidth(alt) * .7)) * smoothstep(-.22, 0., along) * step(along, 0.) * sin(age / 1.3 * 3.1416) * step(0., dot(d, a));
         }
-        o = vec4(col, 1.);
+        o = vec4(giant(col, d), 1.);
       }`,
   });
   const geometry = new THREE.BufferGeometry();
@@ -131,16 +139,11 @@ export function buildSky(scene: THREE.Scene, mobile: boolean, manager: THREE.Loa
   mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.name = "Sky Rail sky";
   scene.add(mesh);
 
-  const target = new THREE.WebGLRenderTarget(probeWidth, probeHeight, {
-    type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping,
-  });
-  air.probe.value = target.texture;
-  const pass = new Pass(`precision highp float; ${airGlsl}${auroraGlsl}${loungeSkyGlsl} uniform sampler2D coast; in vec2 uvp; out vec4 o;
+  const pass = new Pass(`precision highp float; ${airGlsl}${auroraGlsl}${loungeSkyGlsl}${firmament} uniform sampler2D coast; in vec2 uvp; out vec4 o;
     void main(){ float a = (uvp.x - .5) * 6.2831853, e = uvp.y * uvp.y * 1.5707963; vec3 d = vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e));
-      vec3 c = airColor(d); if (plate > .001) c = mix(c, nightPlate(coast, d, 2.5), plate); c += auroraAt(d, 16, .5) * (1. - .72 * plate) + ribbon(d, clock) * aurora * plate * 1.15;
-      c += cosmic * vec3(.42, .22, .40) * .35 * smoothstep(.45, .7, texture(noiseMap, uvp * vec2(2., .7)).r);
-      c += cosmic * vec3(.85, .55, .50) * .6 * smoothstep(.26, .20, length(d - normalize(vec3(-.30, .30, -.92))));
-      o = vec4(c, 1.); }`, { ...airUniforms, coast: { value: coast } });
+      vec3 c = airColor(d); if (plate > .001) c = mix(c, nightPlate(coast, d, 2.5), plate); vec3 curtainLight = auroraAt(d, 20, .5); c += curtainLight * (1. - .72 * plate) + ribbon(d, clock) * aurora * plate * 1.15;
+      c = giant(c + stardust(d), d);
+      o = vec4(c, max(curtainLight.r, max(curtainLight.g, curtainLight.b))); }`, { ...airUniforms, ...atlas, coast: { value: coast } });
   let frame = 0;
   return {
     update(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
@@ -148,6 +151,6 @@ export function buildSky(scene: THREE.Scene, mobile: boolean, manager: THREE.Loa
       jitter.value = (frame++ % 16) * .618034 % 1;
       if (frame < 4 || (frame & 1)) pass.render(renderer, target);
     },
-    dispose() { target.dispose(); pass.dispose(); milky.dispose(); coast.dispose(); lunar.dispose(); air.probe.value = null; },
+    dispose() { target.dispose(); pass.dispose(); shoal.dispose(); nacre.dispose(); milky.dispose(); coast.dispose(); lunar.dispose(); if (air.probe.value === target.texture) air.probe.value = null; },
   };
 }

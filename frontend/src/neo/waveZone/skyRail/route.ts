@@ -32,13 +32,26 @@ export function pointAt(s: number, out: THREE.Vector3) {
   );
 }
 
+// Use the terminal dwell for a gradual rolling departure and approach.
+// Blend even powers so distance and velocity both match the baked cruise
+// at the join, with zero velocity where the two halves of the loop meet.
+function ramp(elapsed: number, duration: number, distance: number, velocity: number) {
+  const u = THREE.MathUtils.clamp(elapsed / duration, 0, 1);
+  const k = (velocity * duration / distance - 2) / 4;
+  return {
+    s: distance * ((1 - k) * u ** 2 + k * u ** 6),
+    v: distance / duration * (2 * (1 - k) * u + 6 * k * u ** 5),
+  };
+}
+
 /** Distance travelled `time` seconds into the ride, and the speed there. */
 export function progressAt(time: number) {
   const last = knotT.length - 1;
-  if (time <= knotT[0]) return { s: 0, v: 0 };
-  if (time >= knotT[last]) {
-    const left = routeLength - last * knotS, u = Math.min(1, (time - knotT[last]) / Math.max(.1, 2 * left / Math.max(.5, knotV[last])));
-    return { s: last * knotS + left * (2 * u - u * u), v: knotV[last] * (1 - u) };
+  const launch = 7, approach = last - 6;
+  if (time <= knotT[launch]) return ramp(time, knotT[launch], launch * knotS, knotV[launch]);
+  if (time >= knotT[approach]) {
+    const end = ramp(rideSeconds - time, rideSeconds - knotT[approach], routeLength - approach * knotS, knotV[approach]);
+    return { s: routeLength - end.s, v: end.v };
   }
   let lo = 0, hi = last;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (knotT[m] <= time) lo = m; else hi = m; }

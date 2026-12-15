@@ -226,7 +226,7 @@ function releaseFoliageAtlas() {
 }
 
 /** Shared builder utilities for real 3D branching trunks + curved/V-creased alpha-tested branch cards. */
-type CardArrays = { pos: number[]; nor: number[]; uv: number[]; tip: number[]; part: number[]; idx: number[] };
+type CardArrays = { distant?: boolean; pos: number[]; nor: number[]; uv: number[]; tip: number[]; part: number[]; idx: number[] };
 
 function addWoodBranch(
   a: CardArrays,
@@ -315,6 +315,12 @@ function addBranchCard(
       a.part.push(0);
     }
   }
+  // At distance, reuse the four outer vertices. Keep the tips, silhouette
+  // and botanical atlas while skipping the subpixel folds of each bough.
+  if (a.distant) {
+    a.idx.push(base, base + 6, base + 2, base + 2, base + 6, base + 8);
+    return;
+  }
   // Connect 3x3 grid (8 crisp triangles per detailed arched branch spray)
   for (let r = 0; r < 2; r++) {
     const row0 = base + r * 3, row1 = row0 + 3;
@@ -327,6 +333,7 @@ function addBranchCard(
 /** Build one of 3 photorealistic real-branching botanical species (NO cones, NO smooth balls, NO thatched roofs!). */
 function makeTreeVariant(kind: 0 | 1 | 2, high: boolean) {
   const a: CardArrays = { pos: [], nor: [], uv: [], tip: [], part: [], idx: [] };
+  a.distant = !high;
   let seed = 73 + kind * 211;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const o = new THREE.Vector3(), d = new THREE.Vector3();
@@ -533,7 +540,7 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
           vec4 tex = texture(foliageMap, fuv);
           float mipBoost = smoothstep(80., 560., camDist) * .22;
           float alphaCut = mix(.42, .20, smoothstep(90., 520., camDist));
-          if (tex.a + mipBoost < alphaCut) discard;
+          if (tex.a < max(.055, alphaCut - mipBoost)) discard;
 
           // Rich species color modulation driven directly by painted needle/leaf depth variation!
           float lum = dot(tex.rgb, vec3(.299, .587, .114));
@@ -650,6 +657,7 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
 
   const last = new THREE.Vector3(1e9), turn = new THREE.Vector3(), facing = new THREE.Vector3(), wide = new THREE.Frustum(), m = new THREE.Matrix4(), lens = new THREE.PerspectiveCamera();
   const list = [...blocks.values()], order: { b: typeof list[number]; d: number }[] = [], reach = mobile ? 1050 : 1750;
+  let lastAspect = 0, lastFov = 0;
   const nearDist = mobile ? 75 : 175;
   const groundDist = mobile ? 120 : 250;
 
@@ -659,7 +667,8 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
     setDensity(f: number) { density = f; last.set(1e9, 0, 0); },
     select(camera: THREE.PerspectiveCamera) {
       camera.getWorldDirection(facing);
-      if (last.distanceToSquared(camera.position) < (mobile ? 1296 : 144) && facing.dot(turn) > (mobile ? .96 : .985)) return;
+      if (lastAspect === camera.aspect && camera.fov < lastFov + 4 && last.distanceToSquared(camera.position) < (mobile ? 1296 : 144) && facing.dot(turn) > (mobile ? .96 : .985)) return;
+      lastAspect = camera.aspect; lastFov = camera.fov;
       last.copy(camera.position); turn.copy(facing);
       lens.fov = Math.min(150, camera.fov + 24); lens.aspect = camera.aspect * 1.15; lens.near = .1; lens.far = reach; lens.updateProjectionMatrix();
       wide.setFromProjectionMatrix(m.multiplyMatrices(lens.projectionMatrix, camera.matrixWorldInverse));
@@ -674,8 +683,8 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
         for (let i = b.from; i < b.to; i++) {
           const sp = species[i];
           let slot = isNear ? sp : 3 + sp;
-          if (isNear && n[slot] >= pools[slot].cap * density) slot = 3 + sp;
-          if (n[slot] < pools[slot].cap * density) {
+          if (isNear && n[slot] >= pools[slot].cap) slot = 3 + sp;
+          if (n[slot] < pools[slot].cap * (slot < 3 ? 1 : density)) {
             const arr = pools[slot].place.array as Float32Array, o = n[slot] * 4, src = i * 4;
             arr[o] = all[src]; arr[o + 1] = all[src + 1]; arr[o + 2] = all[src + 2]; arr[o + 3] = all[src + 3];
             n[slot]++;

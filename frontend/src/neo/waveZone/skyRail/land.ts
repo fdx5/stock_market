@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { cdn, fetchStatic } from "../../../staticCdn";
+import { cdn } from "../../../staticCdn";
 import { Pass } from "./gpu";
 
 /** The baked ground: heights kept on the CPU (to stand things on it) and on the GPU (to draw it). */
@@ -7,14 +7,39 @@ export const landCentre = { x: 0, z: -1280 };
 export const near = { n: 2048, cell: 2.5, span: 5120 }, far = { n: 1024, cell: 25, span: 25600 };
 const folder = "/3d/wave-zone/rail/";
 export const railFile = (name: string) => cdn(folder + name);
-export const fetchRail = (name: string, signal?: AbortSignal) => fetchStatic(folder + name, { signal });
-export async function loadRailTexture(loader: THREE.TextureLoader, name: string) {
-  loader.setCrossOrigin("anonymous");
-  const remote = railFile(name), origin = folder + name;
-  if (remote !== origin) {
-    try { return await loader.loadAsync(remote); } catch { /* fallback to origin copy below */ }
+/** The deadline includes the response body. A stalled edge must not strand the
+ * loading screen. Reuse the same relative path on the app origin on failure. */
+async function download<T>(name: string, signal: AbortSignal, decode: (res: Response) => Promise<T>) {
+  const path = name.startsWith("/") ? name : folder + name, remote = cdn(path);
+  for (const url of remote === path ? [path] : [remote, path]) {
+    if (signal.aborted) throw new DOMException("aborted", "AbortError");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    const deadline = setTimeout(cancel, url === path ? 30000 : 15000);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw Error(`Sky Rail asset ${name}: ${response.status}`);
+      return await decode(response);
+    } catch (error) {
+      if (url === path || signal.aborted) throw error;
+    } finally {
+      clearTimeout(deadline);
+      signal.removeEventListener("abort", cancel);
+    }
   }
-  return loader.loadAsync(origin);
+  throw Error(`Sky Rail asset unavailable: ${name}`);
+}
+
+export function fetchRail(name: string, signal: AbortSignal) {
+  return download(name, signal, async response => new Response(await response.blob()));
+}
+export function loadRailTexture(loader: THREE.TextureLoader, name: string, signal: AbortSignal) {
+  return download(name, signal, async response => {
+    const url = URL.createObjectURL(await response.blob());
+    try { return await loader.loadAsync(url); }
+    finally { URL.revokeObjectURL(url); }
+  });
 }
 
 export async function inflate(nameOrPath: string, size: number, signal: AbortSignal) {
@@ -52,7 +77,7 @@ export async function loadLand(renderer: THREE.WebGLRenderer, manager: THREE.Loa
   };
   const loader = new THREE.TextureLoader();
   const image = async (name: string) => {
-    const t = await track(name, loadRailTexture(loader, name));
+    const t = await track(name, loadRailTexture(loader, name, signal));
     t.flipY = false; t.anisotropy = 4;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     return t;
