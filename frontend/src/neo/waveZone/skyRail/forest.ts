@@ -621,7 +621,8 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
   }, true);
 
   // 6 tree pools (3 real-branching botanical species x near/far LOD) + 2 ground pools (real fern sprays + granite boulders)
-  const caps = mobile ? [260, 180, 140, 4800, 2400, 1600] : [780, 520, 400, 12400, 6400, 4600];
+  const caps = mobile ? [220, 150, 120, 2600, 1300, 900] : [780, 520, 400, 12400, 6400, 4600];
+  let density = 1;
   const pools = [0, 1, 2, 3, 4, 5].map(idx => {
     const kind = (idx % 3) as 0 | 1 | 2, high = idx < 3;
     const shape = makeTreeVariant(kind, high), cap = caps[idx];
@@ -654,9 +655,11 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
 
   return {
     count,
+    /** Fewer trees when the device cannot keep up (1 = all). */
+    setDensity(f: number) { density = f; last.set(1e9, 0, 0); },
     select(camera: THREE.PerspectiveCamera) {
       camera.getWorldDirection(facing);
-      if (last.distanceToSquared(camera.position) < 144 && facing.dot(turn) > .985) return;
+      if (last.distanceToSquared(camera.position) < (mobile ? 1296 : 144) && facing.dot(turn) > (mobile ? .96 : .985)) return;
       last.copy(camera.position); turn.copy(facing);
       lens.fov = Math.min(150, camera.fov + 24); lens.aspect = camera.aspect * 1.15; lens.near = .1; lens.far = reach; lens.updateProjectionMatrix();
       wide.setFromProjectionMatrix(m.multiplyMatrices(lens.projectionMatrix, camera.matrixWorldInverse));
@@ -671,8 +674,8 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
         for (let i = b.from; i < b.to; i++) {
           const sp = species[i];
           let slot = isNear ? sp : 3 + sp;
-          if (isNear && n[slot] >= pools[slot].cap) slot = 3 + sp;
-          if (n[slot] < pools[slot].cap) {
+          if (isNear && n[slot] >= pools[slot].cap * density) slot = 3 + sp;
+          if (n[slot] < pools[slot].cap * density) {
             const arr = pools[slot].place.array as Float32Array, o = n[slot] * 4, src = i * 4;
             arr[o] = all[src]; arr[o + 1] = all[src + 1]; arr[o + 2] = all[src + 2]; arr[o + 3] = all[src + 3];
             n[slot]++;

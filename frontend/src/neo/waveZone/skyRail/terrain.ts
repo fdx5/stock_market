@@ -205,6 +205,26 @@ export function buildTerrain(scene: THREE.Scene, land: Land, mobile: boolean, ma
         wet = max(max(max(wet, bankWet * .70), glacialIce * .65), run * .90 * (1. - froth * .82));
         vec3 r = reflect(-V, n);
         light += wet * airColor(normalize(vec3(r.x, abs(r.y), r.z))) * .28 * ao;
+        // The metropolis climbs the hills around its towers: lit roofs, glowing lanes, a whole lower city.
+        {
+          vec2 cp = wp.xz - vec2(812., -1785.); float cr = length(cp);
+          float urb = smoothstep(720., 430., cr + (mid.r - .5) * 160.) * smoothstep(.92, .55, steep) * step(2.5, wp.y);
+          if (urb > .001){
+            float a = .42; vec2 g = mat2(cos(a), sin(a), -sin(a), cos(a)) * cp / 15.;
+            vec2 cell = floor(g), f = fract(g); float hsh = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5);
+            float edge = min(min(f.x, 1. - f.x), min(f.y, 1. - f.y)), aa = clamp(1. - fwidth(g.x) * 2.2, 0., 1.);
+            float street = smoothstep(.09, .035, edge) * aa + .14 * (1. - aa);
+            vec3 roof = mix(vec3(.016, .020, .028), vec3(.055, .060, .072), hsh) * (keyLight * .5 * nl + skyLight(N) * 1.2);
+            light = mix(light, roof, urb * .94);
+            vec2 wg = g * 5., wf = fract(wg); float wh = fract(sin(dot(floor(wg), vec2(41.3, 289.1))) * 15731.7);
+            float pane = step(.2, wf.x) * step(wf.x, .8) * step(.25, wf.y) * step(wf.y, .75) * step(.58, wh), aw = clamp(1. - fwidth(wg.x) * 1.6, 0., 1.);
+            float on = mix(.17, pane, aw) * (1. - street) * (.75 + .25 * sin(clock * .6 + wh * 60.));
+            vec3 wcol = mix(vec3(1., .64, .30), vec3(.30, .86, 1.), step(.68, hsh));
+            light += wcol * on * urb * 1.25;
+            float flow = texture(noiseMap, vec2(dot(cp, vec2(.012, .004)) - clock * .05, hsh)).b;
+            light += vec3(.16, .82, 1.) * street * urb * (.12 + .42 * smoothstep(.5, .8, flow));
+          }
+        }
         o = vec4(throughAir(light, wp), 1.);
       }`,
   });

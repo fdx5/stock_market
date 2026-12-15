@@ -29,7 +29,8 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   // =========================================================================
   // 1. MULTI-ARCHETYPE NEO-FUTURISTIC SUPERTALLS & 520M AETHER HYPER-SPIRE
   // =========================================================================
-  const sides = 36, rows = 18, pos: number[] = [], idx: number[] = [];
+  // Phones and tablets: a third of the facets; the facade detail lives in the shader, not the mesh.
+  const sides = mobile ? 24 : 36, rows = mobile ? 9 : 18, pos: number[] = [], idx: number[] = [];
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= sides; i++) pos.push(i / sides, j / rows, 0);
   for (let j = 0; j < rows; j++) for (let i = 0; i < sides; i++) { const k = j * (sides + 1) + i, m = k + sides + 1; idx.push(k, m, k + 1, k + 1, m, m + 1); }
   const top = pos.length / 3;
@@ -220,9 +221,9 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         vec3 glassBase = seeds.x < .36 ? vec3(.018, .042, .086)
                        : seeds.x < .70 ? vec3(.032, .058, .082)
                        : vec3(.062, .072, .092);
-        vec3 glass = surface(n, v, glassBase, .055, .88, 1.);
+        vec3 glass = surface(n, v, glassBase * .8, .07, .62, 1.);
         // Brushed bright silver-titanium architectural slabs & mullions catching moonlight & twilight horizon!
-        vec3 titanium = surface(n, v, vec3(.34, .39, .48), .22, .90, 1.);
+        vec3 titanium = surface(n, v, vec3(.15, .18, .23), .26, .82, 1.);
 
         // Sculptural brushed-platinum exterior diagrid exoskeleton on tall curved/shard towers!
         float diag = 0.;
@@ -234,7 +235,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         // Subtle parallax vertical depth gradient inside each lit window
         float depthGrad = .62 + .38 * smoothstep(1., .12, f.y);
         vec3 c = mix(titanium, glass, mix(pane, .86, blur));
-        c = mix(c, surface(n, v, vec3(.58, .66, .78), .16, .94, 1.), diag * .88);
+        c = mix(c, surface(n, v, vec3(.30, .35, .44), .18, .90, 1.), diag * .80);
         c += tint * lit * (.92 + .42 * cosmic) * depthGrad;
 
         // Luminous carved sky-lobby atriums & glowing biophilic emerald hanging sky-gardens!
@@ -261,7 +262,15 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           float sp2 = (fract(face.x / face.z * 3. - up * .0040 + clock * .026) - .5) * 20.;
           c += mix(vec3(.16, .92, 1.), vec3(1., .84, .52), smoothstep(60., 490., up)) * exp(-sp1 * sp1) * 2.8;
           c += vec3(.26, .96, .82) * exp(-sp2 * sp2) * 1.45;
-          c += vec3(.86, .96, 1.0) * exp(-(tall - up) * .028) * 2.6;
+          c += vec3(.86, .96, 1.0) * exp(-(tall - up) * .028) * 2.6 * step(300., tall);
+        }
+        // Media facades: a band of LED wall scrolling in the market's colours, red rising and blue falling.
+        float media = step(.74, fract(seeds.x * 3.1)) * smoothstep(tall * .36, tall * .38, up) * smoothstep(tall * .56, tall * .54, up) * step(90., tall);
+        if (media > 0.){
+          float dir = fract(seeds.x * 5.) < .5 ? -1. : 1., row = floor(up / 2.6), col = floor(face.x * .42 + clock * .9 * dir);
+          float cellOn = step(.42, h21(vec2(col, row + floor(clock * .5)))), dot2 = smoothstep(.5, .3, length(fract(vec2(face.x * .42 + clock * .9 * dir, up / 2.6)) - .5));
+          vec3 mc = h21(vec2(col * .37, row)) < .55 ? vec3(1., .20, .30) : vec3(.20, .50, 1.);
+          c = mix(c, mc * (.08 + 1.9 * cellOn * mix(dot2, .55, blur)), media * .92);
         }
         // Refined cyan-gold metropolitan waterfront ambient bounce at podium base
         c += mix(vec3(.16, .74, .96), vec3(1., .64, .30), .48) * .42 * exp(-up * .048) * smoothstep(2600., 350., dist);
@@ -304,7 +313,7 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           float seg = smoothstep(.18, .42, abs(fract(ang * 1.273) - .5));
           vec3 tint = colId < .5 ? vec3(.14, .92, 1.0) : colId < 1.5 ? vec3(1.0, .78, .38) : vec3(.22, .96, .78);
           float fade = 1. - airDepth(length(wp - eye), eye.y, wp.y) * .75;
-          o = vec4(tint * (.45 + 1.35 * pulse * seg) * fade, 0.);
+          o = vec4(tint * (.22 + .78 * pulse * seg) * fade * smoothstep(20., 140., length(wp - eye)), 0.);
         }`,
     })), "Sky Rail skyline halos", 7);
   }
@@ -477,10 +486,10 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         float w = max(.78, d * .0023), len = 10. + 16. * abs(run) * 10.;
         q = position.xy;
         vec3 wp = p + side * q.x * w + vel * q.y * len;
-        tint = (run > 0. ? vec3(.28, .92, 1.0) : vec3(1.0, .58, .26)) * (1. - airDepth(d, eye.y, p.y)) * smoothstep(10., 46., d);
+        tint = (run > 0. ? vec3(.28, .92, 1.0) : vec3(1.0, .58, .26)) * (1. - airDepth(d, eye.y, p.y)) * smoothstep(26., 150., d);
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
       }`,
-    fragmentShader: "precision highp float; in vec2 q; in vec3 tint; out vec4 o; void main(){ float trail = smoothstep(-1., .86, q.y) * smoothstep(1., .72, q.y); float core = exp(-q.x * q.x * 8.5); o = vec4(tint * core * trail * 2.4, 0.); }",
+    fragmentShader: "precision highp float; in vec2 q; in vec3 tint; out vec4 o; void main(){ float trail = smoothstep(-1., .86, q.y) * smoothstep(1., .72, q.y); float core = exp(-q.x * q.x * 8.5); o = vec4(tint * core * trail * 1.6, 0.); }",
   })), "Sky Rail traffic", 6);
 
   // =========================================================================
@@ -597,8 +606,43 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
     })), "Sky Rail quotes", 8);
     m.position.set(cx, y, cz);
   }
+  // =========================================================================
+  // 7. MARKET FIREWORKS: the day's KOSPI in the sky over the towers (red and gold rising, blue and silver falling)
+  // =========================================================================
+  const mood = { value: 0 };
+  {
+    const bursts = mobile ? 7 : 12, sparks = mobile ? 170 : 300, seedAt: number[] = [];
+    for (let b = 0; b < bursts; b++) for (let k = 0; k < sparks; k++) seedAt.push(b, k / sparks, rnd(), rnd());
+    const fw = new THREE.BufferGeometry();
+    fw.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(seedAt.length / 4 * 3), 3));
+    fw.setAttribute("spark", new THREE.Float32BufferAttribute(seedAt, 4));
+    keep(new THREE.Points(fw, new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, ...additive, uniforms: { ...airUniforms, scale, mood },
+      vertexShader: `${airGlsl} in vec4 spark; uniform float scale, mood; out vec3 tint; out float life;
+        float h(float n){ return fract(sin(n * 91.345) * 47453.13); }
+        void main(){
+          float b = spark.x, period = 5.6 + h(b) * 3.;
+          float cycle = floor((clock + h(b + 3.) * period) / period), t = mod(clock + h(b + 3.) * period, period);
+          float k = b * 17. + cycle * 3.1;
+          vec3 c = vec3(${cx.toFixed(1)} + (h(k) - .5) * 900., 330. + h(k + 1.) * 260., ${cz.toFixed(1)} + (h(k + 2.) - .5) * 900.);
+          // A shell rises, then bursts into a sphere of sparks that droop and fade.
+          float rise = 1.2, u = t - rise;
+          float th = spark.y * 6.2831853 * 13.7, ph = acos(1. - 2. * fract(spark.y * 7.13 + spark.z * .1));
+          vec3 dir = vec3(sin(ph) * cos(th), cos(ph), sin(ph) * sin(th));
+          float r = (52. + 30. * h(k + 4.)) * (1. - exp(-max(u, 0.) * 1.9)) * (.86 + .14 * spark.w);
+          vec3 p = u < 0. ? c - vec3(0., (1. - t / rise) * 220., 0.) + dir * 2. * spark.w : c + dir * r - vec3(0., 9. * u * u, 0.);
+          life = u < 0. ? step(spark.y, .03) : max(0., 1. - u / 2.6) * (.6 + .4 * sin(u * 30. + spark.z * 40.)) ;
+          float up = step(0., mood), pick = h(k + 5.);
+          vec3 a = up > .5 ? vec3(1., .22, .26) : vec3(.20, .48, 1.), g = up > .5 ? vec3(1., .78, .36) : vec3(.80, .90, 1.);
+          tint = mix(a, g, step(.6, spark.w * .7 + pick * .3)) * (1. - airDepth(length(p - eye), eye.y, p.y));
+          vec4 vp = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * vp;
+          gl_PointSize = clamp(scale * 4.2 / -vp.z, 2., 14.);
+        }`,
+      fragmentShader: "precision highp float; in vec3 tint; in float life; out vec4 o; void main(){ vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q); if (d > 1. || life <= 0.) discard; o = vec4(tint * life * exp(-d * 2.6) * 5.5, 0.); }",
+    })), "Sky Rail market fireworks", 9);
+  }
   return {
-    quotes,
+    quotes(list: CityQuote[]) { quotes(list); const k = list.find(q => q.label === "KOSPI"); if (k?.change != null) mood.value = k.change; },
     show(on: boolean) { for (const m of parts) m.visible = on; },
     update(height: number, fov: number) { scale.value = height / (2 * Math.tan(fov * Math.PI / 360)); },
     dispose() { gone.forEach(f => f()); },

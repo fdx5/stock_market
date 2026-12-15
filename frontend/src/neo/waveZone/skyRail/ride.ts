@@ -35,7 +35,7 @@ export type RideOptions = {
 
 export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions, signal: AbortSignal) {
   const mobile = matchMedia("(pointer:coarse)").matches, { lite } = options;
-  const maxDpr = lite >= 2 ? 1 : lite ? 1.2 : mobile ? 1.5 : 2;
+  let maxDpr = lite >= 2 ? 1 : lite ? 1.2 : mobile ? 1.5 : 2;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!renderer.extensions.has("EXT_color_buffer_float") && !renderer.extensions.has("EXT_color_buffer_half_float")) { renderer.dispose(); throw Error("HDR targets unavailable"); }
   renderer.extensions.has("OES_texture_float_linear");
@@ -94,16 +94,18 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     const free = { on: false, position: new THREE.Vector3(), yaw: 0, pitch: 0 };
     const frustum = new THREE.Frustum(), product = new THREE.Matrix4();
 
-    const resize = new ResizeObserver(() => {
+    const fit = () => {
       const box = canvas.getBoundingClientRect(); if (!box.width || !box.height) return;
       const ratio = Math.min(devicePixelRatio, maxDpr);
       renderer.setPixelRatio(1); width = Math.round(box.width * ratio); height = Math.round(box.height * ratio);
       renderer.setSize(width, height, false); frame.resize(width, height); clouds.resize(width, height);
       camera.aspect = seat.aspect = box.width / box.height;
-    });
+    };
+    const resize = new ResizeObserver(fit);
     resize.observe(canvas); cleanup.push(() => resize.disconnect());
 
     const mark = (id: ChapterId) => chapters.find(c => c.id === id)!.s;
+    let boltAt = -9, boltNext = 0;
     const draw = (dt: number) => {
       renderer.info.reset();
       const { s, v } = progressAt(time);
@@ -122,6 +124,11 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       const near = Math.min(Math.abs(s - gateIn), Math.abs(s - gateOut));
       // Subtle translucent dimensional prism shimmer (never a blinding white screen cut!)
       air.flash.value = free.on ? 0 : Math.max(0, 1 - near / 75) ** 2.2 * .24;
+      // Storm inside the cloud deck: a strike every few seconds, a double flicker, lit from within the billows.
+      const storm = s > mark("summit") + 600 && s < mark("clouds") + 500 && height > 240 && height < 540;
+      if (storm && clock > boltNext) { boltAt = clock; boltNext = clock + 2.2 + Math.random() * 3.4; clouds.bolt.set(camera.position.x + (Math.random() - .5) * 700, 300 + Math.random() * 150, camera.position.z + (Math.random() - .5) * 700, 0); }
+      const since = clock - boltAt, strike = since < 0 ? 0 : Math.exp(-since * 10) + .7 * Math.exp(-Math.max(0, since - .14) * 14) * +(since > .14);
+      clouds.bolt.w = storm || since < 1 ? strike : 0; if (!free.on && height > 280 && height < 490) air.flash.value += strike * .07;
       product.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(product);
       city.update(height, fov); city.show(air.cosmic.value < .92);
       const within = (a: number, b: number, soft: number) => Math.max(0, Math.min(1, (s - a) / soft, (b - s) / soft));
@@ -138,7 +145,7 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       return { s, v };
     };
 
-    const deltas = new Float32Array(120); let cursor = 0, filled = 0, told = 0;
+    const deltas = new Float32Array(120); let cursor = 0, filled = 0, told = 0, slowAvg = 16.7, level = 0, stepAt = 0;
     const metrics = { fps: 0, p95: 0, calls: 0, triangles: 0, width: 0, height: 0 };
     (window as unknown as { __railMetrics?: typeof metrics }).__railMetrics = metrics;
     const tick = (now: number) => {
@@ -155,6 +162,14 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       }
       const { s, v } = draw(dt);
       deltas[cursor] = ms; cursor = (cursor + 1) % 120; filled = Math.min(120, filled + 1);
+      // Keeping 60 fps on tablets and phones: thin the forest first, and only then, as a last resort, draw fewer pixels.
+      if (mobile && running && ms < 250) {
+        slowAvg += (ms - slowAvg) * .03;
+        if (now - stepAt > 2500 && slowAvg > 18.2 && level < 3) {
+          level++; stepAt = now; slowAvg = 16.7;
+          if (level === 1) forest.setDensity(.6); else if (level === 2) forest.setDensity(.4); else { maxDpr = Math.max(1.15, Math.min(devicePixelRatio, maxDpr) * .85); fit(); }
+        }
+      }
       if (now - told > 200) {
         told = now;
         const sorted = Array.from(deltas.subarray(0, filled)).sort((a, b) => a - b);

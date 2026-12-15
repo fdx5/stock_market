@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { buildMarketWindows, panelWidth, panelCenter, panelZ, type MarketSelection, type WaveIndexQuote, type WaveMarket } from "../marketWindows";
-import { gateIn, gateOut } from "./route";
+import { gateIn, gateOut, pointAt } from "./route";
 
 /** Who sits in the car: free looking, a walk between the chairs, and a slow guided gaze that points out
  * what the ride passes, giving way the moment the visitor looks around alone. */
@@ -27,6 +27,11 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
   const home = new THREE.Vector3(0, 1.62, -5.05), body = home.clone(), step = new THREE.Vector2(), keys = new Set<string>(), local = new THREE.Vector3(), back = new THREE.Matrix4();
   const extPos = new THREE.Vector3(), extTarget = new THREE.Vector3(), extCam = new THREE.PerspectiveCamera();
   let stickX = 0, stickY = 0, aimBoard = 0;
+  // Camera direction: the head leads into curves and crests, and g-forces press and lift the body.
+  const lead = new THREE.Vector3(), lastPos = new THREE.Vector3(), lastVel = new THREE.Vector3(), vel = new THREE.Vector3(), bob = new THREE.Vector3(), upAxis = new THREE.Vector3();
+  let leadYaw = 0, leadPitch = 0, heave = 0, started = false, pinned = false;
+  // Exterior director: a cut every few seconds between tracking, crane, reverse and fly-by shots.
+  let shot = 0, shotClock = 0, nowClock = 0, nowV = 0; const flyPos = new THREE.Vector3(); let flySet = false;
 
   // ---- the market on the window ----
   const board = new THREE.Group(); board.name = "Sky Rail market window"; board.visible = false; cabinScene.add(board);
@@ -98,12 +103,20 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
       if (k.to) local.set(...k.to); else whale(k.whale!, local);
       local.applyMatrix4(back.copy(cabin).invert()).sub(body); y = Math.atan2(-local.x, -local.z); p = Math.atan2(local.y, Math.hypot(local.x, local.z));
     }
+    pinned = !!(k.to || k.whale !== undefined);
     return [y, THREE.MathUtils.clamp(p, -.7, .55), k.fov ?? 0] as const;
   };
 
   return {
     windows,
     update(dt: number, clock: number, time: number, s: number, v: number, cabin: THREE.Matrix4, whale: (i: number, out: THREE.Vector3) => THREE.Vector3) {
+      nowClock = clock; nowV = v;
+      // Body forces from the line's own motion (world acceleration along the cabin's up axis).
+      if (dt > 0) {
+        upAxis.setFromMatrixColumn(cabin, 1); vel.setFromMatrixPosition(cabin);
+        if (started) { const p = vel.clone(); vel.sub(lastPos).divideScalar(dt); lastPos.copy(p); const a = lastVel.distanceToSquared(vel) < 1e4 ? vel.clone().sub(lastVel).divideScalar(dt).dot(upAxis) : 0; lastVel.copy(vel); heave = THREE.MathUtils.damp(heave, calm ? 0 : THREE.MathUtils.clamp(-a * .012, -.075, .075), 3.2, dt); }
+        else { lastPos.copy(vel); lastVel.set(0, 0, 0); started = true; }
+      }
       if (exterior) {
         extYaw += (+keys.has("KeyQ") + +keys.has("KeyA") + +keys.has("ArrowLeft") - +keys.has("KeyE") - +keys.has("KeyD") - +keys.has("ArrowRight")) * dt * 1.4;
         extPitch = THREE.MathUtils.clamp(extPitch + (+keys.has("KeyW") + +keys.has("ArrowUp") - +keys.has("KeyS") - +keys.has("ArrowDown")) * dt * .9, -.35, 1.15);
@@ -114,6 +127,7 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
         if (keys.size) quiet = 0;
         const was = guiding; guiding = cinema && quiet > 6; if (was !== guiding) events.onCinema?.(guiding);
         if (guiding) {
+          const k = Math.floor(clock / 9) % 5; if (k !== shot) { shot = k; shotClock = clock; flySet = false; }
           // Slow sweeping 360-degree cinematic drone orbit around the flying hyperloop consist!
           extYaw += dt * .14;
           extPitch = THREE.MathUtils.damp(extPitch, .22 + .14 * Math.sin(clock * .18), 1.4, dt);
@@ -151,8 +165,15 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
       const gate = Math.min(Math.abs(s - gateIn), Math.abs(s - gateOut)), rush = calm ? 0 : 13 * THREE.MathUtils.smoothstep(v, 28, 83) + 15 * Math.max(0, 1 - gate / 110) ** 2;
       extra = THREE.MathUtils.damp(extra, rush + wantExtra, 1.8, dt);
       const wide = seat.aspect < .7 ? 84 : seat.aspect < 1.1 ? 76 : seat.aspect < 1.5 ? 70 : 66;
-      seat.position.copy(body);
-      seat.rotation.set(pitch, yaw, 0, "YXZ");
+      // While the gaze is guided and not held on a landmark, look where the line is about to go.
+      let ly = 0, lp = 0;
+      if (guiding && !aimBoard && !calm) {
+        pointAt(s + 60 + v * 2.2, lead).applyMatrix4(back.copy(cabin).invert()).sub(body);
+        const w = pinned ? .25 : 1; ly = THREE.MathUtils.clamp(Math.atan2(-lead.x, -lead.z), -.55, .55) * .45 * w; lp = THREE.MathUtils.clamp(Math.atan2(lead.y, Math.hypot(lead.x, lead.z)), -.45, .45) * .38 * w;
+      }
+      leadYaw = THREE.MathUtils.damp(leadYaw, ly, 1.6, dt); leadPitch = THREE.MathUtils.damp(leadPitch, lp, 1.6, dt);
+      seat.position.copy(body).add(bob.set(0, heave, 0));
+      seat.rotation.set(pitch + leadPitch, yaw + leadYaw, 0, "YXZ");
       if (board.visible) windows.update(clock);
       return THREE.MathUtils.clamp((wide + extra) / zoom, 20, 106);
     },
@@ -168,6 +189,21 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
     /** Positions `camera` in world space for the 360° exterior orbit view around the moving train. */
     applyExterior(cabin: THREE.Matrix4, camera: THREE.PerspectiveCamera) {
       extTarget.set(0, 1.4, -3.5).applyMatrix4(cabin);
+      if (guiding && !calm && shot) {
+        const age = nowClock - shotClock;
+        if (shot === 4) {
+          // Fly-by: a camera left in the air ahead of the train, turning to follow it past.
+          if (!flySet) { flyPos.set(-13, 5, -Math.max(70, nowV * 4.6)).applyMatrix4(cabin); flySet = true; }
+          extPos.copy(flyPos);
+        } else {
+          const [y, p, d] = shot === 1 ? [Math.PI / 2 + .25 + age * .015, .06, 15] : shot === 2 ? [2.2 + age * .05, .95 - age * .03, 44] : [Math.PI + .18 * Math.sin(age * .25), .14, 24];
+          const c = Math.cos(p), n = Math.sin(p);
+          extPos.set(Math.sin(y) * c * d, n * d + 1.4, Math.cos(y) * c * d - 3.5).applyMatrix4(cabin);
+        }
+        extCam.position.copy(extPos); extCam.up.set(0, 1, 0); extCam.lookAt(extTarget);
+        camera.position.copy(extPos); camera.quaternion.copy(extCam.quaternion); camera.updateMatrixWorld();
+        return;
+      }
       const cp = Math.cos(extPitch), sp = Math.sin(extPitch);
       // Orbit in the train's heading frame so dragging 360° orbits smoothly around the moving consist!
       extPos.set(Math.sin(extYaw) * cp * extDist, sp * extDist + 1.4, Math.cos(extYaw) * cp * extDist - 3.5).applyMatrix4(cabin);

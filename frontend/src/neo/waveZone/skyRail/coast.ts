@@ -51,7 +51,7 @@ export function buildCoast(scene: THREE.Scene, land: Land, mobile: boolean) {
   villa.add(new THREE.ExtrudeGeometry(triWin, { depth: .08, bevelEnabled: false }), warmGlass, new THREE.Matrix4().makeTranslation(0, 3.42, 3.38));
 
   const shape = villa.build(), homes = new THREE.InstancedBufferGeometry(); homes.setIndex(shape.index); for (const k of Object.keys(shape.attributes)) homes.setAttribute(k, shape.attributes[k]);
-  const spot = new Float32Array(Math.ceil(n / 2) * 4); for (let i = 0; i < n; i += 2) spot.set([lamps[i * 3] + 5, land.heightAt(lamps[i * 3] + 5, lamps[i * 3 + 2]), lamps[i * 3 + 2], (i * .618 % 1) * 6.283], i * 2); homes.setAttribute("spot", new THREE.InstancedBufferAttribute(spot, 4)); homes.instanceCount = spot.length / 4;
+  const every = mobile ? 4 : 2, spot = new Float32Array(Math.ceil(n / every) * 4); for (let i = 0; i < n; i += every) spot.set([lamps[i * 3] + 5, land.heightAt(lamps[i * 3] + 5, lamps[i * 3 + 2]), lamps[i * 3 + 2], (i * .618 % 1) * 6.283], i / every * 4); homes.setAttribute("spot", new THREE.InstancedBufferAttribute(spot, 4)); homes.instanceCount = spot.length / 4;
   keep(new THREE.Mesh(homes, builtMaterial({ attributes: "in vec4 spot;", place: "float c = cos(spot.w), s = sin(spot.w), k = .78 + .46 * fract(spot.w * 5.1); mat2 R = mat2(c, s, -s, c); p *= k; p.xz = R * p.xz; n.xz = R * n.xz; p += spot.xyz; if (fi.x > .55 && fi.x < .70) pa = mix(pa, fract(spot.w * 3.7) < .45 ? vec3(.07, .08, .10) : vec3(.22, .16, .11), step(.42, fract(spot.w * 9.3)));" })), "Sky Rail cabins");
 
   // ---- lamps, and a broken column of light under each on the sea ----

@@ -11,12 +11,12 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
   const uniforms: Record<string, THREE.IUniform> = {
     ...airUniforms, shape: { value: noise }, depth: { value: null }, probe: air.probe,
     invProjection: { value: new THREE.Matrix4() }, camWorld: { value: new THREE.Matrix4() }, lastView: { value: new THREE.Matrix4() },
-    history: { value: null }, historyDepth: { value: null }, frame: { value: 0 }, nearFar: { value: new THREE.Vector2() },
+    bolt: { value: new THREE.Vector4() }, history: { value: null }, historyDepth: { value: null }, frame: { value: 0 }, nearFar: { value: new THREE.Vector2() },
   };
   const march = new Pass(`precision highp float; precision highp sampler3D;
     ${airGlsl}
     uniform sampler3D shape; uniform highp sampler2D depth; uniform sampler2D history, historyDepth, probe;
-    uniform mat4 invProjection, camWorld, lastView; uniform float frame; uniform vec2 nearFar;
+    uniform mat4 invProjection, camWorld, lastView; uniform float frame; uniform vec2 nearFar; uniform vec4 bolt;
     in vec2 uvp; layout(location=0) out vec4 o; layout(location=1) out vec4 od;
     const float LOW = 292., HIGH = 478.;
     float region(vec2 p){
@@ -37,7 +37,9 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
       float d = clamp(s * 1.12 * prof - (1. - clamp(cov, 0., .93)) * .92, 0., 1.);
       if (d <= 0.) return 0.;
       if (fine){ float e = textureLod(shape, vec3(w.x, p.y, w.y) * .0149 + vec3(0., -clock * .004, 0.), 0.).g; d = clamp(d - (1. - e) * .42 * (1. - d * 1.2), 0., 1.); }
-      return d * 1.55;
+      // Inside the deck the line runs through clear halls: walls of cloud stream past instead of a grey wash.
+      float near = length(p - eye) + (textureLod(noiseMap, w * .0021 + .7, 0.).b - .5) * 70.;
+      return d * 1.55 * smoothstep(34., 150., near);
     }
     // Dual-lobe Henyey-Greenstein phase for cinema silver-lining forward scatter + soft back-scatter glow
     float phase(float c){
@@ -78,6 +80,8 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
             vec2 cd = (p.xz - vec2(812., -1785.)) / 680.;
             amb += mix(vec3(1.15, .52, .22), vec3(.16, .74, 1.), .25) * .44 * exp(-dot(cd, cd)) * (1. - h);
             amb += (auroraLow * .18 + auroraHigh * .10) * aurora * smoothstep(.35, 1., h);
+            // Lightning lights the cloud from inside.
+            amb += vec3(.72, .82, 1.) * bolt.w * 26. * exp(-length(p - bolt.xyz) / 210.);
             vec3 L = keyLight * lt * ph * 5.8 * powder + amb * 1.22;
             float sig = q * .034, tr = exp(-sig * dt);
             L = mix(L, airColor(d), airDepth(t, eye.y, p.y));
@@ -100,6 +104,8 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
   const size = new THREE.Vector2();
   return {
     get textures() { return now.textures; },
+    /** Where lightning is and how bright: xyz in the world, w from 0 to 1. */
+    bolt: uniforms.bolt.value as THREE.Vector4,
     size,
     resize(w: number, h: number) {
       size.set(Math.max(2, Math.ceil(w / scale)), Math.max(2, Math.ceil(h / scale)));
