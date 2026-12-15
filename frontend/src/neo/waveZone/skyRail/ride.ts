@@ -7,7 +7,8 @@ import { buildClouds } from "./clouds";
 import { buildFrame } from "./frame";
 import { bakeNoise2D, bakeNoise3D } from "./gpu";
 import { loadLand } from "./land";
-import { chapters, frameAt, gateIn, gateOut, progressAt, rideSeconds, type ChapterId } from "./route";
+import { chapters, frameAt, gateIn, gateOut, rideSeconds, type ChapterId } from "./route";
+import { RailMotion } from "./motion";
 import { buildSea } from "./sea";
 import { buildSky } from "./sky";
 import { buildFalls } from "./falls";
@@ -99,7 +100,8 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     // --- the rider ---
     const cabin = new THREE.Matrix4(), seat = new THREE.PerspectiveCamera(70, 1, .03, 60);
     const rider = buildRider(canvas, seat, car.scene, renderer, cabinRoom, options); cleanup.push(rider.dispose);
-    let time = 0, running = false, active = true, arrived = false, chapter: ChapterId = "depart", skyMode = options.sky;
+    const motion = new RailMotion();
+    let active = true, arrived = false, chapter: ChapterId = "depart", skyMode = options.sky;
     let width = 0, height = 0, previous = 0, clock = 40, fov = 70, manual = 0, fade = 0, fadeTo = 1;
     const free = { on: false, position: new THREE.Vector3(), yaw: 0, pitch: 0 };
     const frustum = new THREE.Frustum(), product = new THREE.Matrix4();
@@ -121,7 +123,7 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     let boltAt = -9, boltNext = 0;
     const draw = (dt: number) => {
       renderer.info.reset();
-      const { s, v } = progressAt(time);
+      const { time, speed: v, distance: s } = motion;
       frameAt(s, cabin);
       clock += dt; air.clock.value = clock; fade += Math.sign(fadeTo - fade) * Math.min(Math.abs(fadeTo - fade), dt * 1.6); frame.tone.fade.value = fade;
       const lens = rider.update(dt, clock, time, s, v, cabin, wonders.whaleAt); fov = manual || lens;
@@ -168,18 +170,11 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       if (!width || !active) return;
       const ms = previous ? now - previous : 16.7; previous = now;
       const dt = Math.min(.1, ms / 1000);
-      if (running) {
-        time += ms / 1000;
-        // Seamless continuous loop through the Aether Terminal with zero forced blackout!
-        if (time >= rideSeconds) {
-          time %= rideSeconds;
-          if (!arrived) { arrived = true; options.onArrive(); }
-        }
-      }
+      if (motion.advance(ms / 1000) && !arrived) { arrived = true; options.onArrive(); }
       const { s, v } = draw(dt);
       deltas[cursor] = ms; cursor = (cursor + 1) % 120; filled = Math.min(120, filled + 1);
       // Keeping 60 fps on tablets and phones: adjust distant vegetation only. Keep the selected output size.
-      if (mobile && running && ms < 250) {
+      if (mobile && motion.moving && ms < 250) {
         slowAvg += (ms - slowAvg) * .03;
         if (now - stepAt > 2500 && slowAvg > 18.2 && level < 2) {
           level++; stepAt = now; slowAvg = 16.7;
@@ -192,7 +187,7 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
         metrics.fps = Math.round(1e4 * filled / sorted.reduce((a, b) => a + b, 0)) / 10; metrics.p95 = sorted[Math.floor(filled * .95)];
         metrics.calls = renderer.info.render.calls; metrics.triangles = renderer.info.render.triangles; metrics.width = width; metrics.height = height;
         for (const c of chapters) if (c.s <= s + 1) chapter = c.id;
-        options.onTick({ time, altitude: cabin.elements[13], speed: v, chapter });
+        options.onTick({ time: motion.time, altitude: cabin.elements[13], speed: v, chapter });
       }
     };
     let lost = false;
@@ -222,9 +217,9 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     stage = "ready"; report(1);
 
     const api = {
-      start() { previous = 0; running = true; fadeTo = 1; },
+      start() { previous = 0; motion.seek(0, false); fadeTo = 1; },
       /** Instant seamless chapter jump — zero fade-to-black loading screen! */
-      seek(t: number) { time = THREE.MathUtils.clamp(t, 0, rideSeconds - 1); arrived = false; clouds.cut(); rider.settle(); },
+      seek(t: number) { motion.seek(THREE.MathUtils.clamp(t, 0, rideSeconds - 1)); arrived = false; clouds.cut(); rider.settle(); },
       leave() { fadeTo = 0; },
       setActive(on: boolean) {
         active = on;
@@ -235,18 +230,18 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       setIndices(v: WaveIndexQuote[]) { rider.setIndices(v); city.quotes(v.map(q => ({ ...q, us: !/^KOS/.test(q.label) }))); },
       setCinema: rider.setCinema, setStick: rider.setStick, setSeated: rider.setSeated,
       setExterior(on: boolean) { rider.setExterior(on); car.setExterior(on); },
-      setPaused(v: boolean) { running = !v; },
+      setPaused(v: boolean) { motion.setPaused(v); },
       setSky(v: SkyMode) { skyMode = v; },
       dispose,
     };
     if (import.meta.env.DEV) (window as unknown as { __rail?: object }).__rail = {
       renderer, scene, land, air, car, city,
-      seek(t: number) { time = t; clouds.cut(); }, hold(v: boolean) { running = !v; },
+      seek(t: number) { motion.seek(t); clouds.cut(); }, hold(v: boolean) { motion.seek(motion.time, v); },
       rider, look(yaw: number, pitch: number, f = fov) { rider.setExterior(false); car.setExterior(false); rider.look(yaw, pitch); manual = f; },
       orbit(yaw: number, pitch: number, dist = 23, f = 68) { free.on = false; car.setExterior(true); rider.orbit(yaw, pitch, dist); manual = f; },
       guide() { rider.settle(); rider.setCinema(true); manual = 0; },
       stand(x: number, y: number, z: number) { rider.stand(x, y, z); },
-      fly(x: number, y: number, z: number, yaw: number, pitch: number, s?: number) { free.on = true; free.position.set(x, y, z); free.yaw = yaw; free.pitch = pitch; if (s !== undefined) time = s; clouds.cut(); },
+      fly(x: number, y: number, z: number, yaw: number, pitch: number, s?: number) { free.on = true; free.position.set(x, y, z); free.yaw = yaw; free.pitch = pitch; if (s !== undefined) motion.seek(s); clouds.cut(); },
       land2() { free.on = false; },
     };
     return api;

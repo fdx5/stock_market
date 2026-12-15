@@ -4,7 +4,7 @@ import WaveHotNewsLed from "../WaveHotNewsLed";
 import { marketNames, type MarketSelection, type WaveIndexQuote, type WaveMarket } from "../marketWindows";
 import type { SkyMode } from "../ocean";
 import type { Ride, RideStage } from "./ride";
-import { chapters, progressAt, rideSeconds, type ChapterId } from "./route";
+import { chapters, timeAtDistance, rideSeconds, type ChapterId } from "./route";
 import "./skyRail.css";
 
 const names: Record<ChapterId, [string, string, string, string]> = {
@@ -21,11 +21,7 @@ const names: Record<ChapterId, [string, string, string, string]> = {
   return: ["귀환", "Homecoming", "대저택과 에테르 터미널로 돌아갑니다", "Returning to the grand estate terminal"],
 };
 /** When each chapter begins, in seconds. */
-const starts = chapters.map(({ id, s }) => {
-  let lo = 0, hi = rideSeconds;
-  for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (progressAt(m).s < s) lo = m; else hi = m; }
-  return { id, at: id === "depart" ? 0 : hi };
-});
+const starts = chapters.map(({ id, s }) => ({ id, at: timeAtDistance(s) }));
 // Give every chapter an equal touch target on narrow screens. Interpolate
 // the scrubber within that chapter, preserving the real time readout.
 const compactProgress = (time: number) => {

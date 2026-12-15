@@ -63,6 +63,18 @@ export function progressAt(time: number) {
   return { s, v: Math.max(0, v) };
 }
 
+/** Invert the baked distance curve for chapter jumps and manual braking. */
+export function timeAtDistance(s: number) {
+  if (s <= 0) return 0;
+  if (s >= routeLength) return rideSeconds;
+  let lo = 0, hi = rideSeconds;
+  for (let i = 0; i < 28; i++) {
+    const mid = (lo + hi) / 2;
+    if (progressAt(mid).s < s) lo = mid; else hi = mid;
+  }
+  return hi;
+}
+
 // Aerodynamic high-speed banking into sweeping curves, up to ~15 degrees.
 const bank = (() => {
   const raw = new Float32Array(count), out = new Float32Array(count);
