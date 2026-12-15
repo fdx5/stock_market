@@ -105,6 +105,7 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
           vec3 arcC = mix(vec3(.22, .86, 1.), vec3(1., .74, .46), dusk * .55 + .25 * sin(ang * 3.));
           col += arcC * (mainArc * (.7 + .5 * pulse) + twinArc + nodes) * arcFade * .52;
         }
+        col = evening(col,d);
         // The moon of the lounge window + photorealistic atmospheric lunar corona & subtle scattering halo.
         float sep = length(d - moonDir);
         col += keyLight * (exp(-sep * 32.) * .48 + exp(-sep * 8.5) * .095 + exp(-sep * 3.2) * .026) * (1. - cosmic * .45);
@@ -160,7 +161,7 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
   const pass = new Pass(`precision highp float; ${airGlsl}${auroraGlsl}${loungeSkyGlsl}${firmament} uniform sampler2D coast; in vec2 uvp; out vec4 o;
     void main(){ float a = (uvp.x - .5) * 6.2831853, e = uvp.y * uvp.y * 1.5707963; vec3 d = vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e));
       vec3 c = airColor(d); if (plate > .001) c = mix(c, nightPlate(coast, d, 2.5), plate); vec3 curtainLight = auroraAt(d, 20, .5); c += curtainLight * (1. - .72 * plate) + ribbon(d, clock) * aurora * plate * 1.15;
-      c = giant(c + stardust(d), d);
+      c = giant(evening(c + stardust(d),d), d);
       o = vec4(c, max(curtainLight.r, max(curtainLight.g, curtainLight.b))); }`, { ...airUniforms, ...atlas, coast: { value: coast } });
   let frame = 0;
   return {

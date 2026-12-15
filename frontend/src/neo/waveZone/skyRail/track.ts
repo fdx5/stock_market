@@ -1,3 +1,4 @@
+import { visibleInstances } from "./visibleInstances";
 import * as THREE from "three";
 import { airGlsl, airUniforms } from "./air";
 import { frameAt, gateIn, gateOut, routeLength } from "./route";
@@ -108,6 +109,7 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
   // =========================================================================
   // 2. NON-UNIFORM SCULPTURAL AEROSPACE ACCELERATOR PORTALS (Instanced)
   // =========================================================================
+  const selectors: ReturnType<typeof visibleInstances>[] = [];
   const instanced = (shape: THREE.BufferGeometry, positions: number[]) => {
     const g = new THREE.InstancedBufferGeometry(), n = positions.length;
     g.setIndex(shape.index);
@@ -118,11 +120,9 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
       frameAt(s, m); m.extractBasis(x, y, z); p.setFromMatrixPosition(m);
       a.set([x.x, x.y, x.z], i * 3); b.set([y.x, y.y, y.z], i * 3); c.set([z.x, z.y, z.z], i * 3); d.set([p.x, p.y, p.z, s], i * 4);
     }
-    g.setAttribute("ax", new THREE.InstancedBufferAttribute(a, 3));
-    g.setAttribute("ay", new THREE.InstancedBufferAttribute(b, 3));
-    g.setAttribute("az", new THREE.InstancedBufferAttribute(c, 3));
-    g.setAttribute("at", new THREE.InstancedBufferAttribute(d, 4));
-    g.instanceCount = n;
+    selectors.push(visibleInstances(g, [
+      ["at",d,4], ["ax",a,3], ["ay",b,3], ["az",c,3],
+    ],tubeRadius+1));
     return g;
   };
   const along = "in vec3 ax, ay, az; in vec4 at; uniform float train, length_, speed;";
@@ -233,7 +233,8 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
   }), "Sky Rail flux streams", 6);
 
   return {
-    update(s: number, v: number, camera: THREE.PerspectiveCamera, height: number) {
+    update(s: number, v: number, camera: THREE.PerspectiveCamera, height: number, frustum: THREE.Frustum) {
+      for (const select of selectors) select(frustum);
       train.value = s;
       speed.value = v;
       pixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, height);

@@ -395,7 +395,7 @@ export function buildCabin(world: THREE.Scene, land: Land, mobile: boolean) {
     const line = (z: number) => -.33+.068*Math.cos(z*.52)+.22*nose(z);
     const blade = (z: number) => line(z) + .073+.28*nose(z);
     const swept = (z: number) => THREE.MathUtils.smootherstep(-z, 5.8, 9.6)*(1-THREE.MathUtils.smootherstep(-z, 12.7, 13.58));
-    const stages = role === "mid" ? 32 : 62;
+    const stages = role === "mid" ? 32 : 68;
     const hull = (a: number,z: number,side: number,offset=0) =>
       aeroPoint(side>0?a:Math.PI-a,z,new THREE.Vector3(),zFront,zBack,noseExt,tailExt,-offset);
     for (const side of [-1,1]) {
@@ -420,7 +420,7 @@ export function buildCabin(world: THREE.Scene, land: Land, mobile: boolean) {
         geo.setIndex(indices); geo.computeVertexNormals(); c.add(geo,finish);
       };
       const spine = (z:number) => -.65+.17*nose(z);
-      const foil = (z:number,t:number) => Math.sin(Math.PI*t)*(.08+.61*(1-THREE.MathUtils.smootherstep(Math.abs(z),3.1,7.35)));
+      const foil = (z:number,t:number) => Math.sin(Math.PI*t)*(.08+.44*(1-THREE.MathUtils.smootherstep(Math.abs(z),3.1,7.35)));
       panel(carbonVent,9,()=>-half,spine);
       panel(midnight,8,spine,z=>line(z)-.03,foil);
       panel(bronze,2,z=>line(z)-.03,line);
@@ -458,6 +458,41 @@ export function buildCabin(world: THREE.Scene, land: Land, mobile: boolean) {
         }
       }else if(role==="tail"){
         seam(rubyTail,.054,z=>blade(z)-.04,.04,6.2,zEnd-.13);
+      }
+      // Each door follows the curved body rather than standing proud of the glass.
+      // Narrow curved stiles enclose a lit vestibule next to each gangway.
+      const stile = (at:number) => {
+        const points = Array.from({length:19},(_,i)=>{
+          const t=i/18, z=at+.22*t;
+          const a=THREE.MathUtils.lerp(blade(z)+.014,rim(z),t);
+          const emboss=.072*Math.sin(Math.PI*THREE.MathUtils.clamp((a-blade(z))/(cheek(z)-.032-blade(z)),0,1));
+          return hull(a,z,side,.018+emboss);
+        });
+        const edge = new THREE.CatmullRomCurve3(points);
+        c.add(new THREE.TubeGeometry(edge,18,.043,6),graphiteTrim);
+        const trim = points.map(p=>p.clone().add(new THREE.Vector3(.014*side,0,.041)));
+        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trim),18,.016,5),liquidSilver);
+      };
+      if(role!=="tail") { stile(5.5); stile(6.81); }
+      if(role!=="lead") { stile(-7.04); stile(-5.73); }
+      if(role!=="mid"){
+        const forward = role==="lead", dir = forward ? -1 : 1;
+        const stripe = (finish:Finish, width:number, z0:number, z1:number, height:number, offset:number) => {
+          const path = Array.from({length:18},(_,j)=>{
+            const f=j/17,z=dir*THREE.MathUtils.lerp(z0,z1,f);
+            return hull(blade(z)+height+.048*Math.sin(f*Math.PI),z,side,offset);
+          });
+          c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path),17,width,6),finish);
+        };
+        // A stepped shoulder, dark lamp recess and a return strip of brushed metal.
+        const lampEnd=forward ? 12.92 : 11.8;
+        stripe(midnight,.082,8.86,lampEnd,.196,.075);
+        stripe(champagne,.023,8.89,lampEnd,.235,.154);
+        stripe(forward ? polar : rubyTail,.025,9.25,lampEnd-.08,.184,.166);
+        for(let j=0;j<6;j++){
+          const bound=9.5+.29*j;
+          stripe(forward ? polar : rubyTail,.037,bound,bound+.135,.115,.166);
+        }
       }
       // Flush, swept B-pillars and warm lights inside the window reveals.
       for (let i=0;i<5;i++) {
@@ -506,10 +541,14 @@ export function buildCabin(world: THREE.Scene, land: Land, mobile: boolean) {
         c.add(new THREE.CylinderGeometry(.42, .42, .07, 20), cyanBright, new THREE.Matrix4().makeTranslation(side * .92, -.64, pz));
       }
     }
-    return c.build();
+    const geometry = c.build();
+    const coach = new Uint8Array(geometry.attributes.position.count);
+    coach.fill(role==="lead" ? 1 : role==="mid" ? 2 : 3);
+    geometry.setAttribute("coach",new THREE.BufferAttribute(coach,1));
+    return geometry;
   };
 
-  const carMaterial = carriageFinish();
+  const carMaterial = carriageFinish(land, mobile);
   const leadGeometry = buildFuturisticCar("lead"), midGeometry = buildFuturisticCar("mid"), tailGeometry = buildFuturisticCar("tail");
   const leadCar = new THREE.Mesh(leadGeometry, carMaterial);
   leadCar.name = "Sky Rail lead car"; leadCar.matrixAutoUpdate = false; leadCar.frustumCulled = false; leadCar.visible = false;

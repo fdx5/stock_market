@@ -157,7 +157,7 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       const within = (a: number, b: number, soft: number) => Math.max(0, Math.min(1, (s - a) / soft, (b - s) / soft));
       kites.update(time, s);
       wonders.update(s, time, v, cabin, camera, height, { snow: .8 * within(mark("summit") - 300, mark("clouds") + 320, 260), dust: within(gateIn - 140, gateOut + 140, 110), ember: .26 * within(gateOut + 10, mark("harbour") + 280, 180) });
-      forest.select(camera); coast.update(clock, height, fov); track.update(s, v, camera, height);
+      forest.select(camera); coast.update(clock, height, fov, frustum); track.update(s, v, camera, height, frustum);
       // Slight peripheral shading at speed. No radial blur.
       frame.tone.warp.value = free.on || calm ? 0 : THREE.MathUtils.damp(frame.tone.warp.value, THREE.MathUtils.smoothstep(v, 48, 83), 4, dt);
       car.update(s, v, cabin, height, fov); sky.update(renderer, camera); sea.update(clock); sea.select(camera.position, frustum); terrain.select(camera.position, frustum);

@@ -1,3 +1,4 @@
+import { buildOutcrops } from "./outcrops";
 import * as THREE from "three";
 import { airGlsl, airUniforms } from "./air";
 import { loadRailTexture, landGlsl, Patches, patchGlsl, type Land } from "./land";
@@ -135,6 +136,18 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
         vec3 snowC = vec3(.86, .93, 1.03) * (.80 + .28 * mix(.6, drift.lum, closeUp)) * (.86 + .18 * big.b) * (.94 + .08 * sastrugi);
         vec3 iceC = mix(vec3(.12, .44, .66), vec3(.42, .80, .96), mid.g * .6 + fine.b * .4);
 
+        // Ridges of wind-packed snow break into strips of translucent blue ice.
+        // Disturb the phase in world space to keep the strata stable on a banked turn.
+        float cirque = smoothstep(122.,232.,wp.y)*snow*midway;
+        vec2 traverse = vec2(.80*wp.x+.60*wp.z,.80*wp.z-.60*wp.x);
+        float shear = traverse.y*.057+wp.y*.042+big.g*4.7+mid.r*.62+fine.g*.082;
+        float fold = abs(fract(shear)-.5);
+        float widthAA = max(.007,fwidth(shear));
+        float channel = (1.-smoothstep(.028,.067+widthAA,fold))*(1.-smoothstep(.12,.43,widthAA));
+        float exposed = smoothstep(.39,.67,.54*big.g+.32*mid.r+.14*e.b);
+        float blue = exposed*cirque*(.65*channel+.35*smoothstep(.11,.46,steep));
+        snowC = mix(snowC,vec3(.10,.51,.68)*(.72+.48*fine.g),blue);
+        snowC *= 1.+cirque*(.17*(sastrugi-.5)+.26*(drift.lum-.5)*closeUp-.25*channel*exposed);
         // Rich 3-biome Nordic valley landscaping: deep emerald fjord moss, russet-copper alpine heather, golden tundra lichen & basalt scree!
         float green = smoothstep(.62, .26, steep) * smoothstep(1.2, 5.5, wp.y) * smoothstep(.76, .34, slab.lum + (mid.g - .5) * .38);
         vec3 emeraldMoss = mix(vec3(.020, .060, .042), vec3(.084, .148, .082), mid.b * .58 + fine.b * .42);
@@ -238,6 +251,22 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
           (1.-smoothstep(40.,365.,wp.y+110.*(mid.g-.5)));
         vec3 haze = mix(vec3(.092,.208,.35),vec3(.48,.21,.20),dusk);
         distant = mix(distant,haze,valley*(.30+.18*smoothstep(120.,485.,eye.y)));
+        // Wind carries shallow veils across separate benches of the valley.
+        // Limit their optical depth so the track and the foreground stay clear.
+        float fogMask=smoothstep(68.,504.,dist)*(1.-smoothstep(2350.,5400.,dist))*
+          (1.-smoothstep(188.,362.,wp.y))*(1.-cosmic);
+        if(fogMask>.005){
+          vec2 driftUV=wp.xz*.0014+clock*vec2(.0021,.00072);
+          float eddy=texture(noiseMap,driftUV).r;
+          float band=wp.y-36.-(eddy-.48)*99.-(big.g-.5)*47.;
+          float spray=exp(-abs(band)*.052)+.63*exp(-abs(band-89.)*.059);
+          vec3 frost=mix(vec3(.23,.54,.86),vec3(.96,.43,.24),dusk);
+          distant=mix(distant,frost,fogMask*spray*(.11+.26*eddy));
+        }
+        // A low rose-coloured secondary light picks out west-facing snow ridges.
+        float grazing=max(0.,dot(n,normalize(vec3(-.87,.22,.43))));
+        float alpine=smoothstep(90.,305.,wp.y)*(.36+.64*L.g)*grazing;
+        distant+=mix(vec3(.32,.13,.12),vec3(.64,.23,.058),dusk)*alpine*(.15+snow*.82);
         float rim = snow * pow(1.-max(0.,dot(V,n)),3.) * smoothstep(.05,.68,nl);
         distant += mix(vec3(.42,.67,1.),vec3(1.,.57,.32),dusk)*rim*.29*shade;
         o = vec4(distant, 1.);
@@ -247,5 +276,11 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
   mesh.frustumCulled = false;
   mesh.name = "Sky Rail mountains";
   scene.add(mesh);
-  return { drainage, select: (eye: THREE.Vector3, f: THREE.Frustum) => patches.select(eye, f), get patches() { return patches.count; }, dispose() { patches.dispose(); } };
+  const outcrops = buildOutcrops(scene,land);
+  return {
+    drainage,
+    select(eye: THREE.Vector3, f: THREE.Frustum) { patches.select(eye,f); outcrops.select(f); },
+    get patches() { return patches.count; },
+    dispose() { outcrops.dispose(); scene.remove(mesh); material.dispose(); canopy.dispose(); patches.dispose(); },
+  };
 }

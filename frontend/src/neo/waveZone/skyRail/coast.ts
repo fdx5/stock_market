@@ -1,3 +1,4 @@
+import { visibleInstances } from "./visibleInstances";
 import * as THREE from "three";
 import { airGlsl, airUniforms } from "./air";
 import type { Land } from "./land";
@@ -51,7 +52,15 @@ export function buildCoast(scene: THREE.Scene, land: Land, mobile: boolean) {
   villa.add(new THREE.ExtrudeGeometry(triWin, { depth: .08, bevelEnabled: false }), warmGlass, new THREE.Matrix4().makeTranslation(0, 3.42, 3.38));
 
   const shape = villa.build(), homes = new THREE.InstancedBufferGeometry(); homes.setIndex(shape.index); for (const k of Object.keys(shape.attributes)) homes.setAttribute(k, shape.attributes[k]);
-  const every = mobile ? 4 : 2, spot = new Float32Array(Math.ceil(n / every) * 4); for (let i = 0; i < n; i += every) spot.set([lamps[i * 3] + 5, land.heightAt(lamps[i * 3] + 5, lamps[i * 3 + 2]), lamps[i * 3 + 2], (i * .618 % 1) * 6.283], i / every * 4); homes.setAttribute("spot", new THREE.InstancedBufferAttribute(spot, 4)); homes.instanceCount = spot.length / 4;
+  // Retain the full model for every visible villa. Never submit the hundreds
+  // of identical shells that are behind the camera.
+  const every = mobile ? 4 : 2, size=Math.ceil(n/every);
+  const sites = new Float32Array(size*4);
+  for (let i=0;i<n;i+=every) {
+    const x=lamps[i*3]+5,z=lamps[i*3+2];
+    sites.set([x,land.heightAt(x,z),z,(i*.618%1)*6.283],i/every*4);
+  }
+  const selectHomes = visibleInstances(homes, [["spot",sites,4]], 12);
   keep(new THREE.Mesh(homes, builtMaterial({ attributes: "in vec4 spot;", place: "float c = cos(spot.w), s = sin(spot.w), k = .78 + .46 * fract(spot.w * 5.1); mat2 R = mat2(c, s, -s, c); p *= k; p.xz = R * p.xz; n.xz = R * n.xz; p += spot.xyz; if (fi.x > .55 && fi.x < .70) pa = mix(pa, fract(spot.w * 3.7) < .45 ? vec3(.07, .08, .10) : vec3(.22, .16, .11), step(.42, fract(spot.w * 9.3)));" })), "Sky Rail cabins");
 
   // Moored cutters provide familiar scale close to the water. Each boat
@@ -263,5 +272,5 @@ export function buildCoast(scene: THREE.Scene, land: Land, mobile: boolean) {
   keep(new THREE.Mesh(both, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, ...additive, side: THREE.DoubleSide, uniforms: { ...airUniforms, lamp: { value: lamp }, turn },
     vertexShader: "uniform vec3 lamp; uniform float turn; out vec3 wp, wn; void main(){ float c = cos(turn), s = sin(turn); mat2 R = mat2(c, s, -s, c); vec3 p = position, n = normal; p.xz = R * p.xz; n.xz = R * n.xz; wp = p + lamp; wn = n; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }",
     fragmentShader: `precision highp float; ${airGlsl} uniform vec3 lamp; in vec3 wp, wn; out vec4 o; void main(){ vec3 r = wp - lamp; float t = clamp(length(r) / 420., 0., 1.), body = pow(abs(dot(normalize(wn), normalize(eye - wp))), 1.7), mist = .55 + .75 * texture(noiseMap, wp.xz * .006 + clock * .004).r; float face = abs(dot(normalize(r), normalize(eye - lamp))); o = vec4(vec3(1., .80, .52) * .38 * body * mist * pow(1. - t, 1.6) * smoothstep(0., .03, t) * (1. - .7 * smoothstep(.6, .98, face)), 0.); }` })), "Sky Rail beacon", 7);
-  return { update(clock: number, height: number, fov: number) { turn.value = clock * Math.PI * 2 / 18; scale.value = height / (2 * Math.tan(fov * Math.PI / 360)); }, dispose() { gone.forEach(f => f()); } };
+  return { update(clock: number, height: number, fov: number, frustum: THREE.Frustum) { selectHomes(frustum); turn.value = clock * Math.PI * 2 / 18; scale.value = height / (2 * Math.tan(fov * Math.PI / 360)); }, dispose() { gone.forEach(f => f()); } };
 }

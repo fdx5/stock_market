@@ -123,6 +123,40 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
           }
         }
       }
+      // Integrate the short layer under the cloud base in the existing
+      // depth-aware pass. Samples above a point along the light ray share
+      // the same shadow, making shafts stay anchored as the train moves.
+      if(eye.y<340. && d.y<.75 && limit>38. && cosmic<.98) {
+        float end=min(limit,1050.);
+        if(d.y<-.002) end=min(end,eye.y/(-d.y));
+        if(d.y>.002) end=min(end,max(0.,316.-eye.y)/d.y);
+        vec3 source=normalize(mix(moonDir,vec3(-.78,.32,.63),dusk));
+        float phaseLight=pow(max(0.,dot(d,source)),4.);
+        float veil=0., scatter=0.;
+        vec2 wind=clock*vec2(.0014,.00055);
+        for(int i=0;i<4;i++){
+          float s=(float(i)+.24+.52*n0)*.25;
+          vec3 p=eye+d*end*s*s;
+          float height=exp(-abs(p.y-57.)*.012);
+          vec2 lightUV=p.xz+(280.-p.y)*source.xz/source.y;
+          vec2 weather=textureLod(noiseMap,lightUV*.00092+wind,0.).rg;
+          float shaft=smoothstep(.47,.69,weather.x*.78+weather.y*.34);
+          float w=height*s*smoothstep(36.,156.,end*s*s);
+          veil+=w;
+          scatter+=w*shaft*shaft;
+        }
+        float span=.0005*end*(1.-smoothstep(226.,338.,eye.y))*(1.-cosmic)
+          *(1.-smoothstep(.38,.75,d.y));
+        float extinction=min(.27,veil*span*.27);
+        vec3 light=mix(vec3(.34,.63,.94),vec3(.94,.40,.16),dusk);
+        vec3 haze=light*(extinction*.58+span*scatter*(.35+phaseLight*1.15));
+        sum = sum*(1.-extinction)+haze;
+        // Follow nearby valley light with its own depth, avoiding a long trail
+        // when the sky is several kilometres behind the haze.
+        mean = mean*(1.-extinction)+end*.57*extinction;
+        mw = mw*(1.-extinction)+extinction;
+        T *= 1.-extinction;
+      }
       vec4 cur = vec4(sum, T); float dist = mw > .002 ? mean / mw : min(limit, 4000.);
       // Reproject by the cloud's own distance.
       vec4 lp = lastView * vec4(eye + d * dist, 1.); vec2 luv = lp.xy / lp.w * .5 + .5;

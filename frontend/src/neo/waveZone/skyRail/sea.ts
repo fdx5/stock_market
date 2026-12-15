@@ -119,7 +119,7 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
   const froth = bakeFoam(renderer, mobile ? 512 : 1024);
   const uniforms: Record<string, THREE.IUniform> = {
     ...airUniforms, lightNear: { value: land.lightNear }, lightFar: { value: land.lightFar },
-    cover5: { value: land.cover }, ridge: { value: land.ridge }, probe, foam: { value: froth.texture }, pool: { value: new THREE.Vector3(plunge.x, plunge.z, 60) },
+    cover5: { value: land.cover }, ridge: { value: land.ridge }, probe, foam: { value: froth.texture }, seabed: {value:land.heightNear}, pool: { value: new THREE.Vector3(plunge.x, plunge.z, 60) },
   };
   waves.maps.forEach((m, i) => { uniforms["disp" + i] = { value: m.textures[0] }; uniforms["slope" + i] = { value: m.textures[1] }; });
   const S = waves.size.map(v => (1 / v).toFixed(7));
@@ -144,7 +144,7 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
       }`,
     fragmentShader: `precision highp float;
       ${airGlsl}${landLightGlsl}${surfGlsl}
-      uniform vec3 pool; uniform sampler2D slope0, slope1${three ? ", slope2" : ""}, ridge, probe, foam;
+      uniform highp sampler2D seabed; uniform vec3 pool; uniform sampler2D slope0, slope1${three ? ", slope2" : ""}, ridge, probe, foam;
       in vec3 wp; in vec2 rest; in float calm; out vec4 o;
       vec3 skyProbe(vec3 d, float lod){ d.y = abs(d.y); return textureLod(probe, vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(clamp(asin(clamp(d.y, 0., 1.)) / 1.5707963, 0., 1.))), lod).rgb; }
       float ground(vec2 p){ return texture(ridge, (p - vec2(0., -1280.)) / 25600. + .5).r; }
@@ -211,6 +211,24 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
           body = mix(body,body*.68+shallows*comb*sun,(1.-smoothstep(80.,680.,dist))*.74);
           body += vec3(.07,.24,.30)*comb*crest*crest*(1.-smoothstep(42.,260.,dist));
         }
+        // Only the shallows transmit light from the bottom. Refract the
+        // mottled bed through moving wave normals and split its caustic lines.
+        if (inside>.5 && shore<88. && dist<520.) {
+          vec2 cell=c*2048.-.5;
+          ivec2 i=ivec2(floor(cell)); vec2 u=fract(cell);
+          float d0=mix(texelFetch(seabed,i,0).r,texelFetch(seabed,i+ivec2(1,0),0).r,u.x);
+          float d1=mix(texelFetch(seabed,i+ivec2(0,1),0).r,texelFetch(seabed,i+ivec2(1),0).r,u.x);
+          float bedDepth=max(0.,wp.y-mix(d0,d1,u.y));
+          float clarity=exp(-bedDepth*.107)*(1.-smoothstep(11.,68.,shore))*(1.-smoothstep(265.,520.,dist));
+          vec2 refracted=rest+slope*min(12.,bedDepth)*.53;
+          vec3 bed=texture(noiseMap,refracted*.019).rgb;
+          float k=texture(noiseMap,refracted*.014+capA*.035+clock*.0017).a;
+          float k2=texture(noiseMap,refracted*.023+capB*.024-clock*.0011).a;
+          float lace=pow(max(0.,1.-abs(k-k2)*3.7),5.);
+          vec3 eddy=mix(vec3(.012,.085,.13),vec3(.033,.36,.31),bed.r*.6+bed.b*.4);
+          body=mix(body,eddy*sun,clarity*.46);
+          body+=clarity*vec3(.020,.14,.11)*(lace*.72+.62*bed.b)*sun;
+        }
         // Living light in the water: plankton stirred where the sea moves.
         vec2 bp = rest * .012 + (vec2(gust.r, gust.g) - .5) * .9;
         float veins = texture(noiseMap, bp + clock * vec2(.004, -.003)).b, veil = texture(noiseMap, rest * .0016 + vec2(.2, clock * .0016)).g;
@@ -274,6 +292,6 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
     update: waves.update,
     select: (eye: THREE.Vector3, f: THREE.Frustum) => patches.select(eye, f),
     get patches() { return patches.count; },
-    dispose() { waves.dispose(); patches.dispose(); froth.dispose(); },
+    dispose() { scene.remove(mesh); material.dispose(); waves.dispose(); patches.dispose(); froth.dispose(); },
   };
 }
