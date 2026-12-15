@@ -167,7 +167,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const family = neoRouteFamily(path);
   const stockMap = MAP_DESTINATIONS.some(([to]) => to === path && to !== "/realestate-map");
   const mapDesktop = useMediaQuery("(min-width: 900px)") && stockMap;
-  const waveZone = path === "/wave-zone" || path === "/wave-zone/";
+  const waveZone = path === "/wave-zone" || path === "/wave-zone/" || path === "/wave-zone/rail" || path === "/wave-zone/rail/";
   const exchange = path === "/exchange" || path === "/exchange/";
   const shellRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);

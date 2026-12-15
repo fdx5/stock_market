@@ -571,3 +571,13 @@ html:has(.wz[data-panorama]) .ng-top-rail{display:none}
   html:has(.wz[data-expanded]) .ng-top-rail{right:calc(max(10px,env(safe-area-inset-right)) + 128px)}
 }
 @media(max-width:360px){.wz-dock button{padding:0 6px}}
+
+/* Sky Rail: the call at the gate */
+.wz-board-rail svg{color:#8eefff}
+.wz-gate-call{position:absolute;left:50%;bottom:calc(max(22px,env(safe-area-inset-bottom)) + 66px);z-index:4;transform:translateX(-50%);display:flex;align-items:center;gap:16px;padding:10px 10px 10px 20px;border-radius:14px;background:#07131eea;border:1px solid #7fe1f766;white-space:nowrap;animation:wz-gate-in .35s ease both}
+.wz-gate-call p{margin:0;font-size:13px;color:#bcd5df}
+.wz-gate-call p b{display:block;font-size:15.5px;color:#fff}
+.wz .wz-gate-call button{padding:0 18px;border:0;border-radius:10px;background:#8fe6f7;color:#04222c;font-weight:700}
+.wz .wz-gate-call button:hover{background:#b7f2fd}
+@keyframes wz-gate-in{from{opacity:0}}
+@media(max-width:760px){.wz-gate-call{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 66px);max-width:calc(100% - 20px);white-space:normal}}

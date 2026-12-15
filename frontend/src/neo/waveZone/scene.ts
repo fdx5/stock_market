@@ -18,6 +18,7 @@ import type { PanoramaMarket } from "./marketWindows";
 import { buildMediaAtrium } from "./mediaAtrium";
 import type { TideEvent } from "./tideSignals";
 import { buildCoastalGarden } from "./coastalGarden";
+import { buildRailGate, railGatePoint } from "./railGate";
 import { buildHeadland } from "./headland";
 import { buildMarketWindows, panelCenter, panelHeight, panelWidth, panelZ, windowControlsAnchor, type MarketSelection } from "./marketWindows";
 
@@ -54,6 +55,8 @@ export function enterRoom(
   onLoadProgress?: (info: WaveLoadProgress) => void,
   onTide?: (event: TideEvent) => void,
   lite = 0,
+  /** Near or away from the Sky Rail gate, or a click on it. */
+  onGate?: (event: "near" | "away" | "board") => void,
 ) {
   const mobile = matchMedia("(pointer:coarse)").matches;
   // lite 1: this device lost the GPU context at full quality; drop the canvas multisample
@@ -196,6 +199,8 @@ export function enterRoom(
   const disposeReflection = floorReflection(scene, renderer, interior.floorRoughness);
   const windows = buildMarketWindows(scene, status, "KOSPI", renderer);
   windows.setDisplayScale(LED_WINDOW_SCALE);
+  const gate = buildRailGate(scene, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  let atGate = false, paused = false;
   const atrium = buildMediaAtrium(scene, mobile, onTide);
   const panorama = buildMarketPanorama(scene, windows.texture, Math.min(12, renderer.capabilities.getMaxAnisotropy()), onMarket);
   let viewing = false, west = false, stockOpen = false;
@@ -426,7 +431,7 @@ export function enterRoom(
         if (box.width && box.height) {
           const nx = 2 * (e.clientX - box.left) / box.width - 1;
           const ny = 1 - 2 * (e.clientY - box.top) / box.height;
-          const hit = viewing ? panorama.pick(nx, ny) : atriumHit(nx, ny) || windows.hover(camera, nx, ny);
+          const hit = viewing ? panorama.pick(nx, ny) : atriumHit(nx, ny) || windows.hover(camera, nx, ny) || gate.hit(camera, nx, ny);
           canvas.style.cursor = hit ? "pointer" : "";
         }
       }
@@ -472,8 +477,10 @@ export function enterRoom(
     if (!box.width || !box.height) return;
     const x = 2 * (e.clientX - box.left) / box.width - 1;
     const y = 1 - 2 * (e.clientY - box.top) / box.height;
-    if (!viewing && atriumHit(x, y)) setViewing(true);
-    else select(viewing ? panorama.pick(x, y) : windows.pick(camera, x, y));
+    if (!viewing && atriumHit(x, y)) { setViewing(true); return; }
+    const stock = viewing ? panorama.pick(x, y) : windows.pick(camera, x, y);
+    if (!stock && !viewing && gate.hit(camera, x, y)) onGate?.("board");
+    else select(stock);
   };
   canvas.addEventListener("pointerup", e => releasePointer(e, true), { signal });
   canvas.addEventListener("pointercancel", e => releasePointer(e, false), { signal });
@@ -629,6 +636,8 @@ export function enterRoom(
     headlandClock.value = elapsed;
     interior.update(elapsed);
     windows.update(elapsed);
+    const close = gate.update(elapsed, camera) && !seated;
+    if (close !== atGate) { atGate = close; onGate?.(close ? "near" : "away"); }
     atrium.update(elapsed, dt, camera.position, camera, cssHeight * renderer.getPixelRatio());
 
     // Exercise the rear gallery's geometry/VAOs and real postprocessing
@@ -739,8 +748,8 @@ export function enterRoom(
 
   const visibility = () => {
     clear(); previous = 0;
-    ocean.setActive(!viewing && !pageUnseen() && !contextLost);
-    renderer.setAnimationLoop(pageUnseen() || contextLost ? null : render);
+    ocean.setActive(!viewing && !pageUnseen() && !contextLost && !paused);
+    renderer.setAnimationLoop(pageUnseen() || contextLost || paused ? null : render);
   };
   let contextLost = false;
   const removeVisibilityListener = onPageSeenChange(visibility);
@@ -789,6 +798,14 @@ export function enterRoom(
     setStockOpen(value: boolean) { stockOpen = value; },
     faceMarket: panorama.face,
     zoomPanorama(ratio: number) { if (ratio === 1) panorama.resetZoom(); else panorama.magnify(ratio); },
+    /** Stops drawing the room while the Sky Rail is out. */
+    setPaused(value: boolean) { if (paused !== value) { paused = value; visibility(); } },
+    /** Walks the visitor to the Sky Rail gate, facing it, or back out of it facing the room. */
+    toGate(leaving = false) {
+      clear(); camera.position.set(railGatePoint.x - 2.3, STAND_EYE, railGatePoint.z);
+      if (leaving) camera.lookAt(0, panelCenter(LED_WINDOW_SCALE) - .4, panelZ); else camera.lookAt(railGatePoint);
+      camera.updateMatrixWorld(); canvas.focus({ preventScroll: true });
+    },
     visitOtherRoom() { clear(); arrive(!west); canvas.focus({ preventScroll: true }); },
     setLed: windows.setEnabled,
     setLedFrame(on: boolean) {
@@ -835,6 +852,7 @@ export function enterRoom(
       windows.dispose();
       panorama.dispose();
       atrium.dispose();
+      gate.dispose();
       disposeReflection();
       interior.dispose();
       stopGarden();

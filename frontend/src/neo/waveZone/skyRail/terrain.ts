@@ -1,0 +1,216 @@
+import * as THREE from "three";
+import { cdn } from "../../../staticCdn";
+import { airGlsl, airUniforms } from "./air";
+import { landGlsl, Patches, patchGlsl, type Land } from "./land";
+
+/** Cinema-grade photorealistic alpine terrain:
+ *  - Multi-scale craggy basalt strata + vertical cliff joints + mineral scree aprons
+ *  - Translucent glacial blue-ice veins + wind-carved snow sastrugi ripples + diamond-dust sparkle
+ *  - Rich 3-biome valley floor (emerald fjord moss, russet Nordic heather, golden alpine lichen)
+ *  - Braided glacial snowmelt streams with darkened glossy wet-rock banks and rushing whitewater */
+export const landLightGlsl = `
+uniform sampler2D lightNear, lightFar, cover5;
+vec3 bakedLight(vec2 p, float w){
+  vec2 q = p - vec2(0., -1280.);
+  vec3 a = texture(lightNear, q / 5120. + .5).rgb, b = texture(lightFar, q / 25600. + .5).rgb;
+  return mix(b, a, w);
+}
+float cloudShade(vec3 p){
+  vec2 q = p.xz + moonDir.xz / moonDir.y * (390. - p.y);
+  float n = texture(noiseMap, q * .00019 + clock * vec2(.00042, .00012)).r * .7 + texture(noiseMap, q * .00083 + clock * vec2(.0009, 0.)).g * .3;
+  return 1. - .62 * smoothstep(.66 - cover * .34, .78 - cover * .22, n) * smoothstep(420., 330., p.y);
+}`;
+
+export function buildTerrain(scene: THREE.Scene, land: Land, mobile: boolean, manager: THREE.LoadingManager) {
+  const loader = new THREE.TextureLoader(manager);
+  const map = (path: string, color: boolean) => {
+    const t = loader.load(cdn(path));
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = mobile ? 4 : 8;
+    return t;
+  };
+  const canopy = map("/3d/wave-zone/finishes/headland-canopy.webp", true);
+  canopy.wrapS = canopy.wrapT = THREE.MirroredRepeatWrapping;
+  const patches = new Patches(32, mobile ? 2.5 : 1.25, mobile ? 9 : 10, mobile ? 1.75 : 2.6, (x, z, size) => {
+    const r = land.bounds(x, z, size);
+    return r[1] < 8 ? null : r;   // open water
+  });
+  const material = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+      ...airUniforms, heightNear: { value: land.heightNear }, heightFar: { value: land.heightFar },
+      normalNear: { value: land.normalNear }, normalFar: { value: land.normalFar },
+      lightNear: { value: land.lightNear }, lightFar: { value: land.lightFar }, cover5: { value: land.cover },
+      surfaces: { value: land.surfaces },
+      canopy: { value: canopy },
+    },
+    vertexShader: `precision highp float; precision highp int;
+      ${airGlsl}${landGlsl}${patchGlsl}
+      out vec3 wp;
+      void main(){
+        vec2 p = patch4.xy + position.xz * patch4.z;
+        p = patchPoint(eye.y - groundAt(p));
+        wp = vec3(p.x, groundAt(p), p.y);
+        float close = 1. - smoothstep(140., 460., length(wp - eye));
+        if (close > 0.) wp.y += close * ((textureLod(noiseMap, p * .031, 0.).b - .5) * 2.8 + (textureLod(noiseMap, p * .0093, 0.).b - .5) * 2.4) * smoothstep(.5, 6., wp.y);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
+      }`,
+    fragmentShader: `precision highp float;
+      ${airGlsl}${landLightGlsl}
+      uniform sampler2D normalNear, normalFar, canopy; uniform mediump sampler2DArray surfaces;
+      in vec3 wp; out vec4 o;
+      vec3 unpackN(vec2 e){ vec2 n = e * 2. - 1.; return vec3(n.x, sqrt(max(.02, 1. - dot(n, n))), n.y); }
+      struct Skin { vec3 n; float lum, h; };
+      Skin lay(float layer, vec3 p, vec3 w, float k){
+        Skin s; s.n = vec3(0.); s.lum = s.h = 0.;
+        float lo = min(w.x, min(w.y, w.z)); vec3 q = max(w - lo, 0.); q /= q.x + q.y + q.z;
+        if (q.x > .01){ vec4 t = texture(surfaces, vec3(p.zy / k, layer)); vec2 n = t.xy * 2. - 1.; s.n += vec3(0., n.y, n.x) * q.x; s.lum += t.z * q.x; s.h += t.w * q.x; }
+        if (q.y > .01){ vec4 t = texture(surfaces, vec3(p.xz / k, layer)); vec2 n = t.xy * 2. - 1.; s.n += vec3(n.x, 0., n.y) * q.y; s.lum += t.z * q.y; s.h += t.w * q.y; }
+        if (q.z > .01){ vec4 t = texture(surfaces, vec3(p.xy / k, layer)); vec2 n = t.xy * 2. - 1.; s.n += vec3(n.x, n.y, 0.) * q.z; s.lum += t.z * q.z; s.h += t.w * q.z; }
+        return s;
+      }
+      Skin blend(Skin a, Skin b, float t){ a.n = mix(a.n, b.n, t); a.lum = mix(a.lum, b.lum, t); a.h = mix(a.h, b.h, t); return a; }
+      void main(){
+        if (wp.y < -9.) discard;
+        float dist = length(wp - eye);
+        vec2 q = wp.xz - vec2(0., -1280.); vec2 a2 = abs(q);
+        float w = 1. - smoothstep(2380., 2530., max(a2.x, a2.y));
+        vec3 en = texture(normalNear, q / 5120. + .5).rgb, ef = texture(normalFar, q / 25600. + .5).rgb;
+        vec3 e = mix(ef, en, w), N = unpackN(e.rg), L = bakedLight(wp.xz, w);
+        vec3 cov = texture(cover5, q / 5120. + .5).rgb * w;
+        vec4 big = texture(noiseMap, wp.xz * .0021), mid = texture(noiseMap, wp.xz * .017 + wp.y * .006), fine = texture(noiseMap, wp.xz * .11 + wp.y * .037);
+        if (w < 1.){ vec2 fp = wp.xz * .0011; vec4 a0 = texture(noiseMap, fp), a1 = texture(noiseMap, fp * 2.7 + .3); vec2 k = (a0.rg - .5) * 1.9 + (a1.rg - .5) * 1.3; N = normalize(N + vec3(k.x, 0., k.y) * (1. - w)); }
+        vec3 tw = pow(abs(N), vec3(4.)); tw /= tw.x + tw.y + tw.z;
+        float steep = 1. - N.y;
+        float closeUp = 1. - smoothstep(80., 340., dist), midway = 1. - smoothstep(750., 2800., dist);
+
+        // Multi-scale Norwegian basalt cliff faces + craggy geological strata & vertical columnar fractures!
+        vec3 p2 = vec3(wp.x * .82 + wp.z * .57, wp.y + wp.x * .13, wp.z * .82 - wp.x * .57) + 71.; vec3 t2 = tw;
+        float swap = smoothstep(.40, .60, big.g + (mid.r - .5) * .3);
+        Skin wall = blend(lay(0., wp, tw, 210.), lay(0., p2, t2, 152.), swap);
+        Skin bed = blend(lay(0., wp.zyx * vec3(1., 1., -1.), tw.zyx, 46.), lay(0., p2, t2, 34.), swap);
+        Skin slab = lay(1., vec3(wp.x, wp.y, wp.z), tw, 54.);
+        Skin face = lay(2., wp, tw, 6.2);
+
+        // Geological sedimentary strata bands & vertical cliff jointing so sheer rock faces look sculpted & sharp!
+        vec2 side = normalize(N.xz + 1e-4);
+        float along = dot(wp.xz, vec2(-side.y, side.x));
+        float strataWave = sin((wp.y + big.r * 24. + mid.g * 6.5) * .28);
+        float strataBand = smoothstep(-.35, .65, strataWave) * smoothstep(.24, .62, steep);
+        float joint = texture(noiseMap, vec2(along * .048 + big.g * .4, wp.y * .0038)).b;
+        float jointCrack = smoothstep(.22, .06, abs(fract(along * .038 + joint * .55) - .5)) * smoothstep(.35, .75, steep) * midway;
+
+        float lum = wall.lum * .40 + mix(bed.lum, slab.lum, smoothstep(.45, .2, steep)) * .42 * (.35 + .65 * midway) + (1. - midway) * .12 + mix(.10, face.lum * .26, closeUp);
+        float hgt = wall.h * .35 + mix(bed.h, slab.h, smoothstep(.45, .2, steep)) * .45 + face.h * .2;
+        vec3 g = wall.n * 1.38 + mix(bed.n, slab.n * 1.45, smoothstep(.45, .2, steep)) * 1.18 * mix(.48, 1., midway) + face.n * 1.28 * closeUp;
+        // Sharpen geological strata ledges & micro-granite crags up close!
+        g.y += strataWave * .26 * smoothstep(.26, .68, steep) * midway;
+        if (closeUp > .01) g += vec3(fine.r - .5, (fine.g - .5) * .45, fine.b - .5) * .56 * closeUp;
+        vec3 rockN = normalize(N + g);
+
+        // Deep dramatic alpine basalt & slate palette: dark fractured crevices, warm iron-granite veins, cool frost ledges!
+        vec3 rock = mix(vec3(.012, .017, .028), vec3(.175, .184, .210), smoothstep(.14, .88, lum));
+        rock = mix(rock, rock * vec3(1.34, .95, .72), smoothstep(.45, .78, big.b * .5 + mid.g * .5) * .56);
+        rock = mix(rock * .72, rock * vec3(1.12, 1.15, 1.24), strataBand * .52);
+        rock *= 1. - jointCrack * .55;
+        rock *= .52 + .72 * smoothstep(.16, .58, hgt);
+
+        // Tall faces weather in dark mineral water-runoff streaks
+        float streak = texture(noiseMap, vec2(along * .021, wp.y * .0016 + big.r * .3)).r * .65 + texture(noiseMap, vec2(along * .083 + .3, wp.y * .0055)).g * .35;
+        rock *= mix(1., mix(.28, 1.16, smoothstep(.26, .74, streak)), smoothstep(.38, .82, steep)) * mix(1., .64, smoothstep(.52, .9, steep));
+
+        // Snowfields + translucent turquoise glacial blue-ice veins on high steep cirques!
+        float ledge = normalize(N + wall.n * 1.25 + bed.n * .85 * midway).y;
+        float lie = (wp.y - 84. - 200. * (big.r - .32)) / 230. + (mid.r - .5) * .8 - (.74 - ledge) * 2.3 + (.5 - hgt) * .95 + (e.b - .5) * -1.2;
+        float snow = smoothstep(.02, .20 + .25 * (1. - midway), lie);
+        snow = max(snow, smoothstep(.22, .62, (wp.y - 380.) / 700. + .40 - (.86 - ledge) * 2.3 + (.5 - hgt) * 1.1 + (big.b - .5) * .5));
+        float glacialIce = smoothstep(135., 280., wp.y) * smoothstep(.26, .58, steep) * smoothstep(.78, .48, steep) * smoothstep(.42, .74, big.b * .55 + mid.r * .45) * (1. - snow * .55);
+        Skin drift = lay(3., wp, tw, 8.2);
+        // Wind-carved sastrugi snow ripples giving crisp directional texture across wide white slopes
+        float sastrugi = sin(wp.x * .22 + wp.z * .14 + mid.b * 5.2) * .5 + .5;
+        vec3 snowC = vec3(.86, .93, 1.03) * (.80 + .28 * mix(.6, drift.lum, closeUp)) * (.86 + .18 * big.b) * (.94 + .08 * sastrugi);
+        vec3 iceC = mix(vec3(.12, .44, .66), vec3(.42, .80, .96), mid.g * .6 + fine.b * .4);
+
+        // Rich 3-biome Nordic valley landscaping: deep emerald fjord moss, russet-copper alpine heather, golden tundra lichen & basalt scree!
+        float green = smoothstep(.62, .26, steep) * smoothstep(1.2, 5.5, wp.y) * smoothstep(.76, .34, slab.lum + (mid.g - .5) * .38);
+        vec3 emeraldMoss = mix(vec3(.020, .060, .042), vec3(.084, .148, .082), mid.b * .58 + fine.b * .42);
+        vec3 russetHeather = mix(vec3(.076, .046, .028), vec3(.165, .094, .046), mid.r * .62 + fine.g * .38);
+        vec3 goldenLichen = mix(vec3(.085, .082, .036), vec3(.178, .152, .064), fine.b);
+        vec3 biome = mix(emeraldMoss, russetHeather, smoothstep(.44, .74, big.g * .65 + mid.r * .35) * .72);
+        biome = mix(biome, goldenLichen, smoothstep(.56, .84, big.b * .5 + fine.r * .5) * smoothstep(60., 180., wp.y) * .62);
+        biome *= (.74 + .54 * slab.h);
+        vec3 col = mix(rock, biome, green * smoothstep(320., 130., wp.y + (mid.r - .5) * 140.) * .96);
+
+        vec3 leaf = texture(canopy, wp.xz * .0115).rgb * texture(canopy, wp.xz * .0031 + .37).rgb * 3.4;
+        float wood = smoothstep(.16, .60, cov.r + (mid.b - .5) * .35) * (1. - .52 * snow);
+        col = mix(col, vec3(.022, .058, .046) + leaf * vec3(.28, .54, .46), wood);
+
+        vec3 snowRippleN = vec3(cos(wp.x * .22 + wp.z * .14 + mid.b * 5.2) * .12, 0., sin(wp.x * .22 + wp.z * .14 + mid.b * 5.2) * .08) * closeUp;
+        vec3 soft = normalize(N + g * .22 + (drift.n * .36 * closeUp) + wall.n * .36 + snowRippleN);
+        vec3 n = normalize(mix(rockN, soft, max(snow, green * .45)));
+        n = normalize(n + wood * vec3(fine.r - .5, 0., fine.g - .5) * 1.65);
+
+        snow *= 1. - wood * .80;
+        col = mix(col, iceC, glacialIce * .82);
+        col = mix(col, snowC, snow);
+
+        // Photorealistic glacial snowmelt streams & braided mountain cascades with wet darkened rock banks!
+        float streamField = L.b + (fine.r - .5) * .28 + (mid.b - .5) * .18;
+        float run = smoothstep(.11, .50, streamField) * smoothstep(5800., 650., dist) * w;
+        float bankWet = smoothstep(.05, .22, streamField) * (1. - run * .58) * smoothstep(3400., 360., dist) * w;
+        col *= mix(1., .40, bankWet);
+        float froth = 0., streamGlint = 0.;
+        if (run > .01){
+          vec2 down = normalize(-N.xz + 1e-4);
+          float across = dot(wp.xz, vec2(-down.y, down.x)), spd = 4.2 + 13.5 * steep;
+          float flowY = wp.y * (1. + steep * 1.35) + clock * spd;
+          float t0 = texture(noiseMap, vec2(across * .12, flowY * .028)).b;
+          float t1 = texture(noiseMap, vec2(across * .32 + .4, flowY * .068)).b;
+          float t2 = texture(noiseMap, vec2(across * .68 + .17, flowY * .125)).a;
+          float rapids = t0 * .46 + t1 * .38 + t2 * .30;
+          froth = smoothstep(.32, .70, rapids) * smoothstep(.015, .22, steep) * run;
+          col = mix(col, mix(vec3(.010, .068, .092), vec3(.038, .165, .205), t0), run * .92);
+          streamGlint = smoothstep(.56, .90, t1 * t2 * 1.75) * run * smoothstep(1400., 70., dist);
+        }
+
+        // Glossy wet intertidal coastal basalt rim
+        float wet = smoothstep(3.6, .4, wp.y + (mid.b - .5) * 2.4);
+        col *= mix(1., .32, wet);
+
+        float shade = L.r * cloudShade(wp);
+        float nl = max(0., dot(n, moonDir));
+        vec3 V = normalize(eye - wp), H = normalize(V + moonDir);
+        float nh = max(0., dot(n, H));
+        float ao = L.g * (.58 + .82 * e.b) * mix(.50 + .68 * hgt, 1., snow * .72);
+        vec3 lit = keyLight * nl * shade * 1.68 + skyLight(n) * ao * 1.88;
+        // Cool glacial cyan subsurface scattering in shadowed snow & ice, warm horizon bounce at dusk
+        lit += mix(vec3(.05, .12, .24), vec3(.16, .09, .06), dusk) * max(snow, glacialIce) * ao * (1. - nl) * .92;
+        lit += keyLight * .06 * ao * (1. - nl);
+        vec3 light = col * lit;
+
+        // Sharp specular sheen on wet basalt, glacial blue-ice veins, and wind-packed snow crust
+        float rockSpec = pow(nh, mix(22., 96., max(wet, glacialIce))) * (.09 + .46 * wet + .38 * glacialIce + .22 * run) * (1. - snow * .72);
+        float snowGlint = snow * pow(nh, 46.) * .18;
+        light += keyLight * shade * (rockSpec + snowGlint);
+        light += snow * keyLight * pow(max(0., 1. - dot(n, V)), 3.0) * .055 * ao;
+        // Crystalline diamond-dust ice sparkles on moonlit snow up close
+        if (dist < 480.) {
+          float sp = fract(sin(dot(floor(wp.xz * 7.5), vec2(12.98, 78.23))) * 43758.5);
+          light += snow * shade * step(.9962, sp) * keyLight * 3.1 * (1. - dist / 480.) * (.5 + .5 * sin(clock * 3.4 + sp * 900.));
+        }
+        light += col * vec3(5.6, 2.5, .78) * cov.b * cov.b * .38;
+        light += vec3(.02, .62, .72) * tide * .28 * exp(-max(wp.y, 0.) * .80) * (.35 + mid.b) * w;
+        light = mix(light, vec3(.82, .96, 1.0) * (keyLight * (.38 + .60 * nl) * shade + skyLight(n) * 1.95) * 1.28 + vec3(.008, .10, .12), froth * .94);
+        light += keyLight * shade * streamGlint * 2.2;
+        wet = max(max(max(wet, bankWet * .70), glacialIce * .65), run * .90 * (1. - froth * .82));
+        vec3 r = reflect(-V, n);
+        light += wet * airColor(normalize(vec3(r.x, abs(r.y), r.z))) * .28 * ao;
+        o = vec4(throughAir(light, wp), 1.);
+      }`,
+  });
+  const mesh = new THREE.Mesh(patches.geometry, material);
+  mesh.frustumCulled = false;
+  mesh.name = "Sky Rail mountains";
+  scene.add(mesh);
+  return { select: (eye: THREE.Vector3, f: THREE.Frustum) => patches.select(eye, f), get patches() { return patches.count; }, dispose() { patches.dispose(); } };
+}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
 import { useLanguage } from "../../i18n/LanguageContext";
 import { useMarketIndices } from "../../useMarketIndices";
@@ -13,6 +13,8 @@ import { marketNames, panoramaMarkets, type PanoramaMarket, type MarketSelection
 import WaveHotNewsLed from "./WaveHotNewsLed";
 import "./waveZone.css";
 
+const SkyRail = lazy(() => import("./skyRail/SkyRail"));
+
 type WavePanelMode = WaveMarket | "HOT_NEWS";
 
 const paths = {
@@ -23,6 +25,7 @@ const paths = {
   screen: "M3 5h18v13H3zM8 21h8M12 18v3M6 9h3m2 0h2m2 0h3M6 13h6m2 0h4",
   seat: "M5 12V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5M5 11H2v7h20v-7h-3v4H5zM5 18v3m14-3v3",
   expand: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
+  rail: "M6 17V9a6 6 0 0 1 12 0v8zM6 12h12M12 3v9M3 21h18M9 21l1-4m5 4-1-4",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm0-10v5m0-9v.1",
   zoomReset: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.35-4.35M8 11h6",
 };
@@ -52,7 +55,31 @@ function rememberedLite() {
   } catch { return 0; }
 }
 
-export default function WaveZone() {
+function wantsDirectRail(autoRail?: boolean): boolean {
+  if (autoRail) return true;
+  if (typeof window === "undefined") return false;
+  const p = window.location.pathname.replace(/\/+$/, "");
+  if (p === "/wave-zone/rail") return true;
+  const q = new URLSearchParams(window.location.search);
+  const flag = (q.get("rail") || q.get("mode") || "").toLowerCase();
+  return flag === "1" || flag === "true" || flag === "rail";
+}
+
+function syncWaveUrl(toRail: boolean) {
+  try {
+    const u = new URL(window.location.href);
+    u.pathname = toRail ? "/wave-zone/rail" : "/wave-zone";
+    u.searchParams.delete("rail");
+    if ((u.searchParams.get("mode") || "").toLowerCase() === "rail") u.searchParams.delete("mode");
+    const next = u.pathname + (u.search ? u.search : "") + (u.hash ? u.hash : "");
+    if (next !== window.location.pathname + window.location.search + window.location.hash) {
+      window.history.replaceState(window.history.state, "", next);
+    }
+  } catch { /* ignore */ }
+}
+
+export default function WaveZone({ autoRail = false }: { autoRail?: boolean }) {
+  const initialRail = useRef(wantsDirectRail(autoRail));
   const canvas = useRef<HTMLCanvasElement | null>(null), viewport = useRef<HTMLDivElement>(null);
   const controls = useRef<HTMLDivElement>(null);
   const newsOverlay = useRef<HTMLDivElement>(null);
@@ -61,7 +88,7 @@ export default function WaveZone() {
   const [failReason, setFailReason] = useState("");
   const liteRef = useRef(rememberedLite());
   const [status, setStatus] = useState(""), [led, setLed] = useState(true), [seated, sit] = useState(false);
-  const [expanded, expand] = useState(isMobileOrTablet), [guide, showGuide] = useState(false);
+  const [expanded, expand] = useState(() => initialRail.current || isMobileOrTablet()), [guide, showGuide] = useState(false);
   const [stock, selectStock] = useState<MarketSelection | null>(null);
   const [tide, setTide] = useState<TideEvent>({ found: [], complete: false });
   const [tideCard, showTideCard] = useState<{ signal: TideSignal; complete: boolean } | null>(null);
@@ -73,6 +100,13 @@ export default function WaveZone() {
   const [frontMarket, setFrontMarket] = useState<PanoramaMarket>("KOSPI");
   const [playing, setPlaying] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [focusNews, setFocusNews] = useState(false);
+  // Aboard the Sky Rail the room pauses; on desktop Sky Rail stays warm in memory so re-boarding is instant (0ms reload!).
+  // Direct /wave-zone/rail or ?rail=1 entry skips loading the lounge first and launches straight into the departing train!
+  const [riding, ride] = useState(() => initialRail.current);
+  const [railMounted, mountRail] = useState(() => initialRail.current);
+  const [cleared, clearRoom] = useState(() => initialRail.current);
+  const [atGate, setAtGate] = useState(false);
+  const wasExpanded = useRef(isMobileOrTablet()), fromGate = useRef(false), prefetchedRail = useRef(false);
   const [zoom, setZoom] = useState(1);
   const [loadInfo, setLoadInfo] = useState<WaveLoadProgress>({ progress: 0.06, stage: "init", loaded: 0, total: 0, files: [] });
   const [displayProgress, setDisplayProgress] = useState(0.06);
@@ -105,6 +139,7 @@ export default function WaveZone() {
   ], [dji?.price, dji?.change_pct, spx?.price, spx?.change_pct, ixic?.price, ixic?.change_pct, indices.kospi?.close, indices.kospi?.change_pct, indices.kosdaq?.close, indices.kosdaq?.change_pct]);
 
   useEffect(() => {
+    if (cleared) return;
     targetProgressRef.current = 0.06;
     readyRef.current = false;
     setLoadInfo({ progress: 0.06, stage: "init", loaded: 0, total: 0, files: [] });
@@ -136,7 +171,10 @@ export default function WaveZone() {
       }, event => {
         setTide(event);
         if (event.latest) showTideCard({ signal: event.latest, complete: event.complete });
-      }, liteRef.current);
+      }, liteRef.current, event => {
+        if (event === "board") boardRef.current(); else setAtGate(event === "near");
+      });
+      if (fromGate.current) { fromGate.current = false; scene.current.toGate(true); }
       el.focus({ preventScroll: true });
     } catch (error) {
       console.error("Wave Zone", error);
@@ -144,7 +182,48 @@ export default function WaveZone() {
       fail(true);
     }
     return () => { scene.current?.dispose(); scene.current = undefined; canvas.current = null; el.remove(); };
-  }, [version]);
+  }, [version, cleared]);
+
+  const board = () => {
+    if (riding || failure) return;
+    wasExpanded.current = expanded; expand(true); selectStock(null); setFocusNews(false); showGuide(false); showSky(false); sit(false); setScenic(false); showTideCard(null);
+    mountRail(true);
+    ride(true);
+    syncWaveUrl(true);
+    if (matchMedia("(pointer: coarse)").matches) clearRoom(true); else scene.current?.setPaused(true);
+  };
+  const boardRef = useRef(board); boardRef.current = board;
+  useEffect(() => {
+    if (autoRail && !riding) boardRef.current();
+  }, [autoRail]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goHome = () => {
+    ride(false); expand(wasExpanded.current); setAtGate(false);
+    syncWaveUrl(false);
+    if (cleared) {
+      if (matchMedia("(pointer: coarse)").matches) mountRail(false);
+      fromGate.current = true;
+      clearRoom(false);
+    } else {
+      scene.current?.setPaused(false);
+      scene.current?.toGate(true);
+    }
+  };
+
+  // Silently warm Sky Rail JS chunk & static assets in browser cache once the lounge is ready, so boarding is fast & seamless!
+  useEffect(() => {
+    if (loaderPhase !== "done" || prefetchedRail.current || matchMedia("(pointer: coarse)").matches) return;
+    prefetchedRail.current = true;
+    const timer = window.setTimeout(() => {
+      void import("./skyRail/SkyRail");
+      void import("./skyRail/ride");
+      void import("./skyRail/land").then(({ railFile }) => {
+        for (const f of ["height-near.bin", "height-far.bin", "light-near.webp", "light-far.webp", "cover.webp", "trees.bin", "falls.json", "lamps.json", "facade-color-2048.webp", "facade-detail-2048.webp"]) {
+          fetch(railFile(f), { priority: "low" } as RequestInit).catch(() => {});
+        }
+      });
+    }, 1400);
+    return () => clearTimeout(timer);
+  }, [loaderPhase]);
 
   useEffect(() => {
     if (!tideCard) return;
@@ -195,7 +274,7 @@ export default function WaveZone() {
   useEffect(() => { scene.current?.setSky(sky); }, [sky, version]);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || riding) return;
       if (skyOpen) { showSky(false); return; }
       if (guide) { showGuide(false); return; }
       if (scenic) { setScenic(false); return; }
@@ -206,7 +285,7 @@ export default function WaveZone() {
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [focusNews, panorama, stock, scenic, skyOpen, guide]);
+  }, [focusNews, panorama, stock, scenic, skyOpen, guide, riding]);
   const stick = (event: PointerEvent<HTMLDivElement>) => {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
     const r = event.currentTarget.getBoundingClientRect();
@@ -229,7 +308,7 @@ export default function WaveZone() {
 
   return <section className="wz" data-expanded={expanded || panorama || undefined} data-panorama={panorama || undefined} aria-label="Wave Zone">
     <div onPointerDown={() => showSky(false)} ref={viewport} className="wz-viewport" aria-label={L("파도 라운지 3D 탐험. WASD 이동, 드래그로 둘러보기, 착석 시 스크롤·핀치 확대", "Wave lounge. WASD to walk, drag to look, scroll or pinch to zoom while seated.")} />
-    {loaderPhase !== "done" && !failure && (
+    {loaderPhase !== "done" && !failure && !riding && (
       <div
         className={`wz-loader${loaderPhase === "leaving" ? " is-leaving" : ""}`}
         role="status"
@@ -337,7 +416,7 @@ export default function WaveZone() {
         lang={lang}
       />
     </div>
-    <div className="wz-window-controls" ref={controls} hidden={!ledVisible || failure || west || panorama} role="group" aria-label={L("중앙창 시장 및 핫 뉴스 선택", "Select a market or hot news on the center window")}>
+    <div className="wz-window-controls" ref={controls} hidden={!ledVisible || failure || west || panorama || riding} role="group" aria-label={L("중앙창 시장 및 핫 뉴스 선택", "Select a market or hot news on the center window")}>
       {marketNames.map(name => (
         <button
           type="button"
@@ -393,7 +472,7 @@ export default function WaveZone() {
     </aside>}
     {failure && <div className="wz-failure" role="alert"><strong>{L("3D 화면을 열 수 없습니다", "3D rendering is unavailable")}</strong><p>{L("브라우저의 하드웨어 가속을 확인해 주세요.", "Check hardware acceleration in your browser.")}</p>{failReason && <small className="wz-failure-reason">{failReason}</small>}<button onClick={() => { fail(false); setFailReason(""); retry(n => n + 1); }}>{L("다시 열기", "Try again")}</button></div>}
     {!seated && !scenic && !panorama && <div className="wz-stick" aria-label={L("이동 스틱", "Movement stick")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { scene.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}
-    {stock && (led || panorama) && (
+    {!riding && stock && (led || panorama) && (
       <PulseStockPanel
         key={`${stock.market}-${stock.item.code}`}
         item={stock.item}
@@ -416,6 +495,19 @@ export default function WaveZone() {
         <button aria-pressed={playing} onClick={() => setPlaying(v => !v)}>{playing ? L("Ⅱ 정지", "Ⅱ Pause") : L("▷ 회전", "▷ Play")}</button>
       </nav>
     </div>}
+    {atGate && !seated && !scenic && !panorama && !riding && loaderPhase === "done" && <div className="wz-gate-call">
+      <p><b>{L("스카이 레일", "Sky Rail")}</b>{L("5분 · 100~300km/h · 해발 520m 진공 비행", "5 min · 100–300 km/h · 520 m sky tube")}</p>
+      <button onClick={board}>{L("탑승하기", "Board")}</button>
+    </div>}
+    {railMounted && <Suspense fallback={null}><SkyRail active={riding} sky={sky} lite={liteRef.current} lang={lang} indices={benchmarks}
+      changeOf={s => s.market === "kospi" ? indices.kospi?.change_pct : s.market === "kosdaq" ? indices.kosdaq?.change_pct : tickerChangePct(usQuote(US_SYMBOL[s.label] ?? "^IXIC"))}
+      onLite={() => {
+        if (liteRef.current >= LITE_MAX) return null;
+        liteRef.current += 1;
+        try { localStorage.setItem(LITE_KEY, `${liteRef.current}:${Date.now()}`); } catch { /* private mode */ }
+        return liteRef.current;
+      }}
+      onReturn={goHome} /></Suspense>}
     <div className="wz-dock" hidden={panorama}>
       {!scenic && <>
         <button disabled={failure} aria-pressed={led} onClick={() => { setLed(!led); selectStock(null); canvas.current?.focus(); }}><Icon name="screen" /><span>LED</span><b className="wz-switch" /></button>
@@ -423,6 +515,7 @@ export default function WaveZone() {
         {!seated && <button disabled={failure} onClick={() => { selectStock(null); scene.current?.visitOtherRoom(); }}><Icon name="observatory" />{west ? L("LED 라운지", "LED lounge") : L("관측실", "Observatory")}</button>}
         {west && !seated && <button disabled={failure} onClick={() => scene.current?.setViewing(true)}><Icon name="expand" />{L("360° 히트맵", "360° map")}</button>}
       </>}
+      {!scenic && !seated && !west && <button disabled={failure} className="wz-board-rail" onClick={board}><Icon name="rail" /><span>{L("스카이 레일", "Sky Rail")}</span></button>}
       {!west && <button disabled={failure} aria-pressed={scenic} className="wz-ocean-view" onClick={() => {
         setScenic(!scenic); selectStock(null); setFocusNews(false); showSky(false); canvas.current?.focus();
       }}><Icon name="horizon" />{scenic ? L("돌아가기", "Return") : L("바다 보기", "Ocean view")}</button>}

@@ -5,7 +5,7 @@ const BASE_NEO_GROUPS = [
     ["/map", "코스피 맵", "KOSPI map"], ["/kosdaq-map", "코스닥 맵", "KOSDAQ map"], ["/sp500-map", "S&P 500 맵", "S&P 500 map"], ["/nasdaq-map", "나스닥 맵", "NASDAQ map"], ["/nasdaq100-map", "나스닥 100 맵", "NASDAQ 100 map"], ["/dow-map", "다우 30 맵", "Dow 30 map"], ["/my-heatmap", "나만의 히트맵", "My heatmap"], ["/realestate-map", "부동산 실거래", "Real estate"],
   ] },
   { id: "markets", ko: "마켓 워크스페이스", en: "Markets", icon: "chart", links: [
-    ["/", "관제 홈", "Command home"], ["/desk", "국내 증시", "Korea desk"], ["/global", "미국 증시", "US desk"], ["/world-markets", "전세계 증시", "World markets"], ["/themes", "테마주 급등 이유", "Why themes surged"], ["/pulse-board", "증시 전광판", "Pulse board"], ["/exchange", "증권 거래소", "Stock exchange"], ["/wave-zone", "Wave Zone", "Wave Zone"], ["/hot-issues", "오늘의 핫이슈", "Today's hot issues"], ["/movers", "급등·급락 이유", "Why stocks moved"], ["/stocks", "종목 탐색", "Stock explorer"], ["/kospi", "코스피 지수", "KOSPI index"], ["/kosdaq", "코스닥 지수", "KOSDAQ index"], ["/dow", "다우 지수", "Dow Jones index"], ["/sp500", "S&P 500 지수", "S&P 500 index"], ["/nasdaq", "나스닥 지수", "NASDAQ index"], ["/nasdaq100", "나스닥 100 지수", "NASDAQ 100 index"],
+    ["/", "관제 홈", "Command home"], ["/desk", "국내 증시", "Korea desk"], ["/global", "미국 증시", "US desk"], ["/world-markets", "전세계 증시", "World markets"], ["/themes", "테마주 급등 이유", "Why themes surged"], ["/pulse-board", "증시 전광판", "Pulse board"], ["/exchange", "증권 거래소", "Stock exchange"], ["/wave-zone", "Wave Zone", "Wave Zone"], ["/wave-zone/rail", "스카이 레일", "Sky Rail"], ["/hot-issues", "오늘의 핫이슈", "Today's hot issues"], ["/movers", "급등·급락 이유", "Why stocks moved"], ["/stocks", "종목 탐색", "Stock explorer"], ["/kospi", "코스피 지수", "KOSPI index"], ["/kosdaq", "코스닥 지수", "KOSDAQ index"], ["/dow", "다우 지수", "Dow Jones index"], ["/sp500", "S&P 500 지수", "S&P 500 index"], ["/nasdaq", "나스닥 지수", "NASDAQ index"], ["/nasdaq100", "나스닥 100 지수", "NASDAQ 100 index"],
   ] },
   { id: "etfs", ko: "ETF 마켓", en: "ETF markets", icon: "layers", links: [
     ["/etf/kr", "국내 ETF", "Korea ETFs"], ["/etf/us", "해외 ETF", "Overseas ETFs"],
@@ -31,7 +31,7 @@ export const NEO_FEATURED = new Set(["/", "/themes", "/hot-issues", "/map", "/sp
 /** Menu labels that carry the rainbow-star emblem. */
 export const NEO_EMBLEM = new Set(["/", "/themes", "/map", "/nasdaq100-map", "/my-heatmap", "/ai-prediction"]);
 /** Menu labels that carry the "N" (new) badge. */
-export const NEO_NEW = new Set(["/pulse-board", "/exchange", "/wave-zone", "/my-heatmap"]);
+export const NEO_NEW = new Set(["/pulse-board", "/exchange", "/wave-zone", "/wave-zone/rail", "/my-heatmap"]);
 const RESEARCH_SECTION: Record<string,string> = {};
 export const NEO_GROUPS = BASE_NEO_GROUPS.map(group => ({...group, links:[...group.links, ...SERVICES.filter(s => (RESEARCH_SECTION[s.path] ?? "intelligence") === group.id).map(s => [s.path,s.name,s.name] as const)]}));
 export function routeLabel(path: string, lang: "ko" | "en") {

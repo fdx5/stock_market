@@ -182,6 +182,7 @@ function RetiredRedirect({ to }: { to: string }) {
 
 const PUBLIC_PAGE_SEO: Record<string, { title: string; description: string }> = {
   "/wave-zone": { title: "Wave Zone · 밤바다 3D 라운지 | KOSPIMAP", description: "달빛 아래 파도를 감상하며 3D 라운지를 탐험하세요. 투명 LED 창에서 코스피·코스닥·나스닥100 각 100종목의 등락을 확인할 수 있습니다." },
+  "/wave-zone/rail": { title: "Wave Zone 스카이 레일 · 300km/h 미래 진공 열차 | KOSPIMAP", description: "에테르 터미널에서 출발해 피오르 대폭포·설산·2050 미래 도시를 최고 시속 300km로 질주하는 3D 진공 튜브 스카이 레일 체험." },
   "/world-markets": { title: "전세계 증시 | 세계 주요 지수와 국가별 증시 뉴스 | K-Stock Hub", description: "14개 시장의 S&P 500, 코스피, 나스닥 등 주요 지수 17개를 히트맵과 수익률 차트로 비교하세요. 환율, 미국 국채 금리, 시가총액과 국가별 증시 뉴스를 함께 확인할 수 있습니다." },
   ...Object.fromEntries([["kr", "국내 증시"], ["global", "해외 증시"], ["property", "부동산"]].map(([id, name]) => [`/community/${id}`, { title: `${name} 커뮤니티 | K-Stock Hub`, description: `${name} 커뮤니티의 공개 글을 최신순으로 모아 보고 원문과 댓글을 편리하게 확인하세요.` }])),
   ...Object.fromEntries(SERVICES.map(s => [s.path, { title: `${s.name} | K-Stock Hub`, description: s.question + " " + s.criteria }])),
@@ -510,6 +511,8 @@ export default function App() {
     page = <PulseBoardPage variant="sea" />;
   } else if (path === "/wave-zone" || path === "/wave-zone/") {
     page = <WaveZone />;
+  } else if (path === "/wave-zone/rail" || path === "/wave-zone/rail/") {
+    page = <WaveZone autoRail />;
   } else if (path === "/exchange" || path === "/exchange/") {
     page = <ExchangePage />;
   } else if (path === "/stocks") {
