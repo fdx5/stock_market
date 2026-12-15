@@ -50,24 +50,80 @@ export const AD_MEDIA: Record<AdZoneKind, string> = {
 export const AdRailContext = createContext(false);
 export const SHELL_RAIL_MEDIA = "(min-width: 1680px)";
 
-// A blocked or stalled request may never get a data-ad-status from AdSense.
-// Keep watching after the timeout so a confirmed fill can still be shown.
-function watchAdResponse(ad: HTMLElement, setState: (state: AdState) => void) {
-  const timeout = window.setTimeout(() => setState("empty"), 8_000);
-  const readStatus = () => {
-    const status = ad.dataset.adStatus;
-    if (status === "filled") setState("filled");
-    else if (status === "unfilled" || status === "unfill-optimized") setState("empty");
-    else return;
-    window.clearTimeout(timeout);
-  };
-  const observer = new MutationObserver(readStatus);
-  observer.observe(ad, { attributes: true, attributeFilter: ["data-ad-status"] });
-  readStatus();
-  return () => {
-    window.clearTimeout(timeout);
-    observer.disconnect();
-  };
+// Measure response time from the request. The loader may arrive late or the
+// page may be in a background tab while the document is being laid out.
+function useAdRequest(
+  slot: React.RefObject<HTMLModElement>,
+  requested: React.MutableRefObject<boolean>,
+  minWidth: number | undefined,
+  setState: (state: AdState) => void,
+) {
+  useEffect(() => {
+    const ad = slot.current;
+    if (!ad || !minWidth) return;
+    const loader = document.getElementById("adsense-loader");
+    if (!loader || loader.dataset.failed === "true") { setState("empty"); return; }
+
+    let timer: number | undefined;
+    const collapse = () => {
+      window.clearTimeout(timer);
+      setState("empty");
+    };
+    const status = () => {
+      switch (ad.dataset.adStatus) {
+        case "filled":
+          window.clearTimeout(timer);
+          setState("filled");
+          break;
+        case "unfilled":
+        case "unfill-optimized":
+          collapse();
+      }
+    };
+    const observer = new MutationObserver(status);
+    observer.observe(ad, { attributes: true, attributeFilter: ["data-ad-status"] });
+    const push = () => {
+      if (requested.current || document.hidden || loader.dataset.loaded !== "true") return;
+      if (!ad.isConnected || ad.clientWidth < minWidth) return;
+      requested.current = true;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(collapse, 8_000);
+      try {
+        const ads = window as AdWindow;
+        (ads.adsbygoogle ??= [] as object[]).push({});
+        status();
+      } catch { collapse(); }
+    };
+    let frame = 0;
+    const loaded = () => {
+      if (requested.current) return;
+      // Restore the reserved area if the loader outlived its placeholder.
+      // ResizeObserver retries after the layout has a measurable width.
+      window.clearTimeout(timer);
+      setState("pending");
+      push();
+      if (!requested.current) frame = requestAnimationFrame(push);
+    };
+    const width = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(push);
+    width?.observe(ad);
+    loader.addEventListener("load", loaded);
+    loader.addEventListener("error", collapse);
+    document.addEventListener("visibilitychange", push);
+    window.addEventListener("pageshow", push);
+    if (requested.current) status();
+    else if (loader.dataset.loaded === "true") loaded();
+    else timer = window.setTimeout(collapse, 8_000);
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      width?.disconnect();
+      loader.removeEventListener("load", loaded);
+      loader.removeEventListener("error", collapse);
+      document.removeEventListener("visibilitychange", push);
+      window.removeEventListener("pageshow", push);
+    };
+  }, [minWidth, requested, setState, slot]);
 }
 
 // Remembered for the tab: some pages rewrite their own query string.
@@ -112,8 +168,13 @@ function AdBox({ kind, dry, lazy, className, onState }: { kind: AdZoneKind; dry:
     const fit = () => {
       if (requested.current) return;
       const room = kind === "rail" ? window.innerHeight - 160 : Infinity;
-      // Measure the column because the zone itself takes the creative's width.
-      const width = (column?.clientWidth ?? window.innerWidth) - 18;
+      // clientWidth includes the column padding. Top banners also have
+      // narrower borders and padding than the in-content frames.
+      const parent = column && getComputedStyle(column), frame = getComputedStyle(area);
+      const inset = parent ? parseFloat(parent.paddingLeft) + parseFloat(parent.paddingRight) : 0;
+      const trim = parseFloat(frame.paddingLeft) + parseFloat(frame.paddingRight)
+        + parseFloat(frame.borderLeftWidth) + parseFloat(frame.borderRightWidth);
+      const width = (column?.clientWidth ?? window.innerWidth) - inset - trim;
       const phone = window.matchMedia("(max-width: 767px)").matches;
       const sizes = kind.startsWith("break") ? SIZES[kind].filter(s => phone ? s.width <= 320 : s.height <= 90)
         : kind === "tower" ? SIZES[kind].filter(s => phone ? s.height <= 100 : s.height >= 250) : SIZES[kind];
@@ -133,34 +194,7 @@ function AdBox({ kind, dry, lazy, className, onState }: { kind: AdZoneKind; dry:
     return () => observer.disconnect();
   }, [lazy]);
 
-  useEffect(() => {
-    const ad = slot.current, loader = document.getElementById("adsense-loader");
-    if (!size || dry || !ad) return;
-    if (!loader) { setState("empty"); return; }
-    const stopWatching = watchAdResponse(ad, setState);
-    const push = () => {
-      if (requested.current || loader.dataset.loaded !== "true" || document.hidden) return;
-      if (ad.clientWidth < size.width) return;
-      requested.current = true;
-      try { ((window as AdWindow).adsbygoogle ??= [] as unknown as { push(request: object): unknown }).push({}); }
-      catch { setState("empty"); }
-    };
-    const unavailable = () => setState("empty");
-    if (loader.dataset.failed === "true") unavailable();
-    const width = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(push);
-    width?.observe(ad);
-    loader.addEventListener("load", push);
-    loader.addEventListener("error", unavailable);
-    document.addEventListener("visibilitychange", push);
-    push();
-    return () => {
-      stopWatching();
-      width?.disconnect();
-      loader.removeEventListener("load", push);
-      loader.removeEventListener("error", unavailable);
-      document.removeEventListener("visibilitychange", push);
-    };
-  }, [size, dry, near]);
+  useAdRequest(slot, requested, !dry && (near || requested.current) ? size?.width : undefined, setState);
 
   return <aside ref={host} className={`ad-zone ad-zone--${kind} ${className}`} data-state={dry ? "preview" : state} data-ad-fits={Boolean(size)}
     aria-label={lang === "ko" ? "광고" : "Advertisement"} style={size ? { "--ad-w": `${size.width}px`, "--ad-h": `${size.height}px` } as CSSProperties : undefined}>
@@ -195,32 +229,7 @@ function FluidBox({ slotId, layout, format, dry, className, dummy }: { slotId: s
     io.observe(area);
     return () => io.disconnect();
   }, []);
-  useEffect(() => {
-    const ad = slot.current, loader = document.getElementById("adsense-loader");
-    if (!near || dry || !ad) return;
-    if (!loader) { setState("empty"); return; }
-    const stopWatching = watchAdResponse(ad, setState);
-    const push = () => {
-      if (requested.current || loader.dataset.loaded !== "true" || document.hidden || ad.clientWidth === 0) return;
-      requested.current = true;
-      try { ((window as AdWindow).adsbygoogle ??= [] as unknown as { push(request: object): unknown }).push({}); } catch { setState("empty"); }
-    };
-    const unavailable = () => setState("empty");
-    if (loader.dataset.failed === "true") unavailable();
-    const width = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(push);
-    width?.observe(ad);
-    loader.addEventListener("load", push);
-    loader.addEventListener("error", unavailable);
-    document.addEventListener("visibilitychange", push);
-    push();
-    return () => {
-      stopWatching();
-      width?.disconnect();
-      loader.removeEventListener("load", push);
-      loader.removeEventListener("error", unavailable);
-      document.removeEventListener("visibilitychange", push);
-    };
-  }, [near, dry]);
+  useAdRequest(slot, requested, near && !dry ? 1 : undefined, setState);
   return <aside ref={host} className={className} data-state={dry ? "preview" : state} aria-label="광고">
     <span className="ad-zone-label" aria-hidden="true">광고</span>
     {dry ? <div className="ad-zone-dummy ad-fluid-dummy">{dummy}</div>
