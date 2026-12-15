@@ -303,7 +303,17 @@
     "title": "Wave Zone · 밤바다 3D 라운지 | KOSPIMAP",
     "description": "달빛 아래 파도를 감상하며 3D 라운지를 탐험하세요. 투명 LED 창에서 코스피·코스닥 각 200종목과 나스닥100 100종목의 등락을 확인할 수 있습니다.",
     "image": "/img/social/wave-zone-og-v1.png",
+    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/stock_market@6b22ff287d9515013f0303dfe9a7c4f551be4491/frontend/public",
     "alt": "달빛이 비치는 밤바다 파도와 투명 LED 시가총액 맵이 펼쳐진 KOSPIMAP Wave Zone 3D 라운지",
+    "width": 1200,
+    "height": 630
+  },
+  "/wave-zone/rail": {
+    "title": "Wave Zone 스카이 레일 · 5분간의 하늘 여행 | KOSPIMAP",
+    "description": "빛나는 밤바다와 설산을 지나 고리 행성이 떠오르는 미래 도시까지. 최고 시속 300km로 달리는 스카이 레일에서 객실과 열차 밖 풍경을 360°로 감상하세요.",
+    "image": "/img/social/sky-rail-og-v1.jpg",
+    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/stock_market@aff72fbb4266270c471c28f7b73aaea305335be5/frontend/public",
+    "alt": "고리 행성이 빛나는 밤하늘 아래 바다 위 고가 선로를 달리는 스카이 레일 열차",
     "width": 1200,
     "height": 630
   },

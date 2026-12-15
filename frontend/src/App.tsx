@@ -21,10 +21,9 @@ import AdminWorkspace from "./components/AdminWorkspace";
 const TreasuryDetailPage = lazy(() => import("./desk2/world/TreasuryDesk").then(module => ({ default: module.TreasuryDetailPage })));
 import { useDesignMode } from "./neo/settings";
 import { MARKET_ASSETS } from "./marketAssets";
-import { cdn as staticAsset } from "./staticCdn";
 import socialCards from "./neo/socialCards.json";
 import { updateWalkShare } from './walkmode/shareMeta';
-const SOCIAL_CARDS: Record<string, { title: string; description: string; image: string; alt: string; width?: number; height?: number }> = socialCards;
+const SOCIAL_CARDS: Record<string, { title: string; description: string; image: string; cdnRoot?: string; alt: string; width?: number; height?: number }> = socialCards;
 const AssetPricePage = lazy(() => import("./neo/AssetPricePage"));
 const SkyBoard = lazy(() => import("./celestial/SkyBoard"));
 const PulseBoardPage = lazy(() => import("./neo/PulseBoardPage"));
@@ -418,11 +417,15 @@ export default function App() {
     document.querySelector<HTMLMetaElement>('meta[property="og:type"]')?.setAttribute("content", briefMatch || (GUIDE_SEO[canonicalPath] && canonicalPath !== "/guides") ? "article" : "website");
     document.querySelector<HTMLMetaElement>('meta[name="twitter:title"]')?.setAttribute("content", title);
     document.querySelector<HTMLMetaElement>('meta[name="twitter:description"]')?.setAttribute("content", description);
+    const imageRoot = social?.cdnRoot && !import.meta.env.DEV
+      ? (import.meta.env.VITE_STATIC_CDN || social.cdnRoot).replace(/\/$/, "")
+      : "https://kospimap.com";
     const image = GROWTH_SEO[canonicalPath] ? `https://kospimap.com/market-card/${market}.png` : briefMatch
       ? `https://kospimap.com/market-brief/og/${briefMatch[1]}/${briefMatch[2].toLowerCase()}.png`
-      : social ? new URL(social.image === "/img/social/wave-zone-og-v1.png" ? staticAsset(social.image) : social.image, "https://kospimap.com").href : "https://kospimap.com/img/kospi-map-preview.png";
+      : social ? new URL(imageRoot + social.image, "https://kospimap.com").href : "https://kospimap.com/img/kospi-map-preview.png";
     document.querySelector<HTMLMetaElement>('meta[property="og:image"]')?.setAttribute("content", image);
     document.querySelector<HTMLMetaElement>('meta[property="og:image:secure_url"]')?.setAttribute("content", image);
+    document.querySelector<HTMLMetaElement>('meta[property="og:image:type"]')?.setAttribute("content", /\.jpe?g$/i.test(image) ? "image/jpeg" : "image/png");
     document.querySelector<HTMLMetaElement>('meta[name="twitter:image"]')?.setAttribute("content", image);
     document.querySelector<HTMLMetaElement>('meta[property="og:image:width"]')?.setAttribute("content", String(social?.width ?? 1200));
     document.querySelector<HTMLMetaElement>('meta[property="og:image:height"]')?.setAttribute("content", String(social?.height ?? 630));

@@ -7,6 +7,7 @@ class SocialCard(TypedDict):
     title: str
     description: str
     image: str
+    cdnRoot: NotRequired[str]
     alt: str
     width: NotRequired[int]
     height: NotRequired[int]
