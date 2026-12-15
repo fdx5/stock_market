@@ -21,6 +21,26 @@ with sync_playwright() as playwright:
 
     # Exercise transitions along the entire route, independent of device refresh rate.
     print(page.evaluate("""async () => {
+      const {pointAt, peakKmh, peakAltitude, routeLength, progressAt} = await import('/src/neo/waveZone/skyRail/route.ts');
+      const a = window.__rail.air.eye.value.clone(), b = a.clone();
+      for (const fps of [30, 60, 120]) {
+        pointAt(0,a);
+        let peak=0, altitude=0, total=0, error=0;
+        for(let i=1;i<=300*fps;i++){
+          pointAt(progressAt(i/fps).s,b);
+          const ds=a.distanceTo(b), kmh=ds*fps*3.6;
+          error=Math.max(error,Math.abs(kmh-progressAt((i-.5)/fps).v*3.6));
+          peak=Math.max(peak,kmh);
+          altitude=Math.max(altitude,b.y);
+          total+=ds;
+          a.copy(b);
+        }
+        if (Math.abs(total-routeLength)>.1 || error>.1 || Math.round(altitude)!==peakAltitude ||
+            peak>500 || Math.round(peak)!==peakKmh || peakKmh!==500) throw Error("route calibration " + fps);
+      }
+      return "3D distances, altitude and peak speed verified at 30/60/120 Hz";
+    }"""), flush=True)
+    print(page.evaluate("""async () => {
       const { RailMotion } = await import('/src/neo/waveZone/skyRail/motion.ts');
       const { progressAt, rideSeconds } = await import('/src/neo/waveZone/skyRail/route.ts');
       const m = new RailMotion();
@@ -30,7 +50,7 @@ with sync_playwright() as playwright:
         for (const fps of [24, 60, 120]) {
           m.seek(start, false);
           m.setPaused(true);
-          for (let frame = 0; m.moving && frame < fps * 6; frame++) {
+          for (let frame = 0; m.moving && frame < fps * 8; frame++) {
             const {speed, time, distance} = m;
             m.advance(1/fps);
             check(m.speed <= speed && m.speed >= 0, "brake speed " + start);
@@ -55,16 +75,16 @@ with sync_playwright() as playwright:
     button = page.locator(".sr-dock button").last
     speed = page.locator(".sr-gauges b").last
     rail = "window.__rail"
-    page.evaluate(rail + ".seek(142)")
+    page.evaluate(rail + ".seek(131.8)")
     page.wait_for_function("Number(document.querySelectorAll('.sr-gauges b')[1].textContent) > 200")
     page.wait_for_timeout(500)
     button.tap()
     values = []
-    for _ in range(12):
+    for _ in range(16):
         page.wait_for_timeout(500)
         values.append(int(speed.inner_text()))
     print("km/h", values, page.evaluate("window.__railMetrics"), flush=True)
-    assert values[0] > values[4] > values[-1] == 0
+    assert values[0] > values[6] > values[-1] == 0
     assert values == sorted(values, reverse=True)
     pos = rail + ".car.leadCar.matrix.elements.slice(12,15)"
     stopped = page.evaluate(pos)

@@ -201,6 +201,16 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
         float crest = clamp(wp.y * .58 + .26, 0., 1.55) * calm;
         float thin = pow(max(0., dot(V, -normalize(vec3(moonDir.x, -.1, moonDir.z)))), 2.8) * .72 + .28;
         body += vec3(.012, .360, .385) * crest * thin * keyLight * .66 * (1. + shelf);
+        // Wind lanes over submerged shelves, at fixed world wavelengths.
+        // Their fine structure resolves only close to the water.
+        if (dist < 680.) {
+          vec2 lane = mat2(.8,-.6,.6,.8)*rest;
+          float strand = textureLod(noiseMap,lane*vec2(.0018,.017)+gust.rg*.085,0.).g;
+          float comb = smoothstep(.51,.84,strand) * (.35+.65*gust.b);
+          vec3 shallows = mix(vec3(.003,.082,.17),vec3(.016,.44,.39),shelf);
+          body = mix(body,body*.68+shallows*comb*sun,(1.-smoothstep(80.,680.,dist))*.74);
+          body += vec3(.07,.24,.30)*comb*crest*crest*(1.-smoothstep(42.,260.,dist));
+        }
         // Living light in the water: plankton stirred where the sea moves.
         vec2 bp = rest * .012 + (vec2(gust.r, gust.g) - .5) * .9;
         float veins = texture(noiseMap, bp + clock * vec2(.004, -.003)).b, veil = texture(noiseMap, rest * .0016 + vec2(.2, clock * .0016)).g;

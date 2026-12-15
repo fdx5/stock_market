@@ -296,7 +296,7 @@ export function buildCabin(world: THREE.Scene, land: Land, mobile: boolean) {
         vec3 col = skyMirror(r, .14) * .08 * fr;
         float alpha = fr * .11 + .003;
         // High-speed subtle aerodynamic luster at outer peripheral angles only (center stays 100% crystal clear!)
-        float hi = smoothstep(38., 83., speed);
+        float hi = smoothstep(35., 139., speed);
         if (!under && hi > .01){
           float ang = atan(lp.y - 1.2, lp.x);
           float streak = texture(noiseMap, vec2(ang * 2.4, lp.z * .08 - clock * (1.8 + 4.5 * hi))).b;

@@ -33,7 +33,7 @@ export class RailMotion {
       this.launch = undefined;
       // Brake in metres, independent of hills and changes in the timetable.
       // Never coast past the terminal into the next trip.
-      const duration = Math.min(2 + 3 * Math.min(1, this.speed / 83.33),
+      const duration = Math.min(2 + this.speed * .036,
         2 * (routeLength - s) / Math.max(this.speed, .001));
       if (this.speed > 0 && duration > 0) {
         this.brake = { start: s, speed: this.speed, elapsed: 0, duration };
@@ -42,7 +42,7 @@ export class RailMotion {
       this.brake = undefined;
       // A second tap during braking starts from the current velocity.
       const fraction = v > 0 ? this.speed / v : 1;
-      this.launch = { fraction, elapsed: 0, duration: 1.5 + 2.5 * Math.min(1, v / 83.33) };
+      this.launch = { fraction, elapsed: 0, duration: 1.5 + v * .030 };
     }
   }
 

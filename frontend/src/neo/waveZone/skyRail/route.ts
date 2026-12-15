@@ -5,23 +5,15 @@ import data from "./route.json";
  * `duration` seconds round the loop, and the chapter marks. */
 const points = data.p as number[];
 const count = points.length / 3;
-export const routeLength = data.length as number;
 export const rideSeconds = data.duration as number;
-const spacing = routeLength / count;
-const knotT = (data.t as number[]).map(v => v / 100);
-const knotV = (data.v as number[]).map(v => v / 10);
-const knotS = 4 * spacing;
-
 export type ChapterId = "depart" | "shore" | "headland" | "fjord" | "summit" | "clouds" | "gate" | "city" | "harbour" | "bay" | "return";
 export const chapters = (data.marks as [ChapterId, number][]).map(([id, s]) => ({ id, s }));
 /** Where the two gates stand: into the other sky, and out of it above the city. */
 export const gateIn = chapters.find(c => c.id === "gate")!.s;
 export const gateOut = (data as { gateOut?: number }).gateOut ?? (gateIn + 840);
 
-const wrap = (s: number) => ((s % routeLength) + routeLength) % routeLength;
-
-export function pointAt(s: number, out: THREE.Vector3) {
-  const u = wrap(s) / spacing, i = Math.floor(u), f = u - i, f2 = f * f, f3 = f2 * f;
+function sampleSpline(u: number, out: THREE.Vector3) {
+  const i = Math.floor(u), f = u - i, f2 = f * f, f3 = f2 * f;
   const a = ((i - 1 + count) % count) * 3, b = (i % count) * 3, c = ((i + 1) % count) * 3, d = ((i + 2) % count) * 3;
   // Uniform cubic B-spline: twice differentiable, so neither heading nor curvature ever jumps.
   const w0 = (1 - 3 * f + 3 * f2 - f3) / 60, w1 = (4 - 6 * f2 + 3 * f3) / 60, w2 = (1 + 3 * f + 3 * f2 - 3 * f3) / 60, w3 = f3 / 60;
@@ -32,47 +24,79 @@ export function pointAt(s: number, out: THREE.Vector3) {
   );
 }
 
-// Use the terminal dwell for a gradual rolling departure and approach.
-// Blend even powers so distance and velocity both match the baked cruise
-// at the join, with zero velocity where the two halves of the loop meet.
-function ramp(elapsed: number, duration: number, distance: number, velocity: number) {
-  const u = THREE.MathUtils.clamp(elapsed / duration, 0, 1);
-  const k = (velocity * duration / distance - 2) / 4;
-  return {
-    s: distance * ((1 - k) * u ** 2 + k * u ** 6),
-    v: distance / duration * (2 * (1 - k) * u + 6 * k * u ** 5),
-  };
-}
-
-/** Distance travelled `time` seconds into the ride, and the speed there. */
-export function progressAt(time: number) {
-  const last = knotT.length - 1;
-  const launch = 7, approach = last - 6;
-  if (time <= knotT[launch]) return ramp(time, knotT[launch], launch * knotS, knotV[launch]);
-  if (time >= knotT[approach]) {
-    const end = ramp(rideSeconds - time, rideSeconds - knotT[approach], routeLength - approach * knotS, knotV[approach]);
-    return { s: routeLength - end.s, v: end.v };
+// The serialized coordinates are rounded to decimetres. Measure the actual
+// cubic centreline once, including vertical travel. Four chords per span keep
+// the distance table small. Endpoint derivatives give a smooth inverse.
+const arc = new Float64Array(count + 1);
+const metresPerSpan = new Float64Array(count + 1);
+let summit = -Infinity;
+{
+  const a = sampleSpline(0, new THREE.Vector3()), b = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    const before = (i + count - 1) % count * 3, after = (i + 1) % count * 3;
+    metresPerSpan[i] = Math.hypot(points[after] - points[before], points[after+1] - points[before+1],
+      points[after+2] - points[before+2]) / 20;
+    let length = 0;
+    for (let j = 1; j <= 4; j++) {
+      sampleSpline(i + j / 4, b);
+      length += a.distanceTo(b);
+      summit = Math.max(summit, b.y);
+      a.copy(b);
+    }
+    arc[i+1] = arc[i] + length;
   }
-  let lo = 0, hi = last;
-  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (knotT[m] <= time) lo = m; else hi = m; }
-  const h = knotT[hi] - knotT[lo], u = (time - knotT[lo]) / h, u2 = u * u, u3 = u2 * u;
-  // Monotone Hermite: end slopes limited to three times the mean speed of the segment.
-  const mean = knotS / h, v0 = Math.min(lo ? knotV[lo] : 0, 3 * mean), v1 = Math.min(knotV[hi], 3 * mean);
-  const s = lo * knotS * (2 * u3 - 3 * u2 + 1) + h * v0 * (u3 - 2 * u2 + u) + hi * knotS * (-2 * u3 + 3 * u2) + h * v1 * (u3 - u2);
-  const v = (6 * u2 - 6 * u) / h * (lo - hi) * knotS + v0 * (3 * u2 - 4 * u + 1) + v1 * (3 * u2 - 2 * u);
-  return { s, v: Math.max(0, v) };
+  metresPerSpan[count] = metresPerSpan[0];
+}
+export const peakAltitude = Math.round(summit);
+export const routeLength = arc[count];
+const spacing = routeLength / count;
+const wrap = (s: number) => ((s % routeLength) + routeLength) % routeLength;
+
+export function pointAt(s: number, out: THREE.Vector3) {
+  const d = wrap(s);
+  // Spans were sampled at nearly equal intervals, so this usually finds
+  // the correct cell directly, without a binary search in the render loop.
+  let i = Math.min(count - 1, Math.floor(d / spacing));
+  while (i > 0 && arc[i] > d) i--;
+  while (i < count - 1 && arc[i+1] < d) i++;
+  const h = arc[i+1] - arc[i], u = (d - arc[i]) / h;
+  const f = u + u * (1 - u) * ((1 - u) * (h / metresPerSpan[i] - 1) - u * (h / metresPerSpan[i+1] - 1));
+  return sampleSpline(i + f, out);
 }
 
-/** Invert the baked distance curve for chapter jumps and manual braking. */
+// Integrate the speed curve once. Distance, speedometer, camera and scenery
+// then share a single clock, independent of the rendering frame rate.
+const speeds = Float64Array.from(data.speedMm, value => value / 1000);
+const interval = rideSeconds / (speeds.length - 1);
+const distances = new Float64Array(speeds.length);
+for (let i = 1; i < speeds.length; i++)
+  distances[i] = distances[i-1] + interval * (speeds[i-1] + speeds[i]) * .5;
+const scale = routeLength / distances[distances.length - 1];
+for (let i = 0; i < speeds.length; i++) {
+  distances[i] *= scale;
+  speeds[i] *= scale;
+}
+export const peakKmh = Math.round(Math.max(...speeds) * 3.6);
+
+export function progressAt(time: number) {
+  if (time <= 0) return { s: 0, v: 0 };
+  if (time >= rideSeconds) return { s: routeLength, v: 0 };
+  const i = Math.floor(time / interval), dt = time - i * interval;
+  const v = speeds[i] + (speeds[i+1] - speeds[i]) * dt / interval;
+  return { s: distances[i] + .5 * (speeds[i] + v) * dt, v };
+}
+
 export function timeAtDistance(s: number) {
   if (s <= 0) return 0;
   if (s >= routeLength) return rideSeconds;
-  let lo = 0, hi = rideSeconds;
-  for (let i = 0; i < 28; i++) {
-    const mid = (lo + hi) / 2;
-    if (progressAt(mid).s < s) lo = mid; else hi = mid;
+  let lo = 0, hi = distances.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (distances[mid] <= s) lo = mid; else hi = mid;
   }
-  return hi;
+  const delta = s - distances[lo], a = (speeds[hi] - speeds[lo]) / interval;
+  const v = Math.sqrt(Math.max(0, speeds[lo] ** 2 + 2 * a * delta));
+  return lo * interval + (delta > 0 ? 2 * delta / (speeds[lo] + v) : 0);
 }
 
 // Aerodynamic high-speed banking into sweeping curves, up to ~15 degrees.
@@ -84,7 +108,7 @@ const bank = (() => {
     pointAt(s - 24, a); pointAt(s, b); pointAt(s + 24, c);
     const h0 = Math.atan2(b.x - a.x, -(b.z - a.z)), h1 = Math.atan2(c.x - b.x, -(c.z - b.z));
     const turn = Math.atan2(Math.sin(h1 - h0), Math.cos(h1 - h0)) / 24;
-    const v = knotV[Math.min(knotV.length - 1, i >> 2)];
+    const v = progressAt(timeAtDistance(s)).v;
     raw[i] = THREE.MathUtils.clamp(Math.atan(v * v * turn / 9.8 * .36), -.26, .26);
   }
   for (let i = 0; i < count; i++) {

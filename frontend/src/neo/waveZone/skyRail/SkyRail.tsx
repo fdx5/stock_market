@@ -4,7 +4,7 @@ import WaveHotNewsLed from "../WaveHotNewsLed";
 import { marketNames, type MarketSelection, type WaveIndexQuote, type WaveMarket } from "../marketWindows";
 import type { SkyMode } from "../ocean";
 import type { Ride, RideStage } from "./ride";
-import { chapters, timeAtDistance, rideSeconds, type ChapterId } from "./route";
+import { chapters, peakAltitude, peakKmh, timeAtDistance, rideSeconds, type ChapterId } from "./route";
 import "./skyRail.css";
 
 const names: Record<ChapterId, [string, string, string, string]> = {
@@ -13,11 +13,11 @@ const names: Record<ChapterId, [string, string, string, string]> = {
   headland: ["등대 곶", "Lighthouse cape", "등대의 빛줄기를 스치며 선회합니다", "Banking through the sweeping beam"],
   fjord: ["대폭포의 피오르", "Fjord of the great fall", "거대한 폭포 협곡을 초고속으로 가릅니다", "Slicing through the great fall canyon"],
   summit: ["설산의 나선", "The snow spiral", "만년설 봉우리를 감아 오릅니다", "Spiraling up the glacier peak"],
-  clouds: ["구름바다와 오로라", "Cloud sea and aurora", "구름을 뚫고 해발 520m 성층으로", "Breaking through clouds to 520 m"],
-  gate: ["차원의 문", "The gate between skies", "300km/h 워프와 빛의 고래", "300 km/h warp past whales of light"],
+  clouds: ["구름바다와 오로라", "Cloud sea and aurora", `구름 위로 솟아 해발 ${peakAltitude}m까지`, `Rising above the clouds to ${peakAltitude} m`],
+  gate: ["차원의 문", "The gate between skies", `빛의 고래와 함께 최고 시속 ${peakKmh}km로`, `Up to ${peakKmh} km/h past whales of light`],
   city: ["미래의 도시", "City of tomorrow", "네온 마천루와 첨탑 사이를 활강합니다", "Gliding down the neon metropolis spire"],
   harbour: ["항구의 저녁", "Harbour evening", "절벽을 따라 항구의 불빛으로 급강하합니다", "Diving toward the glowing harbour"],
-  bay: ["빛나는 만", "The glowing bay", "최고 시속 300km로 바다 위를 질주합니다", "300 km/h sprint low over the bay"],
+  bay: ["빛나는 만", "The glowing bay", "물결 가까이 낮게 달립니다", "Skimming the bay just above the waves"],
   return: ["귀환", "Homecoming", "대저택과 에테르 터미널로 돌아갑니다", "Returning to the grand estate terminal"],
 };
 /** When each chapter begins, in seconds. */
@@ -59,7 +59,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const pick = (pair: readonly [string, string]) => lang === "ko" ? pair[0] : pair[1];
   const host = useRef<HTMLDivElement>(null), ride = useRef<Ride | null>(null), level = useRef(lite);
-  const bar = useRef<HTMLDivElement>(null), alt = useRef<HTMLElement>(null), pace = useRef<HTMLElement>(null), left = useRef<HTMLTimeElement>(null);
+  const bar = useRef<HTMLDivElement>(null), alt = useRef<HTMLElement>(null), clearance = useRef<HTMLSpanElement>(null), pace = useRef<HTMLElement>(null), left = useRef<HTMLTimeElement>(null);
   const [attempt, retry] = useState(0), [progress, setProgress] = useState(.02), [stage, setStage] = useState<RideStage>("ground");
   const [phase, setPhase] = useState<"loading" | "riding" | "leaving" | "failed">("loading");
   const [chapter, setChapter] = useState<ChapterId>("depart"), [card, showCard] = useState(false);
@@ -95,6 +95,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
         bar.current?.style.setProperty("--at", String(info.time / rideSeconds));
         bar.current?.style.setProperty("--compact", String(compactProgress(info.time)));
         if (alt.current) alt.current.textContent = String(Math.round(info.altitude));
+        if (clearance.current) clearance.current.textContent = String(Math.round(info.clearance));
         if (pace.current) {
           const kmh = Math.round(info.speed * 3.6);
           pace.current.textContent = String(kmh);
@@ -205,8 +206,8 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
           <p>{pick(stages[stage])}</p>
         </div>
         <div className="sr-loader-specs" aria-hidden="true">
-          <div><span>{L("최고 속도", "MAX SPEED")}</span><b>300 km/h</b></div>
-          <div><span>{L("최고 고도", "PEAK ALT")}</span><b>520 m</b></div>
+          <div><span>{L("최고 속도", "MAX SPEED")}</span><b>{peakKmh} km/h</b></div>
+          <div><span>{L("최고 고도", "PEAK ALT")}</span><b>{peakAltitude} m</b></div>
           <div><span>{L("비행 시간", "DURATION")}</span><b>05:00</b></div>
         </div>
         <div className="sr-meter" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></div>
@@ -219,7 +220,14 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
     {phase === "riding" && <>
       <div className="sr-card" data-on={card || undefined} key={chapter}><small>{String(index + 1).padStart(2, "0")} / {chapters.length}</small><strong>{lang === "ko" ? names[chapter][0] : names[chapter][1]}</strong><p>{lang === "ko" ? names[chapter][2] : names[chapter][3]}</p></div>
       <div className="sr-top">
-        <dl className="sr-gauges"><div><dt>{L("고도", "Alt")}</dt><dd><b ref={alt}>17</b>m</dd></div><div><dt>{L("속도", "Speed")}</dt><dd><b ref={pace}>0</b>km/h</dd></div></dl>
+        <dl className="sr-gauges">
+          <div className="sr-altitudes">
+            <dt>{L("해발", "MSL")}</dt><dd><b ref={alt}>17</b>m</dd>
+            <dt title={L("바로 아래 지형 또는 평균 수면까지의 높이", "Height above terrain or mean sea level over water")}>{L("지상고", "AGL")}</dt>
+            <dd><span ref={clearance}>–</span> m</dd>
+          </div>
+          <div><dt>{L("속도", "Speed")}</dt><dd><b ref={pace}>0</b>km/h</dd></div>
+        </dl>
         <div className="sr-buttons">
           <button aria-pressed={bare} title={L("화면 비우기", "Clear view")} aria-label={L("화면 비우기", "Clear view")} onClick={() => { setBare(!bare); setBoard(null); showNews(false); setFocusNews(false); focus(); }}><Glyph name={bare ? "eye" : "hide"} /></button>
           <button className="sr-exit" onClick={() => leave(false)}><Glyph name="exit" /><span>{L("라운지로", "Lounge")}</span></button>

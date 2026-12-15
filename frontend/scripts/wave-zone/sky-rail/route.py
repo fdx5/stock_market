@@ -36,13 +36,13 @@ P += helix(-1270, -1800, 225, 190, 1.02, 214, 424, 36)
 # Northern cloud-sea & aurora grand high-altitude arc (up to 522m)
 P += [
     (-1420, 456, -2280), (-1380, 488, -2710), (-1130, 512, -3090), (-740, 522, -3290),
-    # Cosmic dimension hyper-skyway (~2,850 m between Gate In and Gate Out, hitting 300 km/h!)
+    # Cosmic dimension hyper-skyway (~2,850 m between Gate In and Gate Out, hitting 500 km/h!)
     (-240, 520, -3340), (280, 515, -3310), (800, 508, -3190), (1260, 498, -2960),
     (1550, 484, -2610), (1440, 466, -2200),
 ]
 # City spire grand spiral descent around (812, -1785), entering at a0=338 deg, exiting south-southeast at a=362 deg
 P += helix(812, -1785, 240, 338, 1.07, 434, 174, 38)
-# East coast high-speed canyon dive -> glowing harbour -> 300 km/h bay supersonic skim -> wide homecoming arc
+# East coast high-speed canyon dive -> glowing harbour -> high-speed bay skim -> wide homecoming arc
 P += [
     (1200, 142, -1455), (1540, 108, -1120), (1790, 72, -740), (1740, 44, -365),
     (1390, 26, -210), (960, 21, -345), (555, 20, -475), (270, 20, -370),
@@ -63,7 +63,7 @@ def resample(points, n):
     return np.stack([np.interp(u, s, q[:, k]) for k in range(3)], 1), s[-1]
 
 fine, L = resample(fine, 30000)
-# Round curvature transitions smoothly over ~48 m for zero jerk even at 300 km/h.
+# Round curvature transitions smoothly over ~48 m for zero jerk even at speed.
 fine = gaussian_filter1d(fine, 46 / (L / 30000), axis=0, mode='wrap')
 # Rotate the array so index 0 sits precisely at the terminal boarding point (34, 17.4, 0) heading -Z.
 start_idx = int(np.argmin((fine[:, 0] - 34.0) ** 2 + (fine[:, 2] - 0.0) ** 2))
@@ -84,7 +84,7 @@ T = np.roll(pts, -1, 0) - np.roll(pts, 1, 0); T /= np.linalg.norm(T, axis=1)[:, 
 K = np.linalg.norm(np.roll(T, -1, 0) - np.roll(T, 1, 0), axis=1) / (2 * L / n)
 print('min radius', round(1 / K.max()), 'm at', pts[K.argmax()].round(), 'max grade', round(np.abs(T[:, 1]).max(), 3), 'alt', pts[:, 1].min().round(1), pts[:, 1].max().round(1))
 
-# Variable high-speed profile: 100 km/h (27.8 m/s) scenic glides up to 300 km/h (83.3 m/s) hyper-boosts!
+# Variable high-speed profile: scenic glides and a faster open crossing.
 def near(x, z, s_min=0.0, s_max=1e9):
     mask = (s >= s_min) & (s <= s_max)
     idx = np.where(mask)[0]
@@ -138,35 +138,58 @@ for ks, kv in pairs:
     if not dedup_s or ks > dedup_s[-1] + 5.0:
         dedup_s.append(ks); dedup_v.append(kv)
 v_raw = np.interp(s, dedup_s, dedup_v)
-lat = np.sqrt(30.0 / np.maximum(gaussian_filter1d(K, 10, mode='wrap'), 1e-5))
-base = np.minimum(v_raw, lat)
+# Work in metres and seconds. Cap the tighter curves first, then run
+# forward/backward passes so braking begins before entering each bend.
+# These limits tune a fictional ride, not a real railway specification.
+ds = L / n
+distance = np.arange(n + 1) * ds
+curvature = gaussian_filter1d(K, 5, mode='wrap')
+corner = np.sqrt(12.0 / np.maximum(1e-6, np.r_[curvature, curvature[0]]))
+target = np.r_[v_raw, v_raw[0]]
+# Fast section on the long, open crossing. Use a higher acceleration
+# budget here only, well away from the two tight helices.
+crossing = np.interp(distance, [4930, 6540, 7740, 8840], [0, 1, 1, 0])
+ceiling = np.minimum(corner, 83.31 + (138.85 - 83.31) * crossing)
+target += crossing * 96
+target *= np.interp(distance, [8000, 8780, 9470, 9800, 10700, 11600, 13900, 15100],
+                    [1, .51, .51, 1, 1.10, 1.16, 1.14, 1])
+thrust = np.interp(distance, [4600, 5600, 9100, 9710], [2.9, 6.8, 6.8, 2.9])
+work = np.r_[0, np.cumsum((thrust[1:] + thrust[:-1]) * ds)]
 
-def speed(k):
-    scaled = np.clip(base * k, 28.0, 83.35)
-    return np.clip(gaussian_filter1d(scaled, 7, mode='wrap'), 28.0, 83.35)
+def schedule(scale):
+    square = np.minimum(scale * target, ceiling) ** 2
+    square[0] = square[-1] = 0
+    square = np.minimum.accumulate(square - work) + work
+    square = np.minimum.accumulate((square + work)[::-1])[::-1] - work
+    speed = np.sqrt(np.maximum(0, square))
+    times = np.r_[0, np.cumsum(2 * ds / (speed[1:] + speed[:-1]))]
+    return times, speed
 
-def ride(v_arr, dwell):
-    launch = np.minimum(1.0, (s + 0.5) / 85.0) ** 0.55
-    brake = np.minimum(1.0, (L - s + 0.5) / 145.0) ** 0.55
-    ramp = np.minimum(launch, brake)
-    return np.cumsum((L / n) / np.maximum(v_arr * ramp, 0.45)) + dwell
-
-k = 1.0
-for _ in range(45):
-    t = ride(speed(k), 0.0)
-    k *= t[-1] / (DURATION - 10.0)
-v = speed(k)
-t = ride(v, 5.0)
-v_kmh = v * 3.6
-print(f'speed scale={k:.3f}, mean={L/DURATION*3.6:.1f} km/h, cruise min={v_kmh.min():.1f} km/h, max={v_kmh.max():.1f} km/h, gateOut={s_gate_out:.1f}')
+# Sample velocity on a uniform clock. Smooth acceleration changes with
+# an odd extension at the two stops. Integrate the same samples at runtime.
+clock = np.linspace(0, DURATION, int(DURATION * 4) + 1)
+lo, hi = .25, 5.
+for _ in range(40):
+    scale = (lo + hi) / 2
+    times, speed = schedule(scale)
+    if times[-1] > DURATION:
+        lo = scale
+    else:
+        hi = scale
+assert abs(times[-1] - DURATION) < .001
+samples = np.interp(clock, times, speed)
+samples = gaussian_filter1d(np.pad(samples, 24, mode='reflect', reflect_type='odd'), 2.6)[24:-24]
+samples[0] = samples[-1] = 0
+samples *= L / (.25 * samples.sum())
+assert samples.min() >= 0 and samples.max() <= 500 / 3.6
+print(f'mean={L/DURATION*3.6:.1f} km/h, peak={samples.max()*3.6:.2f} km/h')
 for name, at in marks:
-    print(f'{name:9s} s={at:7.1f} t={np.interp(at, s, t) if at else 0:5.1f}s v={np.interp(at, s, v_kmh):5.1f} km/h')
+    print(f'{name:9s} s={at:7.1f} t={np.interp(at, distance, times):5.1f}s')
 out = {
-    'length': round(L, 2), 'duration': DURATION,
+    'duration': DURATION,
     'gateOut': round(float(s_gate_out), 1),
     'p': (pts * 10).round().astype(int).flatten().tolist(),
-    'v': (v * 10).round().astype(int)[::4].tolist(),
-    't': (t * 100).round().astype(int)[::4].tolist(),
+    'speedMm': (samples * 1000).round().astype(int).tolist(),
     'marks': [[name, round(float(at), 1)] for name, at in marks],
 }
 root = pathlib.Path(__file__).resolve().parents[3]

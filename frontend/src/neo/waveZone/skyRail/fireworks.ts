@@ -142,7 +142,9 @@ export function fireworks(mobile: boolean, x: number, z: number) {
         o=vec4((radiance*(hot+line*grit)+vec3(dot(radiance,vec3(.056)))*hot),0.);
       }`,
   });
-  function update(time: number) {
+  function update(rideTime: number) {
+    // The faster crossing brings the train to the city spiral 2.45 s earlier.
+    const time = rideTime + 2.45;
     let used=0, best=0;
     air.festival.value.w=0;
     air.blueHour.value=THREE.MathUtils.smoothstep(time,168,181)*(1-THREE.MathUtils.smoothstep(time,208,224));

@@ -496,7 +496,7 @@ export default function WaveZone({ autoRail = false }: { autoRail?: boolean }) {
       </nav>
     </div>}
     {atGate && !seated && !scenic && !panorama && !riding && loaderPhase === "done" && <div className="wz-gate-call">
-      <p><b>{L("스카이 레일", "Sky Rail")}</b>{L("5분 · 100~300km/h · 해발 520m 진공 비행", "5 min · 100–300 km/h · 520 m sky tube")}</p>
+      <p><b>{L("스카이 레일", "Sky Rail")}</b>{L("5분 · 최고 500km/h · 해발 522m", "5 min · up to 500 km/h · 522 m")}</p>
       <button onClick={board}>{L("탑승하기", "Board")}</button>
     </div>}
     {railMounted && <Suspense fallback={null}><SkyRail active={riding} sky={sky} lite={liteRef.current} lang={lang} indices={benchmarks}

@@ -35,9 +35,17 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= sides; i++) pos.push(i / sides, j / rows, 0);
   for (let j = 0; j < rows; j++) for (let i = 0; i < sides; i++) { const k = j * (sides + 1) + i, m = k + sides + 1; idx.push(k, m, k + 1, k + 1, m, m + 1); }
   const top = pos.length / 3;
-  for (let i = 0; i <= sides; i++) pos.push(i / sides, 1, 1);
+  // A continuous rim and a recessed, radial skylight, even on sloped crowns.
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i <= sides; i++) pos.push(i / sides, 1, [1, 1.12, 1.22][row]);
+    if (row < 2) for (let i = 0; i < sides; i++) {
+      const a = top + row * (sides + 1) + i, b = a + sides + 1;
+      idx.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const inner = top + 2 * (sides + 1), center = inner + sides + 1;
   pos.push(0, 1, 2);
-  for (let i = 0; i < sides; i++) idx.push(top + i, top + sides + 1, top + i + 1);
+  for (let i = 0; i < sides; i++) idx.push(inner + i, center, inner + i + 1);
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
 
@@ -183,15 +191,16 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         float k = mix(1., cut.x, curveTaper);
         // Subtle mid-tower sculptural aerodynamic bulge on wing-blade sails
         if (form.w < .5 && cut.z < .5) k *= 1. + .12 * sin(t * 3.14159);
-        if (position.z > 1.5) k = 0.;
+        float radius = 1. - max(0., position.z - 1.);
+        k *= radius;
         vec2 o = outline(position.x, cut.z);
         vec2 p = o * .5 * form.xy * k;
         if (form.w > .5 && form.w < 1.5) p *= .24 + .76 * k;
         float a = form.z + cut.y * t, cs = cos(a), sn = sin(a);
         p = mat2(cs, sn, -sn, cs) * p;
         // Dramatic diagonal laser-cut glass crowns on blade & shard supertalls!
-        float slant = form.w < .5 && cut.w > .42 ? smoothstep(.62, 1., t) * (o.x * form.x * .34) : 0.;
-        wp = vec3(at.x + p.x, at.y + t * at.w + slant, at.z + p.y);
+        float slant = form.w < .5 && cut.w > .42 ? smoothstep(.62, 1., t) * (radius * o.x * form.x * .34) : 0.;
+        wp = vec3(at.x + p.x, at.y + t * at.w + slant - smoothstep(1.12, 1.22, position.z) * min(.82, form.x * .046), at.z + p.y);
         seeds = vec4(cut.w, form.w, cut.z, at.w); up = t * at.w; cap = position.z; tall = at.w;
         // Track architectural ridge edges for crisp luminous vertical titanium fins!
         seam = cut.z < .5 ? abs(cos(position.x * 6.2831853)) : cut.z < 1.5 ? (.5 + .5 * cos(position.x * 18.84955)) : pow(max(abs(cos(position.x * 6.2831853)), abs(sin(position.x * 6.2831853))), 4.);
@@ -208,9 +217,15 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         float dist = length(wp - eye);
         float arch = seeds.z;
         if (cap > .5){
-          // Luminous glazed penthouse observatory roofs
-          vec3 roof = surface(vec3(0., 1., 0.), v, vec3(.05, .08, .12), .18, .78, 1.);
-          o = vec4(throughAir(roof + vec3(.08, .26, .34) * .25, wp), 1.); return;
+          float r = 2. - cap, aa = min(.12, fwidth(r));
+          vec3 roof = surface(n, v, vec3(.055, .095, .14), .17, .68, 1.);
+          vec3 strip = seeds.x < .55 ? vec3(.22, .74, 1.) : vec3(1., .67, .28);
+          float rim = 1. - smoothstep(.016, .028 + aa, abs(r - .906));
+          float joints = abs(fract(wp.x * .45) - .5);
+          float vent = 1. - smoothstep(.04, .11, joints);
+          roof *= 1. - .34 * vent * (1. - smoothstep(.035, .14, aa));
+          roof += strip * (rim * 1.15 + .20 * (1. - smoothstep(.58, .64, r)));
+          o = vec4(throughAir(roof, wp), 1.); return;
         }
         if (seeds.y > 1.5){
           // Sculpted luminous titanium antenna spire + aviation pulse beacon
@@ -263,8 +278,19 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
           float d2 = abs(fract(face.x * .14 - up * .034) - .5);
           diag = smoothstep(.042, .012, min(d1, d2)) * (1. - blur * .68);
         }
-        // Subtle parallax vertical depth gradient inside each lit window
-        float depthGrad = .62 + .38 * smoothstep(1., .12, f.y);
+        // Project the eye ray behind the glazing. Slabs, partitions and a strip
+        // of ceiling light occlude one another as the train passes each office.
+        float depthGrad = .66 + .34 * (1. - smoothstep(.12, 1., f.y));
+        if (dist < 420. && blur < .95) {
+          vec3 tangent = normalize(vec3(n.z, 0., -n.x));
+          vec2 ray = vec2(dot(v, tangent), v.y) / max(.22, dot(n, v));
+          vec2 room = f - ray * vec2(.54, .46);
+          float slab = smoothstep(.68, .83, room.y);
+          float divider = smoothstep(.39, .52, abs(room.x - .5));
+          float lamp = 1. - smoothstep(.035,.105,abs(room.y - .78));
+          float shade = mix(1., .48, divider) * (1. - .52 * slab) + lamp * .75;
+          depthGrad *= mix(shade, 1., max(blur, smoothstep(200.,420.,dist)));
+        }
         vec3 c = mix(titanium, glass, mix(pane, .86, blur));
         c = mix(c, surface(n, v, vec3(.30, .35, .44), .18, .90, 1.), diag * .80);
         c += tint * lit * (.92 + .42 * cosmic) * depthGrad;

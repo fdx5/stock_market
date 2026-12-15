@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { buildMarketWindows, panelWidth, panelCenter, panelZ, type MarketSelection, type WaveIndexQuote, type WaveMarket } from "../marketWindows";
-import { gateIn, gateOut, pointAt, rideSeconds } from "./route";
+import { pointAt, rideSeconds } from "./route";
 
 /** Who sits in the car: free looking, a walk between the chairs, and a slow guided gaze that points out
  * what the ride passes, giving way the moment the visitor looks around alone. */
@@ -12,11 +12,11 @@ const tour: Aim[] = [
   { at: 41, yaw: .25, pitch: .14 }, { at: 50, yaw: -.1, pitch: .06 }, { at: 60, yaw: -.32, pitch: .13 },
   { at: 71, yaw: -.1, pitch: .08 }, { at: 81, yaw: -.44, pitch: -.04 }, { at: 91, yaw: -.38, pitch: .12 },
   { at: 100, yaw: -.16, pitch: .21 }, { at: 113, yaw: .12, pitch: .24 }, { at: 124, yaw: -.15, pitch: .08 },
-  { at: 130, yaw: 0, pitch: .025 }, { at: 135, yaw: -.31, pitch: .24, fov: -4 },
-  { at: 141, whale: 0 }, { at: 146, yaw: .03, pitch: .19 }, { at: 153, whale: 2 },
-  { at: 158, yaw: .24, pitch: .10 }, { at: 165, yaw: 0, pitch: .03 }, { at: 171, yaw: 0, pitch: -.025 },
-  { at: 177, yaw: -.4, pitch: .06 }, { at: 186, yaw: -.77, pitch: .19 },
-  { at: 198, yaw: -.64, pitch: .25 }, { at: 208, yaw: -.49, pitch: .21 }, { at: 216, yaw: .11, pitch: -.03 },
+  { at: 126, yaw: 0, pitch: .025 }, { at: 129, yaw: -.31, pitch: .24, fov: -4 },
+  { at: 131, whale: 0 }, { at: 134, yaw: .03, pitch: .19 }, { at: 137, whale: 2 },
+  { at: 141, yaw: .24, pitch: .10 }, { at: 153, yaw: 0, pitch: .03 }, { at: 166, yaw: 0, pitch: -.025 },
+  { at: 174, yaw: -.4, pitch: .06 }, { at: 183, yaw: -.77, pitch: .19 },
+  { at: 196, yaw: -.64, pitch: .25 }, { at: 208, yaw: -.49, pitch: .21 }, { at: 216, yaw: .11, pitch: -.03 },
   { at: 226, yaw: -.26, pitch: -.06 }, { at: 237, yaw: .07, pitch: .04 }, { at: 247, yaw: 0, pitch: .06 },
   { at: 257, yaw: .31, pitch: .15 }, { at: 266, yaw: -.46, pitch: .06 }, { at: 276, to: house },
   { at: 285, yaw: .23, pitch: .055 }, { at: 295, yaw: 0, pitch: .035 },
@@ -164,7 +164,7 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
           pointAt(s + 12, ends[0]); pointAt(s - 15.8, ends[1]); pointAt(s - 43, ends[2]);
         }
         extDist = THREE.MathUtils.damp(extDist, distance, guiding ? 1.25 : 8, dt);
-        extra = THREE.MathUtils.damp(extra, calm ? 0 : 4 * THREE.MathUtils.smoothstep(v, 28, 83), 1.8, dt);
+        extra = THREE.MathUtils.damp(extra, calm ? 0 : 4 * THREE.MathUtils.smoothstep(v, 20, 139), 1.8, dt);
         const wide = seat.aspect < .7 ? 80 : seat.aspect < 1.1 ? 72 : seat.aspect < 1.5 ? 66 : 62;
         return THREE.MathUtils.clamp(wide + extra, 24, 102);
       }
@@ -191,14 +191,14 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
         yaw += vYaw * dt; pitch += vPitch * dt; if (aimBoard && Math.abs(turn(ty - yaw)) < .01 && Math.abs(tp - pitch) < .01) aimBoard = 0;
       } else { vYaw *= .9; vPitch *= .9; }
       zoom = THREE.MathUtils.damp(zoom, wantZoom, 9, dt);
-      // High-velocity FOV rush (100 -> 300 km/h) and dimensional gate warp pull — ZERO rattle/bumpiness (pure maglev glide!).
-      const gate = Math.min(Math.abs(s - gateIn), Math.abs(s - gateOut)), rush = calm ? 0 : 6 * THREE.MathUtils.smoothstep(v, 28, 83) + 3 * Math.max(0, 1 - gate / 110) ** 2;
+      // Use a subtle lens change. Parallax comes from the actual motion.
+      const rush = calm ? 0 : 5 * THREE.MathUtils.smoothstep(v, 20, 139);
       extra = THREE.MathUtils.damp(extra, rush + wantExtra, 1.8, dt);
       const wide = seat.aspect < .7 ? 84 : seat.aspect < 1.1 ? 76 : seat.aspect < 1.5 ? 70 : 66;
       // While the gaze is guided and not held on a landmark, look where the line is about to go.
       let ly = 0, lp = 0;
       if (guiding && !aimBoard && !calm) {
-        pointAt(s + 60 + v * 2.2, lead).applyMatrix4(back.copy(cabin).invert()).sub(body);
+        pointAt(s + 42 + v * 1.55, lead).applyMatrix4(back.copy(cabin).invert()).sub(body);
         const w = pinned ? .25 : 1; ly = THREE.MathUtils.clamp(Math.atan2(-lead.x, -lead.z), -.55, .55) * .45 * w; lp = THREE.MathUtils.clamp(Math.atan2(lead.y, Math.hypot(lead.x, lead.z)), -.45, .45) * .38 * w;
       }
       leadYaw = THREE.MathUtils.damp(leadYaw, ly, 1.6, dt); leadPitch = THREE.MathUtils.damp(leadPitch, lp, 1.6, dt);

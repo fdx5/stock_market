@@ -87,6 +87,9 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
             // Lightning lights the cloud from inside.
             amb += vec3(.72, .82, 1.) * bolt.w * 26. * exp(-length(p - bolt.xyz) / 210.);
             vec3 L = keyLight * lt * ph * 5.8 * powder + amb * 1.22;
+            float silver = (1.-lt) * exp(-od1*.4) * smoothstep(.3,.83,h);
+            L += mix(vec3(.28,.54,.95),vec3(1.,.51,.27),dusk) * silver * (1.+1.5*ph);
+            L *= .78+.22*smoothstep(.06,.85,h);
             L *= mix(vec3(1.),vec3(.37,.43,.68)+.31*h,blueHour);
             float sig = q * .034, tr = exp(-sig * dt);
             L = mix(L, airColor(d), airDepth(t, eye.y, p.y));

@@ -183,8 +183,8 @@ export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean) {
         vec3 p = eye + (fract(home.xyz + (drift + vec3(sin(clock * .6 + kind * 40.), cos(clock * .5 + kind * 70.), sin(clock * .4 + kind * 90.)) * .55 - eye) / B) - .5) * B;
         float d = length(p - eye);
         float isRush = step(.52, kind) * rush;
-        // High-speed aerodynamic light streaks elongate dramatically as velocity climbs 100 -> 300 km/h!
-        vec3 streak = -speed * (.005 + .014 * isRush) + vec3(0., .001, 0.), v = normalize(eye - p);
+        // Short, velocity-proportional exposure. Keep the centre of the view clear.
+        vec3 streak = -speed * (.004 + .006 * isRush) + vec3(0., .001, 0.), v = normalize(eye - p);
         float len = length(streak); vec3 along = streak / len, side = normalize(cross(along, v));
         float s = mix(.020, .044, kind) * (1. + .65 * dust) * (1. - .35 * isRush), w = max(s, d * pixel * 1.3); q = position.xy;
         p += side * q.x * w + along * q.y * (w + len * .62);
@@ -205,10 +205,10 @@ export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean) {
       const other = s > gateIn - 950 && s < gateOut + 460;
       for (const m of hold) m.visible = other;
       for (const g of gates) g.disc.visible = g.pos.distanceTo(camera.position) < 2600;
-      since.value = time - 154;
+      since.value = time - 137;
       speed.value.set(0, 0, -1).transformDirection(cabin).multiplyScalar(v);
       snow.value = mood.snow; dust.value = mood.dust; ember.value = mood.ember;
-      rush.value = THREE.MathUtils.smoothstep(v, 28, 82);
+      rush.value = THREE.MathUtils.smoothstep(v, 22, 139);
       dots.visible = mood.snow + mood.dust + mood.ember + rush.value > .01;
       pixel.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, height);
     },

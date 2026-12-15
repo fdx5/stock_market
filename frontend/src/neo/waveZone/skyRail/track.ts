@@ -49,21 +49,29 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
         float nearFade = smoothstep(5., 16., d) * (1. - airDepth(d, eye.y, wp.y));
         float lead = mod(s - train + length_ * .5, length_) - length_ * .5;
         float pass = exp(-abs(lead) / 95.);
-        float hi = smoothstep(28., 83., speed);
+        float hi = smoothstep(18., 139., speed);
         float other = smoothstep(gates.x - 40., gates.x, s) * smoothstep(gates.y + 40., gates.y, s);
         // Subtle vacuum-glass expansion hint every 28m (whisper-clean velocity cue without drawing harsh lines across the window!)
         float seamPos = abs(fract(s / 28.) - .5) * 2.;
         float seam = smoothstep(.975, .999, seamPos) * (.10 + .32 * fr) * smoothstep(160., 22., d);
-        // High-speed aerodynamic slipstream shimmer racing along the far grazing outer glass edges
+        // Fixed ceramic studs, surveyed every 25 m, with a longer
+        // amber pair every 100 m. Only on the lower tube shoulders.
         float angle = tv.y;
-        float streakNoise = texture(noiseMap, vec2(angle * 3.5, s * .0065 - clock * (.08 + .26 * hi))).b;
-        float slip = smoothstep(.62, .90, streakNoise) * (.10 + .70 * hi) * fr * smoothstep(220., 18., d);
-        float bottom = smoothstep(-.55, -.96, sin(angle));
-        float cushion = bottom * (.03 + .12 * pass + .16 * hi) * (.45 + .55 * sin(s * .14 - clock * (8. + 18. * hi)));
+        float mark = abs(mod(s+12.5,25.)-12.5);
+        float major = 1.-smoothstep(2.,4.,abs(mod(s+50.,100.)-50.));
+        float shoulder = abs(sin(angle)+.51);
+        float aa = min(1.4, fwidth(s)*.5);
+        float studs = (1.-smoothstep(.35+major*.45,.58+aa+major*.45,mark))
+                    * (1.-smoothstep(.018,.041,shoulder)) * (1.-smoothstep(60.,170.,d));
+        float slip = .36*hi*fr*(1.-smoothstep(18.,160.,d))
+                   * smoothstep(.55,.88,texture(noiseMap,vec2(angle*3.5,s*.0065)).b);
+        float bottom = 1.-smoothstep(-.98,-.64,sin(angle));
+        float cushion = bottom * (.03+.12*pass+.16*hi)*(.5+.5*cos(s*.14));
         vec3 refl = skyMirror(reflect(-v, dot(n, v) < 0. ? -n : n), .05);
         vec3 energyTint = mix(vec3(.14, .82, 1.), vec3(1., .64, .34), dusk * (1. - cosmic) * .55);
         energyTint = mix(energyTint, mix(vec3(.88, .32, 1.), vec3(.22, .86, 1.), .5 + .5 * sin(s * .01 + angle)), other);
         vec3 c = refl * fr * .35 + energyTint * (seam * .35 + slip * .55 + cushion * .24) + keyLight * pow(max(0., dot(reflect(-v, n), moonDir)), 400.) * 1.4 * fr;
+        c += mix(vec3(.18,.79,1.),vec3(1.,.57,.18),major)*studs*(.65+.9*major);
         float a = (fr * .14 + seam * .09 + slip * .10 + cushion * .05) * outTerm * nearFade;
         o = vec4(c * outTerm * nearFade, clamp(a, 0., .30));
       }`,
@@ -118,7 +126,7 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
     return g;
   };
   const along = "in vec3 ax, ay, az; in vec4 at; uniform float train, length_, speed;";
-  const nearTrain = "float lead = mod(at.w - train + length_ * .5, length_) - length_ * .5; float pass = exp(-abs(lead) / 68.); float ahead = smoothstep(140., 8., lead) * smoothstep(-28., 4., lead); float hi = smoothstep(28., 83., speed);";
+  const nearTrain = "float lead = mod(at.w - train + length_ * .5, length_) - length_ * .5; float pass = exp(-abs(lead) / 68.); float ahead = smoothstep(140., 8., lead) * smoothstep(-28., 4., lead); float hi = smoothstep(18., 139., speed);";
   const uniforms = { train, length_: length, speed };
 
   // Minimal airy portal rhythm (spaced widely so scenery stays wide open!)
@@ -211,14 +219,14 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
         float s = inf.y;
         float outTerm = smoothstep(22., 38., min(s, length_ - s));
         float lead = mod(s - train + length_ * .5, length_) - length_ * .5, pass = exp(-abs(lead) / 110.);
-        float hi = smoothstep(28., 83., speed);
+        float hi = smoothstep(18., 139., speed);
         float other = smoothstep(gates.x - 35., gates.x, s) * smoothstep(gates.y + 35., gates.y, s);
         float core = exp(-inf.x * inf.x * 16.) + .22 * exp(-inf.x * inf.x * 2.6) * smoothstep(1., .6, abs(inf.x));
-        // High-speed plasma pulse trains racing forward ahead of the capsule!
-        float pulseVel = 75. + speed * 2.2;
-        float run = pow(.5 + .5 * cos((s - clock * pulseVel) * .048 + inf.z * 1.3), 20.) + .65 * pow(.5 + .5 * cos((s + clock * 42.) * .026 + inf.z * 2.1), 32.);
+        // Light pools are attached to the track. Multiplying elapsed
+        // time by current speed made them jump backwards under braking.
+        float run = pow(.5+.5*cos(s*.12566371),14.) + .38*pow(.5+.5*cos(s*.25132741),22.);
         vec3 baseC = inf.z < 1.5 ? mix(vec3(.14, .82, 1.), vec3(1., .66, .34), dusk * .62) : mix(vec3(.20, .86, 1.), vec3(.58, .48, 1.), .5 + .5 * sin(s * .005 + inf.z * 1.7));
-        vec3 c = mix(baseC, .55 + .45 * cos(6.2831 * (s * .0020 + inf.z * .25 - clock * .08) + vec3(0., 2.1, 4.2)), other);
+        vec3 c = mix(baseC, .55 + .45 * cos(6.2831 * (s * .0020 + inf.z * .25) + vec3(0., 2.1, 4.2)), other);
         float power = (.16 + (1.45 + 1.8 * hi) * run + (.65 + 1.1 * hi) * pass) * (1. + 3.2 * other) * outTerm;
         o = vec4(c * core * power * thin * (1. - far), 0.);
       }`,

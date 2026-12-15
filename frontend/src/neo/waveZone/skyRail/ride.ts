@@ -28,7 +28,7 @@ export type RideStage = "ground" | "sea" | "train" | "shaders" | "ready";
 export type RideOptions = {
   lite: number; sky: SkyMode;
   onProgress(progress: number, stage: RideStage, file: string): void;
-  onTick(info: { time: number; altitude: number; speed: number; chapter: ChapterId }): void;
+  onTick(info: { time: number; altitude: number; clearance: number; speed: number; chapter: ChapterId }): void;
   onStock(selection: MarketSelection | null): void;
   onCinema(guiding: boolean): void;
   onArrive(): void;
@@ -187,7 +187,10 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
         metrics.fps = Math.round(1e4 * filled / sorted.reduce((a, b) => a + b, 0)) / 10; metrics.p95 = sorted[Math.floor(filled * .95)];
         metrics.calls = renderer.info.render.calls; metrics.triangles = renderer.info.render.triangles; metrics.width = width; metrics.height = height;
         for (const c of chapters) if (c.s <= s + 1) chapter = c.id;
-        options.onTick({ time: motion.time, altitude: cabin.elements[13], speed: v, chapter });
+        // Read the train floor, never the orbit camera or the rider's eye.
+        const altitude = cabin.elements[13];
+        const surface = Math.max(0, land.heightAt(cabin.elements[12], cabin.elements[14]));
+        options.onTick({ time: motion.time, altitude, clearance: Math.max(0, altitude - surface), speed: v, chapter });
       }
     };
     let lost = false;

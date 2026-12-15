@@ -150,3 +150,23 @@ html[data-design="neo"]:has(.wz[data-expanded] .sr) .ng-top-rail{transition:opac
   .sr-gauges b{font-size:14px}
   .wz .sr-buttons button{padding-inline:9px}
 }
+
+/* Two vertical references, in the footprint of the original speed panel. */
+.sr-gauges{align-items:center;gap:14px;padding-block:5px}
+.sr-gauges .sr-altitudes{display:grid;grid-template-columns:auto auto;gap:0 5px;align-items:baseline;line-height:1.22}
+.sr-altitudes dt{display:block;font-size:10px}
+.sr-altitudes dd{font-size:10px;text-align:right;font-variant-numeric:tabular-nums}
+.sr-altitudes b{font-size:14px}
+.sr-altitudes span{color:#8be5ed;font-size:12px;font-weight:600}
+@media(max-width:760px),(max-height:500px){
+  .sr-gauges{gap:9px;padding-inline:8px}
+  .sr-gauges .sr-altitudes{gap:0 3px}
+  .sr-altitudes dd{display:block}
+  .sr-altitudes b{font-size:12px}
+  .sr-altitudes span{font-size:11px}
+}
+@media(max-width:340px){
+  .sr-gauges{gap:6px;padding-inline:6px}
+  .sr-buttons{gap:4px}
+  .wz .sr-buttons button{padding-inline:7px}
+}

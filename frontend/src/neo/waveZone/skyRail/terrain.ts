@@ -220,7 +220,16 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
             light += vec3(.16, .82, 1.) * street * urb * (.12 + .42 * smoothstep(.5, .8, flow));
           }
         }
-        o = vec4(throughAir(light, wp), 1.);
+        // Separate distant ranges with valley haze. The ridge line
+        // catches grazing light above it as the train climbs.
+        vec3 distant = throughAir(light, wp);
+        float valley = smoothstep(320.,2500.,dist) *
+          (1.-smoothstep(40.,365.,wp.y+110.*(mid.g-.5)));
+        vec3 haze = mix(vec3(.092,.208,.35),vec3(.48,.21,.20),dusk);
+        distant = mix(distant,haze,valley*(.30+.18*smoothstep(120.,485.,eye.y)));
+        float rim = snow * pow(1.-max(0.,dot(V,n)),3.) * smoothstep(.05,.68,nl);
+        distant += mix(vec3(.42,.67,1.),vec3(1.,.57,.32),dusk)*rim*.29*shade;
+        o = vec4(distant, 1.);
       }`,
   });
   const mesh = new THREE.Mesh(patches.geometry, material);
