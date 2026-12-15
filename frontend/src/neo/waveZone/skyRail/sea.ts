@@ -218,6 +218,11 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
           vec2 dMansion = (rest - vec2(4., -28.)) / vec2(65., 85.);
           float mGlow = exp(-dot(dMansion, dMansion)) * (.55 + .45 * sin(rest.y * .45 + slope.y * 8. + clock * 1.8));
           col += vec3(1., .62, .28) * mGlow * .22 * f;
+          if (festival.w > 0.) {
+            vec3 dl = festival.xyz - wp;
+            vec3 delta = (normalize(dl) - r) * vec3(8., 3.2, 8.);
+            col += festivalHue * festival.w * f * 1.8 * exp(-dot(delta,delta)) / (1.+dot(dl,dl)*.000001);
+          }
           vec2 dCity = (rest - vec2(812., -1785.)) / 880.;
           float cGlow = exp(-dot(dCity, dCity)) * (.55 + .45 * sin(length(rest - vec2(812., -1785.)) * .18 - clock * 1.4 + slope.x * 7.));
           col += mix(vec3(1., .52, .22), vec3(.14, .78, 1.), .42) * cGlow * .16 * f * (1. - cosmic);

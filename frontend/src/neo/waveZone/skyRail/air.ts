@@ -32,8 +32,8 @@ const table: [number, Air][] = [
   // And smoothly out of it into a long rose-gold evening over the metropolis.
   [gateOut + 140, key({ zenith: [.026, .050, .130], horizon: [.42, .235, .26], glow: [1.75, .66, .26], key: [1.38, 1.02, .92], fill: [.20, .165, .23],
     aurora: .55, low: [.10, .62, .62], high: [.72, .26, .62], stars: .75, plate: .70, dusk: 1, fog: .00006, cover: .30 })],
-  [at("city") + 900, key({ zenith: [.020, .042, .125], horizon: [.30, .170, .25], glow: [1.45, .50, .24], key: [1.25, 1.02, 1.0], fill: [.17, .155, .25],
-    aurora: .7, low: [.10, .70, .64], high: [.66, .26, .70], stars: .8, plate: .78, dusk: .9, fog: .00007, cover: 0 })],
+  [at("city") + 900, key({ zenith: [.009, .021, .092], horizon: [.105, .080, .19], glow: [.74, .19, .23], key: [1.25, 1.02, 1.0], fill: [.17, .155, .25],
+    aurora: .7, low: [.10, .70, .64], high: [.66, .26, .70], stars: 1.18, plate: .76, dusk: .72, fog: .00007, cover: 0 })],
   [at("harbour"), key({ zenith: [.018, .042, .118], horizon: [.22, .170, .27], glow: [1.15, .42, .28], key: [1.05, .98, 1.10], fill: [.14, .155, .25],
     aurora: .8, low: [.08, .82, .66], high: [.52, .22, .82], stars: .8, plate: .8, dusk: .55, fog: .00012, cover: -.1, tide: 1.5 })],
   [at("bay"), key({ aurora: 1.6, glow: [.55, .24, .30], tide: 2.2, low: [.05, 1.0, .70], high: [.42, .18, 1.0], cover: -.9, dusk: .12 })],
@@ -47,6 +47,7 @@ export const air = {
   zenith: vec(), horizon: vec(), glow: vec(), keyLight: vec(), fill: vec(),
   aurora: num(), auroraLow: vec(), auroraHigh: vec(),
   stars: num(), cosmic: num(), fogDensity: num(), cover: num(), tide: num(), plate: num(), dusk: num(),
+  blueHour: num(), festival: { value: new THREE.Vector4() }, festivalHue: vec(),
   flash: num(), noiseMap: { value: null as THREE.Texture | null }, probe: { value: null as THREE.Texture | null },
 };
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -66,12 +67,14 @@ export function updateAir(s: number, sky: "aurora" | "moon" | "dusk") {
 }
 
 export const airUniforms = {
+  blueHour: air.blueHour, festival: air.festival, festivalHue: air.festivalHue,
   clock: air.clock, moonDir: air.moonDir, eye: air.eye, zenith: air.zenith, horizon: air.horizon, glow: air.glow, keyLight: air.keyLight, fill: air.fill,
   aurora: air.aurora, auroraLow: air.auroraLow, auroraHigh: air.auroraHigh, stars: air.stars, cosmic: air.cosmic, fogDensity: air.fogDensity,
   cover: air.cover, tide: air.tide, plate: air.plate, dusk: air.dusk, noiseMap: air.noiseMap,
 };
 
 export const airGlsl = `
+uniform float blueHour; uniform vec4 festival; uniform vec3 festivalHue;
 uniform float clock, aurora, stars, cosmic, fogDensity, cover, tide, plate, dusk;
 uniform vec3 moonDir, eye, zenith, horizon, glow, keyLight, fill, auroraLow, auroraHigh;
 uniform sampler2D noiseMap;

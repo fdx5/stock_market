@@ -123,6 +123,24 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
           ci = smoothstep(.56, .86, ci) * smoothstep(.03, .22, alt) * (1. - .55 * smoothstep(.35, .8, alt));
           col = mix(col, horizon * .9 + glow * .42 * exp(-alt * 3.2) + keyLight * (.05 + .5 * exp(-sep * 5.)), ci * .46 * (1. - plate));
         }
+        // Fine wind-sheared bands above the skyline pick up the last
+        // copper light while the zenith slips into deep indigo.
+        if (blueHour > 0.) {
+          float edge = exp(-abs(alt-.018)*8.);
+          col *= mix(vec3(1.), vec3(.18,.31,.61)+edge*vec3(.33,.16,.11), blueHour);
+          if (alt>0. && alt<.62) {
+            vec2 p = d.xz / (alt+.095) + eye.xz*.00018;
+            vec2 bend = textureLod(noiseMap,p*.053+clock*.00085,0.).rg;
+            float filaments = textureLod(noiseMap,p*vec2(.054,.57)+bend*.63,0.).b;
+            float veil = smoothstep(.38,.82,filaments)*smoothstep(.24,.72,bend.x);
+            vec3 tint=mix(vec3(1.,.29,.08),vec3(.56,.15,.88),smoothstep(.01,.30,alt));
+            col+=tint*(edge*.14+veil*.12)*blueHour*(1.-smoothstep(.24,.62,alt));
+          }
+          if (festival.w>0.) {
+            vec3 diff=normalize(festival.xyz-eye)-d;
+            col+=festivalHue*festival.w*.26*exp(-dot(diff,diff)*26.);
+          }
+        }
         // A meteor now and then.
         float cyc = floor(clock / 13.), age = fract(clock / 13.) * 13. - 4.;
         if (age > 0. && age < 1.3){

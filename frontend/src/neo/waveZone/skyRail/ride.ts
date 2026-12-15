@@ -144,7 +144,7 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       const since = clock - boltAt, strike = since < 0 ? 0 : Math.exp(-since * 10) + .7 * Math.exp(-Math.max(0, since - .14) * 14) * +(since > .14);
       clouds.bolt.w = storm || since < 1 ? strike : 0; if (!free.on && altitude > 280 && altitude < 490) air.flash.value += strike * .018;
       product.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(product);
-      city.update(height, fov); city.show(air.cosmic.value < .92);
+      city.update(height, fov, time); city.show(air.cosmic.value < .92);
       if (air.cosmic.value < .92) city.select(frustum);
       const within = (a: number, b: number, soft: number) => Math.max(0, Math.min(1, (s - a) / soft, (b - s) / soft));
       kites.update(time, s);

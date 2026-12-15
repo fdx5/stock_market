@@ -11,7 +11,7 @@ import { Builder, surfaceGlsl, surfaceUniforms, type Finish } from "./surface";
  * - Interior: 100% frameless crystal sky-dome + full-width transparent glass floor, bright
  *   pearl-ivory & champagne-platinum low-profile floating lounge pods, zero sightline obstructions.
  * - Exterior (360° View): Bright ceramic pearl-white & liquid-silver sculpted wedge hyperloop
- *   consist with sleek 5.6 m bullet-nose cone, swept laser-blade headlamps, dorsal aero-fin,
+ *   consist with sleek 8 m swept prow, recessed prism headlamps, twin roof rails,
  *   luminous sapphire panoramic canopy, articulated plasma couplers, and maglev hover diffusers. */
 const ceramicWhite: Finish = { color: [.96, .98, 1.02], rough: .14, metal: .42 };
 const liquidSilver: Finish = { color: [.78, .84, .92], rough: .16, metal: .86 };
@@ -37,7 +37,7 @@ export function shellPoint(a: number, z: number, out: THREE.Vector3, inset = 0) 
   const k = z < noseZ ? Math.sqrt(Math.max(0, 1 - ((noseZ - z) / noseLength) ** 2)) : 1, c = Math.cos(a), n = Math.sin(a);
   return out.set((2.10 - inset) * k * c, 1.2 + ((n > 0 ? 1.80 : 2.15) - inset) * n * (n > 0 ? k ** .9 : 1), z);
 }
-const floorAngle = -Math.asin(1.2 / 2.15), sillAngle = -Math.asin((1.2 - .28) / 2.15);
+const floorAngle = -Math.asin(1.2 / 2.15);
 
 /** Sculpted futuristic hyperloop exterior cross-section with sleek tapered aerodynamic nose/tail wedge! */
 function aeroPoint(a: number, z: number, out: THREE.Vector3, zFront: number, zBack: number, noseExt: number, tailExt: number, inset = 0) {
@@ -45,13 +45,13 @@ function aeroPoint(a: number, z: number, out: THREE.Vector3, zFront: number, zBa
   if (noseExt > 0 && z < zFront) {
     const u = Math.min(1, (zFront - z) / noseExt);
     // Sleek Shinkansen / aerospace bullet-wedge profile: narrow horizontal prow + sculpted downward nose rake!
-    kx = Math.pow(Math.max(0, 1 - u * u), .62);
-    kyTop = Math.pow(Math.max(0, 1 - u * u * (2 - u)), .88);
+    kx = Math.pow(Math.max(0, 1 - u * u), .49);
+    kyTop = Math.pow(Math.max(0, 1 - u * u * (2 - u)), .78);
     kyBot = Math.pow(Math.max(0, 1 - u * u), .42);
-    yShift = -.52 * u * u;
+    yShift = -.34 * u * u;
   } else if (tailExt > 0 && z > zBack) {
     const u = Math.min(1, (z - zBack) / tailExt);
-    kx = Math.pow(Math.max(0, 1 - u * u), .62);
+    kx = Math.pow(Math.max(0, 1 - u * u), .49);
     kyTop = Math.pow(Math.max(0, 1 - u * u * (2 - u)), .86);
     kyBot = Math.pow(Math.max(0, 1 - u * u), .44);
     yShift = -.42 * u * u;
@@ -59,27 +59,9 @@ function aeroPoint(a: number, z: number, out: THREE.Vector3, zFront: number, zBa
   const c = Math.cos(a), n = Math.sin(a);
   // Subtle sculpted chine crease along the waist for authentic futuristic automotive/aerospace surfacing!
   const chine = 1 + .055 * Math.exp(-Math.pow((n + .08) * 5., 2));
-  const rx = (2.14 - inset) * kx * chine;
+  const rx = (2.14 - inset) * kx * chine * (1 + .135 * n * n);
   const ry = ((n > 0 ? 1.82 * kyTop : 1.72 * kyBot) - inset * (n > 0 ? kyTop : kyBot));
   return out.set(rx * c, 1.18 + yShift + ry * n, z);
-}
-
-function aeroPatch(a0: number, a1: number, z0: number, z1: number, na: number, nz: number, zFront: number, zBack: number, noseExt: number, tailExt: number, inset = 0) {
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [], v = new THREE.Vector3();
-  for (let j = 0; j <= nz; j++) for (let i = 0; i <= na; i++) {
-    const a = a0 + (a1 - a0) * i / na, z = z0 + (z1 - z0) * j / nz;
-    aeroPoint(a, z, v, zFront, zBack, noseExt, tailExt, inset);
-    pos.push(v.x, v.y, v.z); uv.push(a, z);
-  }
-  for (let j = 0; j < nz; j++) for (let i = 0; i < na; i++) {
-    const k = j * (na + 1) + i, m = k + na + 1;
-    idx.push(k, m, k + 1, k + 1, m, m + 1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx); g.computeVertexNormals();
-  return g;
 }
 
 function patch(a0: number, a1: number, z0: number, z1: number, na: number, nz: number, inset = 0) {
@@ -385,211 +367,137 @@ export function buildCabin(world: THREE.Scene, land: Land, mobile: boolean) {
   holo.add(relief, journey, dot); scene.add(holo);
 
   // =========================================================================
-  // 4. SCULPTURAL 2050 AEROSPACE HYPERLOOP EXPRESS (High-Contrast Pearl-White + Dark Mirror Visor
-  //    + Champagne-Gold Exo-Strakes + Winged Maglev Aero-Sponsons + Twin V-Tail & Ion Thrusters!)
+  // 4. Three articulated coaches with a common glass roof and tapered fairings.
   // =========================================================================
   const buildFuturisticCar = (role: "lead" | "mid" | "tail") => {
     const c = new Builder();
     const zFront = role === "lead" ? -5.6 : -7.2;
     const zBack = role === "tail" ? 5.6 : 7.2;
-    const noseExt = role === "lead" ? 6.4 : 0;
-    const tailExt = role === "tail" ? 5.6 : 0;
+    const noseExt = role === "lead" ? 8 : 0;
+    const tailExt = role === "tail" ? 6.95 : 0;
     const zStart = zFront - noseExt, zEnd = zBack + tailExt;
-    const putPatch = (a0: number, a1: number, f: Finish, na: number, nz: number, z0 = zStart, z1 = zEnd, inset = 0) =>
-      c.add(aeroPatch(a0, a1, z0, z1, na, nz, zFront, zBack, noseExt, tailExt, inset), f);
-
     const visorGlass: Finish = { color: [.016, .032, .058], rough: .03, metal: .88 };
     const carbonVent: Finish = { color: [.045, .055, .072], rough: .24, metal: .82 };
 
-    // A continuous recessed inner hull closes the returns at the visor,
-    // nose and roof, even at the most oblique angles.
-    putPatch(-Math.PI * .5, Math.PI * 1.5, carbonVent, 40, 32, zStart, zEnd, .095);
-    // 1) Sculpted High-Gloss Pearl-White Ceramic lower aero-body + recessed carbon lower diffuser
-    putPatch(-Math.PI * .5, floorAngle - .04, carbonVent, 6, 26);
-    putPatch(Math.PI - floorAngle + .04, Math.PI * 1.5, carbonVent, 6, 26);
-    putPatch(floorAngle - .04, sillAngle + .18, ceramicWhite, 12, 28);
-    putPatch(Math.PI - sillAngle - .18, Math.PI - floorAngle + .04, ceramicWhite, 12, 28);
-
-    // 2) Raised Sculpted Pearl-White Shoulder Cowls & Aerodynamic Roof Armor Rails (breaks smooth cylinder look!)
-    putPatch(Math.PI * .5 - .34, Math.PI * .5 - .14, ceramicWhite, 5, 28, zStart, zEnd, -.075);
-    putPatch(Math.PI * .5 + .14, Math.PI * .5 + .34, ceramicWhite, 5, 28, zStart, zEnd, -.075);
-    // Recessed glossy dark panoramic roof skylight between the twin raised pearl-white roof rails!
-    putPatch(Math.PI * .5 - .14, Math.PI * .5 + .14, visorGlass, 5, 26, zStart + .8, zEnd - .8, .02);
-    // Raised longitudinal champagne-gold roof louver rails
-    for (const side of [-1, 1]) {
-      const a = Math.PI * .5 + side * .16;
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i <= 28; i++) pts.push(aeroPoint(a, zStart + .6 + (zEnd - zStart - 1.2) * i / 28, new THREE.Vector3(), zFront, zBack, noseExt, tailExt, -.085).clone());
-      c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, .034, 6), champagne);
-    }
-
-    // 3) Deep Mirror-Black / Midnight-Sapphire Panoramic Fighter-Canopy Side Visor (dramatic contrast vs pearl-white!)
-    putPatch(sillAngle + .18, Math.PI * .5 - .34, visorGlass, 22, 44, zStart, zEnd, .018);
-    putPatch(Math.PI * .5 + .34, Math.PI - sillAngle - .18, visorGlass, 22, 44, zStart, zEnd, .018);
-
-    // Swept porcelain cheeks framing the panoramic windscreen. Change
-    // the angular span along the nose so the gold rim follows the actual hull.
-    for (const side of [-1, 1]) {
-      const contour = (lower: number, upper: number, inset: number, finish: Finish) => {
-        const points: number[] = [], indices: number[] = [];
-        const p = new THREE.Vector3();
-        for (let j = 0; j <= 64; ++j) {
-          const z = THREE.MathUtils.lerp(zStart, zEnd, j / 64);
-          const flare = THREE.MathUtils.smootherstep(Math.abs(z), 5.3, 11.95);
-          const rim = .13 + .075 * Math.sin(.52 * z) + 1.41 * flare;
-          for (let k = 0; k <= 6; ++k) {
-            const a = THREE.MathUtils.lerp(lower + (lower >= 0 ? rim : 0), rim + upper, k / 6);
-            aeroPoint(side < 0 ? Math.PI - a : a, z, p, zFront, zBack, noseExt, tailExt, inset);
-            points.push(p.x, p.y, p.z);
-            const i = j * 7 + k;
-            if (j && k) indices.push(i - 8, i - 1, i, i - 8, i, i - 7);
+    // A single loft from the prow to the gangway. The edge of the
+    // windscreen and the light blade share stations, so even the tapered
+    // ends remain closed and the trim never cuts across the glazing.
+    const midnight: Finish = { color: [.012,.048,.112], rough:.16, metal:.58 };
+    const bronze: Finish = { color: [1,.53,.17], rough:.17, metal:.76 };
+    const polar: Finish = { color: [.42,.94,1], rough:.38, metal:.1, glow:5.8 };
+    const half = Math.PI / 2;
+    const nose = (z: number) => role === "lead" ? THREE.MathUtils.smootherstep(-z, 6.8, 12.2)
+      : role === "tail" ? THREE.MathUtils.smootherstep(z, 6.2, 11.3) : 0;
+    const sill = (z: number) => .038 + .055*Math.sin(z*.47) + .13*THREE.MathUtils.smoothstep(Math.abs(z),4.8,7.3);
+    const cheek = (z: number) => THREE.MathUtils.lerp(sill(z), half-.04, nose(z));
+    const rim = (z: number) => THREE.MathUtils.lerp(1.08+.06*Math.cos(z*.44),half-.04,nose(z));
+    const roof = (z: number) => THREE.MathUtils.lerp(1.28+.07*Math.cos(z*.44),half,nose(z));
+    const line = (z: number) => -.33+.068*Math.cos(z*.52)+.22*nose(z);
+    const blade = (z: number) => line(z) + .073+.28*nose(z);
+    const swept = (z: number) => THREE.MathUtils.smootherstep(-z, 5.8, 9.6)*(1-THREE.MathUtils.smootherstep(-z, 12.7, 13.58));
+    const stages = role === "mid" ? 32 : 62;
+    const hull = (a: number,z: number,side: number,offset=0) =>
+      aeroPoint(side>0?a:Math.PI-a,z,new THREE.Vector3(),zFront,zBack,noseExt,tailExt,-offset);
+    for (const side of [-1,1]) {
+      // Each surface has its own edge normals. Use extra longitudinal
+      // samples near the pointed ends to avoid visible polygon facets.
+      const panel = (finish: Finish, steps: number, low: (z:number)=>number, high: (z:number)=>number,
+        emboss?: (z:number,t:number)=>number) => {
+        const pos:number[]=[], indices:number[]=[];
+        for(let j=0;j<=stages;j++){
+          const u=j/stages;
+          const z=THREE.MathUtils.lerp(zStart,zEnd,role==="lead"?u*u*(1.7-.7*u):role==="tail"?u*(1+.7*u*(1-u)):u);
+          for(let i=0;i<=steps;i++){
+            const t=i/steps, a=THREE.MathUtils.lerp(low(z),high(z),t);
+            const p=hull(a,z,side,emboss?.(z,t));
+            pos.push(p.x,p.y,p.z);
+            const b=j*(steps+1)+i;
+            if(i&&j) indices.push(b-steps-2,b-1,b, b-steps-2,b,b-steps-1);
           }
         }
-        const skin = new THREE.BufferGeometry();
-        skin.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-        skin.setIndex(indices); skin.computeVertexNormals();
-        c.add(skin, finish);
+        const geo=new THREE.BufferGeometry();
+        geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+        geo.setIndex(indices); geo.computeVertexNormals(); c.add(geo,finish);
       };
-      contour(-.31, 0, -.024, pearlShell);
-      contour(0, .026, -.036, champagne);
-    }
+      const spine = (z:number) => -.65+.17*nose(z);
+      const foil = (z:number,t:number) => Math.sin(Math.PI*t)*(.08+.61*(1-THREE.MathUtils.smootherstep(Math.abs(z),3.1,7.35)));
+      panel(carbonVent,9,()=>-half,spine);
+      panel(midnight,8,spine,z=>line(z)-.03,foil);
+      panel(bronze,2,z=>line(z)-.03,line);
+      panel(midnight,3,line,blade);
+      panel(pearlShell,9,blade,z=>cheek(z)-.032,(z,t)=>.072*Math.sin(t*Math.PI)*(1+nose(z)));
+      panel(bronze,2,z=>cheek(z)-.032,cheek);
+      panel(visorGlass,15,cheek,rim);
+      panel(ceramicWhite,5,rim,roof,(z,t)=>.045*Math.sin(t*Math.PI)*(1-nose(z)));
+      panel(visorGlass,5,roof,()=>half);
 
-    // 4) Warm Illuminated Luxury Interior Cabin Window Glow Bars (visible behind the dark visor glass!)
-    const winStops = role === "lead" ? [-5.2, -2.4, .4, 3.2, 6.0] : role === "tail" ? [-6.0, -3.2, -.4, 2.4, 5.2] : [-6.2, -3.1, 0, 3.1, 6.2];
-    for (let wi = 0; wi < winStops.length; wi++) {
-      const z0 = winStops[wi];
-      for (const side of [-1, 1]) {
-        // Forward-raked sculpted pearl-white & champagne exo-frame pillars cutting boldly across the dark visor!
-        const pts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 10; i++) {
-          const t = i / 10;
-          const a = side > 0 ? (sillAngle + .14 + t * (Math.PI * .5 - .32 - (sillAngle + .14))) : (Math.PI - sillAngle - .14 - t * (Math.PI * .5 - .32 - (sillAngle + .14)));
-          const z = z0 + t * 1.15;
-          pts.push(aeroPoint(a, z, new THREE.Vector3(), zFront, zBack, noseExt, tailExt, -.055).clone());
-        }
-        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, .062, 6), liquidSilver);
-        const trimPts = pts.map(pt => pt.clone().add(new THREE.Vector3(0, 0, -.065)));
-        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trimPts), 12, .018, 5), champagne);
-        // Warm golden interior cabin light bar glowing inside each panoramic bay!
-        if (wi < winStops.length - 1) {
-          const zMid = (z0 + winStops[wi + 1]) * .5 + .45;
-          const cabinPts = [
-            aeroPoint(side > 0 ? sillAngle + .30 : Math.PI - sillAngle - .30, zMid - .85, new THREE.Vector3(), zFront, zBack, noseExt, tailExt, .008).clone(),
-            aeroPoint(side > 0 ? sillAngle + .30 : Math.PI - sillAngle - .30, zMid + .85, new THREE.Vector3(), zFront, zBack, noseExt, tailExt, .008).clone(),
-          ];
-          c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cabinPts), 8, .036, 5), warm);
-        }
-      }
-    }
-
-    // 5) Twin Sculpted Winged Maglev Aero-Sponsons (dramatic protruding side pods & glowing turbine intakes!)
-    for (const side of [-1, 1]) {
-      const podLen = (zBack - zFront) * .78, podZ = (zFront + zBack) * .5;
-      // Sculpted trapezoidal aerodynamic side-wing sponson fairing!
-      const spShape = new THREE.Shape();
-      spShape.moveTo(0, -.32);
-      spShape.lineTo(.72, -.16);
-      spShape.lineTo(.86, .08);
-      spShape.lineTo(.54, .34);
-      spShape.lineTo(0, .42);
-      spShape.closePath();
-      const spGeo = new THREE.ExtrudeGeometry(spShape, { depth: podLen, bevelEnabled: true, bevelThickness: .45, bevelSize: .12, bevelSegments: 2 });
-      spGeo.translate(0, 0, -podLen / 2);
-      if (side < 0) spGeo.scale(-1, 1, 1);
-      c.add(spGeo, graphiteTrim, new THREE.Matrix4().makeTranslation(side * 1.98, .22, podZ));
-      // Champagne-gold leading edge blade + electric cyan side velocity light-stripe along the sponson wingtip!
-      c.box(champagne, side * 2.78, .30, podZ, .08, .07, podLen + .4);
-      c.box(cyanBright, side * 2.84, .24, podZ, .045, .045, podLen * .88);
-      // Recessed side grille, individually angled blades and a gold lip.
-      c.box(carbonVent, side * 2.934, .26, podZ, .08, .25, podLen * .76);
-      for (let i = 0; i < 20; ++i) {
-        const z = podZ + (i / 19 - .5) * podLen * .7;
-        c.box(liquidSilver, side * 2.976, .30, z, .042, .16, .052, side * .65);
-      }
-      c.box(champagne, side * 2.94, .43, podZ, .04, .04, podLen * .78);
-      // Recessed dark carbon turbine intake mouth + glowing cyan plasma induction core at the sponson front!
-      c.box(carbonVent, side * 2.38, .22, podZ - podLen / 2 - .40, .58, .42, .30);
-      c.add(new THREE.CylinderGeometry(.16, .16, .10, 16).rotateX(Math.PI / 2), cyanBright, new THREE.Matrix4().makeTranslation(side * 2.40, .22, podZ - podLen / 2 - .52));
-      // Rear exhaust vent on each sponson
-      c.box(carbonVent, side * 2.38, .22, podZ + podLen / 2 + .40, .54, .36, .28);
-      c.box(warm, side * 2.40, .22, podZ + podLen / 2 + .52, .38, .12, .06);
-    }
-
-    // 6) Sculpted Metallic Waistline Trim & Electric Plasma Accent Strips
-    for (const side of [-1, 1]) {
-      const beltA = side > 0 ? sillAngle + .18 : Math.PI - sillAngle - .18;
-      const makeCurve = (ang: number, zA: number, zB: number, inset = -.04) => {
-        const pts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 32; i++) pts.push(aeroPoint(ang, zA + (zB - zA) * i / 32, new THREE.Vector3(), zFront, zBack, noseExt, tailExt, inset).clone());
-        return new THREE.CatmullRomCurve3(pts);
+      const seam = (paint:Finish,r:number,fn:(z:number)=>number,offset:number,from=zStart+.14,to=zEnd-.14)=>{
+        const pts=Array.from({length:49},(_,i)=>{
+          const z=THREE.MathUtils.lerp(from,to,i/48);
+          return hull(fn(z),z,side,offset);
+        });
+        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),48,r,6),paint);
       };
-      c.add(new THREE.TubeGeometry(makeCurve(beltA, zStart + .4, zEnd - .4, -.045), 40, .052, 6), champagne);
-      c.add(new THREE.TubeGeometry(makeCurve(beltA - side * .05, zStart + .7, zEnd - .7, -.052), 40, .022, 5), cyanBright);
-    }
-
-    // 7) Lead Nose: Aggressive Carbon Front Aero-Splitter, Twin Cheek Ducts, Swept Laser-Blade Headlamps & Dorsal Crest!
-    if (role === "lead") {
-      // Sculpted dark carbon aero-splitter lip jutting cleanly beneath the bullet prow!
-      const splitGeo = new THREE.CylinderGeometry(.35, 1.82, 4.4, 24, 1, false, -Math.PI * .5, Math.PI).rotateX(-Math.PI / 2);
-      splitGeo.scale(1.12, .16, 1.0);
-      c.add(splitGeo, carbonVent, new THREE.Matrix4().makeTranslation(0, .06, zFront - 3.6));
-      for (const side of [-1, 1]) {
-        // Dramatic V-swept laser-blade LED headlamps + secondary warm running light blade!
-        const headPts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 14; i++) {
-          const t = i / 14, z = zFront - 1.0 - t * 4.9;
-          const a = side > 0 ? (-.02 + (1 - t) * .36) : (Math.PI + .02 - (1 - t) * .36);
-          headPts.push(aeroPoint(a, z, new THREE.Vector3(), zFront, zBack, noseExt, tailExt, -.086).clone());
+      seam(role==="tail"?rubyTail:cyanBright,.029,z=>line(z)+.026,.025);
+      seam(champagne,.028,rim,.022);
+      seam(bronze,.036,z=>cheek(z)-.016,.018);
+      seam(liquidSilver,.034,z=>roof(z),.024,Math.max(-10,zStart),Math.min(9.5,zEnd));
+      // A tapered, continuous running light turns up toward the windshield.
+      if(role==="lead"){
+        seam(polar,.042,z=>blade(z)-.058,.025,zStart+.08,-7.05);
+        // A dark inset follows the cheek above each light. A bronze
+        // return on its upper edge continues the outline of the glass.
+        seam(midnight,.086,z=>blade(z)+.107,.048,-12.95,-9.40);
+        seam(bronze,.028,z=>blade(z)+.178,.088,-12.88,-9.55);
+        seam(cyan,.018,z=>line(z)+.028+.008*swept(z),.036,zStart+.09,-9.6);
+        // Three recessed prisms in each headlight.
+        for(let i=0;i<3;i++){
+          const z=-11.94+i*.42;
+          const pts=Array.from({length:6},(_,j)=>hull(blade(z)+.078+j*.011,z+.15*j/5,side,.138));
+          c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),5,.035,5),polar);
         }
-        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(headPts), 18, .048, 6), cyanBright);
-        const browPts = headPts.map(pt => pt.clone().add(new THREE.Vector3(0, .09, .15)));
-        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(browPts), 18, .021, 5), opal);
-        // Sculpted forward canard winglet blades flanking the nose!
-        const canard = new THREE.BoxGeometry(.82, .08, 2.2);
-        c.add(canard, ceramicWhite, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, side * .32, side * -.12)).setPosition(side * 1.92, .34, zFront - 1.4));
-        c.add(new THREE.BoxGeometry(.84, .035, 2.0), champagne, new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, side * .32, side * -.12)).setPosition(side * 1.94, .30, zFront - 1.4));
+      }else if(role==="tail"){
+        seam(rubyTail,.054,z=>blade(z)-.04,.04,6.2,zEnd-.13);
       }
-      // Sculpted pearl-white nose prow emblem & glowing cyan core
-      const tip = aeroPoint(0, zStart, new THREE.Vector3(), zFront, zBack, noseExt, tailExt);
-      c.add(new THREE.SphereGeometry(.26, 16, 12), champagne, new THREE.Matrix4().makeTranslation(0, tip.y + .06, zStart + .24));
-      c.add(new THREE.SphereGeometry(.18, 14, 10), cyanBright, new THREE.Matrix4().makeTranslation(0, tip.y + .06, zStart + .04));
-    }
-
-    // 8) Tail Car: Dramatic Twin Swept V-Tail Aerospace Stabilizer Fins & Dual Ion-Thruster Rings!
-    if (role === "tail") {
-      for (const side of [-1, 1]) {
-        const fin = new THREE.Shape();
-        fin.moveTo(0, 0); fin.lineTo(4.2, 0); fin.lineTo(5.2, 1.35); fin.lineTo(2.4, 1.15); fin.closePath();
-        const finGeo = new THREE.ExtrudeGeometry(fin, { depth: .12, bevelEnabled: true, bevelThickness: .03, bevelSize: .03, bevelSegments: 2 });
-        finGeo.rotateY(-Math.PI / 2);
-        c.add(finGeo, ceramicWhite, new THREE.Matrix4().makeRotationZ(side * -.48).setPosition(side * .88, 2.45, zBack - 1.2));
-        c.add(new THREE.BoxGeometry(.05, .06, 2.9), rubyTail, new THREE.Matrix4().makeRotationZ(side * -.48).setPosition(side * 1.44, 3.42, zBack + 2.5));
-        // Sculpted twin plasma ion-thruster exhaust rings!
-        c.add(new THREE.TorusGeometry(.52, .08, 8, 28), liquidSilver, new THREE.Matrix4().makeTranslation(side * .78, .68, zBack + 3.6));
-        c.add(new THREE.TorusGeometry(.42, .055, 6, 28), rubyTail, new THREE.Matrix4().makeTranslation(side * .78, .68, zBack + 3.7));
-        c.add(new THREE.CylinderGeometry(.34, .34, .08, 20).rotateX(Math.PI / 2), cyanBright, new THREE.Matrix4().makeTranslation(side * .78, .68, zBack + 3.62));
+      // Flush, swept B-pillars and warm lights inside the window reveals.
+      for (let i=0;i<5;i++) {
+        const z0=-6.02+2.92*i;
+        const arch=(t:number,z:number,offset:number)=>hull(THREE.MathUtils.lerp(cheek(z),rim(z),t),z,side,offset);
+        const ribs=Array.from({length:13},(_,j)=>{
+          const t=j/12;
+          return arch(t,z0+.92*t*t+.14*t,.004);
+        });
+        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribs),12,.067,6),midnight);
+        c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ribs.map(p=>p.clone().add(new THREE.Vector3(0,0,-.058)))),12,.021,5),champagne);
+        if(i<4) {
+          const lamps=Array.from({length:9},(_,j)=>arch(.08,z0+.22+j*.305,.012));
+          c.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lamps),8,.024,5),warm);
+        }
       }
-    } else {
-      // Sculpted dorsal aero-spine blade on Lead & Mid cars
-      const fin = new THREE.Shape();
-      fin.moveTo(zFront + 1.8, 0); fin.lineTo(zBack - .8, 0); fin.lineTo(zBack - .3, .44); fin.lineTo(zFront + 3.6, .30); fin.closePath();
-      const finGeo = new THREE.ExtrudeGeometry(fin, { depth: .10, bevelEnabled: true, bevelThickness: .025, bevelSize: .025, bevelSegments: 2 });
-      finGeo.rotateY(-Math.PI / 2);
-      c.add(finGeo, ceramicWhite, new THREE.Matrix4().makeTranslation(.05, 2.95, 0));
-      c.box(cyanBright, 0, 3.32, (zFront + zBack) * .5 + .4, .04, .04, (zBack - zFront) * .62);
     }
-
-    // 9) Articulated Armored Inter-Car Couplers with Champagne & Cyan Plasma Rings
-    const capGeo = new THREE.CylinderGeometry(1.94, 1.94, .24, 28).rotateX(Math.PI / 2);
-    if (role !== "lead") {
-      c.add(capGeo.clone(), carbonVent, new THREE.Matrix4().makeTranslation(0, 1.15, zFront));
-      c.add(new THREE.CylinderGeometry(1.52, 1.52, 1.7, 24).rotateX(Math.PI / 2), carbonVent, new THREE.Matrix4().makeTranslation(0, 1.15, zFront - .75));
-      c.add(new THREE.TorusGeometry(1.58, .065, 6, 32), champagne, new THREE.Matrix4().makeTranslation(0, 1.15, zFront - .42));
-      c.add(new THREE.TorusGeometry(1.60, .052, 6, 32), cyanBright, new THREE.Matrix4().makeTranslation(0, 1.15, zFront - .78));
-      c.add(new THREE.TorusGeometry(1.58, .065, 6, 32), champagne, new THREE.Matrix4().makeTranslation(0, 1.15, zFront - 1.14));
+    // Nested, elliptical bellows follow the section of the carriage. Both
+    // mating faces are capped, even when the consist enters a tight curve.
+    const cap=(z:number)=>{
+      const p:number[]=[0,1.18,z], ix:number[]=[];
+      for(let j=0;j<=64;j++){
+        const v=hull(j*Math.PI/32,z,1);
+        p.push(v.x,v.y,z);
+        if(j) ix.push(0,j,j+1);
+      }
+      const g=new THREE.BufferGeometry();
+      g.setAttribute("position",new THREE.Float32BufferAttribute(p,3));
+      g.setIndex(ix); g.computeVertexNormals(); c.add(g,midnight);
+    };
+    if(role!=="lead"){
+      cap(zFront);
+      const bellows=new THREE.CylinderGeometry(1.84,1.84,1.82,32).rotateX(Math.PI/2).scale(1,.88,1);
+      c.add(bellows,graphiteTrim,new THREE.Matrix4().makeTranslation(0,1.17,zFront-.76));
+      for(let j=0;j<7;j++){
+        const ring=new THREE.TorusGeometry(1.85,j===3?.047:.072,6,36).scale(1,.88,1);
+        c.add(ring,j===3?cyanBright:j===0||j===6?bronze:carbonVent,new THREE.Matrix4().makeTranslation(0,1.17,zFront-.095-j*.201));
+      }
     }
-    if (role !== "tail") c.add(capGeo, carbonVent, new THREE.Matrix4().makeTranslation(0, 1.15, zBack));
-
+    if(role!=="tail") cap(zBack);
     // 10) Under-Belly Futuristic Maglev Hover Pods & Glowing Cyan Levitation Discs
     c.box(carbonVent, 0, -.36, (zFront + zBack) * .5, 2.35, .42, zBack - zFront - .6);
     for (const pz of [zFront + 2.8, zBack - 2.8]) {

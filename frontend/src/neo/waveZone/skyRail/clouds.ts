@@ -80,9 +80,14 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
             vec2 cd = (p.xz - vec2(812., -1785.)) / 680.;
             amb += mix(vec3(1.15, .52, .22), vec3(.16, .74, 1.), .25) * .44 * exp(-dot(cd, cd)) * (1. - h);
             amb += (auroraLow * .18 + auroraHigh * .10) * aurora * smoothstep(.35, 1., h);
+            if (festival.w > 0.) {
+              vec3 df = (p - festival.xyz) / 290.;
+              amb += festivalHue * (.82 * festival.w) / (1. + dot(df,df));
+            }
             // Lightning lights the cloud from inside.
             amb += vec3(.72, .82, 1.) * bolt.w * 26. * exp(-length(p - bolt.xyz) / 210.);
             vec3 L = keyLight * lt * ph * 5.8 * powder + amb * 1.22;
+            L *= mix(vec3(1.),vec3(.37,.43,.68)+.31*h,blueHour);
             float sig = q * .034, tr = exp(-sig * dt);
             L = mix(L, airColor(d), airDepth(t, eye.y, p.y));
             sum += T * (1. - tr) * L; mean += t * T * (1. - tr); mw += T * (1. - tr);

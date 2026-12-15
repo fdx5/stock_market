@@ -45,31 +45,41 @@ export function carriageFinish() {
                         *(1.-smoothstep(2.13,2.4,room.y))*(1.-smoothstep(5.4,6.5,abs(z)));
           float seat=length(vec2((bay-.42)*2.75,(room.y-1.05)*1.76));
           float shade=smoothstep(.81,1.,seat);
-          vec3 lamp=mix(vec3(.16,.045,.016),vec3(1.15,.56,.18),smoothstep(1.2,2.25,room.y));
-          lamp+=vec3(2.,1.24,.64)*stripe(room.y-2.05,.026,aa);
+          vec3 lamp=mix(vec3(.07,.017,.009),vec3(.70,.26,.068),smoothstep(1.2,2.25,room.y));
+          lamp+=vec3(1.55,.67,.19)*stripe(room.y-2.05,.016,aa);
           c=vec3(.006,.024,.062)+lamp*aperture*shade*facing;
-          c+=glass*(.26+.56*fres)+edge*(.035+.18*fres);
+          c+=glass*(.18+.61*fres)+edge*(.035+.18*fres);
           c+=vec3(.26,.66,.98)*exp(-abs(r.y-.055)*28.)*.38;
           c+=gold*exp(-abs(r.y+.075)*65.)*.19;
         } else if (coat.z>0.) {
-          c=base*coat.z*(.41+.26*pulse);
+          c=base*coat.z*(.31+.18*pulse);
           if(base.b>base.r) c=mix(c,edge*coat.z,.46);
         } else {
           // A midnight-blue wave cut through the pearl side, edged in gold.
-          float sweep=y-.89-.27*sin(z*.52)-.055*cos(z*1.04);
-          float side=smoothstep(1.32,1.88,x)*(1.-smoothstep(1.62,1.92,y));
-          float ink=stripe(sweep,.17,aa)*side;
-          float pin=stripe(abs(sweep)-.20,.014,aa)*side;
-          float shell=step(.7,base.r);
+          float sweep=y-.94-.135*cos(z*.50)-.04*sin(z*1.2);
+          float side=smoothstep(1.32,1.86,x)*(1.-smoothstep(1.3,1.55,y))*(1.-smoothstep(5.8,9.,abs(z)))*step(.7,base.r)*step(.70,base.g);
+          float ink=stripe(sweep,.105,aa)*side;
+          float pin=stripe(abs(sweep)-.138,.016,aa)*side;
+          float shell=step(.7,base.r)*step(.70,base.g);
           c+=base*vec3(.16,.23,.38)*(.62+.38*n.y)*shell;
           c=mix(c,vec3(.008,.036,.09)+glass*.19,ink);
           c+=pin*(gold*.82+glass*.44);
+          float gilded=step(.82,base.r)*(1.-step(.64,base.g));
+          c+=gilded*vec3(.62,.24,.046);
           c+=glass*(.08+.18*fres)+edge*fres*.18;
+          // Iridescent nose lacquer and a thin platinum ridge.
+          float cap=smoothstep(7.3,11.2,abs(z))*smoothstep(.45,.94,n.y)*shell*(1.-gilded);
+          c=mix(c,c*vec3(.52,.73,.94)+glass*.16,cap);
+          c+=cap*stripe(x-.35,.018,aa)*gold;
           if (x>2.4){
             float seam=stripe(abs(fract(z*.42)-.5),.002,aa*.26);
             c*=1.-.56*seam;
             c+=edge*stripe(y-.24,.034,aa)*(.72+1.65*pulse);
           }
+        }
+        if(festival.w>0.){
+          float glint=max(0.,dot(normalize(festival.xyz-world),r));
+          c+=festivalHue*festival.w*(.42*pow(glint,12.)+1.8*pow(glint,85.));
         }
         o=vec4(throughAir(c,world),1.);
       }`,

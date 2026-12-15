@@ -1,3 +1,4 @@
+import { fireworks } from "./fireworks";
 import * as THREE from "three";
 import { airGlsl, airUniforms } from "./air";
 import type { Land } from "./land";
@@ -304,6 +305,11 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
         }
         // Refined cyan-gold metropolitan waterfront ambient bounce at podium base
         c += mix(vec3(.16, .74, .96), vec3(1., .64, .30), .48) * .42 * exp(-up * .048) * smoothstep(2600., 350., dist);
+        if (festival.w > 0.) {
+          vec3 dl = festival.xyz - wp;
+          float sheen = max(dot(reflect(-v, n), normalize(dl)), 0.);
+          c += festivalHue * festival.w * (.14 + 1.7 * pow(sheen, 18.)) / (1. + dot(dl, dl) * .000015);
+        }
         o = vec4(throughAir(c, wp), 1.);
       }`,
   })), "Sky Rail city");
@@ -639,43 +645,13 @@ export function buildCity(scene: THREE.Scene, land: Land, mobile: boolean) {
   // =========================================================================
   // 7. MARKET FIREWORKS: the day's KOSPI in the sky over the towers (red and gold rising, blue and silver falling)
   // =========================================================================
-  const mood = { value: 0 };
-  {
-    const bursts = mobile ? 7 : 12, sparks = mobile ? 170 : 300, seedAt: number[] = [];
-    for (let b = 0; b < bursts; b++) for (let k = 0; k < sparks; k++) seedAt.push(b, k / sparks, rnd(), rnd());
-    const fw = new THREE.BufferGeometry();
-    fw.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(seedAt.length / 4 * 3), 3));
-    fw.setAttribute("spark", new THREE.Float32BufferAttribute(seedAt, 4));
-    keep(new THREE.Points(fw, new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, ...additive, uniforms: { ...airUniforms, scale, mood },
-      vertexShader: `${airGlsl} in vec4 spark; uniform float scale, mood; out vec3 tint; out float life;
-        float h(float n){ return fract(sin(n * 91.345) * 47453.13); }
-        void main(){
-          float b = spark.x, period = 5.6 + h(b) * 3.;
-          float cycle = floor((clock + h(b + 3.) * period) / period), t = mod(clock + h(b + 3.) * period, period);
-          float k = b * 17. + cycle * 3.1;
-          vec3 c = vec3(${cx.toFixed(1)} + (h(k) - .5) * 900., 330. + h(k + 1.) * 260., ${cz.toFixed(1)} + (h(k + 2.) - .5) * 900.);
-          // A shell rises, then bursts into a sphere of sparks that droop and fade.
-          float rise = 1.2, u = t - rise;
-          float th = spark.y * 6.2831853 * 13.7, ph = acos(1. - 2. * fract(spark.y * 7.13 + spark.z * .1));
-          vec3 dir = vec3(sin(ph) * cos(th), cos(ph), sin(ph) * sin(th));
-          float r = (52. + 30. * h(k + 4.)) * (1. - exp(-max(u, 0.) * 1.9)) * (.86 + .14 * spark.w);
-          vec3 p = u < 0. ? c - vec3(0., (1. - t / rise) * 220., 0.) + dir * 2. * spark.w : c + dir * r - vec3(0., 9. * u * u, 0.);
-          life = u < 0. ? step(spark.y, .03) : max(0., 1. - u / 2.6) * (.6 + .4 * sin(u * 30. + spark.z * 40.)) ;
-          float up = step(0., mood), pick = h(k + 5.);
-          vec3 a = up > .5 ? vec3(1., .22, .26) : vec3(.20, .48, 1.), g = up > .5 ? vec3(1., .78, .36) : vec3(.80, .90, 1.);
-          tint = mix(a, g, step(.6, spark.w * .7 + pick * .3)) * (1. - airDepth(length(p - eye), eye.y, p.y));
-          vec4 vp = viewMatrix * vec4(p, 1.); gl_Position = projectionMatrix * vp;
-          gl_PointSize = clamp(scale * 4.2 / -vp.z, 2., 14.);
-        }`,
-      fragmentShader: "precision highp float; in vec3 tint; in float life; out vec4 o; void main(){ vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q); if (d > 1. || life <= 0.) discard; o = vec4(tint * life * exp(-d * 2.6) * 5.5, 0.); }",
-    })), "Sky Rail market fireworks", 9);
-  }
+  const display = fireworks(mobile, cx, cz);
+  keep(display.mesh, "Sky Rail market fireworks", 9);
   return {
     select,
-    quotes(list: CityQuote[]) { quotes(list); const k = list.find(q => q.label === "KOSPI"); if (k?.change != null) mood.value = k.change; },
+    quotes(list: CityQuote[]) { quotes(list); const k = list.find(q => q.label === "KOSPI"); if (k?.change != null) display.mood.value = k.change; },
     show(on: boolean) { for (const m of parts) m.visible = on; },
-    update(height: number, fov: number) { scale.value = height / (2 * Math.tan(fov * Math.PI / 360)); },
+    update(height: number, fov: number, time: number) { display.update(time); scale.value = height / (2 * Math.tan(fov * Math.PI / 360)); },
     dispose() { gone.forEach(f => f()); },
   };
 }
