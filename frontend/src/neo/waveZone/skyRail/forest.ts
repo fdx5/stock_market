@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { airGlsl, airUniforms } from "./air";
-import { inflate, landCentre, type Land } from "./land";
+import { landCentre, type Land } from "./land";
 import { landLightGlsl } from "./terrain";
 
 /** High-resolution 1024x1024 procedural botanical foliage texture atlas:
@@ -43,13 +43,13 @@ function acquireFoliageAtlas(): THREE.CanvasTexture {
     ctx.beginPath(); ctx.moveTo(cx, baseY); ctx.quadraticCurveTo(cx + 8, oy + 250, cx, tipY); ctx.stroke();
 
     // Alternating lateral conifer sub-branches fanning gracefully outward
-    const shoots = 15;
+    const shoots = 11;
     for (let i = 0; i < shoots; i++) {
       const f = i / (shoots - 1);
       const sy = baseY - 26 - f * (baseY - tipY - 46);
       const env = Math.sin(Math.pow(f, .72) * Math.PI * .92 + .14);
       for (const side of [-1, 1]) {
-        const len = (58 + 165 * env) * (.82 + .34 * rnd());
+        const len = (39 + 180 * env) * (.75 + .41 * rnd());
         const ang = -Math.PI / 2 + side * (.62 + .46 * (1 - f * .55)) + (rnd() - .5) * .12;
         const ex = cx + Math.cos(ang) * len, ey = sy + Math.sin(ang) * len;
         const mx = (cx + ex) * .5 + side * 6, my = (sy + ey) * .5 - 10;
@@ -66,7 +66,7 @@ function acquireFoliageAtlas(): THREE.CanvasTexture {
           const by = it * it * sy + 2 * it * t * my + t * t * ey;
           for (const ns of [-1, 1]) {
             const nAng = ang + ns * (.42 + .44 * rnd());
-            const nLen = (14 + 22 * (1 - t * .52)) * (.75 + .45 * rnd());
+            const nLen = (9 + 17 * (1 - t * .52)) * (.75 + .45 * rnd());
             const bright = .22 + .55 * t + .28 * f + (rnd() - .5) * .22;
             const r = Math.round(32 + bright * 72);
             const g = Math.round(74 + bright * 124);
@@ -297,8 +297,10 @@ function addBranchCard(
   for (let r = 0; r < 3; r++) {
     const t = vRows[r];
     const arch = Math.sin(t * Math.PI) * length * .07 - t * t * droop;
+    if (a.distant && r === 1) continue;
     const vCoord = v0 + (v1 - v0) * t;
     for (let c = 0; c < 3; c++) {
+      if (a.distant && c === 1) continue;
       const s = c - 1; // -1, 0, +1
       const fold = s === 0 ? crease * (.5 + .5 * t) : -crease * .45;
       p.copy(origin)
@@ -318,7 +320,7 @@ function addBranchCard(
   // At distance, reuse the four outer vertices. Keep the tips, silhouette
   // and botanical atlas while skipping the subpixel folds of each bough.
   if (a.distant) {
-    a.idx.push(base, base + 6, base + 2, base + 2, base + 6, base + 8);
+    a.idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
     return;
   }
   // Connect 3x3 grid (8 crisp triangles per detailed arched branch spray)
@@ -339,31 +341,36 @@ function makeTreeVariant(kind: 0 | 1 | 2, high: boolean) {
   const o = new THREE.Vector3(), d = new THREE.Vector3();
 
   if (kind === 0) {
-    // SPECIES 0: REAL NORDIC FJORD SPRUCE — slim tapered trunk + spiraled radiating conifer bough sprays!
-    addWoodBranch(a, 0, 0, 0, .012, .94, .008, .034, .005, high ? 4 : 2, high ? 5 : 4, .012);
-    const count = high ? 24 : 7;
-    for (let i = 0; i < count; i++) {
-      const f = i / Math.max(1, count - 1);
-      const y = .11 + .82 * f + (rnd() - .5) * .025;
-      const ang = i * 2.399963 + rnd() * .25; // Golden-angle natural phyllotaxis spiral!
-      const len = (.38 * Math.pow(1 - f * .84, .82) + .08) * (.86 + .28 * rnd());
-      const wid = len * (.92 + .24 * rnd());
-      const pitch = -.22 + .78 * f + (rnd() - .5) * .12; // Lower boughs droop gracefully, upper shoots reach upward!
-      o.set(Math.cos(ang) * .018, y, Math.sin(ang) * .018);
-      d.set(Math.cos(ang) * Math.cos(pitch), Math.sin(pitch), Math.sin(ang) * Math.cos(pitch));
-      addBranchCard(a, o, d, wid, len, len * .16 * (1 - f * .65), (rnd() - .5) * .45, 0, .48);
+    // Layered whorls. Lower tips sweep down, new shoots rise above them.
+    addWoodBranch(a, 0, -.055, 0, .008, .98, .006, .022, .002, high ? 5 : 2, high ? 6 : 3, .009);
+    const tiers = high ? 9 : 6;
+    for (let i = 0; i < tiers; i++) {
+      const f = i / (tiers - 1), y = .15 + f * .76;
+      const count = high ? (i < 6 ? 5 : 4) : 3;
+      for (let j = 0; j < count; j++) {
+        const angle = i * 2.39996 + j * Math.PI * 2 / count + rnd() * .34;
+        const x = Math.cos(angle), z = Math.sin(angle);
+        const len = (.37 - .263 * f) * (.84 + .26 * rnd());
+        const pitch = -.20 + .69 * f + (rnd() - .5) * .29;
+        o.set(x * .008, y + (rnd() - .5) * .063, z * .008);
+        d.set(x, pitch, z);
+        addBranchCard(a, o, d, len * (high ? .83 : 1.30), len, len * (.24 - .14*f), (rnd()-.5)*1.30, 0, .54);
+        if (high && j % 2 === 0) {
+          o.addScaledVector(d, .28 * len);
+          d.set(x - z * .37, .48 + f * .42, z + x * .37);
+          addBranchCard(a, o, d, len * .68, len * .72, len * .13, j === 0 ? .9 : -.72, 0, .56);
+        }
+      }
     }
-    // Crossed vertical spruce leader spire at very top
-    for (let k = 0; k < 2; k++) {
-      o.set(0, .80, 0);
-      d.set(.01, 1, .01);
-      addBranchCard(a, o, d, .17, .26, .01, k * Math.PI * .5, 0, .55);
+    for (let i = 0; i < 3; i++) {
+      o.set(.008, .82, .006); d.set(.008, 1, .013);
+      addBranchCard(a, o, d, .16, .25, .012, i * Math.PI / 3, 0, .74);
     }
   } else if (kind === 1) {
     // SPECIES 1: REAL WINDSWEPT COASTAL PINE / CEDAR — gnarled leaning trunk + visible spreading limbs + starburst pine needle plumes!
     const lx = .08, lz = -.05;
-    addWoodBranch(a, 0, 0, 0, lx, .82, lz, .040, .010, high ? 5 : 3, high ? 5 : 4, .028);
-    const limbs = high ? 6 : 3;
+    addWoodBranch(a, 0, -.07, 0, lx, .82, lz, .040, .010, high ? 5 : 3, high ? 5 : 4, .028);
+    const limbs = high ? 7 : 4;
     for (let i = 0; i < limbs; i++) {
       const f = i / Math.max(1, limbs - 1);
       const ang = i * 2.399963 + .5;
@@ -371,13 +378,13 @@ function makeTreeVariant(kind: 0 | 1 | 2, high: boolean) {
       const reach = (.28 - .09 * f) * (.85 + .30 * rnd());
       const sx = lx * (startY / .82), sz = lz * (startY / .82);
       const ex = sx + Math.cos(ang) * reach, ey = startY + .06 + .06 * f, ez = sz + Math.sin(ang) * reach;
-      if (high || i < 3) addWoodBranch(a, sx, startY, sz, ex, ey, ez, .016 * (1 - f * .4), .005, 2, 4, .014);
+      addWoodBranch(a, sx, startY, sz, ex, ey, ez, .016 * (1 - f * .4), .005, high ? 3 : 1, high ? 5 : 3, .014);
       // Attach crossed multi-angle pine-needle plume cards along each real woody limb!
-      const sprays = high ? 3 : 2;
+      const sprays = high ? 5 : 3;
       for (let s = 0; s < sprays; s++) {
         const st = .48 + .46 * (s / (sprays - 1));
         const px = sx + (ex - sx) * st, py = startY + (ey - startY) * st, pz = sz + (ez - sz) * st;
-        const sa = ang + (s - 1) * .58 + (rnd() - .5) * .25;
+        const sa = ang + (s - (sprays-1)*.5) * .52 + (rnd() - .5) * .25;
         const pLen = (.26 - .05 * f) * (.86 + .28 * rnd());
         o.set(px, py - .02, pz);
         d.set(Math.cos(sa) * .86, .48 + (rnd() - .5) * .24, Math.sin(sa) * .86);
@@ -393,24 +400,24 @@ function makeTreeVariant(kind: 0 | 1 | 2, high: boolean) {
     }
   } else {
     // SPECIES 2: REAL BROADLEAF ALPINE BIRCH / GOLDEN MOUNTAIN MAPLE — forked trunk + limbs + airy multi-angle leaf sprays!
-    addWoodBranch(a, 0, 0, 0, -.015, .44, .01, .032, .014, high ? 3 : 2, high ? 5 : 4, .016);
-    const limbs = high ? 6 : 3;
+    addWoodBranch(a, 0, -.08, 0, -.015, .44, .01, .024, .012, high ? 3 : 2, high ? 5 : 4, .016);
+    const limbs = high ? 7 : 4;
     for (let i = 0; i < limbs; i++) {
       const ang = (i / limbs) * Math.PI * 2 + .35 + (rnd() - .5) * .28;
       const spread = .20 + .12 * rnd();
       const ey = .62 + .24 * (i % 3) * .5;
       const ex = Math.cos(ang) * spread, ez = Math.sin(ang) * spread;
-      addWoodBranch(a, -.01, .34 + (i % 2) * .08, .01, ex, ey, ez, .015, .005, 2, 4, .016);
+      addWoodBranch(a, -.01, .34 + (i % 2) * .08, .01, ex, ey, ez, .015, .005, high ? 3 : 1, high ? 5 : 3, .016);
       // Crossed airy broadleaf branch-spray cards framing each real limb!
-      const sprays = high ? 4 : 3;
+      const sprays = high ? 6 : 3;
       for (let s = 0; s < sprays; s++) {
         const st = .42 + .58 * (s / Math.max(1, sprays - 1));
         const px = ex * st, py = .36 + (ey - .36) * st, pz = ez * st;
-        const sa = ang + (s - 1.5) * .68 + (rnd() - .5) * .35;
+        const sa = ang + (s - (sprays-1)*.5) * .72 + (rnd() - .5) * .35;
         const sLen = (.28 + .10 * rnd()) * (.9 + .18 * st);
         o.set(px, py - .04, pz);
         d.set(Math.cos(sa) * .72, .68 + (rnd() - .5) * .28, Math.sin(sa) * .72);
-        addBranchCard(a, o, d, sLen * 1.05, sLen, sLen * .10, (s - 1.5) * .62, 2, .62);
+        addBranchCard(a, o, d, sLen * 1.05, sLen, sLen * .10, (s - (sprays-1)*.5) * .56, 2, .62);
       }
     }
   }
@@ -420,7 +427,7 @@ function makeTreeVariant(kind: 0 | 1 | 2, high: boolean) {
   g.setAttribute("normal", new THREE.Float32BufferAttribute(a.nor, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(a.uv, 2));
   g.setAttribute("tip", new THREE.Float32BufferAttribute(a.tip, 1));
-  g.setAttribute("part", new THREE.Float32BufferAttribute(a.part, 1));
+  g.setAttribute("part", new THREE.Float32BufferAttribute(a.part.map(part => part + (kind + 1) * 4), 1));
   g.setIndex(a.idx);
   return g;
 }
@@ -436,7 +443,7 @@ function makeGroundProp(isRock: boolean) {
       p.setXYZ(i, v.x * (1.25 + n1), v.y * (.64 + (v.y > 0 ? .18 : -.12) + n1 * .5) + .20, v.z * (1.05 - n1 * .5));
     }
     raw.computeVertexNormals();
-    const g = raw.toNonIndexed();
+    const g = raw;
     const cnt = g.attributes.position.count;
     const tArr = new Float32Array(cnt), pArr = new Float32Array(cnt), uvArr = new Float32Array(cnt * 2);
     for (let i = 0; i < cnt; i++) {
@@ -479,26 +486,52 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
     uniforms: { ...airUniforms, ...uniforms, foliageMap: { value: atlas } },
     vertexShader: `precision highp float; ${airGlsl}${hasLandLight ? landLightGlsl : ""}
       in vec4 place; in float tip, part; uniform float reach;
-      out vec3 wp, wn, lit; out vec2 fuv; out float up, edge, kind, hue, camDist;
+      out vec3 wp, wn, lit; out vec2 fuv; out float up, edge, kind, hue, camDist, family;
       void main(){
         float h1 = fract(sin(dot(place.xz, vec2(12.9898, 78.233))) * 43758.5453);
         float h2 = fract(sin(dot(place.xz, vec2(39.346, 11.135))) * 24634.6345);
         float h3 = fract(sin(dot(place.xz, vec2(93.989, 67.345))) * 15731.743);
         float a = h1 * 6.2831853, cs = cos(a), sn = sin(a); mat2 R = mat2(cs, sn, -sn, cs);
-        float d = length(place.xyz - eye), grow = smoothstep(reach, reach * .78, d);
-        vec3 p = position; p.xz = R * p.xz; vec3 n = normal; n.xz = R * n.xz;
-        if (part > 1.5) {
+        float d = length(place.xyz - eye), grow = 1. - smoothstep(reach * .78, reach, d);
+        float species = floor(part * .25);
+        kind = part - species * 4.;
+        vec3 p = position, n = normal;
+        float y = clamp(p.y, 0., 1.);
+        float groveTone = sin(place.x * .036 + place.z * .021) * .26 + cos(place.z * .052 - place.x * .014) * .19;
+        hue = clamp(.33 + groveTone + .40 * h2, 0., 1.);
+        family = species;
+        if (kind > 1.5) {
           p *= vec3(.75 + .85 * h2, .62 + .72 * h3, .75 + .85 * fract(h1 * 3.7)) * place.w * grow;
         } else {
-          float stout = .88 + .38 * h2;
-          float stretch = .86 + .36 * fract(h1 * 9.7);
-          p *= vec3(stout, stretch, stout) * place.w * grow;
-          p.x += (h2 - .5) * .09 * p.y; p.z += (fract(h1 * 5.3) - .5) * .09 * p.y;
-          // Gentle natural wind sway in the outer boughs & leaves!
-          float gust = sin(clock * 1.35 + place.x * .06 + place.z * .04) * .0014 * tip;
-          p.xz += vec2(gust, cos(clock * 1.12 + place.z * .06) * .0011 * tip) * p.y * p.y;
+          float spread = .83 + .36 * h2;
+          float height = .84 + .30 * h3;
+          float radius = length(p.xz);
+          if (species == 1.) {
+            // Columnar silver fir to a wide, low-skirted spruce.
+            spread *= .69 + .48 * h3;
+            height *= 1.19 - .25 * h3;
+            p.y -= radius * (.12 + .25 * h1) * (1. - y);
+          } else if (species == 2.) {
+            // A tall dune pine or a wind-trained, flat-topped coastal cedar.
+            spread *= .86 + h3 * .50;
+            p.y -= max(0., y - .43) * h3 * .40;
+            p.x += y*y*(.08 + h3 * .24);
+          } else if (species == 3.) {
+            // Upright birches and spreading, pendant maple crowns.
+            spread *= .64 + .57 * h3;
+            height *= 1.21 - .44 * h3;
+            p.y -= radius * radius * (.20 + .69 * h3);
+          }
+          p *= vec3(spread, height, spread) * place.w * grow;
+          n.y *= spread / height;
+          p.xz += (vec2(h2,h1) - .5) * .12 * p.y;
         }
-        wp = place.xyz + p; wn = normalize(n); fuv = uv; up = clamp(position.y, 0., 1.); edge = tip; kind = part; hue = h2; camDist = d;
+        p.xz = R * p.xz; n.xz = R * n.xz;
+        // Move the whole branch first. Add a smaller, faster wave at the tips.
+        float phase = clock * 1.18 + place.x * .054 + place.z * .036;
+        float wind = sin(phase) * y + sin(phase * 2.3 + p.x * .79 + p.z) * .24 * tip;
+        if (kind < 1.5) p.xz += vec2(.018, .008) * wind * p.y;
+        wp = place.xyz + p; wn = normalize(n); fuv = uv; up = y; edge = tip; camDist = d;
         ${hasLandLight ? `
         vec2 q = abs(place.xz - vec2(0., -1280.)); float w = 1. - smoothstep(2380., 2530., max(q.x, q.y));
         lit = bakedLight(place.xz, w) * vec3(1., 1., 0.); lit.b = textureLod(cover5, (place.xz - vec2(0., -1280.)) / 5120. + .5, 0.).b;` : `
@@ -507,7 +540,7 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
       }`,
     fragmentShader: `precision highp float; ${airGlsl}
       uniform sampler2D foliageMap;
-      in vec3 wp, wn, lit; in vec2 fuv; in float up, edge, kind, hue, camDist; out vec4 o;
+      in vec3 wp, wn, lit; in vec2 fuv; in float up, edge, kind, hue, camDist, family; out vec4 o;
       void main(){
         vec3 n = normalize(wn);
         vec3 V = normalize(eye - wp);
@@ -534,26 +567,35 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
         float leafTip = edge;
         if (kind > .5) {
           // Real weathered cedar / alpine bark on visible trunks & limbs
-          col = vec3(.064, .046, .034) * (.68 + .64 * g);
+          float grain = texture(noiseMap, wp.xz * 1.94 + wp.y * .10).r;
+          col = vec3(.099,.066,.044) * (.41 + .77 * grain + .48 * g);
+          if (family == 3. && hue < .55) {
+            float scar = texture(noiseMap, wp.xz*.22 + wp.y*vec2(.1,1.84)).g;
+            col = mix(vec3(.11,.08,.065), vec3(.66,.60,.50), smoothstep(.21,.46,scar)) * (.58+.58*g);
+          }
         } else {
           // Sample high-res botanical needle/leaf/fern atlas with distance-adaptive mipmap alpha-coverage preservation!
           vec4 tex = texture(foliageMap, fuv);
-          float mipBoost = smoothstep(80., 560., camDist) * .22;
-          float alphaCut = mix(.42, .20, smoothstep(90., 520., camDist));
+          float mipBoost = smoothstep(80., 560., camDist) * .092;
+          float alphaCut = mix(.52, .27, smoothstep(90., 520., camDist));
           if (tex.a < max(.055, alphaCut - mipBoost)) discard;
 
-          // Rich species color modulation driven directly by painted needle/leaf depth variation!
-          float lum = dot(tex.rgb, vec3(.299, .587, .114));
-          vec3 tint = hue < .38 ? vec3(.58, .86, .68)      // Deep boreal fjord emerald
-                    : hue < .62 ? vec3(.52, .88, .96)      // Blue-silver alpine spruce
-                    : hue < .78 ? vec3(.72, .94, .66)      // Fresh Nordic sage-pine
-                    : hue < .91 ? vec3(1.22, .86, .34)     // Warm golden-amber larch/maple
-                    : vec3(1.06, .66, .42);                // Russet-copper autumn birch
-          col = tex.rgb * tint * (.42 + .52 * lum);
-          // Natural snow/frost clinging delicately to upward-facing upper needles & leaves!
-          float snow = smoothstep(56., 175., wp.y + (g - .5) * 80.) * smoothstep(.24, .70, n.y + (g - .5) * .42) * smoothstep(.18, .65, lum);
-          col = mix(col, vec3(.84, .91, 1.0) * (.86 + .20 * lum), snow * .88);
-          leafTip = clamp(edge * .6 + lum * .65, 0., 1.);
+          // Recover value independently from the source green pigments. This
+          // keeps warm groves from turning muddy under the blue sky light.
+          float lum = dot(tex.rgb, vec3(.23, .67, .10));
+          vec3 summer = mix(vec3(.037,.165,.145), vec3(.17,.48,.27), hue);
+          if (family == 1.) summer = mix(vec3(.042,.13,.135),vec3(.20,.39,.42),hue);
+          if (family == 2.) summer = mix(vec3(.043,.18,.148),vec3(.33,.46,.17),hue);
+          float autumn = smoothstep(.32,.67,hue) * step(2.5, family);
+          vec3 maple = mix(vec3(1.0,.49,.055),vec3(.94,.082,.022),smoothstep(.65,1.,hue));
+          vec3 pigment = mix(summer, maple, autumn);
+          col = pigment * (.18 + 1.54 * lum + .33 * g);
+          float exposed = smoothstep(.04,.85,up + n.y*.21);
+          float snow = smoothstep(75., 174., wp.y + (g - .5) * 49. + hue*17.)
+              * smoothstep(.07,.67,n.y + (g-.5)*.65) * exposed;
+          col = mix(col, vec3(.72,.83,1.) * (.39 + .88*lum), snow * .78);
+          leafTip = clamp(edge * .56 + lum * .82, 0., 1.);
+          col *= .52 + .48 * exposed;
         }
 
         // Soft wrap lighting across spherical crown normals + real subsurface moonlight translucency through needles/leaves!
@@ -564,6 +606,9 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
         vec3 rimTint = mix(vec3(.20, .54, .68), vec3(.38, .82, .74), aurora) * rim * .22;
         vec3 warmBounce = vec3(5.0, 2.35, .82) * lit.b * lit.b * .62 * (1. - up * .65);
         vec3 c = col * (keyLight * lit.r * (nl * 1.48 + back * 1.38) + skyLight(n) * ao * 2.38 + warmBounce) + rimTint * ao;
+        // Subsurface amber through the outer leaves, with cool skylight on the shadow side.
+        float gold = step(2.5, family) * smoothstep(.32,.67,hue) * (1. - kind);
+        c += col * vec3(1.0,.65,.29) * gold * (.29 + .66*leafTip) * ao * (1. - smoothstep(87., 176., wp.y));
         o = vec4(throughAir(c, wp), 1.);
       }`,
   });
@@ -572,7 +617,7 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
 /** Exported real-branching estate tree mesh for the cliffside residence & terrace planters (replaces old cone trees!). */
 export function buildEstateTrees(scene: THREE.Scene, placements: { x: number; y: number; z: number; h: number }[], mobile: boolean) {
   const atlas = acquireFoliageAtlas();
-  const shape = makeTreeVariant(1, !mobile);
+  const shape = makeTreeVariant(1, true);
   const g = new THREE.InstancedBufferGeometry();
   g.setIndex(shape.index);
   for (const k of Object.keys(shape.attributes)) g.setAttribute(k, shape.attributes[k]);
@@ -580,44 +625,77 @@ export function buildEstateTrees(scene: THREE.Scene, placements: { x: number; y:
   placements.forEach((p, i) => arr.set([p.x, p.y, p.z, p.h], i * 4));
   g.setAttribute("place", new THREE.InstancedBufferAttribute(arr, 4));
   g.instanceCount = placements.length;
-  const mat = makeBotanicalMaterial(atlas, { reach: { value: 1800 } }, false);
+  const mat = makeBotanicalMaterial(atlas, { reach: { value: mobile ? 1050 : 1800 } }, false);
   const mesh = new THREE.Mesh(g, mat);
-  mesh.frustumCulled = false; mesh.name = "Sky Rail estate pines"; mesh.renderOrder = 2;
+  const bounds = new THREE.Box3();
+  for (const p of placements) {
+    const r = p.h * 1.5;
+    bounds.expandByPoint(new THREE.Vector3(p.x - r, p.y - r, p.z - r));
+    bounds.expandByPoint(new THREE.Vector3(p.x + r, p.y + r, p.z + r));
+  }
+  g.boundingSphere = bounds.getBoundingSphere(new THREE.Sphere());
+  mesh.name = "Sky Rail estate pines"; mesh.renderOrder = 2;
   scene.add(mesh);
   return {
     dispose() { scene.remove(mesh); g.dispose(); mat.dispose(); releaseFoliageAtlas(); },
   };
 }
 
-export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolean, signal: AbortSignal) {
-  const raw = await inflate("trees.bin", 0, signal), count = Math.floor(raw.length / 5);
-  const dx = new Int16Array(raw.buffer, raw.byteOffset, count);
-  const dz = new Int16Array(raw.slice(count * 2, count * 4).buffer);
-  const size = raw.subarray(count * 4);
-
-  const all = new Float32Array(count * 4);
-  const species = new Uint8Array(count);
-  const blocks = new Map<number, { from: number; to: number; box: THREE.Sphere }>();
+/** Build a stable spatial index after restoring the quantized coordinates.
+ * The bake groups trees from the first texel centre, 1.25 m inside the map.
+ * A run from the first to the last record for a cell can span unrelated cells. */
+export async function indexWoodland(raw: Uint8Array, land: Pick<Land, "heightAt">, signal: AbortSignal) {
+  if (!raw.length || raw.length % 5) throw new Error("Incomplete Sky Rail woodland");
+  const count = raw.length / 5;
+  const bytes = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const all = new Float32Array(count * 4), species = new Uint8Array(count);
+  const head = new Int32Array(64 * 64).fill(-1), next = new Int32Array(count);
+  const baseX = landCentre.x - 2560, baseZ = landCentre.z - 2560;
+  const low = new Float32Array(head.length).fill(Infinity);
+  const high = new Float32Array(head.length).fill(-Infinity);
+  let deadline = performance.now() + 6;
   for (let i = 0, x = 0, z = 0; i < count; i++) {
-    x = (x + dx[i]) & 0xffff; z = (z + dz[i]) & 0xffff;
-    const wx = x * .08 - 2560 + landCentre.x, wz = z * .08 - 2560 + landCentre.z, y = land.heightAt(wx, wz);
-    all.set([wx, y - .55, wz, 8.8 + size[i] / 255 * 13.0], i * 4);
+    if ((i & 4095) === 0) {
+      if (performance.now() >= deadline) {
+        await new Promise(r => setTimeout(r));
+        deadline = performance.now() + 6;
+      }
+      signal.throwIfAborted();
+    }
+    x = (x + bytes.getInt16(i * 2, true)) & 65535;
+    z = (z + bytes.getInt16((i + count) * 2, true)) & 65535;
+    if (x >= 64000 || z >= 64000) throw new Error("Sky Rail tree outside terrain");
+    const wx = x * .08 + baseX, wz = z * .08 + baseZ, y = land.heightAt(wx, wz);
     const h = Math.abs(Math.sin(wx * .137 + wz * .291) * 43758.5453) % 1;
-    species[i] = y < 34 && h < .36 ? 1 : h > .66 ? 2 : 0;
-    const k = Math.floor((wz - landCentre.z + 2560) / 80) * 64 + Math.floor((wx - landCentre.x + 2560) / 80);
-    let b = blocks.get(k);
-    if (!b) blocks.set(k, b = { from: i, to: i, box: new THREE.Sphere(new THREE.Vector3(wx, y, wz), 75) });
-    b.to = i + 1;
-    if (i % 20000 === 19999) await new Promise(r => setTimeout(r));
+    // Habitat varies over a slope rather than changing independently per tree.
+    const grove = .5 + .28 * Math.sin(wx * .031 + wz * .023) + .22 * Math.cos(wz * .054 - wx * .017);
+    const shore = y < 48 && h < .18 + .42 * grove;
+    species[i] = shore ? 1 : h > (y > 145 ? .88 : .82 - .30 * grove) ? 2 : 0;
+    const height = (8.8 + raw[4 * count + i] * (13 / 255)) * (.86 + .16 * grove);
+    // Keep the beacon, keeper's house and the revolving light visible.
+    const beaconDist2 = (wx + 206)**2 + (wz + 325)**2;
+    const clearing = beaconDist2 >= 54*54 ? 1 : Math.max(0, (Math.sqrt(beaconDist2) - 16) / 38);
+    const p = i * 4;
+    all[p] = wx; all[p+1] = y - .68; all[p+2] = wz; all[p+3] = height * (.045 + .955 * clearing * clearing);
+    const cell = Math.floor(z / 1000) * 64 + Math.floor(x / 1000);
+    next[i] = head[cell]; head[cell] = i;
+    low[cell] = Math.min(low[cell], y - 3);
+    high[cell] = Math.max(high[cell], y + height * 1.5);
   }
-  for (const b of blocks.values()) {
-    const c = new THREE.Vector3();
-    for (let i = b.from; i < b.to; i++) c.add(new THREE.Vector3(all[i * 4], all[i * 4 + 1], all[i * 4 + 2]));
-    b.box.center.copy(c.multiplyScalar(1 / (b.to - b.from)));
-    let r = 0;
-    for (let i = b.from; i < b.to; i++) r = Math.max(r, Math.hypot(all[i * 4] - b.box.center.x, all[i * 4 + 1] - b.box.center.y, all[i * 4 + 2] - b.box.center.z));
-    b.box.radius = r + 18;
+  const list = [];
+  for (let cell = 0; cell < head.length; cell++) {
+    if (head[cell] < 0) continue;
+    const center = new THREE.Vector3(baseX + (cell % 64) * 80 + 40, (low[cell] + high[cell]) * .5,
+      baseZ + Math.floor(cell / 64) * 80 + 40);
+    const box = new THREE.Sphere(center, Math.hypot(57, (high[cell] - low[cell]) * .5) + 20);
+    list.push({ first: head[cell], box, d: 0 });
   }
+  signal.throwIfAborted();
+  return { all, species, next, list, count };
+}
+
+export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolean, signal: AbortSignal, raw: Uint8Array) {
+  const { all, species, next, list, count } = await indexWoodland(raw, land, signal);
 
   const atlas = acquireFoliageAtlas();
   const material = makeBotanicalMaterial(atlas, {
@@ -656,13 +734,14 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
   });
 
   const last = new THREE.Vector3(1e9), turn = new THREE.Vector3(), facing = new THREE.Vector3(), wide = new THREE.Frustum(), m = new THREE.Matrix4(), lens = new THREE.PerspectiveCamera();
-  const list = [...blocks.values()], order: { b: typeof list[number]; d: number }[] = [], reach = mobile ? 1050 : 1750;
+  const order: typeof list = [], reach = mobile ? 1050 : 1750;
   let lastAspect = 0, lastFov = 0;
-  const nearDist = mobile ? 75 : 175;
+  const n = new Uint32Array(6);
+  const nearDist = mobile ? 92 : 190;
   const groundDist = mobile ? 120 : 250;
 
   return {
-    count,
+    count, atlas,
     /** Fewer trees when the device cannot keep up (1 = all). */
     setDensity(f: number) { density = f; last.set(1e9, 0, 0); },
     select(camera: THREE.PerspectiveCamera) {
@@ -673,14 +752,14 @@ export async function buildForest(scene: THREE.Scene, land: Land, mobile: boolea
       lens.fov = Math.min(150, camera.fov + 24); lens.aspect = camera.aspect * 1.15; lens.near = .1; lens.far = reach; lens.updateProjectionMatrix();
       wide.setFromProjectionMatrix(m.multiplyMatrices(lens.projectionMatrix, camera.matrixWorldInverse));
       order.length = 0;
-      for (const b of list) { const d = b.box.center.distanceTo(camera.position) - b.box.radius; if (d < reach && wide.intersectsSphere(b.box)) order.push({ b, d }); }
+      for (const b of list) { const d = b.box.center.distanceTo(camera.position) - b.box.radius; if (d < reach && wide.intersectsSphere(b.box)) { b.d = d; order.push(b); } }
       order.sort((a, b) => a.d - b.d);
-      const n = [0, 0, 0, 0, 0, 0];
+      n.fill(0);
       let nShrub = 0, nRock = 0;
-      for (const { b, d } of order) {
+      for (const { first, d } of order) {
         const isNear = d < nearDist;
         const isGround = d < groundDist;
-        for (let i = b.from; i < b.to; i++) {
+        for (let i = first; i !== -1; i = next[i]) {
           const sp = species[i];
           let slot = isNear ? sp : 3 + sp;
           if (isNear && n[slot] >= pools[slot].cap) slot = 3 + sp;

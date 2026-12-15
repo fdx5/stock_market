@@ -41,17 +41,73 @@ function whaleShape(mobile: boolean) {
   return g;
 }
 
-/** A blossom tree one unit tall: a leaning trunk and seven clouds of petals. */
+/** Flowering island trees. Every branch carries its own crown and hanging
+ * racemes, all instanced in the same draw as the trunk. */
 function canopy(mobile: boolean) {
-  const p: number[] = [], n: number[] = [], w: number[] = [], ball = new THREE.IcosahedronGeometry(1, mobile ? 1 : 2).attributes.position;
-  for (const [x, y, z, r] of [[0, .72, 0, .25], [.24, .60, .06, .19], [-.21, .62, .10, .20], [.04, .58, -.25, .18], [-.06, .56, .26, .17], [.14, .84, -.05, .16], [-.15, .80, -.10, .15]].slice(0, mobile ? 4 : 7))
-    for (let i = 0; i < ball.count; i++) { const a = ball.getX(i), b = ball.getY(i), c = ball.getZ(i); p.push(x + a * r, y + b * r * .78, z + c * r); n.push(a * .8 + x, b, c * .8 + z); w.push(0); }
-  const trunk = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0, -.05, 0), new THREE.Vector3(.03, .2, .01), new THREE.Vector3(-.02, .4, 0), new THREE.Vector3(0, .66, 0)]), 5, .028, 5).toNonIndexed();
-  p.push(...trunk.attributes.position.array); n.push(...trunk.attributes.normal.array); for (let i = 0; i < trunk.attributes.position.count; i++) w.push(1);
-  return { position: new THREE.Float32BufferAttribute(p, 3), normal2: new THREE.Float32BufferAttribute(n, 3), wood: new THREE.Float32BufferAttribute(w, 1) };
+  const p: number[] = [], n: number[] = [], w: number[] = [], indices: number[] = [], uv: number[] = [];
+  const ring = (x: number, y: number, z: number, r: number, part: number, sides: number, link: boolean) => {
+    const from = w.length;
+    for (let i = 0; i < sides; i++) {
+      const a = i * 2 * Math.PI / sides, c = Math.cos(a), s = Math.sin(a);
+      p.push(x + r*c, y, z + r*s); n.push(c, .12, s); w.push(part); uv.push(0, 0);
+      if (link) {
+        const b = from + i, a = from + (i + 1) % sides;
+        indices.push(b-sides, b, a, b-sides, a, a-sides);
+      }
+    }
+  };
+  const limbs = mobile ? 6 : 9;
+  for (let i = 0; i <= 5; i++) {
+    const h = i / 5;
+    ring(.046*Math.sin(h*5), h*.69-.06, h*.04, .056*(1-.88*h), 1, 7, i > 0);
+  }
+  for (let i = 0; i < limbs; i++) {
+    const a = i*2.39996, c = Math.cos(a), s = Math.sin(a);
+    const h = i / (limbs - 1), r = (.40 - .29*h) * (.92 + .16*Math.cos(i*7.5));
+    const y = .53 + h*.37 + .055*Math.sin(i*3.7);
+    const start = .24 + h*.27, x0 = .046*Math.sin((start+.06)*5/.69);
+    ring(x0, start, .02, .021, 1, 4, false);
+    ring(.53*r*c, start+.105, .53*r*s, .016, 1, 4, true);
+    ring(r*c, y, r*s, .007, 1, 4, true);
+    // Arched sprays with leaf-shaped cutouts. The same atlas tile runs down
+    // the pendants, so their tips split into individual petals against sky.
+    const spray = (x: number, z: number, angle: number, radius: number, fall: number, width: number, rise: number) => {
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      for (let row = 0; row <= 2; row++) {
+        const t = row * .5;
+        for (let edge = -1; edge <= 1; edge += 2) {
+          const lateral = edge*width*(fall ? 1-.46*t : 1);
+          const v = w.length;
+          p.push(x + dx*radius*t - dz*lateral, y + rise*t - fall*t*t + .046*Math.sin(t*Math.PI) + lateral*.31,
+            z + dz*radius*t + dx*lateral);
+          n.push(dx*.67 + c*.32, fall ? .1-t : .58+t*.5, dz*.67 + s*.32);
+          w.push(fall ? 2+t : 0);
+          uv.push(edge < 0 ? .012 : .488, .012+.476*t);
+          if (row && edge === 1) indices.push(v-3,v-1,v-2, v-2,v-1,v);
+        }
+      }
+    };
+    for (let k = 0; k < (mobile ? 12 : 19); k++) {
+      const angle = a + k*2.39996, fan = h3(i,k,41);
+      const size = .165 + .185*h3(i,k,54);
+      const rise = .04 + .24*fan;
+      spray(r*c,r*s,angle,size*(1-.56*fan),0,size*.54,rise);
+    }
+    for (let k = 0; k < (mobile ? 6 : 10); k++) {
+      const angle = a + k*2.39996, x = r*c + .048*Math.cos(angle), z = r*s + .048*Math.sin(angle);
+      spray(x,z,angle,.06+.14*h3(i,k,5),.19+.28*h3(i,k,39),.043+.06*h3(i,k,8),.05);
+    }
+  }
+  const crown = new THREE.InstancedBufferGeometry();
+  crown.setIndex(indices);
+  crown.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  crown.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  crown.setAttribute("normal2", new THREE.Float32BufferAttribute(n, 3));
+  crown.setAttribute("wood", new THREE.Float32BufferAttribute(w, 1));
+  return crown;
 }
 
-export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean) {
+export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean, atlas: THREE.Texture) {
   const gone: (() => void)[] = [], hold: THREE.Mesh[] = [], m4 = new THREE.Matrix4();
   const keep = (m: THREE.Mesh, name: string, order = 0) => {
     m.name = name; m.frustumCulled = false; m.renderOrder = order; scene.add(m);
@@ -81,7 +137,7 @@ export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean) {
   });
 
   // ---- islands adrift ----
-  const total = mobile ? 9 : 14, pos: number[] = [], kind: number[] = [], idx: number[] = [], crystals: number[] = [], trees: number[] = [];
+  const total = mobile ? 9 : 14, pos: number[] = [], kind: number[] = [], idx: number[] = [], crystals: number[] = [], trees: number[] = [], bloom: number[] = [];
   const runs: Parameters<typeof sheetGeometry>[0] = [], puffs: Parameters<typeof mistMesh>[0] = [];
   for (let i = 0; i < total; i++) {
     const s = gateIn + 60 + (gateOut - gateIn - 110) * ((i + .5) / total), side = i % 2 ? 1 : -1, big = i % 3 === 2;
@@ -110,7 +166,20 @@ export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean) {
       for (let k = 0; k < (big ? 10 : 5); k++) puffs.push({ x: foot.x, y: foot.y + k * 2.2, z: foot.z, size: big ? 15 : 8, rise: -12 });
     }
     for (let k = 0; k < (mobile ? 5 : 9); k++) { const a = h3(i, k, 11) * 6.283, p = point(a, .4 + .45 * h3(i, k, 12)); crystals.push(p[0], p[1], p[2], 2.2 + R * .12 * h3(i, k, 13), Math.cos(a), -.55, Math.sin(a), h3(i, k, 14)); }
-    for (let k = 0; k < (mobile ? 12 : 30) * (big ? 2.4 : 1); k++) { const p = point(h3(i, k, 21) * 6.283, .05 + .31 * Math.sqrt(h3(i, k, 22))); trees.push(p[0], p[1] - .3, p[2], 3.2 + 5 * h3(i, k, 23)); }
+    // Keep a single old tree visible against the sky and cluster the smaller
+    // flowering trees along the rim. Leave the waterfall mouth unobstructed.
+    const heart = point(0, 0);
+    const elder = Math.min(37, R * .78 + 5);
+    trees.push(heart[0], heart[1] - .65, heart[2], elder);
+    for (let j=0; j<(mobile ? 85 : 180); j++) {
+      bloom.push(heart[0], heart[1], heart[2], elder, h3(i,j,1), h3(i,j,2), h3(i,j,3), h3(i,j,4));
+    }
+    for (let k = 0; k < (mobile ? 10 : 20) * (big ? 2 : 1); k++) {
+      const a = h3(i,k,21)*6.283, t = .16 + .205*Math.sqrt(h3(i,k,22));
+      const p = point(a, t);
+      if (i % 3 !== 1 && Math.abs(Math.sin(a)) < .20 && Math.cos(a)*side < 0) continue;
+      trees.push(p[0], p[1] - .38, p[2], 3.8 + 6.2*h3(i,k,23));
+    }
   }
   const rock = new THREE.BufferGeometry();
   rock.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); rock.setAttribute("kind", new THREE.Float32BufferAttribute(kind, 2)); rock.setIndex(idx); rock.computeVertexNormals();
@@ -134,14 +203,96 @@ export function buildWonders(scene: THREE.Scene, land: Land, mobile: boolean) {
   })), "Sky Rail crystals"));
 
   // Blossom trees, luminous from within.
-  const crown = new THREE.InstancedBufferGeometry(); 
-  for (const [k, v] of Object.entries(canopy(mobile))) crown.setAttribute(k, v);
-  crown.setAttribute("at", new THREE.InstancedBufferAttribute(new Float32Array(trees), 4)); crown.instanceCount = trees.length / 4;
+  const crown = canopy(mobile);
+  crown.setAttribute("at", new THREE.InstancedBufferAttribute(new Float32Array(trees), 4));
+  crown.instanceCount = trees.length / 4;
   hold.push(keep(new THREE.Mesh(crown, new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: surfaceUniforms(),
-    vertexShader: `precision highp float; ${airGlsl} in vec4 at; in vec3 normal2; in float wood; out vec3 wp, wn; out float s, bark; void main(){ s = fract(at.x * .37 + at.z * .11); bark = wood; float a = s * 60., c = cos(a), k = sin(a); mat2 R = mat2(c, k, -k, c); vec3 p = position; p += normal2 * (textureLod(noiseMap, p.xy * .9 + p.z * .7 + s, 0.).a - .5) * .16 * (1. - wood); p.xz = R * p.xz; p *= at.w; p.x += sin(clock * .8 + at.x) * .012 * p.y; wp = at.xyz + p; wn = normal2; wn.xz = R * wn.xz; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.); }`,
-    fragmentShader: `precision highp float; ${airGlsl}${surfaceGlsl} in vec3 wp, wn; in float s, bark; out vec4 o; void main(){ vec3 n = normalize(wn), v = normalize(eye - wp); if (bark > .5){ o = vec4(throughAir(surface(n, v, vec3(.10, .06, .08), .9, 0., .7), wp), 1.); return; } float holes = texture(noiseMap, wp.xz * .61 + wp.y * vec2(.37, .53)).b; if (holes < .30 + .24 * (1. - abs(dot(n, v)))) discard; if (dot(n, v) < 0.) n = -n * .6; float l = texture(noiseMap, wp.xz * .35 + wp.y * .3).a; n = normalize(n + (vec3(l, texture(noiseMap, wp.xy * .9).b, texture(noiseMap, wp.zy * .9).b) - .5) * 1.3); vec3 t = mix(vec3(.95, .35, .62), vec3(.50, .42, 1.), s); float rim = 1. - clamp(dot(n, v), 0., 1.); vec3 c = surface(n, v, t * (.35 + .75 * l), .9, 0., 1.) + t * (.10 + .38 * rim * rim) * (.5 + .8 * l); o = vec4(throughAir(c, wp), 1.); }`,
+    glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: { ...surfaceUniforms(), leaves: { value: atlas } },
+    vertexShader: `precision highp float; ${airGlsl}
+      out vec2 sprayUV; in vec4 at; in vec3 normal2; in float wood;
+      out vec3 wp, wn, local; out float s, bark;
+      void main(){
+        s = fract(at.x * .37 + at.z * .11); bark = wood;
+        float a = s * 60., c = cos(a), k = sin(a);
+        mat2 R = mat2(c, k, -k, c);
+        vec3 p = position;
+        float swell = .87 + .47*fract(s*41.);
+        p.xz = R * p.xz * swell; p.y *= 1.12 - .18*s;
+        float gust = sin(clock*.85 + at.x*.32 + p.z*2.5);
+        p.x += gust * (.022*p.y + .055*max(0., wood-2.));
+        local = position; sprayUV = uv;
+        wp = at.xyz + p*at.w; wn = normal2; wn.xz = R*wn.xz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.);
+      }`,
+    fragmentShader: `precision highp float; ${airGlsl}
+      uniform sampler2D leaves; in vec2 sprayUV;
+      in vec3 wp, wn, local; in float s, bark; out vec4 o;
+      void main(){
+        vec3 n = normalize(wn), v = normalize(eye - wp);
+        float edge = 1. - abs(dot(n,v));
+        vec3 tint = mix(vec3(1.,.072,.32), vec3(.34,.12,1.), smoothstep(.20,.9,s));
+        vec3 c;
+        if (bark > .5 && bark < 1.5) {
+          float grain = texture(noiseMap, wp.xz*.57 + wp.y*.085).r;
+          c = vec3(.104,.038,.083)*(.26+grain+max(0.,dot(n,moonDir))) + tint * edge*edge * .27;
+        } else {
+          vec4 petals = texture(leaves, sprayUV);
+          if (petals.a < .32) discard;
+          float l = petals.g;
+          float light = .42 + .46*max(0.,n.y) + .28*max(0.,dot(n,moonDir)) + .35*edge*edge;
+          vec3 dusk = mix(tint,vec3(1.,.71,.65),smoothstep(.42,.91,l)*.72);
+          c = dusk * light * (.28+2.34*l) * (.66 + .58*local.y);
+          if (bark > 1.5) {
+            float f = bark - 2.;
+            float wave = .5+.5*sin(11.*f - clock*1.6 + s*22.);
+            c = mix(c,vec3(1.,.48,.16),f*f*.75) * (.7 + wave*f*1.8);
+          }
+        }
+        o = vec4(throughAir(c,wp),1.);
+      }`,
   })), "Sky Rail blossom"));
+
+  // A local crosswind sheds petals from the older trees. Centres and
+  // velocities stay in world space, so nearby islands pass the rider faster.
+  const petals = new THREE.InstancedBufferGeometry();
+  petals.setAttribute("position", new THREE.Float32BufferAttribute(
+    [-1,-1,0, 1,-1,0, 1,1,0, -1,1,0],3));
+  petals.setIndex([0,1,2,0,2,3]);
+  const seeds = new THREE.InstancedInterleavedBuffer(new Float32Array(bloom),8);
+  petals.setAttribute("origin", new THREE.InterleavedBufferAttribute(seeds,4,0));
+  petals.setAttribute("seed", new THREE.InterleavedBufferAttribute(seeds,4,4));
+  petals.instanceCount = bloom.length/8;
+  hold.push(keep(new THREE.Mesh(petals, new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, uniforms: airUniforms, ...additive,
+    vertexShader: `precision highp float; ${airGlsl}
+      in vec4 origin, seed; out vec2 uvPetal; out vec3 radiance;
+      void main(){
+        float age = fract(clock*(.062+.04*seed.w) + seed.x);
+        float turn = 6.283*(seed.y + .31*age) + sin(clock*.39+seed.x*5.)*.25;
+        float radius = (.31 + .36*seed.z + age*.68)*origin.w;
+        vec3 p = origin.xyz + vec3(radius*cos(turn) + age*origin.w*.54,
+          origin.w*(.57 + seed.w*.38 - .88*age*age) + .62*sin(turn*3. + clock*1.3),
+          radius*sin(turn));
+        vec4 camera = viewMatrix*vec4(p,1.);
+        float distanceFade = smoothstep(12.,45.,-camera.z)*(1.-smoothstep(260.,620.,-camera.z));
+        float angle = clock*(1.3+seed.w)+seed.x*40.;
+        float c = cos(angle), s = sin(angle);
+        float flutter = .24+.76*abs(sin(angle*.82));
+        uvPetal = position.xy;
+        float size = .22+.31*seed.z;
+        camera.xy += mat2(c,s,-s,c) * (uvPetal*vec2(1.,.68*flutter))*size;
+        gl_Position = projectionMatrix*camera;
+        vec2 screen = gl_Position.xy/max(.01,gl_Position.w);
+        float fade = smoothstep(0.,.14,age)*(1.-smoothstep(.68,1.,age))*distanceFade;
+        radiance = mix(vec3(1.,.22,.48),vec3(1.,.68,.19),seed.y) * fade *
+          (.65+.85*flutter) * smoothstep(.05,.44,length(screen));
+      }`,
+    fragmentShader: `precision highp float; in vec2 uvPetal; in vec3 radiance; out vec4 o;
+      void main(){
+        float a=dot(uvPetal,uvPetal);
+        o=vec4(radiance * (2.6*exp(-a*5.8)+.31*exp(-a*1.8)),0.);
+      }`,
+  })), "Sky Rail windborne petals", 9));
 
   const one = new THREE.DataTexture(new Uint8Array([255, 255, 0, 255]), 1, 1); one.needsUpdate = true; gone.push(() => one.dispose());
   const water = { ...airUniforms, lightNear: { value: one }, lightFar: { value: one }, cover5: { value: one } };

@@ -6,7 +6,7 @@ import { air, updateAir } from "./air";
 import { buildClouds } from "./clouds";
 import { buildFrame } from "./frame";
 import { bakeNoise2D, bakeNoise3D } from "./gpu";
-import { loadLand } from "./land";
+import { inflate, loadLand } from "./land";
 import { chapters, frameAt, gateIn, gateOut, rideSeconds, type ChapterId } from "./route";
 import { RailMotion } from "./motion";
 import { buildSea } from "./sea";
@@ -79,16 +79,21 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     if (landResult.status === "rejected") throw landResult.reason;
     const sky = skyResult.value, land = landResult.value;
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
+    // Fetch the forest while ground textures and waterfall geometry are in flight.
+    // Keep a rejected request handled even if an earlier stage is cancelled.
+    const woods = inflate("trees.bin", 0, signal).then(raw => ({ raw }), error => ({ error }));
     const terrain = await buildTerrain(scene, land, mobile, manager, signal); cleanup.push(terrain.dispose);
     const falls = await buildFalls(scene, land, mobile, signal); cleanup.push(falls.dispose);
     stage = "sea"; report(.5);
     const sea = buildSea(scene, renderer, land, air.probe, mobile); cleanup.push(sea.dispose);
     const track = buildTrack(scene, mobile); cleanup.push(track.dispose);
-    const forest = await buildForest(scene, land, mobile, signal); cleanup.push(forest.dispose);
+    const trees = await woods;
+    if ("error" in trees) throw trees.error;
+    const forest = await buildForest(scene, land, mobile, signal, trees.raw); cleanup.push(forest.dispose);
     const coast = buildCoast(scene, land, mobile); cleanup.push(coast.dispose);
     const city = buildCity(scene, land, mobile); cleanup.push(city.dispose);
     const kites = buildTideKites(scene, mobile); cleanup.push(kites.dispose);
-    const wonders = buildWonders(scene, land, mobile); cleanup.push(wonders.dispose);
+    const wonders = buildWonders(scene, land, mobile, forest.atlas); cleanup.push(wonders.dispose);
     const skins = import.meta.env.DEV && location.search.includes("noskin") ? undefined : await loadSkins(renderer, mobile, manager, signal); if (skins) cleanup.push(skins.dispose);
     const residence = buildResidence(scene, mobile, skins); cleanup.push(residence.dispose);
     stage = "train"; report(.78);
