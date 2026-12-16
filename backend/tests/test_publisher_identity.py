@@ -38,3 +38,12 @@ def test_every_publisher_request_is_admitted(name):
 
 def test_anonymous_headless_browsers_stay_blocked():
     assert _denied("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/140.0.0.0 Safari/537.36")
+
+
+def test_buffer_is_never_sent_to_our_site_for_an_image(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    import social_publish
+    monkeypatch.setattr(social_publish, "upload_map", lambda day, name, png: "copied")
+    assert social_publish.hosted_image("d", "n", b"", "https://kospimap.com/hot-issues/og/x.png") == "copied"
+    assert social_publish.hosted_image("d", "n", b"") == "copied"
+    assert social_publish.hosted_image("d", "n", b"", "https://raw.githubusercontent.com/x.png").endswith("x.png")

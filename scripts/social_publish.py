@@ -535,6 +535,12 @@ def make_nasdaq_close(day, *, preview):
     return out, media
 
 
+def hosted_image(day, name, png, url=None):
+    """A URL Buffer can download. Our own site refuses unlisted clients, Buffer's fetcher
+    included (crawler_guard), so a site image is copied to the assets branch first."""
+    return upload_map(day, name, png) if not url or url.startswith(SITE) else url
+
+
 def upload_map(day, name, png):
     repo = os.environ["GITHUB_REPOSITORY"]
     token = os.environ["GITHUB_TOKEN"]
@@ -827,7 +833,7 @@ def deliver(day, edition, prepared=None, receipt=None):
     shapes = {}
     pending = {service: channel for service, channel in profiles.items() if not existing[service]}
     if pending:
-        assets = [{"image": {"url": url or upload_map(day, name, png), "metadata": {"altText": alt}}}
+        assets = [{"image": {"url": hosted_image(day, name, png, url), "metadata": {"altText": alt}}}
                   for name, png, alt, url in media]
         model = learning.fetch_model()
         batch, fallback = {}, {}
