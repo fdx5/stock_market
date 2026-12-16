@@ -301,8 +301,6 @@ export default function NeoShell({ path, children }: { path: string; children: R
   // 우주 힐링 갤러리 (/space) and stock detail pages carry the same banner above the header (12-09).
   const stockDetail = /^\/stock\/[^/]+(\/|$)/.test(path);
   // 12-09: the market desks, boards, briefs, forecasts and TOP 100 rankings carry it too.
-  // The shell persists across market pages. Scope header slots to the content
-  // path so quote updates, query filters and trailing slashes reuse the same slot.
   const routePath = path.length > 1 ? path.replace(/\/+$/, "") : path;
   // Wave Zone opens as a full-screen scene on phones and tablets, which would cover the banner: desktop only there.
   const sceneCovers = useMediaQuery("(pointer: coarse), (max-width: 1024px)") || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -359,8 +357,8 @@ export default function NeoShell({ path, children }: { path: string; children: R
     {!mapDesktop && !exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
     <GoldCursor />
     <a className="ng-skip" href="#neo-content">{L("본문 바로가기", "Skip to content")}</a>
-    {mapDesktop && <div ref={mapAdRef} className="ng-map-ad-top"><AdZone key={routePath} kind="break" /></div>}
-    {homeAdDesktop && <div ref={homeAdRef} className="ng-home-ad-top"><AdZone key={routePath} kind="break" /></div>}
+    {mapDesktop && <div ref={mapAdRef} className="ng-map-ad-top"><AdZone kind="break" /></div>}
+    {homeAdDesktop && <div ref={homeAdRef} className="ng-home-ad-top"><AdZone kind="break" /></div>}
     <header className="ng-header" data-current-tone={currentTone}>
       <button type="button" className="ng-phone-menu-toggle" onClick={event => open("menu", event.currentTarget)} aria-label={L("메뉴 열기", "Open menu")} aria-expanded={panel === "menu"} aria-controls="neo-navigation-menu" aria-haspopup="dialog"><NeoIcon name="menu" /></button>
       <Link to="/?command" className="ng-brand" aria-label={L("관제 홈", "Command home")}><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>
@@ -402,8 +400,8 @@ export default function NeoShell({ path, children }: { path: string; children: R
         <button type="button" onClick={event => open("menu", event.currentTarget)} aria-label={L("다른 워크스페이스", "Change workspace")}><NeoIcon name="layers" /></button>
       </div>
       <div ref={contentRef} className={`ng-content${path === "/" ? " ng-content--atlas" : ""}${rail ? " ng-content--ad-rail" : ""}`} id="neo-content" tabIndex={-1}>
-        {stockMap && !mapDesktop && <div className="ng-map-ad-mobile"><AdZone key={routePath} kind="break" /></div>}
-        {topAdPage && !homeAdDesktop && <div className="ng-home-ad-mobile"><AdZone key={routePath} kind="break" /></div>}
+        {stockMap && !mapDesktop && <div className="ng-map-ad-mobile"><AdZone kind="break" /></div>}
+        {topAdPage && !homeAdDesktop && <div className="ng-home-ad-mobile"><AdZone kind="break" /></div>}
         {family === "map" && !mapDesktop && <nav className="ng-map-switcher" aria-label={L("시장 지도 전환", "Switch market map")}>
           <div><span>{L("시장 지도", "MARKET MAPS")}</span><small>{L("다른 시장으로 바로 이동", "Go directly to another market")}</small></div>
           <div>{MAP_DESTINATIONS.map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to ? "page" : undefined}>{L(ko, en)}</Link>)}</div>
