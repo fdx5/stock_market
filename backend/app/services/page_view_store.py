@@ -454,16 +454,16 @@ def exchange_stats(since_iso: str) -> dict:
 # Routes that carry a code in the path. Grouping them is what makes the admin's page
 # ranking readable: /stock/005930 and /stock/000660 are one page with a few thousand
 # possible URLs, and counted apart the 종목 상세 page never appears in a top-5 at all —
-# every row is a single stock with a handful of views. The KR and US detail pages stay
-# apart because they are genuinely different pages behind one route (see App.tsx), and
-# the same templates are spelled out in useActivityTracking.routeTemplate for the
-# client side and in site_graph.PAGES for the monitor.
+# every row is a single stock with a handful of views. Domestic and overseas stocks count
+# as one page (owner's choice, 2026-12-17); report/news/outlook/investor stay their own
+# pages, each over all stocks. useActivityTracking.routeTemplate is the client-side twin.
 _ROUTE_TEMPLATE_SQL = (
     "CASE "
-    "WHEN path GLOB '/stock/[0-9][0-9][0-9][0-9][0-9][0-9]' THEN '/stock/{code}' "
-    "WHEN path GLOB '/stock/[0-9][0-9][0-9][0-9][0-9][0-9]/*' "
-    "THEN '/stock/{code}/' || substr(path, 15) "
-    "WHEN path LIKE '/stock/%' AND path NOT LIKE '/stock/%/%' THEN '/stock/{ticker}' "
+    "WHEN path LIKE '/stock/%/%' THEN '/stock/{code}/' || substr(path, 8 + instr(substr(path, 8), '/')) "
+    "WHEN path LIKE '/stock/%' THEN '/stock/{code}' "
+    "WHEN path LIKE '/hot-issues/%/%' THEN '/hot-issues/{edition}' "
+    "WHEN path LIKE '/movers/us/%/%' THEN '/movers/us/{edition}' "
+    "WHEN path LIKE '/movers/%/%' THEN '/movers/{edition}' "
     "WHEN path LIKE '/investor/%' THEN '/investor/{code}' "
     "WHEN path LIKE '/index/%' THEN '/index/{symbol}' "
     "WHEN path LIKE '/market-brief/%' THEN '/market-brief/{day}' "

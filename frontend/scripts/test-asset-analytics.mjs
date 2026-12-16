@@ -20,7 +20,9 @@ for(const asset of assets.MARKET_ASSETS){
 }
 assert.equal(new Set(labels).size,7);
 assert.equal(routeTemplate('/stock/005930'),'/stock/{code}');
-assert.equal(routeTemplate('/stock/AAPL'),'/stock/{ticker}');
+for(const code of ['AAPL','0046Y0','BRK-B'])assert.equal(routeTemplate(`/stock/${code}`),'/stock/{code}');
+assert.equal(routeTemplate('/stock/AAPL/report'),'/stock/{code}/report');
+assert.equal(pageLabel('/stock/{code}'),'종목 상세');
 assert.equal(pageLabel('/unregistered-page'),'기타 · /unregistered-page');
 assert.equal(pageLabel('/wave-zone/rail/'),'스카이 레일');
 assert.equal(routeTemplate('/movers/us/2026-12-17/0640'),'/movers/us/{edition}');

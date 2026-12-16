@@ -98,9 +98,8 @@ export function pageLabel(path: string): string {
   if (path === "/admin/system-atlas") return "시스템 아틀라스";
   // The admin dashboard groups per-code paths with routeTemplate before labelling, so
   // the templates themselves have to resolve to the page they stand for.
-  if (path === "/stock/{code}") return "국내 종목 상세";
-  if (path === "/stock/{ticker}") return "해외 종목 상세";
-  if (path === "/stock/{code}/report" || path === "/stock/{ticker}/report" || /^\/stock\/[A-Za-z0-9.-]{1,16}\/report$/.test(path)) return "종목 한 장 보고서";
+  if (path === "/stock/{code}") return "종목 상세";
+  if (path === "/stock/{code}/report" || /^\/stock\/[A-Za-z0-9.-]{1,16}\/report$/.test(path)) return "종목 한 장 보고서";
   if (path === "/stock/{code}/investor") return "종목 수급 랜딩";
   if (path === "/stock/{code}/outlook") return "종목 전망 랜딩";
   if (path === "/stock/{code}/news") return "종목 뉴스 랜딩";
@@ -194,15 +193,14 @@ export function pageLabel(path: string): string {
 /** The path reduced to the route it belongs to, for grouping in the admin dashboard.
  * /stock/005930 and /stock/000660 are one page with 2,800 possible URLs; left ungrouped
  * they split the detail page's traffic into thousands of one-view rows that never reach
- * the ranking, and its trend line never appears at all. Mirrors MonitorPage's routeOf —
- * the KR and US detail pages stay apart because they are different pages. */
+ * the ranking, and its trend line never appears at all. Domestic and overseas
+ * stocks count as one page; page_view_store._ROUTE_TEMPLATE_SQL is the server-side twin. */
 export function routeTemplate(path: string): string {
   if (marketPageViewLabel(path)) return path;
   const clean = path.split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
   const stock = clean.match(/^\/stock\/([A-Za-z0-9.-]{1,16})(\/(investor|outlook|news|report))?$/);
   if (stock) {
-    const tail = stock[2] ?? "";
-    return /^\d[0-9A-Z]{5}$/.test(stock[1]) ? `/stock/{code}${tail}` : `/stock/{ticker}${tail}`;
+    return `/stock/{code}${stock[2] ?? ""}`;
   }
   if (/^\/investor\/[^/]+$/.test(clean)) return "/investor/{code}";
   if (/^\/index\/[^/]+$/i.test(clean)) return "/index/{symbol}";

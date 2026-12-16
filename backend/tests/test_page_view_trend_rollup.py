@@ -69,3 +69,21 @@ def test_week_ranking_from_rollups_matches_raw_counts(monkeypatch, tmp_path):
     assert pvs.counts_by_page_days(7) == raw
     assert pvs.counts_by_page_days(7, 1) == raw[:1]
     assert raw[0] == {"path": "/stock/{code}", "count": 14}
+
+
+def test_every_stock_counts_as_one_detail_page(monkeypatch, tmp_path):
+    _use_temp_db(monkeypatch, tmp_path)
+    now = datetime.now(pvs.KST)
+    paths = ["/stock/005930", "/stock/0046Y0", "/stock/AAPL", "/stock/BRK-B", "/stock/AAPL/report",
+             "/stock/005930/report", "/hot-issues/2026-12-17/0700", "/movers/2026-12-17/0930",
+             "/movers/us/2026-12-17/0640", "/movers/us", "/movers"]
+
+    def seed(conn):
+        for n, path in enumerate(paths):
+            _add(conn, f"s{n}", path, now)
+        conn.commit()
+
+    pvs._with_connection(seed)
+    assert {row["path"]: row["count"] for row in pvs.counts_by_page_days(7)} == {
+        "/stock/{code}": 4, "/stock/{code}/report": 2, "/hot-issues/{edition}": 1, "/movers/{edition}": 1,
+        "/movers/us/{edition}": 1, "/movers/us": 1, "/movers": 1}
