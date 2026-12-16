@@ -272,7 +272,7 @@ def _images(html: str) -> dict[str, bytes]:
     result = {}
     for src in set(re.findall(r'<img src="([^"]+)"', html)):
         url = htmllib.unescape(src)
-        response = requests.get(url, timeout=(5, 30), headers={"User-Agent": "KOSPIMAP-Editorial/1"})
+        response = requests.get(url, timeout=(5, 30), headers={"User-Agent": "KOSPIMAP-SocialPublisher/1"})
         response.raise_for_status()
         if not response.headers.get("content-type", "").startswith("image/"):
             raise ValueError("draft image is not an image")
@@ -305,13 +305,13 @@ def with_cover(html: str) -> str:
     if movers:  # the movers page itself only carries the generic site preview
         card = f"https://kospimap.com{movers.group(1)}/og/{movers.group(2)}.png"
         try:
-            if requests.head(card, timeout=(5, 20), headers={"User-Agent": "KOSPIMAP-Editorial/1"}).status_code == 200:
+            if requests.head(card, timeout=(5, 20), headers={"User-Agent": "KOSPIMAP-SocialPublisher/1"}).status_code == 200:
                 return _insert_cover(html, card)
         except Exception:  # noqa: BLE001 - fall back to the page's og:image
             pass
     try:
         page = requests.get(url, timeout=(5, 20),
-                            headers={"User-Agent": "KOSPIMAP-Editorial/1"}).text
+                            headers={"User-Agent": "KOSPIMAP-SocialPublisher/1"}).text
         found = OG_IMAGE.search(page)
     except Exception as exc:  # noqa: BLE001 - the post still goes out, only without a cover
         log.warning("cover lookup failed (%s)", type(exc).__name__)
@@ -331,7 +331,7 @@ def _public_campaigns() -> set[str]:
     import requests
 
     try:
-        body = requests.get(f"{BLOG}/rss", timeout=(5, 15), headers={"User-Agent": "KOSPIMAP-Editorial/1"}).text
+        body = requests.get(f"{BLOG}/rss", timeout=(5, 15), headers={"User-Agent": "KOSPIMAP-SocialPublisher/1"}).text
     except Exception:
         return set()
     return set(re.findall(r"utm_campaign=(ts_[a-z0-9_]+)", body))

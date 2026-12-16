@@ -62,7 +62,7 @@ def screenshot(day, edition):
     url = f"{SITE}{base(edition)}/{day}/{EDITIONS[edition]}?shot=1"
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        page = browser.new_page(viewport={"width": 640, "height": 2200}, device_scale_factor=2,
+        page = browser.new_page(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 640, "height": 2200}, device_scale_factor=2,
                                 locale="ko-KR", timezone_id="Asia/Seoul", reduced_motion="reduce")
         page.goto(url, wait_until="networkidle", timeout=90000)
         page.locator("#mv-capture .mv-board").wait_for(timeout=60000)

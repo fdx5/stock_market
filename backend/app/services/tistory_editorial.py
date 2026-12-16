@@ -258,7 +258,7 @@ def _save(slot: Slot, title: str, html: str, tag_list: list[str] | None = None, 
 
 def _public(url: str) -> requests.Response:
     response = requests.get(url, timeout=(3, 8), allow_redirects=False,
-                            headers={"User-Agent": "KOSPIMAP-Editorial/1"})
+                            headers={"User-Agent": "KOSPIMAP-SocialPublisher/1"})
     if response.status_code != 200:
         response.raise_for_status()
         raise ValueError("unexpected public source response")

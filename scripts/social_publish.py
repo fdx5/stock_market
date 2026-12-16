@@ -348,7 +348,7 @@ def export_maps(maps=MAPS):
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
-        context = browser.new_context(viewport={"width": 1920, "height": 1200},
+        context = browser.new_context(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 1920, "height": 1200},
                                       device_scale_factor=2, locale="ko-KR",
                                       timezone_id="Asia/Seoul", reduced_motion="reduce")
         # First-party map PNG export draws into its own canvas. The page's ad

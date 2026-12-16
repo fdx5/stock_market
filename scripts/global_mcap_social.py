@@ -357,7 +357,7 @@ def screenshot():
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
-            page = browser.new_page(viewport={"width": 1440, "height": 1400}, device_scale_factor=2,
+            page = browser.new_page(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 1440, "height": 1400}, device_scale_factor=2,
                                     locale="ko-KR", timezone_id="Asia/Seoul", reduced_motion="reduce",
                                     color_scheme="dark")
             # The site picks English for non-Korean IPs (GitHub runners are in the US) unless a

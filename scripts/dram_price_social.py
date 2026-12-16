@@ -294,7 +294,7 @@ def screenshot():
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--mute-audio"])
         try:
-            page = browser.new_page(viewport={"width": 1280, "height": 1400}, device_scale_factor=2,
+            page = browser.new_page(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 1280, "height": 1400}, device_scale_factor=2,
                                     locale="ko-KR", timezone_id="Asia/Seoul", reduced_motion="reduce",
                                     color_scheme="dark")
             # GitHub runners are in the US: pick Korean the way the toggle would.
