@@ -85,7 +85,11 @@ html[data-design="neo"] .ng-shell:has(.pb-page) .ng-content .google-auto-placed{
    Interface parts offer no room at all: Google measures the spot before it asks for an ad,
    sends no request when there is none, and tries the content instead. Never hide an ad
    that has already loaded; keep the rule on the spot, not on the creative. */
-.ng-shell :is(.ng-footer,nav,header,.ng-sidebar,.ng-dialog) .google-auto-placed{display:none!important}
+.ng-shell :is(nav:not(.d2-colophon-dir),.ng-header,.ng-sidebar,.ng-dialog,.d2-colophon-dir>div,.ng-content--atlas header) .google-auto-placed{display:none!important}
+@media(min-width:900px){.ng-shell :is(.ng-footer,header) .google-auto-placed{display:none!important}}
+/* Phones: auto ads in the footer (not inside its menu columns) and in section headers are allowed again (12-16),
+   each on a row of its own. Blocking them took the phone auto ads from 130-190 to about 10 views a day. */
+@media(max-width:899px){.ng-footer :is(.d2-colophon-top,.d2-colophon-dir)>.google-auto-placed{order:1;grid-column:1/-1;min-width:0}}
 /* Side columns are narrow only beside the content; on phones they stack at full width. */
 @media(min-width:900px){.ng-shell aside .google-auto-placed{display:none!important}}
 

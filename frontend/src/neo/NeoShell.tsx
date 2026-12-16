@@ -337,6 +337,8 @@ export default function NeoShell({ path, children }: { path: string; children: R
   useEffect(() => setRailState("pending"), [path]);
   const rail = wide && path !== "/" && family !== "map" && family !== "immersive" && !path.startsWith("/pulse-board") && adRoute(path);
   const railActive = rail && railState !== "empty";
+  // Phones: no extra strip above the footer; auto ads fill that stretch, as before 12-13.
+  const footerAd = useMediaQuery("(min-width: 900px)");
   const hasFooter = family !== "immersive" && family !== "map" && !path.startsWith("/pulse-board");
   const navLink = (link: readonly [string, string, string]) => {
     const service = serviceForPath(link[0]), params = new URLSearchParams(window.location.search);
@@ -411,7 +413,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
         {rail && <aside className="ng-ad-rail" data-state={railState} data-money={moneyRail ? "" : undefined}>{moneyRail && <Suspense fallback={null}><MoneyFlow3D variant="cube" /></Suspense>}<AdZone key={path} kind="rail" onState={setRailState} /></aside>}
       </div>
       {/* The page's last ad is always a horizontal strip above the footer; auto ads stay out of the footer (adZone.css). */}
-      {hasFooter && (topAdPage || adRoute(path)) && <div className="ng-bottom-ad"><AdZone key={path} kind="break" lazy withRail /></div>}
+      {hasFooter && footerAd && (topAdPage || adRoute(path)) && <div className="ng-bottom-ad"><AdZone key={path} kind="break" lazy withRail /></div>}
       {hasFooter && <div className="ng-footer d2"><Colophon home="/" /><div className="ng-footer-extras"><a href="https://voltaris-nyyo.onrender.com/" target="_blank" rel="noopener noreferrer">VOLTARIS ↗</a><Link to="/support">{L("커피 한 잔 후원", "Support this project")} ↗</Link><button type="button" onClick={() => window.print()}>{L("인쇄 / PDF", "Print / PDF")}</button></div></div>}
     </div>
     <nav className="ng-mobile-nav" aria-label={L("하단 탐색", "Bottom navigation")}>
