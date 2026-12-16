@@ -1,9 +1,10 @@
 """The Sky Rail's line: control points -> an arc-length table the app and the terrain bake share.
 Writes src/neo/waveZone/skyRail/route.json: points every STEP metres (x, y, z in decimetres),
-a speed profile that lasts exactly DURATION seconds, and the chapter marks."""
+a DURATION second surface ride plus 80 seconds below the bay, and the chapter marks."""
 import json, math, pathlib, sys
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
+from depths import extend
 from scipy.interpolate import CubicSpline
 
 DURATION = 300.0
@@ -192,12 +193,15 @@ out = {
     'speedMm': (samples * 1000).round().astype(int).tolist(),
     'marks': [[name, round(float(at), 1)] for name, at in marks],
 }
+extend(out)
 root = pathlib.Path(__file__).resolve().parents[3]
 (root / 'src/neo/waveZone/skyRail/route.json').write_text(json.dumps(out, separators=(',', ':')) + '\n')
 if len(sys.argv) > 1:
     from PIL import Image, ImageDraw
+    pts = np.asarray(out["p"], dtype=float).reshape(-1, 3) / 10
+    n = len(pts)
     im = Image.new('RGB', (1000, 1200), '#0b1c30'); g = ImageDraw.Draw(im)
     f = lambda p: (500 + p[0] * .33, 900 + p[2] * .4 * .825)
-    for i in range(n): g.line([f(pts[i]), f(pts[(i + 1) % n])], fill=(int(60 + pts[i, 1] * .38), 220, 255 - int(pts[i, 1] * .4)), width=3)
-    for i in range(n): g.line([(i * 1000 / n, 1190 - pts[i, 1] * .3)] * 2 + [(i * 1000 / n + 1, 1190 - pts[i, 1] * .3)], fill='white')
+    for i in range(n): g.line([f(pts[i]), f(pts[(i + 1) % n])], fill=(int(60 + pts[i, 1] * .38), 220, min(255, 255 - int(pts[i, 1] * .4))), width=3)
+    for i in range(n): g.line([(i * 1000 / n, 1165 - pts[i, 1] * .3)] * 2 + [(i * 1000 / n + 1, 1165 - pts[i, 1] * .3)], fill='white')
     im.save(sys.argv[1])

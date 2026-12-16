@@ -309,8 +309,8 @@
     "height": 630
   },
   "/wave-zone/rail": {
-    "title": "Wave Zone 스카이 레일 · 5분간의 하늘 여행 | KOSPIMAP",
-    "description": "빛나는 밤바다와 설산을 지나 고리 행성이 떠오르는 미래 도시까지. 최고 시속 500km로 달리는 스카이 레일에서 객실과 열차 밖 풍경을 360°로 감상하세요.",
+    "title": "Wave Zone 스카이 레일 · 6분 20초의 하늘과 바다 여행 | KOSPIMAP",
+    "description": "설산과 미래 도시를 지나 유리 튜브를 타고 산호초와 빛의 동굴로 내려갑니다. 최고 시속 500km로 달리는 스카이 레일에서 객실과 열차 밖 풍경을 360°로 감상하세요.",
     "image": "/img/social/sky-rail-og-v1.jpg",
     "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/stock_market@aff72fbb4266270c471c28f7b73aaea305335be5/frontend/public",
     "alt": "고리 행성이 빛나는 밤하늘 아래 바다 위 고가 선로를 달리는 스카이 레일 열차",

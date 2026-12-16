@@ -37,11 +37,14 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
       float top = min(.985, floorH+.19+.415*smoothstep(.20,.76,heads*.66+small*.38)
                         *(.45+.87*smoothstep(.30,.66,big)));
       float prof = smoothstep(floorH-.105,floorH+.18,h)*(1.-smoothstep(mix(floorH,top,.62),top,h));
-      if (prof<=.001) return 0.;
+      // The maximum possible body value is 1.43, even before
+      // erosion. Empty space never needs a 3D texture sample.
+      float threshold=(1.-min(cov,.91))*.97;
+      if (prof*1.43<=threshold) return 0.;
       vec3 local = vec3(w.x,p.y*1.23,w.y)*.0041;
       vec2 curls = textureLod(shape,local,0.).rg;
       float body = curls.r*1.20 + (curls.g-.5)*.46;
-      float d = clamp(body*prof-(1.-clamp(cov,0.,.91))*.97,0.,1.);
+      float d = clamp(body*prof-threshold,0.,1.);
       if (d<=0.) return 0.;
       if (fine) {
         float eddy = textureLod(shape,local*2.37-vec3(0.,clock*.006,0.),0.).g;
@@ -84,10 +87,17 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
         vec3 above = textureLod(probe, vec2(atan(d.x, -d.z) / 6.2831853 + .5, .72), 4.).rgb * 1.15 + fill * .62, below = fill * .26 + horizon * .05;
         // Steps grow with distance: fine close by, long toward the horizon.
         float span = t1 - t0, g = clamp(span / 900., 1.02, ${mobile ? "9." : "7."});
+        // The step boundaries form a geometric progression. Compute the
+        // ratio and sub-step offset once instead of three powers per step.
+        float ratio=pow(g,1./float(STEPS));
+        float segment=span*(ratio-1.)/(g-1.);
+        float offset=(pow(g,n0/float(STEPS))-1.)/(ratio-1.);
+        float cursor=t0;
+        vec3 skyAlongRay=airColor(d);
         for (int i = 0; i < STEPS; i++){
-          float u0 = float(i) / float(STEPS), u = (float(i) + n0) / float(STEPS), u1 = float(i + 1) / float(STEPS);
-          float a = (pow(g, u) - 1.) / (g - 1.), s0 = (pow(g, u0) - 1.) / (g - 1.), s1 = (pow(g, u1) - 1.) / (g - 1.);
-          float t = t0 + span * a, dt = span * (s1 - s0);
+          float t=cursor+segment*offset, dt=segment;
+          cursor+=segment;
+          segment*=ratio;
           vec3 p = eye + d * t;
           float q = density(p, t < 3200.) * (1.-smoothstep(reach*.62,reach,t)) * smoothstep(2., 34., t);
           if (q > .004){
@@ -105,7 +115,7 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
               amb += festivalHue * (.82 * festival.w) / (1. + dot(df,df));
             }
             // Lightning lights the cloud from inside.
-            amb += vec3(.72, .82, 1.) * bolt.w * 26. * exp(-length(p - bolt.xyz) / 210.);
+            if(bolt.w>0.) amb += vec3(.72, .82, 1.) * bolt.w * 26. * exp(-length(p - bolt.xyz) / 210.);
             vec3 L = keyLight * lt * ph * 5.8 * powder + amb * 1.22;
             float silver = (1.-lt) * exp(-od1*.4) * smoothstep(.3,.83,h);
             L += sunRim * silver * (1.12+1.5*ph);
@@ -121,7 +131,7 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
             float sig = q*.030*(.42+.58*smoothstep(.19,.62,h));
             sig *= 1.-opening*.74*(1.-smoothstep(170.,680.,t));
             float tr = exp(-sig * dt);
-            L = mix(L, airColor(d), airDepth(t, eye.y, p.y));
+            L = mix(L, skyAlongRay, airDepth(t, eye.y, p.y));
             sum += T * (1. - tr) * L; mean += t * T * (1. - tr); mw += T * (1. - tr);
             T *= tr; if (T < .012) { T = 0.; break; }
           }

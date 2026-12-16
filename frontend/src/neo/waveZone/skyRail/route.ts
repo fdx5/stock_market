@@ -6,7 +6,7 @@ import data from "./route.json";
 const points = data.p as number[];
 const count = points.length / 3;
 export const rideSeconds = data.duration as number;
-export type ChapterId = "depart" | "shore" | "headland" | "fjord" | "summit" | "clouds" | "gate" | "city" | "harbour" | "bay" | "return";
+export type ChapterId = "depart" | "shore" | "headland" | "fjord" | "summit" | "clouds" | "gate" | "city" | "harbour" | "bay" | "reef" | "cavern" | "return";
 export const chapters = (data.marks as [ChapterId, number][]).map(([id, s]) => ({ id, s }));
 /** Where the two gates stand: into the other sky, and out of it above the city. */
 export const gateIn = chapters.find(c => c.id === "gate")!.s;

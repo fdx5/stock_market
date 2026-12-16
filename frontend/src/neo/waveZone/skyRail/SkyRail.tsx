@@ -20,6 +20,8 @@ const names: Record<ChapterId, [string, string, string, string]> = {
   city: ["미래의 도시", "City of tomorrow", "네온 마천루와 첨탑 사이를 활강합니다", "Gliding down the neon metropolis spire"],
   harbour: ["항구의 저녁", "Harbour evening", "절벽을 따라 항구의 불빛으로 급강하합니다", "Diving toward the glowing harbour"],
   bay: ["빛나는 만", "The glowing bay", "물결 가까이 낮게 달립니다", "Skimming the bay just above the waves"],
+  reef: ["산호의 바다", "Coral sea", "혹등고래와 산호초를 지나 심해로 내려갑니다", "Dive past humpbacks and reefs into the deep"],
+  cavern: ["빛의 동굴", "Luminous cavern", "지하 호수와 폭포를 지나 빛나는 숲으로", "Across the hidden lake to a glowing forest"],
   return: ["귀환", "Homecoming", "대저택과 에테르 터미널로 돌아갑니다", "Returning to the grand estate terminal"],
 };
 /** When each chapter begins, in seconds. */
@@ -64,6 +66,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
   const bar = useRef<HTMLDivElement>(null), alt = useRef<HTMLElement>(null), clearance = useRef<HTMLSpanElement>(null), pace = useRef<HTMLElement>(null), left = useRef<HTMLTimeElement>(null);
   const [attempt, retry] = useState(0), [progress, setProgress] = useState(.02), [stage, setStage] = useState<RideStage>("ground");
   const [phase, setPhase] = useState<"loading" | "riding" | "leaving" | "failed">("loading");
+  const [below, setBelow] = useState(false);
   const [chapter, setChapter] = useState<ChapterId>("depart"), [card, showCard] = useState(false);
   const [paused, setPaused] = useState(false), [seated, setSeated] = useState(false), [exterior, setExterior] = useState(false), [cinema, setCinema] = useState(() => !matchMedia("(prefers-reduced-motion: reduce)").matches), [guiding, setGuiding] = useState(true);
   const [board, setBoard] = useState<WaveMarket | null>(null), [news, showNews] = useState(false), [focusNews, setFocusNews] = useState(false), [stock, setStock] = useState<MarketSelection | null>(null), [bare, setBare] = useState(false);
@@ -99,7 +102,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
         // Written straight to the page: no render for five updates a second.
         bar.current?.style.setProperty("--at", String(info.time / rideSeconds));
         bar.current?.style.setProperty("--compact", String(compactProgress(info.time)));
-        if (alt.current) alt.current.textContent = String(Math.round(info.altitude));
+        if (alt.current) alt.current.textContent = String(Math.round(Math.abs(info.altitude)));
         if (clearance.current) clearance.current.textContent = String(Math.round(info.clearance));
         if (pace.current) {
           const kmh = Math.round(info.speed * 3.6);
@@ -107,13 +110,19 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
           pace.current.dataset.tier = kmh >= 245 ? "hyper" : kmh >= 175 ? "fast" : "cruise";
         }
         if (left.current) left.current.textContent = clock(Math.max(0, rideSeconds - info.time));
+        setBelow(info.altitude < 0);
         setChapter(info.chapter);
       },
       onStock: setStock, onCinema: setGuiding, onArrive() { /* remain aboard */ }, onLost: again,
     }, stop.signal)).then(made => {
       built = made; if (stop.signal.aborted) { made.dispose(); return; }
       ride.current = made;
-      timer = window.setTimeout(() => { setPhase("riding"); canvas.focus({ preventScroll: true }); made.start(); }, 180);
+      timer = window.setTimeout(() => {
+        setPhase("riding"); canvas.focus({ preventScroll: true }); made.start();
+        const entry = new URLSearchParams(window.location.search).get("chapter");
+        const stop = starts.find(({ id }) => id === entry);
+        if (stop) made.seek(stop.at);
+      }, 180);
     }).catch(error => { if (!stop.signal.aborted) { console.error("Sky Rail", error); setPhase("failed"); } });
     return () => { stop.abort(); clearTimeout(timer); ride.current = null; built?.dispose(); canvas.remove(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -213,7 +222,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
         <div className="sr-loader-specs" aria-hidden="true">
           <div><span>{L("최고 속도", "MAX SPEED")}</span><b>{peakKmh} km/h</b></div>
           <div><span>{L("최고 고도", "PEAK ALT")}</span><b>{peakAltitude} m</b></div>
-          <div><span>{L("비행 시간", "DURATION")}</span><b>05:00</b></div>
+          <div><span>{L("비행 시간", "DURATION")}</span><b>{clock(rideSeconds).padStart(5, "0")}</b></div>
         </div>
         <div className="sr-meter" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></div>
       </div>
@@ -227,7 +236,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
       <div className="sr-top">
         <dl className="sr-gauges">
           <div className="sr-altitudes">
-            <dt>{L("해발", "MSL")}</dt><dd><b ref={alt}>17</b>m</dd>
+            <dt>{below ? L("수심", "Depth") : L("해발", "MSL")}</dt><dd><b ref={alt}>17</b>m</dd>
             <dt title={L("바로 아래 지형 또는 평균 수면까지의 높이", "Height above terrain or mean sea level over water")}>{L("지상고", "AGL")}</dt>
             <dd><span ref={clearance}>–</span> m</dd>
           </div>
@@ -251,7 +260,7 @@ export default function SkyRail({ active = true, sky, lite, lang, indices, chang
         <button aria-pressed={paused} onClick={() => { setPaused(!paused); focus(); }}><Glyph name={paused ? "play" : "pause"} /><span>{paused ? L("출발", "Go") : L("정차", "Hold")}</span></button>
       </div>
       <div className="sr-line" ref={bar}>
-        <div className="sr-track"><i />{starts.map(({ id, at }, i) => <button key={id} aria-current={id === chapter || undefined} style={{ left: `${at / rideSeconds * 100}%`, "--stop": `${100 * i / starts.length}%` } as React.CSSProperties} title={pick([names[id][0], names[id][1]])} aria-label={L(`${names[id][0]}로 이동`, `Go to ${names[id][1]}`)} onClick={() => { ride.current?.seek(at + .5); focus(); }}><em>{lang === "ko" ? names[id][0] : names[id][1]}</em></button>)}</div>
+        <div className="sr-track"><i />{starts.map(({ id, at }, i) => <button key={id} aria-current={id === chapter || undefined} data-stop={id} style={{ left: `${at / rideSeconds * 100}%`, "--stop": `${100 * i / starts.length}%` } as React.CSSProperties} title={pick([names[id][0], names[id][1]])} aria-label={L(`${names[id][0]}로 이동`, `Go to ${names[id][1]}`)} onClick={() => { ride.current?.seek(at + .5); focus(); }}><em>{lang === "ko" ? names[id][0] : names[id][1]}</em></button>)}</div>
         <time ref={left}>{clock(rideSeconds)}</time>
       </div>
       {!exterior && <div className="sr-stick" aria-label={L("객차 안 이동", "Walk in the car")} onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setSeated(false); stick(e); }} onPointerMove={stick} onLostPointerCapture={e => { ride.current?.setStick(0, 0); e.currentTarget.style.removeProperty("--stick-x"); e.currentTarget.style.removeProperty("--stick-y"); }}><i /></div>}

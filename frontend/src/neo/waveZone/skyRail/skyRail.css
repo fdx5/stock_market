@@ -79,6 +79,8 @@
 .sr-track>i{position:absolute;inset:0;transform:scaleX(var(--at,0));transform-origin:left;background:linear-gradient(90deg,#3cd9f8,#ffd0a0);border-radius:2px}
 .wz .sr-track button{position:absolute;top:50%;width:28px;height:30px;min-height:0;padding:0;transform:translate(-50%,-50%);border-radius:8px;background:none}
 .sr-track button::before{content:"";width:7px;height:7px;border-radius:50%;background:#d7eef6;box-shadow:0 0 0 3px #04101a99;transition:transform .2s}
+.sr-track button[data-stop=reef]::before{background:#42f0d6;box-shadow:0 0 10px #0df}
+.sr-track button[data-stop=cavern]::before{background:#d998ff;box-shadow:0 0 10px #ba67ff}
 .sr-track button[aria-current]::before{background:#ffcf9d;transform:scale(1.45)}
 .sr-track em{position:absolute;bottom:27px;left:50%;transform:translateX(-50%);padding:4px 9px;border-radius:7px;background:#061019e6;font-style:normal;font-size:12px;opacity:0;pointer-events:none;transition:opacity .15s}
 .sr-track button:is(:hover,:focus-visible) em{opacity:1}
@@ -135,7 +137,7 @@ html[data-design="neo"]:has(.wz[data-expanded] .sr) .ng-top-rail{transition:opac
 }
 
 @media(max-width:1100px){
-  .wz .sr-track button{left:var(--stop)!important;width:min(38px,9.09%)}
+  .wz .sr-track button{left:var(--stop)!important;width:min(38px,7.69%)}
   .sr-track>i{transform:scaleX(var(--compact,0))}
 }
 @media(max-height:500px) and (orientation:landscape){

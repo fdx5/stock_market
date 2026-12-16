@@ -68,7 +68,7 @@ export class RailMotion {
       a.elapsed += dt;
       const u = Math.min(1, a.elapsed / a.duration);
       // Scale route time only during the launch. Uninterrupted laps retain
-      // the original five-minute timing, including the terminal approach.
+      // the full timetable, including the terminal approach.
       dt -= (1 - a.fraction) * a.duration * (u - before - (integral(u) - integral(before)));
       fraction = a.fraction + (1 - a.fraction) * ease(u);
       if (u === 1) this.launch = undefined;

@@ -19,7 +19,7 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
   const parts: THREE.Mesh[] = [];
   const addMesh = (g: THREE.BufferGeometry, mat: THREE.Material, name: string, order = 0) => {
     const mesh = new THREE.Mesh(g, mat);
-    mesh.name = name; mesh.frustumCulled = false; mesh.renderOrder = order; scene.add(mesh); parts.push(mesh);
+    mesh.layers.enable(2); mesh.name = name; mesh.frustumCulled = false; mesh.renderOrder = order; scene.add(mesh); parts.push(mesh);
     return mesh;
   };
 
@@ -27,7 +27,7 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
   // 1. CONTINUOUS TRANSPARENT CRYSTAL VACUUM-TUBE ENVELOPE (Chunked & Frustum-Culled)
   // =========================================================================
   const tubeSteps = Math.round(routeLength / (mobile ? 18 : 12)), ds = routeLength / tubeSteps;
-  const ringSegs = mobile ? 14 : 22, chunks = 36, chunkSteps = Math.ceil(tubeSteps / chunks);
+  const ringSegs = mobile ? 36 : 64, chunks = 36, chunkSteps = Math.ceil(tubeSteps / chunks);
   const tubeMaterial = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -73,6 +73,17 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
         energyTint = mix(energyTint, mix(vec3(.88, .32, 1.), vec3(.22, .86, 1.), .5 + .5 * sin(s * .01 + angle)), other);
         vec3 c = refl * fr * .35 + energyTint * (seam * .35 + slip * .55 + cushion * .24) + keyLight * pow(max(0., dot(reflect(-v, n), moonDir)), 400.) * 1.4 * fr;
         c += mix(vec3(.18,.79,1.),vec3(1.,.57,.18),major)*studs*(.65+.9*major);
+        if (eye.y < -1.) {
+          float span = 1.-smoothstep(14900.,15000.,s)*(1.-smoothstep(15410.,15500.,s));
+          span *= 1.-smoothstep(16292.,16402.,s)*(1.-smoothstep(16750.,16872.,s));
+          float rib = (1. - smoothstep(.06,.115+aa,abs(mod(s+20.,40.)-20.)))*span;
+          float trace = 1. - smoothstep(.002,.009+fwidth(angle),abs(sin(angle)+.67));
+          float sheen = pow(abs(cos(angle*3.+s*.008)),24.);
+          c += energyTint*(.037*sheen+.18*rib+.21*trace)*(.82+.44*fr);
+          c += vec3(.23,.29,.4)*rib*sheen;
+          nearFade *= 1.-smoothstep(31.,98.,d);
+          c *= 1.-.68*fr;
+        }
         float a = (fr * .14 + seam * .09 + slip * .10 + cushion * .05) * outTerm * nearFade;
         o = vec4(c * outTerm * nearFade, clamp(a, 0., .30));
       }`,
@@ -134,8 +145,9 @@ export function buildTrack(scene: THREE.Scene, mobile: boolean) {
   for (let s = 72; s < routeLength - 72; ) {
     const rhythm = Math.sin(s * .0027) * .5 + .5;
     const gap = 148 + rhythm * 72;
-    primaryPos.push(s);
-    if (s + gap * .5 < routeLength - 72) haloPos.push(s + gap * .5);
+    if (!(s>14900 && s<15496) && !(s>16300 && s<16866)) primaryPos.push(s);
+    const at=s+gap*.5;
+    if (at < routeLength-72 && !(at>14900 && at<15496) && !(at>16300 && at<16866)) haloPos.push(at);
     s += gap;
   }
 

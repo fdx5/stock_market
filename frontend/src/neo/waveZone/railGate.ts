@@ -62,7 +62,7 @@ export function buildRailGate(scene: THREE.Scene, anisotropy: number) {
   (tunnel.material as THREE.ShaderMaterial).toneMapped = false;
 
   const sign = document.createElement("canvas"); sign.width = 1024; sign.height = 200; const ctx = sign.getContext("2d")!;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#dffaff"; ctx.font = "700 92px Pretendard, 'Noto Sans KR', sans-serif"; ctx.letterSpacing = "18px"; ctx.fillText("SKY RAIL", 520, 70); ctx.letterSpacing = "4px"; ctx.fillStyle = "#ffcf9b"; ctx.font = "600 44px Pretendard, 'Noto Sans KR', sans-serif"; ctx.fillText("5 MIN · 300 KM/H · 진공 튜브 터미널", 516, 158);
+  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#dffaff"; ctx.font = "700 92px Pretendard, 'Noto Sans KR', sans-serif"; ctx.letterSpacing = "18px"; ctx.fillText("SKY RAIL", 520, 70); ctx.letterSpacing = "4px"; ctx.fillStyle = "#ffcf9b"; ctx.font = "600 44px Pretendard, 'Noto Sans KR', sans-serif"; ctx.fillText("6:20 · 500 KM/H · 진공 튜브 터미널", 516, 158);
   const label = new THREE.CanvasTexture(sign); label.colorSpace = THREE.SRGBColorSpace; label.anisotropy = anisotropy;
   put(new THREE.MeshBasicMaterial({ map: label, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(1.5, 1.5, 1.5) }), new THREE.PlaneGeometry(1.62, .316), 0, 3.22, .10);
   const lamp = new THREE.PointLight(0x9fe2ff, 5, 5.5, 2); lamp.position.set(0, 1.7, .9); group.add(lamp);

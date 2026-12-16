@@ -14,6 +14,9 @@ root = pathlib.Path(__file__).resolve().parents[3]
 out = root / 'public/3d/wave-zone/rail'; out.mkdir(parents=True, exist_ok=True)
 route = json.loads((root / 'src/neo/waveZone/skyRail/route.json').read_text())
 R = np.array(route['p'], float).reshape(-1, 3) / 10
+# Only the aerial railway needs clearance in the surface terrain bake.
+# The submerged route has its own swept reef and cavern meshes.
+R = R[R[:, 1] >= 0]
 CX, CZ = 0.0, -1280.0
 NEAR_N, NEAR_S = 2048, 2.5
 FAR_N, FAR_S = 1024, 25.0

@@ -7,6 +7,10 @@ import { loadRailTexture } from "./land";
 export const surfaceGlsl = `
 uniform sampler2D probe;
 vec3 skyMirror(vec3 d, float rough){
+  if(eye.y < -1.){
+    float glow=pow(.5+.5*cos(d.x*14.+d.z*7.+eye.z*.043),6.);
+    return fill*(.18+max(0.,d.y)*1.34+glow*.88)+keyLight*.08;
+  }
   float lod = rough * 6.2;
   vec3 c = textureLod(probe, vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(clamp(asin(clamp(abs(d.y), 0., 1.)) / 1.5707963, 0., 1.))), lod).rgb;
   // Below the horizon lies the cyan sea.

@@ -22,6 +22,16 @@ import { buildForest } from "./forest";
 import { buildCity } from "./city";
 import { buildWonders } from "./wonders";
 import { buildTideKites } from "./tideKites";
+import { depthKit, diveIn, diveOut, enclosure, floorDepth, lakeDepth, smooth } from "./depthKit";
+import { garden } from "./grove";
+import { glowfalls } from "./glowfalls";
+import { lanterns } from "./lanterns";
+import { reef } from "./reef";
+import { turtles } from "./turtles";
+import { pelagic } from "./pelagic";
+import { shoals } from "./shoals";
+import { grotto } from "./grotto";
+import { immersion } from "./immersion";
 import { buildTerrain } from "./terrain";
 
 export type RideStage = "ground" | "sea" | "train" | "shaders" | "ready";
@@ -38,7 +48,7 @@ export type RideOptions = {
 export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions, signal: AbortSignal) {
   if (signal.aborted) throw new DOMException("aborted", "AbortError");
   const mobile = matchMedia("(pointer:coarse)").matches, { lite } = options;
-  const maxDpr = lite >= 2 ? 1 : lite ? 1.2 : mobile ? 1.5 : 2;
+  const maxDpr = lite >= 2 ? 1 : lite ? 1.2 : mobile ? 1.65 : 2;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" });
   if (!renderer.extensions.has("EXT_color_buffer_float") && !renderer.extensions.has("EXT_color_buffer_half_float")) { renderer.dispose(); throw Error("HDR targets unavailable"); }
   renderer.extensions.has("OES_texture_float_linear");
@@ -101,6 +111,11 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     const car = buildCabin(scene, land, mobile); cleanup.push(car.dispose);
     const clouds = buildClouds(billows.texture, mobile); cleanup.push(clouds.dispose);
     const frame = buildFrame(renderer, mobile, lite); cleanup.push(frame.dispose);
+    // Share rolling stock on layer 1 and the glass guideway on 2.
+    // The city, mountains and cloud ray march stay on layer 0.
+    const kit = depthKit(scene, land, mobile); cleanup.push(kit.dispose);
+    const water = immersion(kit,frame.world); cleanup.push(water.dispose);
+    grotto(kit); reef(kit); shoals(kit); pelagic(kit); turtles(kit); lanterns(kit); glowfalls(kit); garden(kit);
     await pause();
 
     // --- the rider ---
@@ -114,7 +129,10 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
 
     const fit = () => {
       const box = canvas.getBoundingClientRect(); if (!box.width || !box.height) return;
-      const ratio = Math.min(devicePixelRatio, maxDpr);
+      // Supersample fine fins, glass edges and mineral veins on 1x
+      // desktop panels. Never decrease the native rendering scale.
+      const fine = mobile || lite ? 1 : Math.min(1.25, Math.sqrt(2400 * 1350 / (box.width * box.height)));
+      const ratio = Math.min(Math.max(devicePixelRatio, fine), maxDpr);
       const w = Math.round(box.width * ratio), h = Math.round(box.height * ratio);
       if (width === w && height === h) return;
       width = w; height = h;
@@ -130,16 +148,22 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     const draw = (dt: number) => {
       renderer.info.reset();
       const { time, speed: v, distance: s } = motion;
+      const margin = Math.min(s-diveIn,diveOut-s);
       frameAt(s, cabin);
       clock += dt; air.clock.value = clock; fade += Math.sign(fadeTo - fade) * Math.min(Math.abs(fadeTo - fade), dt * 1.6); frame.tone.fade.value = fade;
       const lens = rider.update(dt, clock, time, s, v, cabin, wonders.whaleAt); fov = manual || lens;
-      camera.fov = seat.fov = fov; camera.updateProjectionMatrix(); seat.updateProjectionMatrix(); seat.updateMatrixWorld();
+      camera.fov = seat.fov = fov; seat.updateProjectionMatrix(); seat.updateMatrixWorld();
       if (free.on) { camera.position.copy(free.position); camera.rotation.set(free.pitch, free.yaw, 0, "YXZ"); camera.updateMatrixWorld(); }
-      else if (rider.exterior) { rider.applyExterior(cabin, camera); }
+      else if (rider.exterior) { rider.applyExterior(cabin, camera, smooth(margin,-84,0)); }
       else {
         camera.matrixWorld.multiplyMatrices(cabin, seat.matrixWorld);
         camera.matrixWorld.decompose(camera.position, camera.quaternion, camera.scale); camera.updateMatrixWorld();
       }
+      // Cross the real water surface at the viewer's eye, even in orbit.
+      const below = !free.on && margin > -65 && camera.position.y < 0;
+      camera.layers.set(below ? 1 : 0);
+      camera.far = below ? 275 : 42000;
+      camera.updateProjectionMatrix();
       air.eye.value.copy(camera.position);
       updateAir(s, skyMode);
       const near = Math.min(Math.abs(s - gateIn), Math.abs(s - gateOut));
@@ -152,18 +176,37 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
       const since = clock - boltAt;
       clouds.bolt.w = !calm && since > 0 && since < 1.2 ? .065*Math.sin(Math.PI*since/1.2)**2 : 0;
       product.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(product);
-      city.update(height, fov, time); city.show(air.cosmic.value < .92);
-      if (air.cosmic.value < .92) city.select(frustum);
-      const within = (a: number, b: number, soft: number) => Math.max(0, Math.min(1, (s - a) / soft, (b - s) / soft));
-      kites.update(time, s);
-      wonders.update(s, time, v, cabin, camera, height, { snow: .8 * within(mark("summit") - 300, mark("clouds") + 320, 260), dust: within(gateIn - 140, gateOut + 140, 110), ember: .26 * within(gateOut + 10, mark("harbour") + 280, 180) });
-      forest.select(camera); coast.update(clock, height, fov, frustum); track.update(s, v, camera, height, frustum);
-      // Slight peripheral shading at speed. No radial blur.
-      frame.tone.warp.value = free.on || calm ? 0 : THREE.MathUtils.damp(frame.tone.warp.value, THREE.MathUtils.smoothstep(v, 48, 83), 4, dt);
-      car.update(s, v, cabin, height, fov); sky.update(renderer, camera); sea.update(clock); sea.select(camera.position, frustum); terrain.select(camera.position, frustum);
-      renderer.setRenderTarget(frame.world); renderer.clear(true, true, false); renderer.render(scene, camera);
-      clouds.render(renderer, camera, frame.depthTexture);
-      frame.composite(camera, clouds);
+      if (below) {
+        const vault = enclosure(s);
+        air.fill.value.set(.036,.23-.15*vault,.39-.19*vault);
+        air.keyLight.value.set(.45,.93-.44*vault,1.2);
+        air.horizon.value.set(.012,.155-.12*vault,.24-.13*vault);
+        air.fogDensity.value=.0012;
+        kit.update(s,height,fov);
+        track.update(s,v,camera,height,frustum);
+        car.update(s,v,cabin,height,fov);
+        frame.tone.warp.value=0;
+        renderer.setRenderTarget(frame.world); renderer.clear(true,true,false); renderer.render(scene,camera);
+        water.draw(renderer,camera,frame.main);
+        // Attenuate transparent objects at their own distance, keeping the
+        // depth of the solid landscape for occlusion, then reset for the cab.
+        camera.layers.set(2);
+        renderer.render(scene,camera);
+        renderer.clearDepth();
+      } else {
+        city.update(height, fov, time); city.show(air.cosmic.value < .92);
+        if (air.cosmic.value < .92) city.select(frustum);
+        const within = (a: number, b: number, soft: number) => Math.max(0, Math.min(1, (s - a) / soft, (b - s) / soft));
+        kites.update(time, s);
+        wonders.update(s, time, v, cabin, camera, height, { snow: .8 * within(mark("summit") - 300, mark("clouds") + 320, 260), dust: within(gateIn - 140, gateOut + 140, 110), ember: .26 * within(gateOut + 10, mark("harbour") + 280, 180) });
+        forest.select(camera); coast.update(clock, height, fov, frustum); track.update(s, v, camera, height, frustum);
+        // Slight peripheral shading at speed. No radial blur.
+        frame.tone.warp.value = free.on || calm ? 0 : THREE.MathUtils.damp(frame.tone.warp.value, THREE.MathUtils.smoothstep(v, 48, 83), 4, dt);
+        car.update(s, v, cabin, height, fov); sky.update(renderer, camera); sea.update(clock); sea.select(camera.position, frustum); terrain.select(camera.position, frustum);
+        renderer.setRenderTarget(frame.world); renderer.clear(true, true, false); renderer.render(scene, camera);
+        clouds.render(renderer, camera, frame.depthTexture);
+        frame.composite(camera, clouds);
+      }
       if (!free.on && !rider.exterior) { renderer.setRenderTarget(frame.main); renderer.render(car.scene, seat); }
       frame.present();
       return { s, v };
@@ -195,7 +238,9 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
         for (const c of chapters) if (c.s <= s + 1) chapter = c.id;
         // Read the train floor, never the orbit camera or the rider's eye.
         const altitude = cabin.elements[13];
-        const surface = Math.max(0, land.heightAt(cabin.elements[12], cabin.elements[14]));
+        const surface = s>=diveIn && s<=diveOut
+          ? altitude - Math.min(floorDepth(s),enclosure(s)>.5?lakeDepth(s,altitude):Infinity)
+          : Math.max(0, land.heightAt(cabin.elements[12], cabin.elements[14]));
         options.onTick({ time: motion.time, altitude, clearance: Math.max(0, altitude - surface), speed: v, chapter });
       }
     };
@@ -211,14 +256,18 @@ export async function boardRail(canvas: HTMLCanvasElement, options: RideOptions,
     residence.showBoard(rider.windows.texture, true);
     car.setExterior(true);
     city.show(true);
+    camera.layers.enable(1); camera.layers.enable(2);
     await Promise.race([Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(car.scene, seat)]), new Promise(r => setTimeout(r, 12000))]);
     car.setExterior(false);
     // Exercise the actual offscreen targets and full-screen passes before
     // starting the clock. compileAsync alone misses the clouds and bloom.
     fit();
     if (!signal.aborted && width) {
-      draw(0);
-      await pause();
+      for (const at of [262,283,304,316,323,0]) {
+        motion.seek(at,true); draw(0); await pause();
+        if (signal.aborted) throw new DOMException("aborted","AbortError");
+      }
+      rider.settle(); clouds.cut();
     }
     report(.96);
     if (signal.aborted) throw new DOMException("aborted", "AbortError");

@@ -21,12 +21,12 @@ with sync_playwright() as playwright:
 
     # Exercise transitions along the entire route, independent of device refresh rate.
     print(page.evaluate("""async () => {
-      const {pointAt, peakKmh, peakAltitude, routeLength, progressAt} = await import('/src/neo/waveZone/skyRail/route.ts');
+      const {pointAt, rideSeconds, peakKmh, peakAltitude, routeLength, progressAt} = await import('/src/neo/waveZone/skyRail/route.ts');
       const a = window.__rail.air.eye.value.clone(), b = a.clone();
       for (const fps of [30, 60, 120]) {
         pointAt(0,a);
         let peak=0, altitude=0, total=0, error=0;
-        for(let i=1;i<=300*fps;i++){
+        for(let i=1;i<=rideSeconds*fps;i++){
           pointAt(progressAt(i/fps).s,b);
           const ds=a.distanceTo(b), kmh=ds*fps*3.6;
           error=Math.max(error,Math.abs(kmh-progressAt((i-.5)/fps).v*3.6));
@@ -69,7 +69,7 @@ with sync_playwright() as playwright:
       }
       m.seek(0, false);
       check(!m.advance(rideSeconds-1) && m.advance(1) && m.time===0, "lap timing");
-      return "900 stops, restart and full lap verified";
+      return "1140 stops, restart and full lap verified";
     }"""), flush=True)
 
     # Sample heading at display cadence to catch jitter from rounded survey points.

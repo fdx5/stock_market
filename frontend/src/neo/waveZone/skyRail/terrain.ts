@@ -84,8 +84,16 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
         // Multi-scale Norwegian basalt cliff faces + craggy geological strata & vertical columnar fractures!
         vec3 p2 = vec3(wp.x * .82 + wp.z * .57, wp.y + wp.x * .13, wp.z * .82 - wp.x * .57) + 71.; vec3 t2 = tw;
         float swap = smoothstep(.40, .60, big.g + (mid.r - .5) * .3);
-        Skin wall = blend(lay(0., wp, tw, 210.), lay(0., p2, t2, 152.), swap);
-        Skin bed = blend(lay(0., wp.zyx * vec3(1., 1., -1.), tw.zyx, 46.), lay(0., p2, t2, 34.), swap);
+        // Skip secondary projections once the blend reaches either endpoint.
+        Skin wall=Skin(vec3(0.),0.,0.), bed=wall;
+        if(swap<1.){
+          wall=lay(0.,wp,tw,210.);
+          bed=lay(0.,wp.zyx*vec3(1.,1.,-1.),tw.zyx,46.);
+        }
+        if(swap>0.){
+          wall=blend(wall,lay(0.,p2,t2,152.),swap);
+          bed=blend(bed,lay(0.,p2,t2,34.),swap);
+        }
         Skin slab = lay(1., vec3(wp.x, wp.y, wp.z), tw, 54.);
         Skin face = lay(2., wp, tw, 6.2);
 
@@ -118,7 +126,10 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
         float ore = smoothstep(.49,.75,big.b*.42+mid.r*.38+fine.g*.2)*cliff;
         rock += vec3(.080,.041,.013)*ore*(1.-jointCrack);
         rock += vec3(.048,.063,.072)*seam*smoothstep(.45,.72,mid.b);
-        rock *= .52 + .72 * smoothstep(.16, .58, hgt);
+        float cavity=1.-smoothstep(.15,.61,hgt);
+        rock *= .52+.72*(1.-cavity);
+        rock *= 1.-.24*cavity*midway;
+        rock *= mix(vec3(1.),vec3(1.17,1.05,.87),smoothstep(.54,.78,big.r+.14*mid.b)*cliff);
 
         // Tall faces weather in dark mineral water-runoff streaks
         float streak = texture(noiseMap, vec2(along * .021, wp.y * .0016 + big.r * .3)).r * .65 + texture(noiseMap, vec2(along * .083 + .3, wp.y * .0055)).g * .35;
@@ -130,7 +141,8 @@ export async function buildTerrain(scene: THREE.Scene, land: Land, mobile: boole
         float snow = smoothstep(.02, .20 + .25 * (1. - midway), lie);
         snow = max(snow, smoothstep(.22, .62, (wp.y - 380.) / 700. + .40 - (.86 - ledge) * 2.3 + (.5 - hgt) * 1.1 + (big.b - .5) * .5));
         float glacialIce = smoothstep(135., 280., wp.y) * smoothstep(.26, .58, steep) * smoothstep(.78, .48, steep) * smoothstep(.42, .74, big.b * .55 + mid.r * .45) * (1. - snow * .55);
-        Skin drift = lay(3., wp, tw, 8.2);
+        Skin drift = Skin(vec3(0.),.6,0.);
+        if(closeUp>0.) drift=lay(3.,wp,tw,8.2);
         // Wind-carved sastrugi snow ripples giving crisp directional texture across wide white slopes
         float sastrugi = sin(wp.x * .22 + wp.z * .14 + mid.b * 5.2) * .5 + .5;
         vec3 snowC = vec3(.86, .93, 1.03) * (.80 + .28 * mix(.6, drift.lum, closeUp)) * (.86 + .18 * big.b) * (.94 + .08 * sastrugi);

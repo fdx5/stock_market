@@ -70,6 +70,7 @@ function syncWaveUrl(toRail: boolean) {
     const u = new URL(window.location.href);
     u.pathname = toRail ? "/wave-zone/rail" : "/wave-zone";
     u.searchParams.delete("rail");
+    if (!toRail) u.searchParams.delete("chapter");
     if ((u.searchParams.get("mode") || "").toLowerCase() === "rail") u.searchParams.delete("mode");
     const next = u.pathname + (u.search ? u.search : "") + (u.hash ? u.hash : "");
     if (next !== window.location.pathname + window.location.search + window.location.hash) {
@@ -496,7 +497,7 @@ export default function WaveZone({ autoRail = false }: { autoRail?: boolean }) {
       </nav>
     </div>}
     {atGate && !seated && !scenic && !panorama && !riding && loaderPhase === "done" && <div className="wz-gate-call">
-      <p><b>{L("스카이 레일", "Sky Rail")}</b>{L("5분 · 최고 500km/h · 해발 522m", "5 min · up to 500 km/h · 522 m")}</p>
+      <p><b>{L("스카이 레일", "Sky Rail")}</b>{L("6분 20초 · 최고 500km/h · 해발 522m", "6 min 20 sec · up to 500 km/h · 522 m")}</p>
       <button onClick={board}>{L("탑승하기", "Board")}</button>
     </div>}
     {railMounted && <Suspense fallback={null}><SkyRail active={riding} sky={sky} lite={liteRef.current} lang={lang} indices={benchmarks}

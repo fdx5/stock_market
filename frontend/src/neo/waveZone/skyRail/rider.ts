@@ -18,9 +18,17 @@ const tour: Aim[] = [
   { at: 141, yaw: .24, pitch: .10 }, { at: 153, yaw: 0, pitch: .03 }, { at: 166, yaw: 0, pitch: -.025 },
   { at: 174, yaw: -.4, pitch: .06 }, { at: 183, yaw: -.77, pitch: .19 },
   { at: 196, yaw: -.64, pitch: .25 }, { at: 208, yaw: -.49, pitch: .21 }, { at: 216, yaw: .11, pitch: -.03 },
-  { at: 226, yaw: -.26, pitch: -.06 }, { at: 237, yaw: .07, pitch: .04 }, { at: 247, yaw: 0, pitch: .06 },
-  { at: 257, yaw: .31, pitch: .15 }, { at: 266, yaw: -.46, pitch: .06 }, { at: 276, to: house },
-  { at: 285, yaw: .23, pitch: .055 }, { at: 295, yaw: 0, pitch: .035 },
+  { at: 226, yaw: -.26, pitch: -.06 }, { at: 237, yaw: .07, pitch: .04 }, { at: 246, yaw: 0, pitch: -.04 },
+  { at: 250, yaw: .14, pitch: .06 }, { at: 255, yaw: -.24, pitch: -.08, fov: 3 },
+  { at: 262, yaw: .28, pitch: .24, fov: 7 }, { at: 269, yaw: -.16, pitch: -.035, fov: 5 },
+  { at: 273, yaw: .02, pitch: -.16, fov: 5 }, { at: 277, yaw: .02, pitch: -.01, fov: 9 },
+  { at: 281, yaw: .08, pitch: .11, fov: 4 }, { at: 285, yaw: .01, pitch: .03, fov: 8 },
+  { at: 288, yaw: .04, pitch: .03 }, { at: 294, yaw: .09, pitch: .08 },
+  { at: 300, yaw: -.36, pitch: .20, fov: 9 }, { at: 306, yaw: .38, pitch: .11, fov: 8 },
+  { at: 312, yaw: .13, pitch: -.04 }, { at: 317, yaw: -.31, pitch: .12 },
+  { at: 322, yaw: .24, pitch: .23, fov: 6 }, { at: 328, yaw: 0, pitch: .07 },
+  { at: 337, yaw: .31, pitch: .15 }, { at: 346, yaw: -.46, pitch: .06 }, { at: 356, to: house },
+  { at: 365, yaw: .23, pitch: .055 }, { at: 375, yaw: 0, pitch: .035 },
 ];
 const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export type BoardMode = WaveMarket | null;
@@ -39,7 +47,7 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
   let leadYaw = 0, leadPitch = 0, heave = 0, pinWeight = 0;
   // All exterior poses use the same orbit. Grabbing the train therefore
   // continues from the exact guided angle, including on portrait displays.
-  let focusZ = -3.5, resetOrbit = true, fittedDistance = extDist;
+  let focusZ = -3.5, resetOrbit = true, fittedDistance = extDist, panorama = 0;
   const ends = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const glide = (time: number, a: number, b: number, c: number, d: number) =>
     THREE.MathUtils.smoothstep(time, a, b) * (1 - THREE.MathUtils.smoothstep(time, c, d));
@@ -168,6 +176,7 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
       const coast = (1 - decay) / 6;
       if (!pointers.size) quiet += dt;
       if (exterior) {
+        panorama = glide(time,255,258,268,271)+glide(time,295,298,307,311);
         extYaw += (+keys.has("KeyQ") + +keys.has("KeyA") + +keys.has("ArrowLeft") - +keys.has("KeyE") - +keys.has("KeyD") - +keys.has("ArrowRight")) * dt * 1.4;
         extPitch = THREE.MathUtils.clamp(extPitch + (+keys.has("KeyW") + +keys.has("ArrowUp") - +keys.has("KeyS") - +keys.has("ArrowDown")) * dt * .9, -.35, 1.15);
         if (!pointers.size) {
@@ -181,13 +190,14 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
           // An uninterrupted tracking arc with a tighter framing at the
           // terminal and a wider one over the cloud deck. No stationary flyby.
           const portrait = 1 - THREE.MathUtils.smoothstep(seat.aspect, .46, 1.38);
-          const phase = time * Math.PI * 2 / rideSeconds;
+          // Ease back into the original tracking arc after the detour.
+          const phase = (time - 80 * THREE.MathUtils.smootherstep(time, 246, 334)) * Math.PI * 2 / (rideSeconds - 80);
           const wideShot = .5 - .5 * Math.cos(phase * 6);
           const angle = 2.53 + .34 * Math.sin(phase * 5) + .15 * Math.sin(phase * 9) + .20 * portrait;
           // Rise over the fjord, harbour cliffs and tree line before they
           // can pass between the tracking camera and the carriages.
           const crane = .48 * glide(time, 36, 42, 63, 70) + .68 * glide(time, 209, 216, 238, 246)
-            + .5 * glide(time, 250, 256, 292, 299);
+            + .5 * glide(time, 332, 336, 372, 379);
           const elevation = .17 + wideShot * .31 + .11 * Math.sin(phase * 8) + .18 * portrait + crane;
           const targetZ = 1.5 + wideShot * 7 + 2 * portrait;
           distance = 23 + wideShot * 15 + portrait * (8 + wideShot * 5);
@@ -259,7 +269,7 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
     setExterior(on: boolean) { exterior = on; if (on) { resetOrbit = true; if (seat.aspect < .77) extDist = wantExtDist = Math.max(29, extDist); quiet = 99; glideX = glideY = 0; } },
     get exterior() { return exterior; },
     /** Positions `camera` in world space for the 360° exterior orbit view around the moving train. */
-    applyExterior(cabin: THREE.Matrix4, camera: THREE.PerspectiveCamera) {
+    applyExterior(cabin: THREE.Matrix4, camera: THREE.PerspectiveCamera, submerged = 0) {
       extTarget.set(0, 1.4, focusZ).applyMatrix4(cabin);
       const cp = Math.cos(extPitch), sp = Math.sin(extPitch);
       // Orbit in the train's heading frame so dragging 360° orbits smoothly around the moving consist!
@@ -277,6 +287,14 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
           fittedDistance = Math.max(fittedDistance, extDist + local.z + required);
         }
         extPos.sub(extTarget).setLength(fittedDistance).add(extTarget);
+      }
+      // Inside the pressure tube orbit the nose, clear of reef and cave walls.
+      if (submerged) {
+        extTarget.lerp(local.set(0, 1.3, -1.5).applyMatrix4(cabin),submerged);
+        const radius = THREE.MathUtils.clamp(extDist * .53, 7, 13) + panorama*11;
+        extCam.up.setFromMatrixColumn(cabin,1);
+        extPos.lerp(local.set(Math.sin(extYaw)*cp*radius, 1.3+sp*radius, Math.cos(extYaw)*cp*radius-1.5).applyMatrix4(cabin),submerged);
+        extCam.position.copy(extPos); extCam.lookAt(extTarget);
       }
       camera.position.copy(extPos); camera.quaternion.copy(extCam.quaternion); camera.updateMatrixWorld();
     },

@@ -77,7 +77,7 @@ export function buildTideKites(scene: THREE.Scene, mobile: boolean) {
     { start: 21, end: 32, side: -1, colour: 0x51edff },
     { start: 106, end: 128, side: 1, colour: 0x6dffda },
     { start: 229, end: 249, side: -1, colour: 0xffbc72 },
-    { start: 268, end: 284, side: 1, colour: 0x9eccff },
+    { start: 348, end: 364, side: 1, colour: 0x9eccff },
   ];
   return {
     update(time: number, s: number) {

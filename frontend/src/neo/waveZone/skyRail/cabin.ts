@@ -551,11 +551,11 @@ export function buildCabin(world: THREE.Scene, land: Land, mobile: boolean) {
   const carMaterial = carriageFinish(land, mobile);
   const leadGeometry = buildFuturisticCar("lead"), midGeometry = buildFuturisticCar("mid"), tailGeometry = buildFuturisticCar("tail");
   const leadCar = new THREE.Mesh(leadGeometry, carMaterial);
-  leadCar.name = "Sky Rail lead car"; leadCar.matrixAutoUpdate = false; leadCar.frustumCulled = false; leadCar.visible = false;
+  leadCar.layers.enable(1); leadCar.name = "Sky Rail lead car"; leadCar.matrixAutoUpdate = false; leadCar.frustumCulled = false; leadCar.visible = false;
   world.add(leadCar);
   const cars = [midGeometry, tailGeometry].map((geo, i) => {
     const m = new THREE.Mesh(geo, carMaterial);
-    m.name = `Sky Rail car ${i + 2}`; m.matrixAutoUpdate = false; m.frustumCulled = true; world.add(m);
+    m.layers.enable(1); m.name = `Sky Rail car ${i + 2}`; m.matrixAutoUpdate = false; m.frustumCulled = true; world.add(m);
     return m;
   });
 

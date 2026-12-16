@@ -13,7 +13,7 @@ export function buildFrame(renderer: THREE.WebGLRenderer, mobile: boolean, lite:
   const levels = Array.from({ length: mobile ? 5 : 6 }, () => new THREE.WebGLRenderTarget(4, 4, { ...hdr, depthBuffer: false }));
   const ups = levels.slice(0, -1).map(() => new THREE.WebGLRenderTarget(4, 4, { ...hdr, depthBuffer: false }));
 
-  const composite = new Pass(`precision highp float; uniform sampler2D world, cloud, cloudDepth; uniform highp sampler2D depth; uniform vec2 cloudSize, nearFar, size; uniform float smear;
+  const composite = new Pass(`precision highp float; uniform sampler2D world, cloud, cloudDepth; uniform highp sampler2D depth; uniform vec2 cloudSize, nearFar, size;
     in vec2 uvp; out vec4 o;
     float lin(float z){ return nearFar.x * nearFar.y / (nearFar.y - z * (nearFar.y - nearFar.x)); }
     void main(){
@@ -28,7 +28,7 @@ export function buildFrame(renderer: THREE.WebGLRenderer, mobile: boolean, lite:
       o = vec4(min(c * sum.a + sum.rgb, vec3(60.)), 1.);
     }`, {
     world: { value: world.texture }, cloud: { value: null }, cloudDepth: { value: null }, depth: { value: depthTexture },
-    cloudSize: { value: new THREE.Vector2() }, nearFar: { value: new THREE.Vector2() }, size: { value: new THREE.Vector2() }, smear: { value: 0 },
+    cloudSize: { value: new THREE.Vector2() }, nearFar: { value: new THREE.Vector2() }, size: { value: new THREE.Vector2() },
   });
   const down = new Pass(`precision highp float; uniform sampler2D map; uniform vec2 px; uniform float first; in vec2 uvp; out vec4 o;
     vec3 s(vec2 d){ vec3 c = min(texture(map, uvp + d * px).rgb, vec3(24.)); if (first > .5){ float l = max(c.r, max(c.g, c.b)); c *= smoothstep(.55, 1.7, l); } return c; }
@@ -59,14 +59,16 @@ export function buildFrame(renderer: THREE.WebGLRenderer, mobile: boolean, lite:
       // Broad bright areas (snow, sunlit glass) need less bloom than
       // individual lamps. Compress the halo, leaving the source sharp.
       float halo = max(b0.r, max(b0.g, b0.b));
-      vec3 c = base + (b0 * .094 + anam * .044) / (1. + .24 * halo);
+      vec3 c = base + (b0 * .076 + anam * .032) / (1. + .31 * halo);
       c *= 1. - r2 * (.38 + .14 * warp);
       c = mix(c, vec3(1.9, 1.75, 2.4), flash);
       // Keep the blue of the shaded snow and the amber of the city
       // separated through the shoulder of the film curve.
       float luma = dot(c, vec3(.2126,.7152,.0722));
-      c = max(vec3(0.), mix(vec3(luma), c, 1.07));
-      c *= exposure / .58;
+      c = max(vec3(0.), mix(vec3(luma), c, 1.015));
+      // Let strong speculars roll toward the colour of the light.
+      c = mix(c,vec3(luma),.17*smoothstep(.92,4.2,luma));
+      c *= exposure / .60;
       c = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777) * c; c = fit(c);
       c = clamp(mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602) * c, 0., 1.);
       // Subtle cinematic S-curve micro-contrast for rich photorealistic depth
