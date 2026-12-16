@@ -1,3 +1,4 @@
+import { polarLight } from '../polarLight';
 import * as THREE from "three";
 import { chapters, gateIn, gateOut, routeLength } from "./route";
 
@@ -147,18 +148,5 @@ vec3 nightPlate(sampler2D pano, vec3 d, float lod){
   vec3 col = c * mix(vec3(.65, .77, .94), vec3(1.34, .92, .78), dusk) + (vec3(.66, .155, .052) * h * h + vec3(.065, .018, .09) * h) * dusk * smoothstep(.005, .062, c.b);
   return mix(col, vec3(.002, .005, .017), smoothstep(.78, 1., uv.y));
 }
-vec3 ribbon(vec3 d, float t){
-  float a = atan(d.x, -d.z);
-  float mask = smoothstep(.08, .31, d.y) * (1. - smoothstep(1.08, 1.66, abs(a)));
-  if (mask < .002) return vec3(0.);
-  float fold = a + .115 * sin(6. * a + .065 * t) + .032 * sin(15. * a - .052 * t);
-  float beam = fold - d.y * (.18 + .22 * a);
-  vec3 threads = textureLod(noiseMap, vec2(beam * .88 - .006 * t, .34 + .002 * t), 0.).rgb;
-  float hem = .34 + .105 * sin(3.7 * fold + .24) + .055 * sin(8. * fold + .046 * t) + .05 * (threads.b - .5);
-  float h = d.y - hem, core = smoothstep(-.035, .02, h) * exp(-max(h, 0.) * 11.), veil = smoothstep(-.12, .06, h) * exp(-max(h, 0.) * 5.);
-  float energy = (.24 + 1.34 * threads.b * threads.b + .23 * threads.g) * (.65 + .35 * sin(7. * fold + .18 * t));
-  vec3 tint = mix(vec3(.014, .54, .34), vec3(.19, .05, .48), smoothstep(-.02, .17, h));
-  float fibres = textureLod(noiseMap, vec2(beam * 2.35 + .014 * t, .73 + .002 * t), 0.).g;
-  return mask * energy * (tint * core * (.43 + 2.35 * fibres * fibres) + vec3(.041, .094, .25) * veil);
-}
+${polarLight}
 `;

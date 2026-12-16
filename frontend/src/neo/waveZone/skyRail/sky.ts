@@ -27,15 +27,15 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
     type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping,
   });
   air.probe.value = target.texture;
-  const invProjection = { value: new THREE.Matrix4() }, camWorld = { value: new THREE.Matrix4() }, jitter = { value: 0 };
+  const invProjection = { value: new THREE.Matrix4() }, camWorld = { value: new THREE.Matrix4() };
   const material = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthWrite: false, depthFunc: THREE.LessEqualDepth,
-    uniforms: { ...airUniforms, ...atlas, panorama: air.probe, milky: { value: milky }, lunar: { value: lunar }, coast: { value: coast }, invProjection, camWorld, jitter },
+    uniforms: { ...airUniforms, ...atlas, panorama: air.probe, milky: { value: milky }, lunar: { value: lunar }, coast: { value: coast }, invProjection, camWorld },
     vertexShader: `uniform mat4 invProjection, camWorld; out vec3 ray;
       void main(){ vec4 p = invProjection * vec4(position.xy, 1., 1.); ray = mat3(camWorld) * (p.xyz / p.w); gl_Position = vec4(position.xy, 1., 1.); }`,
     fragmentShader: `precision highp float;
       ${airGlsl}${auroraGlsl}${loungeSkyGlsl}${firmament}
-      uniform sampler2D milky, lunar, coast, panorama; uniform float jitter;
+      uniform sampler2D milky, lunar, coast, panorama;
       in vec3 ray; out vec4 o;
       float h13(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       vec3 starField(vec3 d, float scale, float keep){
@@ -74,7 +74,7 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
         vec3 mw = textureGrad(milky, uv, vec2(dFdx(g.x), dFdx(g.y)) * .16, vec2(dFdy(g.x), dFdy(g.y)) * .16).rgb;
         float own = 1. - plate;
         col += mw * mw * vec3(1.25, 1.12, 1.45) * 1.5 * stars * clearSky * (1. + cosmic * .9) * own;
-        col += (starField(d, 190., .972) + starField(d, ${mobile ? "90., .965" : "430., .962"}) * .5) * stars * clearSky * mix(.95, .28, plate);
+        if (plate < 1.) col += (starField(d, 190., .972) + starField(d, ${mobile ? "90., .965" : "430., .962"}) * .5) * stars * clearSky * mix(.95, .28, plate);
         if (plate > .001) col = mix(col, nightPlate(coast, d, 0.) + keyLight * .03 * pow(max(0., dot(d, moonDir)), 5.), plate);
         if (cosmic > .001){
           vec3 c2 = col * vec3(.47,.54,.74);
@@ -83,14 +83,16 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
           c2 = mix(c2, m1.rgb, m1.a) + m1.rgb * (1. - m1.a); c2 = mix(c2, m2.rgb, m2.a) + m2.rgb * (1. - m2.a);
           col = mix(col, c2, cosmic * smoothstep(-.01, .05, alt));
         }
-        float n0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + jitter);
+        // A fixed spatial dither keeps the integration noise from
+        // sparkling between frames on the slowly moving curtains.
+        float n0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
         ${mobile ? `
         if (alt > .015){
           vec2 tc = vec2(atan(d.x,-d.z)/6.2831853+.5, sqrt(asin(clamp(alt,0.,1.))/1.5707963));
           vec4 horizonSample = textureLod(panorama,tc,0.);
           col += horizonSample.a * mix(auroraLow,auroraHigh,.38) * (1.25 - .55 * plate);
         }` : `col += auroraAt(d,30,n0) * (1.25 - .55 * plate);`}
-        col += ribbon(d, clock) * aurora * plate * 1.45;
+        col += polarRibbon(noiseMap, d, clock) * aurora * plate * 1.16;
         col += stardust(d);
         // Transcendent futuristic celestial orbital halo arc arching majestically across the upper sky!
         if (alt > .02){
@@ -118,7 +120,7 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
           col = mix(col, vec3(1.28, 1.35, 1.46) * (.32 + disc.r * 2.05) * (.70 + .30 * sqrt(max(0., 1. - r * r * .82))), smoothstep(1., .965, r));
         }
         // High ice cloud catching the last colour.
-        if (alt > .03){
+        if (plate < 1. && alt > .03){
           vec2 q = d.xz / (alt + .10); vec2 wr = texture(noiseMap, q * .045 + clock * .0005).rg - .5;
           float ci = texture(noiseMap, q * vec2(.06, .17) + wr * .22 + vec2(clock * .0009, 0.)).r * .7 + texture(noiseMap, q * vec2(.21, .55) + wr * .5).b * .36;
           ci = smoothstep(.56, .86, ci) * smoothstep(.03, .22, alt) * (1. - .55 * smoothstep(.35, .8, alt));
@@ -160,14 +162,14 @@ export async function buildSky(scene: THREE.Scene, mobile: boolean, manager: THR
 
   const pass = new Pass(`precision highp float; ${airGlsl}${auroraGlsl}${loungeSkyGlsl}${firmament} uniform sampler2D coast; in vec2 uvp; out vec4 o;
     void main(){ float a = (uvp.x - .5) * 6.2831853, e = uvp.y * uvp.y * 1.5707963; vec3 d = vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e));
-      vec3 c = airColor(d); if (plate > .001) c = mix(c, nightPlate(coast, d, 2.5), plate); vec3 curtainLight = auroraAt(d, 20, .5); c += curtainLight * (1. - .72 * plate) + ribbon(d, clock) * aurora * plate * 1.15;
+      vec3 c = airColor(d); if (plate > .001) c = mix(c, nightPlate(coast, d, 2.5), plate); vec3 curtainLight = auroraAt(d, 20, .5); c += curtainLight * (1. - .72 * plate) + polarRibbon(noiseMap, d, clock) * aurora * plate * 1.16;
       c = giant(evening(c + stardust(d),d), d);
       o = vec4(c, max(curtainLight.r, max(curtainLight.g, curtainLight.b))); }`, { ...airUniforms, ...atlas, coast: { value: coast } });
   let frame = 0;
   return {
     update(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera) {
       invProjection.value.copy(camera.projectionMatrixInverse); camWorld.value.copy(camera.matrixWorld);
-      jitter.value = (frame++ % 16) * .618034 % 1;
+      frame++;
       if (frame < 4 || (frame & 1)) pass.render(renderer, target);
     },
     dispose() { target.dispose(); pass.dispose(); shoal.dispose(); nacre.dispose(); milky.dispose(); coast.dispose(); lunar.dispose(); if (air.probe.value === target.texture) air.probe.value = null; },

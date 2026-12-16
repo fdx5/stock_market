@@ -56,18 +56,25 @@ export function buildFrame(renderer: THREE.WebGLRenderer, mobile: boolean, lite:
       // Subtle horizontal anamorphic lens glint on intense HDR highlights (portals, city beacons, moon)
       vec3 b0 = texture(bloom, uvp).rgb;
       vec3 anam = (texture(bloom, uvp + vec2(.018, 0.)).rgb + texture(bloom, uvp - vec2(.018, 0.)).rgb) * .22;
-      vec3 c = base + b0 * .093 + anam * .04;
+      // Broad bright areas (snow, sunlit glass) need less bloom than
+      // individual lamps. Compress the halo, leaving the source sharp.
+      float halo = max(b0.r, max(b0.g, b0.b));
+      vec3 c = base + (b0 * .094 + anam * .044) / (1. + .24 * halo);
       c *= 1. - r2 * (.38 + .14 * warp);
       c = mix(c, vec3(1.9, 1.75, 2.4), flash);
+      // Keep the blue of the shaded snow and the amber of the city
+      // separated through the shoulder of the film curve.
+      float luma = dot(c, vec3(.2126,.7152,.0722));
+      c = max(vec3(0.), mix(vec3(luma), c, 1.07));
       c *= exposure / .58;
       c = mat3(.59719, .07600, .02840, .35458, .90834, .13383, .04823, .01566, .83777) * c; c = fit(c);
       c = clamp(mat3(1.60475, -.10208, -.00327, -.53108, 1.10813, -.07276, -.07367, -.00605, 1.07602) * c, 0., 1.);
       // Subtle cinematic S-curve micro-contrast for rich photorealistic depth
-      c = mix(c, c * c * (3. - 2. * c), .12);
+      c = mix(c, c * c * (3. - 2. * c), .19);
       c = mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c));
       float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + seed * 5.588, vec2(.06711056, .00583715))));
       o = vec4(c * fade + (n - .5) / 190., 1.);
-    }`, { map: { value: main.texture }, bloom: { value: ups[0].texture }, exposure: { value: 1 }, flash: air.flash, fade: { value: 1 }, seed: { value: 0 }, warp: { value: 0 }, size: { value: new THREE.Vector2() } });
+    }`, { map: { value: main.texture }, bloom: { value: ups[0].texture }, exposure: { value: .92 }, flash: air.flash, fade: { value: 1 }, seed: { value: 0 }, warp: { value: 0 }, size: { value: new THREE.Vector2() } });
 
   return {
     world, main, depthTexture, tone: tone.uniforms,

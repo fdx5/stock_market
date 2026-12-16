@@ -35,15 +35,15 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
   const extPos = new THREE.Vector3(), extTarget = new THREE.Vector3(), extCam = new THREE.PerspectiveCamera();
   let stickX = 0, stickY = 0, aimBoard = 0;
   // Camera direction: the head leads into curves and crests, and g-forces press and lift the body.
-  const lead = new THREE.Vector3(), lastPos = new THREE.Vector3(), lastVel = new THREE.Vector3(), vel = new THREE.Vector3(), bob = new THREE.Vector3(), upAxis = new THREE.Vector3();
-  let leadYaw = 0, leadPitch = 0, heave = 0, started = false, pinned = false;
+  const lead = new THREE.Vector3(), before = new THREE.Vector3(), after = new THREE.Vector3(), bob = new THREE.Vector3(), upAxis = new THREE.Vector3();
+  let leadYaw = 0, leadPitch = 0, heave = 0, pinWeight = 0;
   // All exterior poses use the same orbit. Grabbing the train therefore
   // continues from the exact guided angle, including on portrait displays.
   let focusZ = -3.5, resetOrbit = true, fittedDistance = extDist;
   const ends = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const glide = (time: number, a: number, b: number, c: number, d: number) =>
     THREE.MathUtils.smoothstep(time, a, b) * (1 - THREE.MathUtils.smoothstep(time, c, d));
-  const position = new THREE.Vector3(), acceleration = new THREE.Vector3();
+  const centre = new THREE.Vector3();
 
   // ---- the market on the window ----
   const board = new THREE.Group(); board.name = "Sky Rail market window"; board.visible = false; cabinScene.add(board);
@@ -62,12 +62,23 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
 
   const touched = () => { if (exterior && guiding) extDist = wantExtDist = fittedDistance; quiet = 0; aimBoard = 0; vYaw = vPitch = 0; };
   const pointers = new Map<number, { x: number; y: number }>(); let travel = 0, pinch = 0, pinched = false;
+  let lastDrag = 0;
+  // Estimate angular velocity from input time, independent of mouse polling
+  // frequency. A finger held still before release should not fling the view.
+  const trackDrag = (x: number, y: number, stamp: number) => {
+    const dt = THREE.MathUtils.clamp((stamp - lastDrag) * .001, .001, .12);
+    lastDrag = stamp;
+    if (calm) return;
+    const weight = 1 - Math.exp(-dt * 31);
+    glideX = THREE.MathUtils.lerp(glideX, THREE.MathUtils.clamp(x / dt, -4, 4), weight);
+    glideY = THREE.MathUtils.lerp(glideY, THREE.MathUtils.clamp(y / dt, -2, 2), weight);
+  };
   const place = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); return [2 * (e.clientX - r.left) / r.width - 1, 1 - 2 * (e.clientY - r.top) / r.height] as const; };
   canvas.addEventListener("pointerdown", e => {
     if (e.pointerType === "mouse" && e.button) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.focus({ preventScroll: true }); try { canvas.setPointerCapture(e.pointerId); } catch { /* gone */ }
     if (pointers.size === 1) { travel = 0; pinched = false; } else { pinched = true; const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
-    glideX = glideY = 0;
+    glideX = glideY = 0; lastDrag = e.timeStamp;
   }, { signal });
   canvas.addEventListener("pointermove", e => {
     const p = pointers.get(e.pointerId);
@@ -87,13 +98,14 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
     if (exterior) {
       const k = (e.pointerType === "mouse" ? .0055 : .0075);
       extYaw -= dx * k; extPitch = THREE.MathUtils.clamp(extPitch + dy * k, -.35, 1.15);
-      glideX = -dx * k * 55; glideY = dy * k * 55; touched(); return;
+      trackDrag(-dx * k, dy * k, e.timeStamp); touched(); return;
     }
     const k = THREE.MathUtils.degToRad(seat.fov) / Math.max(1, canvas.clientHeight) * (e.pointerType === "mouse" ? 1.15 : 1.3);
-    yaw += dx * k; pitch = THREE.MathUtils.clamp(pitch + dy * k, -1.35, 1.45); glideX = dx * k * 60; glideY = dy * k * 60; touched();
+    yaw += dx * k; pitch = THREE.MathUtils.clamp(pitch + dy * k, -1.35, 1.45); trackDrag(dx * k, dy * k, e.timeStamp); touched();
   }, { signal });
   const release = (e: PointerEvent) => {
     if (!pointers.delete(e.pointerId)) return; if (pointers.size < 2) pinch = 0;
+    if (pinched || e.type !== "pointerup" || e.timeStamp - lastDrag > 80) glideX = glideY = 0;
     if (e.type === "pointerup" && !pointers.size && !pinched && travel < 6) events.onStock?.(board.visible && !exterior ? windows.pick(seat, ...place(e)) : null);
   };
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) canvas.addEventListener(type, release, { signal });
@@ -109,33 +121,58 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
   window.addEventListener("keyup", e => keys.delete(e.code), { signal });
   window.addEventListener("blur", () => { keys.clear(); stickX = stickY = 0; }, { signal });
 
-  const gazeAt = (time: number, cabin: THREE.Matrix4, whale: (i: number, out: THREE.Vector3) => THREE.Vector3) => {
-    let i = tour.length - 1; while (i && tour[i].at > time) i--;
-    const k = tour[i]; let y = k.yaw ?? 0, p = k.pitch ?? 0;
+  const aim = new THREE.Vector3(), nextAim = new THREE.Vector3();
+  const resolveAim = (k: Aim, target: THREE.Vector3, whale: (i: number, out: THREE.Vector3) => THREE.Vector3) => {
+    let y = k.yaw ?? 0, p = k.pitch ?? 0;
     if (k.to || k.whale !== undefined) {
       if (k.to) local.set(...k.to); else whale(k.whale!, local);
-      local.applyMatrix4(back.copy(cabin).invert()).sub(body); y = Math.atan2(-local.x, -local.z); p = Math.atan2(local.y, Math.hypot(local.x, local.z));
+      local.applyMatrix4(back).sub(body);
+      y = Math.atan2(-local.x, -local.z);
+      p = Math.atan2(local.y, Math.hypot(local.x, local.z));
     }
-    pinned = !!(k.to || k.whale !== undefined);
-    // Release the subject as it passes alongside instead of turning backwards.
-    return [THREE.MathUtils.clamp(y, -.98, .98), THREE.MathUtils.clamp(p, -.36, .44), k.fov ?? 0] as const;
+    target.set(THREE.MathUtils.clamp(y, -.98, .98), THREE.MathUtils.clamp(p, -.36, .44), k.fov ?? 0);
+    return k.to || k.whale !== undefined ? 1 : 0;
+  };
+  const gazeAt = (time: number, cabin: THREE.Matrix4, whale: (i: number, out: THREE.Vector3) => THREE.Vector3) => {
+    let i = tour.length - 1;
+    while (i && tour[i].at > time) i--;
+    back.copy(cabin).invert();
+    pinWeight = resolveAim(tour[i], aim, whale);
+    // Lead the cut slightly so the lens, subject and bend anticipation
+    // move together. Resolve moving subjects in the same cabin frame.
+    const next = tour[i + 1];
+    if (next && time > next.at - 1.2) {
+      const u = THREE.MathUtils.smootherstep(time, next.at - 1.2, next.at);
+      pinWeight = THREE.MathUtils.lerp(pinWeight, resolveAim(next, nextAim, whale), u);
+      aim.lerp(nextAim, u);
+    }
   };
 
   return {
     windows,
     update(dt: number, clock: number, time: number, s: number, v: number, cabin: THREE.Matrix4, whale: (i: number, out: THREE.Vector3) => THREE.Vector3) {
-      // Body forces from the line's own motion (world acceleration along the cabin's up axis).
-      if (dt > 0) {
-        upAxis.setFromMatrixColumn(cabin, 1); vel.setFromMatrixPosition(cabin);
-        if (started) { const p = position.copy(vel); vel.sub(lastPos).divideScalar(dt); lastPos.copy(p); const a = lastVel.distanceToSquared(vel) < 1e4 ? acceleration.copy(vel).sub(lastVel).divideScalar(dt).dot(upAxis) : 0; lastVel.copy(vel); heave = THREE.MathUtils.damp(heave, calm ? 0 : THREE.MathUtils.clamp(-a * .012, -.075, .075), 3.2, dt); }
-        else { lastPos.copy(vel); lastVel.set(0, 0, 0); started = true; }
+      // Normal acceleration = curvature * speed^2. Sample a fixed span
+      // of rail so the suspension is independent of frame timing and seeks.
+      if (!exterior && !calm) {
+        const span = 18;
+        upAxis.setFromMatrixColumn(cabin, 1);
+        centre.setFromMatrixPosition(cabin);
+        pointAt(s - span, before).sub(centre);
+        pointAt(s + span, after).sub(centre);
+        const curvature = before.add(after).dot(upAxis) / (span * span);
+        const offset = -.067 * Math.tanh(curvature * v * v * .14);
+        heave = THREE.MathUtils.damp(heave, offset, 3.2, dt);
       }
+      // Integrate the exponential coast exactly, including a late frame.
+      const decay = Math.exp(-dt * 6);
+      const coast = (1 - decay) / 6;
+      if (!pointers.size) quiet += dt;
       if (exterior) {
         extYaw += (+keys.has("KeyQ") + +keys.has("KeyA") + +keys.has("ArrowLeft") - +keys.has("KeyE") - +keys.has("KeyD") - +keys.has("ArrowRight")) * dt * 1.4;
         extPitch = THREE.MathUtils.clamp(extPitch + (+keys.has("KeyW") + +keys.has("ArrowUp") - +keys.has("KeyS") - +keys.has("ArrowDown")) * dt * .9, -.35, 1.15);
         if (!pointers.size) {
-          extYaw += glideX * dt; extPitch = THREE.MathUtils.clamp(extPitch + glideY * dt, -.35, 1.15);
-          const f = Math.exp(-dt * 5); glideX *= f; glideY *= f; quiet += dt;
+          extYaw += glideX * coast; extPitch = THREE.MathUtils.clamp(extPitch + glideY * coast, -.35, 1.15);
+          glideX *= decay; glideY *= decay;
         }
         if (keys.size) touched();
         const was = guiding; guiding = cinema && quiet > 6; if (was !== guiding) events.onCinema?.(guiding);
@@ -180,17 +217,21 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
         if (table < .82) { const a = Math.max(table, .01); body.x += (body.x || .01) / a * (.82 - table); body.z += (body.z - 2.7) / a * (.82 - table); }
       }
       yaw += (+keys.has("KeyQ") - +keys.has("KeyE")) * dt * 1.6;
-      if (!pointers.size) { yaw += glideX * dt; pitch = THREE.MathUtils.clamp(pitch + glideY * dt, -1.35, 1.45); const f = Math.exp(-dt * 5); glideX *= f; glideY *= f; quiet += dt; }
+      if (!pointers.size) { yaw += glideX * coast; pitch = THREE.MathUtils.clamp(pitch + glideY * coast, -1.35, 1.45); glideX *= decay; glideY *= decay; }
       if (ahead || side || keys.size) quiet = 0;
       const was = guiding; guiding = cinema && quiet > 9 && !board.visible; if (was !== guiding) events.onCinema?.(guiding);
       let wantExtra = 0;
+      const following = guiding && !aimBoard;
       if (guiding || aimBoard) {
-        const [ty, tp, fov] = aimBoard ? [aimYaw, aimPitch, 0] : gazeAt(time, cabin, whale); wantExtra = fov;
+        if (aimBoard) aim.set(aimYaw, aimPitch, 0);
+        else gazeAt(time, cabin, whale);
+        const { x: ty, y: tp } = aim;
+        wantExtra = aim.z;
         // A heavy, critically damped head: never faster than a slow turn.
         const k = aimBoard ? 5 : .62, d = 2 * Math.sqrt(k), top = aimBoard ? 1.4 : .34;
         vYaw = THREE.MathUtils.clamp(vYaw + (turn(ty - yaw) * k - vYaw * d) * dt, -top, top); vPitch = THREE.MathUtils.clamp(vPitch + ((tp - pitch) * k - vPitch * d) * dt, -top * .6, top * .6);
         yaw += vYaw * dt; pitch += vPitch * dt; if (aimBoard && Math.abs(turn(ty - yaw)) < .01 && Math.abs(tp - pitch) < .01) aimBoard = 0;
-      } else { vYaw *= .9; vPitch *= .9; }
+      } else { vYaw *= decay; vPitch *= decay; }
       zoom = THREE.MathUtils.damp(zoom, wantZoom, 9, dt);
       // Use a subtle lens change. Parallax comes from the actual motion.
       const rush = calm ? 0 : 5 * THREE.MathUtils.smoothstep(v, 20, 139);
@@ -198,9 +239,9 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
       const wide = seat.aspect < .7 ? 84 : seat.aspect < 1.1 ? 76 : seat.aspect < 1.5 ? 70 : 66;
       // While the gaze is guided and not held on a landmark, look where the line is about to go.
       let ly = 0, lp = 0;
-      if (guiding && !aimBoard && !calm) {
-        pointAt(s + 42 + v * 1.55, lead).applyMatrix4(back.copy(cabin).invert()).sub(body);
-        const w = pinned ? .25 : 1; ly = THREE.MathUtils.clamp(Math.atan2(-lead.x, -lead.z), -.55, .55) * .45 * w; lp = THREE.MathUtils.clamp(Math.atan2(lead.y, Math.hypot(lead.x, lead.z)), -.45, .45) * .38 * w;
+      if (following && !calm) {
+        pointAt(s + 42 + v * 1.55, lead).applyMatrix4(back).sub(body);
+        const w = 1 - .75 * pinWeight; ly = THREE.MathUtils.clamp(Math.atan2(-lead.x, -lead.z), -.55, .55) * .45 * w; lp = THREE.MathUtils.clamp(Math.atan2(lead.y, Math.hypot(lead.x, lead.z)), -.45, .45) * .38 * w;
       }
       leadYaw = THREE.MathUtils.damp(leadYaw, ly, 1.6, dt); leadPitch = THREE.MathUtils.damp(leadPitch, lp, 1.6, dt);
       seat.position.copy(body).add(bob.set(0, heave, 0));
@@ -240,7 +281,7 @@ export function buildRider(canvas: HTMLCanvasElement, seat: THREE.PerspectiveCam
       camera.position.copy(extPos); camera.quaternion.copy(extCam.quaternion); camera.updateMatrixWorld();
     },
     reset() { body.copy(home); yaw = 0; pitch = .04; vYaw = vPitch = 0; wantZoom = 1; quiet = 99; },
-    settle() { resetOrbit = true; quiet = 99; started = false; heave = vYaw = vPitch = 0; },
+    settle() { resetOrbit = true; quiet = 99; heave = vYaw = vPitch = 0; },
     look(y: number, p: number) { yaw = y; pitch = p; quiet = -1e9; aimBoard = 0; }, stand(x: number, y: number, z: number) { body.set(x, y, z); },
     orbit(y: number, p: number, d = 23) { exterior = true; extYaw = y; extPitch = p; extDist = wantExtDist = d; quiet = -1e9; },
     dispose() { stop.abort(); windows.dispose(); cabinScene.remove(board); },

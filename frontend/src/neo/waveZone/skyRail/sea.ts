@@ -197,7 +197,7 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
         // Body colour: deep abyssal sapphire-indigo troughs contrasting with luminous emerald-cyan wave crests!
         float shelf = exp(-max(shore, 0.) / 38.);
         vec3 sun = keyLight + fill * 2.1;
-        vec3 body = mix(vec3(.0008, .034, .056), vec3(.0035, .158, .178), smoothstep(-.9, 1.05, wp.y + (gust.b - .5) * .8)) * sun + vec3(.002, .068, .086) * shelf * sun;
+        vec3 body = mix(vec3(.0014, .020, .053), vec3(.0035, .139, .170), smoothstep(-.9, 1.05, wp.y + (gust.b - .5) * .8)) * sun + vec3(.002, .068, .086) * shelf * sun;
         float crest = clamp(wp.y * .58 + .26, 0., 1.55) * calm;
         float thin = pow(max(0., dot(V, -normalize(vec3(moonDir.x, -.1, moonDir.z)))), 2.8) * .72 + .28;
         body += vec3(.012, .360, .385) * crest * thin * keyLight * .66 * (1. + shelf);
@@ -233,13 +233,23 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
         vec2 bp = rest * .012 + (vec2(gust.r, gust.g) - .5) * .9;
         float veins = texture(noiseMap, bp + clock * vec2(.004, -.003)).b, veil = texture(noiseMap, rest * .0016 + vec2(.2, clock * .0016)).g;
         float alive = smoothstep(.50, .78, veins * .62 + veil * .52) * smoothstep(.38, .62, veil);
-        body += vec3(.005, .36, .50) * alive * tide * (.10 + .88 * crest * crest) * (.24 + shelf * 1.25) * inside;
-        vec3 col = mix(body, sky, f);
+        vec3 plankton = mix(vec3(.018,.20,.57),vec3(.006,.54,.42),veil);
+        body += plankton * alive * tide * (.10 + .88 * crest * crest) * (.24 + shelf * 1.25) * inside;
+        // Narrow wind lanes scatter a little sky colour beneath the
+        // specular highlight, especially on the thin backs of waves.
+        float silk = (.045 + .10 * crest) * smoothstep(.28,.75,gust.b);
+        vec3 col = mix(body, sky, f + (1.-f)*silk);
+        // Match the sun in evening() with a broken path across wave facets.
+        vec3 sunDelta = r - normalize(vec3(-.78,.135,.63));
+        float lane = dot(sunDelta.xz,sunDelta.xz)*97. + sunDelta.y*sunDelta.y*10.;
+        col += vec3(1.4,.55,.16)*exp(-lane)*(.16+.84*f)*dusk*(1.-cosmic)*(1.-blueHour);
         // Moon road + crisp diamond wave-facet sparkles!
         float m2 = rough2 * 2.0 + .0012 + .0038 * smoothstep(300., 4000., dist); vec3 h = normalize(V + moonDir); float nh = max(.05, dot(n, h));
         float t2 = (1. - nh * nh) / (nh * nh * m2); float D = exp(-t2) / (3.14159 * m2 * nh * nh * nh * nh);
         float sh = ${mobile ? "1." : "mix(1., bakedLight(wp.xz, inside).r, inside)"};
-        float glitter = pow(nh, 680.) * 9.5 * (1. - smoothstep(200., 2200., dist));
+        // Broaden glints as the normal footprint grows, conserving energy.
+        float sharpness = 680. / (1. + rough2 * 44.);
+        float glitter = pow(nh, sharpness) * (.014 * sharpness) * (1. - smoothstep(200., 2200., dist));
         col += keyLight * (min(D * (.02 + .98 * pow(1. - max(0., dot(V, h)), 5.)) / (4. * nv), 16.) * .38 + glitter) * sh * cloudShade(wp);
         // Warm architectural water reflections cast onto the bay by the Grand Mansion, Aether Terminal & Metropolis skyline!
         {
@@ -264,7 +274,8 @@ export function buildSea(scene: THREE.Scene, renderer: THREE.WebGLRenderer, land
         float turn = fract(brk.z);                                   // 0 as a crest passes, then ageing until the next
         float broke = brk.w * smoothstep(74. * open + 16., 26. * open + 2., shore);
         float beaten = broke * (exp(-turn * 2.5) * .95 + smoothstep(.90, 1., turn) * .9);
-        float run = exp(-pow((shore - 1. - 3.2 * open * sin(clock * .50 + gust.r * 9.)) / (1.6 + 2.6 * open), 2.)) * step(shore, 40.);
+        float runDist = (shore - 1. - 3.2 * open * sin(clock * .50 + gust.r * 9.)) / (1.6 + 2.6 * open);
+        float run = exp(-runDist*runDist) * step(shore, 40.);
         // The same impact point drives the curtain, the plume and advected surface foam.
         vec2 delta = rest - pool.xy;
         float pd = length(delta + (gust.rg-.5)*9.)/pool.z;

@@ -61,7 +61,7 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
           // The grain controls polish and blur, never the projected position.
           vec2 scale = vec2(mix(.55, -.55, flip), -.46);
           float rough = textureGrad(tRoughness, stoneUV, dFdx(slabCoord) * scale, dFdy(slabCoord) * scale).g;
-          float radius = mix(.0018, .0054, clamp(rough * 1.15, 0., 1.));
+          float radius = mix(.0014, .0058, smoothstep(.19, .83, rough));
           vec3 light = vec3(0.);
           float weightSum = 0.;
           const float GOLDEN = 2.3999632;
@@ -81,7 +81,8 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
           float ndv = clamp(normalize(cameraPosition - world).y, 0., 1.);
           float fresnel = pow(1. - ndv, 2.55);
           float polish = mix(.42, .95, 1. - smoothstep(.30, .78, rough));
-          float alpha = (.065 + .36 * fresnel) * polish * groutMask;
+          // A polished grazing reflection softens into the grain underfoot.
+          float alpha = (.078 + .43 * fresnel) * polish * groutMask;
 
           gl_FragColor = vec4(light, alpha);
           #include <tonemapping_fragment>

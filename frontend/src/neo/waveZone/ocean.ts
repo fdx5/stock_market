@@ -1,3 +1,4 @@
+import { polarLight } from './polarLight';
 import * as THREE from 'three';
 import { cdn } from '../../staticCdn';
 import { beaconSeaGlsl, beaconUniforms } from './lighthouse';
@@ -95,27 +96,6 @@ const nightPhoto = `
   }
 `;
 
-// The reflection uses the same angular folds as the sky. The blue field channel
-// already stores filtered, tileable fractal noise so no ray marching is needed.
-const polarLight = `
-vec3 aurora(vec3 ray, float t) {
-  float a = atan(ray.x, -ray.z);
-  float mask = smoothstep(.08,.31,ray.y) * (1. - smoothstep(1.08,1.66,abs(a))) * skyMood.x;
-  float fold = a + .115 * sin(6. * a + .065*t) + .032 * sin(15.*a - .052*t);
-  float beam = fold - ray.y * (.18 + .22*a);
-  vec3 threads = texture2D(field, vec2(beam*.88 - .006*t, .34 + .002*t)).rgb;
-  float hem = .34 + .105*sin(3.7*fold+.24) + .055*sin(8.*fold+.046*t) + .05*(threads.b-.5);
-  float h = ray.y - hem;
-  float core = smoothstep(-.035,.02,h)*exp(-max(h,0.)*11.);
-  float veil = smoothstep(-.12,.06,h)*exp(-max(h,0.)*5.);
-  float energy = (.24 + 1.34*threads.b*threads.b + .23*threads.g) * (.65 + .35*sin(7.*fold+.18*t));
-  vec3 tint = mix(vec3(.014,.54,.34), vec3(.19,.05,.48), smoothstep(-.02,.17,h));
-  float fibres = texture2D(field, vec2(beam * 2.35 + .014*t, .73 + .002*t)).g;
-  float pleat = .43 + 2.35*fibres*fibres;
-  return mask * energy * (tint*core*pleat + vec3(.041,.094,.25)*veil);
-}
-`;
-
 const skyVertex = `
 varying vec3 bearing;
 void main() {
@@ -160,7 +140,10 @@ void main() {
   col += vec3(.076, .158, .235) * exp(-13.2 * separation);
   col += vec3(.28, .42, .54) * exp(-50. * separation);
   col += vec3(.012, .054, .084) * horizonGlow;
-  col += aurora(d, clock);
+  float halo = (separation - .091) * 36.;
+  col += mix(vec3(.063,.10,.14), vec3(.122,.052,.033), smoothstep(.06,.12,separation))
+       * exp(-halo*halo) * (.66 + .34*skyMood.y);
+  col += polarRibbon(field, d, clock) * skyMood.x;
   // Short meteor with a fading trail, never painted into the static plate.
   float cycle = floor(clock / 23.);
   float age = mod(clock, 23.) - 6.;
@@ -197,10 +180,10 @@ void main() {
       vec2 toMoon = normalize(moon.xz / (moon.y + .06) * .42 - cuv);
       float lit = clamp((dens - cloudDensity(cuv + toMoon * .07, clock)) * 2.6 + .18, 0., 1.);
       float moonNear = exp(-3.2 * separation);
-      vec3 cloudCol = vec3(.085, .110, .155) * (.70 + .45 * altitude)
-                    + vec3(.34, .42, .54) * lit * (.38 + 1.4 * moonNear)
+      vec3 cloudCol = mix(vec3(.044,.072,.147),vec3(.22,.072,.138),skyMood.y) * (.70 + .45 * altitude)
+                    + mix(vec3(.24,.38,.58),vec3(.94,.38,.16),skyMood.y) * lit * (.38 + 1.4 * moonNear)
                     + vec3(.26, .33, .42) * moonNear * (1. - .6 * dens) * (.55 + .45 * lit);
-      float alpha = dens * .48 * deck * mix(1., .62, exp(-40. * separation));
+      float alpha = dens * (.37 + .14 * skyMood.y) * deck * mix(1., .62, exp(-40. * separation));
       col = mix(col, cloudCol, alpha);
     }
   }
@@ -669,7 +652,7 @@ void main() {
   vec3 skyRefl = mix(vec3(.009, .056, .088), vec3(.0014, .010, .024), smoothstep(0., .56, elevation));
   vec3 panoRefl = sampleNightSky(panorama, vec3(refl.x, max(.01, refl.y), refl.z));
   skyRefl = mix(skyRefl, panoRefl * vec3(.74, .86, .94), .75);
-  skyRefl += aurora(refl, clock) * .75;
+  skyRefl += polarRibbon(field, refl, clock) * skyMood.x * 1.14;
   skyRefl += vec3(.005, .086, .128) * exp(-5.6 * elevation);
   skyRefl += vec3(.085, .24, .34) * exp(-5.6 * length(refl - moon));
   skyRefl += vec3(.34, .54, .68) * exp(-30. * length(refl - moon));
@@ -718,7 +701,7 @@ void main() {
   float causticVeins = pow(veinA * veinB, 2.2) * (1. - smoothstep(32., 145., range));
   float rippleSlopeMag = clamp(length(gR) * 5.2 + length(slope) * 1.8, 0., 1.);
 
-  vec3 bayCyanGlow = vec3(.002, .105, .165) * (.18 + .72 * auraSilk)
+  vec3 bayCyanGlow = vec3(.002, .110, .185) * (.08 + .82 * auraSilk)
                    + vec3(.014, .48, .66) * causticVeins * .34 * (.50 + .70 * auraSilk)
                    + vec3(.022, .56, .74) * smoothstep(.12, .85, rippleSlopeMag) * (.10 + .18 * auraSilk);
   bodyColor += bayCyanGlow * bayFade * (.32 + .28 * smoothstep(.04, .45, depth));
@@ -735,8 +718,8 @@ void main() {
   float bloom = texture2D(field, p * vec2(.038, .052) + vec2(clock * .014, -clock * .010)).b;
   float flare = smoothstep(.28, .82, bloom * .70 + currents.b * .30);
   float pulse = .80 + .38 * flare;
-  vec3 bioTeal = vec3(.003, .24, .40);
-  vec3 bioCyan = vec3(.018, .64, .96);
+  vec3 bioTeal = vec3(.003, .29, .37);
+  vec3 bioCyan = mix(vec3(.014,.59,1.04),vec3(.035,.97,.72),flare);
   float glowDepth = .48 + .52 * smoothstep(.0, .65, thinPeak + crestGlow * .5);
   vec3 sssColor = bioTeal * (swellTurbulence * .32 + concaveFace * .48) * (.70 + .40 * flare) * glowDepth
                 + bioCyan * (crestGlow * (.32 + .62 * backLight) + thinPeak * (.08 + .20 * backLight)) * (.38 + .62 * bioBand) * pulse;
@@ -897,7 +880,9 @@ void main() {
   float foamAlpha = clamp(cover * (.36 + .57 * bubblePacking + .12 * cellWall) + swashEdge * .85, 0., .96);
   col = mix(col, foamCol, foamAlpha * nearDetail);
   // Plankton light spilling from the foam into the water around it (feeds the bloom pass).
-  col += vec3(.01, .36, .66) * cover * (.25 + .55 * thick) * .80 * nearDetail;
+  // The same advected field drives crest colour and the light under foam.
+  vec3 plankton = mix(vec3(.027,.22,.66),vec3(.012,.59,.49),flare);
+  col += plankton * cover * (.25 + .55 * thick) * .80 * nearDetail;
   col += vec3(.005, .10, .19) * nearShore * smoothstep(.15, .6, amount) * nearDetail;
   float irregularFine = foamH;
   // Electric cyan-blue bioluminescent edge sparkle right along the shoreline & curving bay
@@ -909,7 +894,8 @@ void main() {
   float coastLight = texture2D(panorama, vec2(.5 + .42*atan(refl.x,-refl.z), .075)).r;
   float glints = smoothstep(.18,.72,coastLight) * smoothstep(.3,.88,fresnel);
   col += vec3(1.02,.42,.12)*glints;
-  col *= mix(vec3(.74,.75,.89),vec3(.99,.71,.74),skyMood.y);
+  col *= mix(vec3(.76,.76,.92),vec3(1.06,.65,.70),skyMood.y);
+  col += vec3(.86,.26,.094) * skyMood.y * (liquidShoulder + .24*broadPath) * (.36+.64*flare);
   vec3 haze = mix(vec3(.014,.039,.075),vec3(.27,.093,.082),skyMood.y);
   col = mix(col, haze, fog * .80);
 

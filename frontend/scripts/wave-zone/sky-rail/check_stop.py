@@ -72,6 +72,36 @@ with sync_playwright() as playwright:
       return "900 stops, restart and full lap verified";
     }"""), flush=True)
 
+    # Sample heading at display cadence to catch jitter from rounded survey points.
+    print(page.evaluate("""async () => {
+      const {frameAt, pointAt, progressAt, rideSeconds} = await import('/src/neo/waveZone/skyRail/route.ts');
+      const frame = window.__rail.car.leadCar.matrix.clone();
+      const position = window.__rail.air.eye.value.clone(), center = position.clone();
+      const forward = center.clone(), last = center.clone(), delta = center.clone(), previous = center.clone();
+      let squared = 0, peak = 0;
+      const frames = rideSeconds * 60;
+      for (let i = 0; i <= frames; i++) {
+        const {s} = progressAt(i / 60);
+        frameAt(s, frame);
+        position.setFromMatrixPosition(frame);
+        if (position.distanceTo(pointAt(s, center)) > 1e-6 || Math.abs(frame.determinant()-1) > 1e-6)
+          throw Error("Invalid car frame at " + i);
+        forward.setFromMatrixColumn(frame, 2);
+        delta.subVectors(forward, last);
+        if (i > 1) {
+          const change = delta.distanceTo(previous);
+          squared += change * change;
+          peak = Math.max(peak, change);
+        }
+        previous.copy(delta);
+        last.copy(forward);
+      }
+      const rms = Math.sqrt(squared / (frames - 1));
+      // Unit direction second differences, not angular velocity. Allow sustained turns.
+      if (!(rms < .0004 && peak < .003)) throw Error("Heading jitter " + rms + ", " + peak);
+      return {frames, rms, peak};
+    }"""), flush=True)
+
     button = page.locator(".sr-dock button").last
     speed = page.locator(".sr-gauges b").last
     rail = "window.__rail"

@@ -123,7 +123,9 @@ const ahead = new THREE.Vector3(), behind = new THREE.Vector3(), right = new THR
 const worldUp = new THREE.Vector3(0, 1, 0);
 /** The line's own frame at `s`: -z forward, +x right, +y up, banked. */
 export function frameAt(s: number, out: THREE.Matrix4, banking = 1) {
-  pointAt(s + 3, ahead); pointAt(s - 3, behind);
+  // Span the wheelbase to suppress heading noise from decimetre rounding.
+  // The centre still follows the exact spline, including at the loop seam.
+  pointAt(s + 8, ahead); pointAt(s - 8, behind);
   forward.copy(ahead).sub(behind).normalize();
   right.crossVectors(forward, worldUp).normalize();
   up.crossVectors(right, forward);

@@ -76,8 +76,12 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
         // Keep the line of travel readable through gaps between the cloud banks.
         float opening = crossing*(1.-smoothstep(.12,.72,length(uvp*2.-1.)));
         float lightAngle = max(0.,dot(d,moonDir));
-        vec3 rimColor = mix(auroraLow,auroraHigh,.30+.28*d.x)*aurora*.25+keyLight*.46;
-        vec3 above = textureLod(probe, vec2(atan(d.x, -d.z) / 6.2831853 + .5, .72), 4.).rgb * 1.15 + fill * .62, below = fill * .34 + horizon * .07;
+        vec3 edgeLight = mix(auroraLow,auroraHigh,.46+.37*d.x);
+        vec3 rimColor = edgeLight*aurora*.39+keyLight*.48;
+        vec3 shadowTint = mix(vec3(.56,.65,.90),vec3(.91,.55,.77),dusk);
+        vec3 sunRim = mix(vec3(.28,.54,.95),vec3(1.,.44,.17),dusk);
+        float arc = (1.-cosmic)*smoothstep(224.,405.,eye.y);
+        vec3 above = textureLod(probe, vec2(atan(d.x, -d.z) / 6.2831853 + .5, .72), 4.).rgb * 1.15 + fill * .62, below = fill * .26 + horizon * .05;
         // Steps grow with distance: fine close by, long toward the horizon.
         float span = t1 - t0, g = clamp(span / 900., 1.02, ${mobile ? "9." : "7."});
         for (int i = 0; i < STEPS; i++){
@@ -94,7 +98,8 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
             // The city warms the underside of its own cloud; aurora tints the upper billows!
             vec2 cd = (p.xz - vec2(812., -1785.)) / 680.;
             amb += mix(vec3(1.15, .52, .22), vec3(.16, .74, 1.), .25) * .44 * exp(-dot(cd, cd)) * (1. - h);
-            amb += (auroraLow * .18 + auroraHigh * .10) * aurora * smoothstep(.35, 1., h);
+            amb += edgeLight * (.27 * aurora) * smoothstep(.35, 1., h);
+            amb *= mix(shadowTint,vec3(1.),lt);
             if (festival.w > 0.) {
               vec3 df = (p - festival.xyz) / 290.;
               amb += festivalHue * (.82 * festival.w) / (1. + dot(df,df));
@@ -103,13 +108,12 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
             amb += vec3(.72, .82, 1.) * bolt.w * 26. * exp(-length(p - bolt.xyz) / 210.);
             vec3 L = keyLight * lt * ph * 5.8 * powder + amb * 1.22;
             float silver = (1.-lt) * exp(-od1*.4) * smoothstep(.3,.83,h);
-            L += mix(vec3(.28,.54,.95),vec3(1.,.51,.27),dusk) * silver * (1.+1.5*ph);
+            L += sunRim * silver * (1.12+1.5*ph);
             L *= .78+.22*smoothstep(.06,.85,h);
             L *= mix(vec3(1.),vec3(.37,.43,.68)+.31*h,blueHour);
             float edge = lt*(1.-powder)*smoothstep(.12,.78,h);
             L += rimColor*edge*(.84+2.5*lightAngle*lightAngle);
             // Preserve the dark troughs between illuminated cloud tops, even looking toward the moon.
-            float arc = (1.-cosmic)*smoothstep(224.,405.,eye.y);
             float skylight = clamp(.22+.52*lt+.18*h-.19*q, .14, .92);
             L *= mix(vec3(1.),vec3(.63,.76,.96)*skylight,arc);
             L += arc*edge*(auroraLow*.25+auroraHigh*.39);
@@ -149,7 +153,7 @@ export function buildClouds(noise: THREE.Texture, mobile: boolean) {
           *(1.-smoothstep(.38,.75,d.y));
         float extinction=min(.27,veil*span*.27);
         vec3 light=mix(vec3(.34,.63,.94),vec3(.94,.40,.16),dusk);
-        vec3 haze=light*(extinction*.58+span*scatter*(.35+phaseLight*1.15));
+        vec3 haze=light*(extinction*.39+span*scatter*(.27+phaseLight*1.38));
         sum = sum*(1.-extinction)+haze;
         // Follow nearby valley light with its own depth, avoiding a long trail
         // when the sky is several kilometres behind the haze.

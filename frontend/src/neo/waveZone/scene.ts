@@ -95,7 +95,10 @@ export function enterRoom(
   const returnPoint = camera.position.clone();
   const returnRotation = camera.rotation.clone();
 
-  scene.add(new THREE.HemisphereLight(0x99bfed, 0x785441, 0.39));
+  const skylight = new THREE.HemisphereLight(0x99bfed, 0x785441, .39);
+  const moonFill = skylight.color.clone(), duskFill = new THREE.Color(0xffb99d);
+  const tealFill = new THREE.Color(0x71d5ef), violetFill = new THREE.Color(0xb49bff);
+  scene.add(skylight);
   const nightLight = new THREE.Color(0x9ecbff), sunsetLight = new THREE.Color(0xffbf9a);
   const moon = new THREE.DirectionalLight(0x9ecbff, 0.62);
   moon.position.set(12, 8.8, -24);
@@ -204,7 +207,8 @@ export function enterRoom(
   const atrium = buildMediaAtrium(scene, mobile, onTide);
   const panorama = buildMarketPanorama(scene, windows.texture, Math.min(12, renderer.capabilities.getMaxAnisotropy()), onMarket);
   let viewing = false, west = false, stockOpen = false;
-  let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let playing = !calm;
   emitLoad(0.18, "ocean");
 
   // 60fps-tuned HDR Post-processing: hardware 4x MSAA + silky mipmap Bloom + ACES Filmic + subtle Vignette
@@ -370,7 +374,8 @@ export function enterRoom(
   };
 
   const movement = ["KeyW", "KeyS", "KeyA", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
-  const clear = () => { pressed.clear(); stickX = stickY = 0; };
+  let walk = 0, strafe = 0, turnRate = 0;
+  const clear = () => { pressed.clear(); stickX = stickY = walk = strafe = turnRate = 0; };
   canvas.addEventListener("keydown", e => {
     if (movement.includes(e.code)) { e.preventDefault(); pressed.add(e.code); }
   }, { signal });
@@ -605,12 +610,18 @@ export function enterRoom(
       updateMetrics(now);
       return;
     }
-    if (!seated && (forward || side)) {
-      const step = 5.4 * dt / Math.max(1, Math.hypot(forward, side));
+    // Ease the controls before collision checks, including joystick release.
+    const length = Math.max(1, Math.hypot(forward, side));
+    const response = calm ? 1 : 1 - Math.exp(-dt * 16);
+    walk += (forward / length - walk) * response;
+    strafe += (side / length - strafe) * response;
+    turnRate += (+pressed.has("KeyQ") - +pressed.has("KeyE") - turnRate) * response;
+    if (!seated && Math.abs(walk) + Math.abs(strafe) > .001) {
+      const step = 5.4 * dt;
       const c = Math.cos(camera.rotation.y), s = Math.sin(camera.rotation.y);
       const p = camera.position;
-      const x = p.x + step * (side * c - forward * s);
-      const z = p.z - step * (side * s + forward * c);
+      const x = p.x + step * (strafe * c - walk * s);
+      const z = p.z - step * (strafe * s + walk * c);
       if (canStand(x, p.z)) p.x = x;
       if (canStand(p.x, z)) p.z = z;
     }
@@ -618,9 +629,9 @@ export function enterRoom(
       const targetEye = STAND_EYE + courtFloorHeight(camera.position.x, camera.position.z);
       camera.position.y = THREE.MathUtils.damp(camera.position.y, targetEye, 16, dt);
     }
-    camera.rotation.y += (+pressed.has("KeyQ") - +pressed.has("KeyE")) * dt * 3.3;
+    if (Math.abs(turnRate) > .001) camera.rotation.y += turnRate * dt * 3.3;
     if (Math.abs(targetZoom - zoom) > 0.001) {
-      zoom += (targetZoom - zoom) * Math.min(1, dt * 12);
+      zoom = THREE.MathUtils.damp(zoom, targetZoom, 13, dt);
       if (Math.abs(targetZoom - zoom) <= 0.001) zoom = targetZoom;
       setFov();
     }
@@ -632,7 +643,12 @@ export function enterRoom(
       if (!preparedViews) return;
     }
     ocean(elapsed);
-    moon.color.copy(nightLight).lerp(sunsetLight, ocean.resources.mood.y);
+    // Carry the changing sky onto the room's upward-facing surfaces,
+    // without adding lights or invalidating the cached shadow map.
+    const mood = ocean.resources.mood;
+    moon.color.copy(nightLight).lerp(sunsetLight, mood.y);
+    const tint = calm ? .5 : .5 + .5 * Math.sin(.17 * elapsed);
+    skylight.color.copy(tealFill).lerp(violetFill, tint).lerp(moonFill, 1 - mood.x).lerp(duskFill, mood.y);
     headlandClock.value = elapsed;
     interior.update(elapsed);
     windows.update(elapsed);

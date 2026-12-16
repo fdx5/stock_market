@@ -529,7 +529,8 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
         p.xz = R * p.xz; n.xz = R * n.xz;
         // Move the whole branch first. Add a smaller, faster wave at the tips.
         float phase = clock * 1.18 + place.x * .054 + place.z * .036;
-        float wind = sin(phase) * y + sin(phase * 2.3 + p.x * .79 + p.z) * .24 * tip;
+        float gust = .74 + .38 * sin(phase * .38 - clock * .71);
+        float wind = gust * (sin(phase) * y + sin(phase * 2.3 + p.x * .79 + p.z) * .24 * tip);
         if (kind < 1.5) p.xz += vec2(.018, .008) * wind * p.y;
         wp = place.xyz + p; wn = normalize(n); fuv = uv; up = y; edge = tip; camDist = d;
         ${hasLandLight ? `
@@ -603,9 +604,10 @@ function makeBotanicalMaterial(atlas: THREE.CanvasTexture, uniforms: Record<stri
         float nl = max(0., dot(n, moonDir) * .78 + .22);
         float back = pow(max(0., dot(normalize(wp - eye), moonDir)), 2.4) * leafTip * (1. - kind);
         float rim = pow(max(0., 1. - abs(dot(n, V))), 2.6) * leafTip * (1. - kind);
-        vec3 rimTint = mix(vec3(.20, .54, .68), vec3(.38, .82, .74), aurora) * rim * .22;
+        vec3 rimTint = mix(auroraLow, auroraHigh, .24 + .38*hue) * rim * .19 * aurora;
+        rimTint += vec3(.92,.38,.12) * dusk * rim * .23;
         vec3 warmBounce = vec3(5.0, 2.35, .82) * lit.b * lit.b * .62 * (1. - up * .65);
-        vec3 c = col * (keyLight * lit.r * (nl * 1.48 + back * 1.38) + skyLight(n) * ao * 2.38 + warmBounce) + rimTint * ao;
+        vec3 c = col * (keyLight * lit.r * (nl * 1.38 + back * 1.48) + skyLight(n) * ao * 2.16 + warmBounce) + rimTint * ao;
         // Subsurface amber through the outer leaves, with cool skylight on the shadow side.
         float gold = step(2.5, family) * smoothstep(.32,.67,hue) * (1. - kind);
         c += col * vec3(1.0,.65,.29) * gold * (.29 + .66*leafTip) * ao * (1. - smoothstep(87., 176., wp.y));
