@@ -1,0 +1,40 @@
+"""Our own publishers must pass the crawler guard: on 2026-12-16 it stopped every SNS and blog capture."""
+import re
+from pathlib import Path
+
+import pytest
+from starlette.requests import Request
+
+from app.services import crawler_guard
+
+ROOT = Path(__file__).resolve().parents[2]
+CAPTURES = ["scripts/dram_price_social.py", "scripts/global_mcap_social.py",
+            "scripts/movers_social.py", "scripts/social_publish.py"]
+FETCHERS = ["backend/app/services/tistory_editorial.py", "backend/scripts/tistory_publisher.py",
+            "backend/app/services/naver_social_content.py", "scripts/world_indices_social.py"]
+
+
+def _denied(agent, path="/movers/us"):
+    return crawler_guard.deny(Request({"type": "http", "method": "GET", "path": path, "query_string": b"",
+                                       "headers": [(b"user-agent", agent.encode())], "client": ("127.0.0.1", 1)}))
+
+
+@pytest.mark.parametrize("name", CAPTURES)
+def test_every_capture_browser_names_itself(name):
+    source = (ROOT / name).read_text(encoding="utf-8")
+    opened = re.findall(r"browser\.new_(?:page|context)\(([^\n]*)", source)
+    assert opened
+    for arguments in opened:
+        agent = re.search(r'user_agent="([^"]+)"', arguments)
+        assert agent and not _denied(agent.group(1))
+
+
+@pytest.mark.parametrize("name", CAPTURES + FETCHERS)
+def test_every_publisher_request_is_admitted(name):
+    source = (ROOT / name).read_text(encoding="utf-8")
+    for agent in re.findall(r'"User-Agent": "([^"]+)"', source):
+        assert not _denied(agent), agent
+
+
+def test_anonymous_headless_browsers_stay_blocked():
+    assert _denied("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/140.0.0.0 Safari/537.36")
