@@ -34,10 +34,14 @@ export const NEO_EMBLEM = new Set(["/", "/themes", "/map", "/nasdaq100-map", "/m
 export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wave-zone/rail"]);
 const RESEARCH_SECTION: Record<string,string> = {};
 export const NEO_GROUPS = BASE_NEO_GROUPS.map(group => ({...group, links:[...group.links, ...SERVICES.filter(s => (RESEARCH_SECTION[s.path] ?? "intelligence") === group.id).map(s => [s.path,s.name,s.name] as const)]}));
+/** The menu's own name for a page. Admin statistics use it too, so a page added to the menu is named there at once. */
+export function menuLabel(path: string, lang: "ko" | "en"): string | undefined {
+  return NEO_GROUPS.flatMap(group => [...group.links]).find(link => link[0].split("?")[0] === path)?.[lang === "ko" ? 1 : 2];
+}
 export function routeLabel(path: string, lang: "ko" | "en") {
   if (GUIDE_SEO[path]) return lang === "ko" ? GUIDE_SEO[path].title.replace(/ \| K-Stock Hub$/, "") : "Market reading guides";
-  const link = NEO_GROUPS.flatMap(group => [...group.links]).find(link => link[0].split("?")[0] === path);
-  if (link) return link[lang === "ko" ? 1 : 2];
+  const link = menuLabel(path, lang);
+  if (link) return link;
   if (path.startsWith("/movers/")) return lang === "ko" ? "급등·급락 이유" : "Why stocks moved";
   if (path.startsWith("/themes/")) return lang === "ko" ? "테마주 급등 이유" : "Why themes surged";
   if (path.startsWith("/stock/")) return lang === "ko" ? "종목 분석" : "Stock intelligence";

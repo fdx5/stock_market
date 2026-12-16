@@ -555,7 +555,7 @@ export default function AdminTrafficSection() {
       const otherTotal = otherPaths.reduce((sum, path) => sum + (totals.get(path) ?? 0), 0);
       seriesData.push({
         path: "__other__",
-        label: "기타",
+        label: `그 외 ${otherPaths.length}개 페이지`,
         colorVar: "--text-muted",
         values: buckets.map((b) => otherPaths.reduce((sum, path) => sum + valueOf(path, b), 0)),
         total: otherTotal,

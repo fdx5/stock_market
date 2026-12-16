@@ -6,6 +6,7 @@ import { audienceBrowserId, loadAudienceConfig } from "./audienceIdentity";
 import { startVisibilityAwareInterval } from "./pollVisibility";
 import { deviceInfo, resolveDeviceInfo } from "./deviceInfo";
 import { MARKET_ASSETS } from "./marketAssets";
+import { menuLabel } from "./neo/navigation";
 import { serviceForPath } from "./markets/catalog";
 import { RESEARCH_ACTIONS, ResearchAction } from "./markets/researchActions";
 
@@ -67,14 +68,14 @@ export function sessionAttribution(): Attribution & { landing_path: string } {
 
 /** A route's display name in the admin statistics.
  *
- * Every route App.tsx can render needs its own entry here, and the fallback
- * has to be something that reads as "unrecognised". Three separate rows in
+ * A page in the menu needs no entry here: the fallback takes the menu's name
+ * for it. Only pages outside the menu, and paths grouped by routeTemplate, need
+ * their own line. Three separate rows in
  * the admin ranking used to come back labelled "대시보드" with no way to tell
  * them apart: /dashboard, which really is the stock desk, plus /global and
  * /ai-prediction, which had no case of their own and so landed on the old
- * fallback — which returned "대시보드" too. Anything unmatched is now "기타",
- * so a route added to App.tsx without a line here shows up as obviously
- * missing rather than quietly impersonating the desk. */
+ * fallback — which returned "대시보드" too. Anything still unmatched is
+ * "기타 · /its-path", so unnamed pages stay apart and say which page they are. */
 function marketPageViewLabel(path: string): string | null {
   const match = /^\/today\?market=(kospi|kosdaq|nasdaq100)$/.exec(path);
   return match ? `${MARKET_NAMES[publicMarket(path.slice("/today".length))]} 오늘 시황` : null;
@@ -180,9 +181,14 @@ export function pageLabel(path: string): string {
   if (path === "/investors") return "유명 투자자";
   if (path === "/drive") return "드라이브 게임";
   if (path === "/walk") return "직접 걷기";
+  if (path === "/movers/us") return "나스닥100 급등·급락 이유";
+  if (path === "/movers/{edition}" || /^\/movers\/\d{4}-\d{2}-\d{2}\/\d{4}$/.test(path)) return "급등·급락 발행판";
+  if (path === "/movers/us/{edition}" || /^\/movers\/us\/\d{4}-\d{2}-\d{2}\/\d{4}$/.test(path)) return "나스닥100 급등·급락 발행판";
+  if (path === "/stocks/catalog" || path.startsWith("/stocks/catalog/")) return "전체 종목 목록";
+  if (path === "/external/voltaris") return "VOLTARIS 유입";
   if (path === "/support-success") return "후원 완료";
   if (path === "/admin/support-log") return "후원 기록";
-  return "기타";
+  return menuLabel(path, "ko") ?? `기타 · ${path}`;
 }
 
 /** The path reduced to the route it belongs to, for grouping in the admin dashboard.
@@ -202,6 +208,8 @@ export function routeTemplate(path: string): string {
   if (/^\/index\/[^/]+$/i.test(clean)) return "/index/{symbol}";
   if (/^\/market-brief\/\d{4}-\d{2}-\d{2}\/[^/]+$/.test(clean)) return "/market-brief/{day}";
   if (HOT_ISSUE_EDITION.test(clean)) return "/hot-issues/{edition}";
+  const movers = clean.match(/^\/movers(\/us)?\/\d{4}-\d{2}-\d{2}\/\d{4}$/);
+  if (movers) return `/movers${movers[1] ?? ""}/{edition}`;
   if (/^\/etf\/compare\//.test(clean)) return "/etf/compare/{codes}";
   return clean;
 }
