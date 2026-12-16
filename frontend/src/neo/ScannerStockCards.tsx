@@ -176,7 +176,7 @@ function StockCard({ stock, quote, cap, range, us }: {
   </Link>;
 }
 
-export default function ScannerStockCards({ market, snapshot }: { market: ScannerStockMarket; snapshot: MarketMapItem[] }) {
+export default function ScannerStockCards({ market, snapshot, comparison }: { comparison?: boolean; market: ScannerStockMarket; snapshot: MarketMapItem[] }) {
   const { lang } = useLanguage();
   const heading = useId();
   const body = useId();
@@ -226,7 +226,7 @@ export default function ScannerStockCards({ market, snapshot }: { market: Scanne
   return <section className="sc-pins" aria-labelledby={heading} data-quote={US_SCANNER_MARKETS.has(market) ? "us" : undefined}>
     <header className="sc-pins-head">
       <div>
-        <h3 id={heading}>{L("종목 카드", "Stock cards")}</h3>
+        <h3 id={heading}>{comparison ? L("관심 종목", "Watchlist") : L("종목 카드", "Stock cards")}</h3>
         <span>{saved !== null ? L("내 목록", "My list") : market === "kospi" ? L("기본 구성", "Default list") : US_SCANNER_MARKETS.has(market) ? (basis === "marcap" ? L("지수 비중 상위", "Top index weight") : L("정규장 거래대금 추정 상위", "Estimated regular-session turnover")) : L("거래대금 상위", "Top turnover")}</span>
       </div>
       <div className="sc-pins-actions">

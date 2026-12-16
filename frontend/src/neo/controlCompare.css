@@ -1,0 +1,92 @@
+.ng-shell .ng-context .ng-home-versions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  padding: 2px;
+  background: var(--bg-elevated);
+  position: relative;
+  z-index: 2;
+  white-space: nowrap;
+}
+.ng-shell .ng-home-versions a {
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--text-secondary);
+  font: 650 12px/1.35 var(--f-sans);
+  text-decoration: none;
+}
+.ng-shell .ng-home-versions a[aria-current],
+.ng-shell .ng-home-versions a:hover {
+  background: #b987ff29;
+  color: var(--accent-neon);
+}
+.ng-shell.ng-command-home .ng-context {
+  min-height: 0;
+  height: auto;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  padding-block: 6px;
+}
+.ng-shell.ng-command-home .ng-home-versions {
+  margin-right: auto;
+}
+.ng-shell.ng-command-home .ng-workspace {
+  background: var(--bg-root);
+}
+.ng-shell.ng-command-home .ng-content--atlas {
+  background: var(--bg-root);
+}
+@media (max-width: 767px) {
+  .ng-shell .ng-home-versions a {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .ng-command-home.ng-shell .ng-context {
+    flex-wrap: nowrap;
+    padding-block: 4px;
+  }
+  .ng-command-home.ng-shell .ng-audience-slot {
+    display: none;
+  }
+  .ng-command-home.ng-shell .ng-top-rail .ng-pulse {
+    display: none;
+  }
+  .ng-command-home.ng-shell .ng-top-rail {
+    display: flex;
+    min-height: 0;
+    height: 39px;
+    align-items: center;
+    overflow: hidden;
+  }
+  .ng-command-home.ng-shell .ng-top-rail .ng-audio-toolbar {
+    width: 100%;
+    height: 39px;
+    min-height: 0;
+    margin: 0;
+  }
+}
+
+.ng-shell .ng-context .ng-home-versions a {
+  flex: none;
+  min-width: 0;
+}
+
+@media (max-width: 350px) {
+  .ng-shell:has(.ng-home-versions) > .ng-header {
+    grid-template-columns: 44px minmax(68px, 1fr) 28px 24px max-content;
+    column-gap: 1px;
+  }
+}
+
+@media (min-width: 318px) and (max-width: 343px) {
+  .ng-atlas > .ng-command-feed {
+    width: 318px;
+    position: relative;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}

@@ -1,3 +1,5 @@
+import type { ComponentType } from "react";
+import type { OverviewProps } from "./ControlOverview";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useEnglishNames } from "./useEnglishNames";
 import { api, type IndicatorPoint } from "../api/client";
@@ -49,7 +51,7 @@ function MiniTrend({values,label,tone}:{values:number[];label:string;tone:string
 }
 
 /** A compact quote board. Equal reading space; size differences use an explicit bar. */
-export default function MarketScanner({market,onMarketChange}:{market:AtlasMarket;onMarketChange:(market:AtlasMarket)=>void}) {
+export default function MarketScanner({market,onMarketChange,overview:Overview}:{overview?:ComponentType<OverviewProps>|null;market:AtlasMarket;onMarketChange:(market:AtlasMarket)=>void}) {
   const {lang}=useLanguage(),L=(ko:string,en:string)=>lang==="ko"?ko:en;
   const gridId=useId();
   const [order,setOrder]=useState<ScannerOrder>("cap"),[sector,setSector]=useState<string|null>(null);
@@ -174,6 +176,9 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
   };
   const filters:[ScannerOrder,string][]=[["cap",L("시총순","Size")],["return",L("등락순","Return")],["activity",L("거래대금순","Turnover")],["sector",L("업종별","Sector")]];
   return <section ref={sectionRef} className="sc-scanner" aria-labelledby="sc-title" data-market={market} data-quote={us?"us":undefined} data-live="off">
+    {Overview ? <Overview market={market} changeMarket={switchMarket} quotes={quotes} snapshot={snapshot}
+      shown={indexPrefs.shown} series={{kospi:history.kospi?.map(p=>p.close)??[],kosdaq:history.kosdaq?.map(p=>p.close)??[],...usTrend}}
+      edit={<button type="button" ref={indexEditButton} onClick={()=>setEditingIndices(true)} aria-haspopup="dialog"><NeoIcon name="settings"/>{L("지수 편집","Edit")}</button>} /> : <>
     <i className="sc-hud-corner is-tl" aria-hidden="true"/><i className="sc-hud-corner is-tr" aria-hidden="true"/><i className="sc-hud-corner is-bl" aria-hidden="true"/><i className="sc-hud-corner is-br" aria-hidden="true"/>
     <header className="sc-heading"><h2 id="sc-title" key={market} data-text={L("시장 스캐너","Market scanner")}><i className="sc-live-dot" aria-hidden="true"/>{L("시장 스캐너","Market scanner")}<span className="sc-hud-tag" aria-hidden="true">SCAN//{market==="nasdaq"?"US-NASDAQ":market==="dow"?"US-DOW":market==="kospi"?"KR-KOSPI":"KR-KOSDAQ"}</span></h2><p>{L("최근 제공 시세 · 전일 대비","Latest supplied quotes · vs. previous close")}<span>{quoteTime(snapshot.generatedAt)}</span>{snapshot.delayed&&<b>{L("갱신 지연","Delayed")}</b>}<button ref={indexEditButton} type="button" className="sc-index-edit" onClick={()=>setEditingIndices(true)} aria-haspopup="dialog" title={L("표시할 지수와 우선순위 편집","Choose indices and their priority")}><NeoIcon name="settings"/>{L("편집","Edit")}</button></p></header>
     <div className="sc-markets sc-index-deck" role="group" aria-label={L("시장 선택","Select market")} style={{"--sc-market-count":shownMarkets.length} as CSSProperties}>{shownMarkets.map(config=>{
@@ -186,7 +191,8 @@ export default function MarketScanner({market,onMarketChange}:{market:AtlasMarke
     {!us && (market === "kospi" || market === "kosdaq") && <PulseInvestorFlow key={`flow-${market}`} market={market} inline
       source={market === "kospi" ? indices.kospiInvestor : indices.kosdaqInvestor}
       quote={market === "kospi" ? indices.kospi : indices.kosdaq} />}
-    <ScannerStockCards key={`cards-${market}`} market={market} snapshot={snapshot.items} />
+    </>}
+    <ScannerStockCards comparison={!!Overview} key={`cards-${market}`} market={market} snapshot={snapshot.items} />
     <div ref={controlsRef} className="sc-controls"><div className="sc-count"><strong>{L("주요 종목","Leading stocks")}</strong><span>{visible.length}<small> / {model.stocks.length}</small></span></div><div role="group" aria-label={L("종목 정렬","Sort stocks")}>{filters.map(([key,label])=><button key={key} aria-pressed={order===key} onClick={()=>setOrder(key)}>{label}</button>)}</div><label className="sc-sector-filter"><span className="sc-sr-only">{L("업종 선택","Select sector")}</span><select aria-label={L("업종 선택","Select sector")} value={sector??""} onChange={event=>{setSector(event.target.value||null);setSelected(null);setExpanded(false);}}><option value="">{L("전체 업종","All sectors")}</option>{model.sectors.map(group=><option key={group.name} value={group.name}>{en(group.name)} ({group.count})</option>)}</select></label></div>
     <div id={gridId} ref={gridRef} className="sc-grid" style={{"--sc-columns":columns} as CSSProperties} role="group" aria-label={L("종목 시세","Stock quotes")}>
       {visible.map(item=>{
