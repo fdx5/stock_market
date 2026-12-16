@@ -20,6 +20,7 @@ if args.out.exists():
 base = 'https://kospimap.com'
 session = requests.Session()
 session.trust_env = False
+session.headers["User-Agent"] = "KOSPIMAP-ReleaseCheck/1"
 started = time.monotonic()
 checks = []
 while time.monotonic() - started < args.timeout:

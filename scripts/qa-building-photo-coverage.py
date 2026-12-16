@@ -26,6 +26,7 @@ if args.variants:
            ('한성기린',35.1745,129.116,'')]
 def probe(c):
     session=requests.Session();session.trust_env=False;started=time.monotonic()
+    session.headers['User-Agent'] = 'KOSPIMAP-ReleaseCheck/1'
     try:
         r=session.get(args.origin+'/api/realestate/building-info',params={'name':c[0],'lat':c[1],'lon':c[2],'area':c[3]},timeout=60)
         r.raise_for_status();j=r.json();photos=j.get('photos') or []

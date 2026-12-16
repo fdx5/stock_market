@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from starlette.staticfiles import NotModifiedResponse
 
-from app.services import asset_cdn
+from app.services import asset_cdn, crawler_guard
 from app.services.libsql_gate import StoreUnavailable
 from app.services.turso import TursoError
 from app.routers import discovery
@@ -1045,6 +1045,19 @@ if STATIC_DIR.exists():
             return NotModifiedResponse(response.headers)
         return response
 
-# Registered last: validation sees JSON, and counters see the compressed wire body.
+# Validation sees JSON, and counters see the compressed wire body.
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(ResponseBandwidthMiddleware)
+
+# Refuse unwanted crawls before resolving routes or constructing responses.
+# Leave local development and browser automation independent of public IP feeds.
+if os.environ.get("RENDER", "").lower() == "true":
+    app.add_middleware(crawler_guard.CrawlerGuard)
+
+    @app.on_event("startup")
+    async def _start_crawler_prefix_refresh() -> None:
+        crawler_guard.prefixes.start()
+
+    @app.on_event("shutdown")
+    async def _stop_crawler_prefix_refresh() -> None:
+        crawler_guard.prefixes.stop()

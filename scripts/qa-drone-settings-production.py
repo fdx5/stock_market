@@ -16,7 +16,7 @@ errors=[]
 with sync_playwright() as p:
     browser=p.chromium.launch(channel='chrome',headless=True,args=['--mute-audio'])
     try:
-        page=browser.new_page(viewport={'width':1440,'height':1000})
+        page=browser.new_page(user_agent='KOSPIMAP-ReleaseCheck/1',viewport={'width':1440,'height':1000})
         page.add_init_script("Object.defineProperty(globalThis,'indexedDB',{value:undefined,configurable:true});navigator.sendBeacon=()=>false")
         def api(route):
             u=urlsplit(route.request.url)
