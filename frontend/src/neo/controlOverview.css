@@ -894,7 +894,7 @@
   }
 }
 
-.cb-home .cb-overview .cb-global.ng-map-quotes {
+.cb-home .cb-overview .cb-global.cb-quotes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
   gap: 10px;
@@ -903,7 +903,7 @@
   margin: 0;
   position: static;
 }
-.cb-home .cb-global.ng-map-quotes > div {
+.cb-home .cb-global.cb-quotes > div {
   position: static;
   width: 100%;
   height: 56px;
@@ -916,7 +916,7 @@
   border: 1px solid var(--cb-edge);
   border-radius: 9px;
 }
-.cb-global.ng-map-quotes .ng-night-quote .ng-night-values strong {
+.cb-global.cb-quotes .ng-night-quote .ng-night-values strong {
   font-size: 16px;
 }
 .cb-global .ng-treasury-row {

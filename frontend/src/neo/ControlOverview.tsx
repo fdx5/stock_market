@@ -725,7 +725,7 @@ export function HomeEvents({ market }: { market: AtlasMarket }) {
         </section>
         <Events issues={issues} ko={ko} />
       </div>
-      <div className="cb-global ng-map-quotes">
+      <div className="cb-global cb-quotes">
         <KospiNightBadge />
         <NasdaqFuturesBadges />
         <TreasuryHeaderBadge />
