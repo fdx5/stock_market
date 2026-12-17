@@ -65,8 +65,17 @@ def read_json(url, **kwargs):
     return json.loads(request(url, **kwargs))
 
 
-class BufferRateLimited(RuntimeError):
+class BufferStop(RuntimeError):
+    """Buffer refused the whole account: every further call this run would fail the same way."""
+
+
+class BufferRateLimited(BufferStop):
     """Buffer answered 429. Every later run waits out the cooldown without calling Buffer."""
+
+
+class BufferAuthRejected(BufferStop):
+    """Buffer answered 401/403: the key in Actions secrets expired, was revoked or lacks a permission.
+    Not the edition's fault, so the try it took is given back (see deliver)."""
 
 
 # Buffer's Free plan allows 150 requests / 15 min, 600 / 24 h and 1,000 per channel / 30 days
@@ -117,9 +126,10 @@ def buffer(query, variables=None, partial=False):
             raise BufferRateLimited(f"Buffer rate limit ({window or 'window?'}, Retry-After {retry or '?'}s,"
                                     f" {limits or 'no RateLimit header'}); paused until {until}") from None
         if error.code == 401:
-            raise RuntimeError("Buffer did not recognize the personal API key in Actions secrets") from None
+            raise BufferAuthRejected("Buffer did not recognize the personal API key in Actions secrets"
+                                     " (expired or revoked: issue a new key, then update the secret)") from None
         if error.code == 403:
-            raise RuntimeError("Buffer API key is missing the required account or post permission") from None
+            raise BufferAuthRejected("Buffer API key is missing the required account or post permission") from None
         raise
     if partial and reply.get("data"):
         return dict(reply["data"], _errors=len(reply.get("errors") or []))
@@ -651,6 +661,31 @@ def take_attempt(day, receipt, count=True):
     return tries
 
 
+def give_back_attempt(day, receipt, tries):
+    """Undo a try that a rejected key spent: once the key is replaced the edition goes out by itself."""
+    try:
+        write_asset(f"attempts/{day}/{receipt}.json",
+                    {"tries": tries, "at": dt.datetime.now(KST).isoformat(timespec="seconds")},
+                    f"Give back attempt {day} {receipt} (Buffer key rejected)")
+    except (OSError, RuntimeError) as error:
+        print(f"::warning::{receipt}: could not give back the attempt ({type(error).__name__})")
+
+
+def key_expiry_notice(today):
+    """BUFFER_KEY_EXPIRES (repo variable, YYYY-MM-DD): Buffer personal keys expire. Warn three weeks
+    ahead in every run, and refuse to call Buffer after the date so no edition spends a try."""
+    value = os.getenv("BUFFER_KEY_EXPIRES", "").strip()
+    if not value:
+        return None
+    expires = dt.date.fromisoformat(value)
+    left = (expires - today).days
+    if left < 0:
+        return f"Buffer API key expired on {expires}: issue a new key, update the secret and BUFFER_KEY_EXPIRES"
+    if left <= 21:
+        print(f"::warning::Buffer API key expires on {expires} ({left} days): issue a new key before then")
+    return None
+
+
 _PROFILES = None
 CHANNELS_PATH = "buffer/channels.json"
 CHANNELS_TTL = dt.timedelta(hours=20)
@@ -698,7 +733,7 @@ def channel_posts(channels):
         posts = buffer(f'''{{ posts(first: {30 * len(channels)}, input: {{organizationId: "{ORG}",
             filter: {{channelIds: {json.dumps(channels)}, status: [scheduled, sending, sent, error]}}
         }}) {{ edges {{ node {{ id text status externalLink channelId }} }} }} }}''')
-    except BufferRateLimited:
+    except BufferStop:
         raise
     except RuntimeError:
         # Schema refused the combined read: fall back to one read per channel.
@@ -764,7 +799,7 @@ def publish_many(posts):
              + "\n".join(f"  p{n}: " + CREATE_POST % f"i{n}" for n in range(len(keys))) + "\n}")
     try:
         data = buffer(query, variables, partial=True)
-    except BufferRateLimited:
+    except BufferStop:
         raise
     except RuntimeError:  # refused as a whole, nothing ran: one request per post
         return {key: _publish_one(*args) for key, args in posts.items()}
@@ -783,7 +818,7 @@ def _publish_one(channel, text, assets, reply=None):
     try:
         publish(channel, text, assets, reply)
         return True
-    except BufferRateLimited:
+    except BufferStop:
         raise
     except RuntimeError:
         return False
@@ -797,7 +832,15 @@ def deliver(day, edition, prepared=None, receipt=None):
     take_attempt(day, receipt, count=False)
     # Build the content before touching Buffer: a source that is not ready yet costs no quota.
     text, media = prepared if prepared is not None else prepare(day, edition, preview=False)
-    first_try = take_attempt(day, receipt) == 0
+    tries = take_attempt(day, receipt)
+    try:
+        _deliver(day, edition, receipt, text, media, tries == 0)
+    except BufferAuthRejected:
+        give_back_attempt(day, receipt, tries)
+        raise
+
+
+def _deliver(day, edition, receipt, text, media, first_try):
     profiles = connected_profiles()
     if not profiles:
         raise RuntimeError("No configured Buffer profiles are connected")
@@ -859,7 +902,7 @@ def deliver(day, edition, prepared=None, receipt=None):
                 shapes[service] = variant
                 batch[service] = (channel, root, assets, reply)
                 fallback[service] = (channel, threads_topic(caption), assets, None) if reply else None
-            except BufferRateLimited:
+            except BufferStop:
                 raise
             except (OSError, RuntimeError) as error:
                 print(f"::warning::{service} delivery request needs verification ({type(error).__name__})")
@@ -1139,6 +1182,9 @@ def main():
         print("Prepared preview; no social API calls were made.")
         return
     now = dt.datetime.now(KST)
+    expired = key_expiry_notice(now.date())
+    if expired and mode != "verify":
+        raise BufferAuthRejected(expired)
     if mode != "verify":
         cooldown = active_cooldown(now)
         if cooldown:
@@ -1218,6 +1264,11 @@ def main():
         except BufferRateLimited as error:
             # Every further call would be refused too and only push the window back.
             print(f"::warning::{name}: {error}; remaining editions wait for the next run")
+            break
+        except BufferAuthRejected as error:
+            # Same answer for every edition; their tries are kept for after the key is replaced.
+            failures.append(f"{name}: Buffer key rejected")
+            print(f"::error::{name}: {error}")
             break
         except (OSError, RuntimeError, KeyError, ValueError) as error:
             failures.append(f"{name}: {type(error).__name__}")

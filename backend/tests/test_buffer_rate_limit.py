@@ -198,3 +198,34 @@ def test_scheduler_backs_off_and_respects_cooldown(monkeypatch):
     assert sch._cooling_down(now)
     monkeypatch.setattr(sch.requests, "get", lambda *a, **k: Reply("2026-12-08T16:00:00+09:00"))
     assert not sch._cooling_down(now)
+
+
+def test_rejected_key_stops_and_gives_the_try_back(monkeypatch, assets):
+    """12-17: an expired key was swallowed as 'needs verification' and used up every try of the day,
+    so the editions stayed unpublished after the key was replaced."""
+    fake = FakeBuffer()
+
+    def expired(query, variables=None, partial=False):
+        if "createPost" in query:
+            raise sp.BufferAuthRejected("Buffer did not recognize the personal API key")
+        return fake(query, variables, partial)
+
+    monkeypatch.setattr(sp, "buffer", expired)
+    monkeypatch.setattr(sp, "WEB_FALLBACK_UNTIL", sp.dt.datetime(2026, 1, 1, tzinfo=sp.KST))
+    monkeypatch.setattr(sp, "prepare", lambda day, edition, preview: (CLOSE_TEXT, []))
+    monkeypatch.setattr(sp.learning, "fetch_model", lambda: {})
+    assets[f"attempts/{DAY}/close.json"] = {"tries": 2}
+    with pytest.raises(sp.BufferAuthRejected):
+        sp.deliver(DAY, "close")
+    assert assets[f"attempts/{DAY}/close.json"]["tries"] == 2
+    assert "r/close" not in assets
+
+
+def test_key_expiry_notice(monkeypatch, capsys):
+    monkeypatch.setenv("BUFFER_KEY_EXPIRES", "2027-12-18")
+    assert sp.key_expiry_notice(dt.date(2027, 6, 1)) is None and capsys.readouterr().out == ""
+    assert sp.key_expiry_notice(dt.date(2027, 12, 1)) is None
+    assert "expires on 2027-12-18" in capsys.readouterr().out
+    assert "expired" in sp.key_expiry_notice(dt.date(2027, 12, 19))
+    monkeypatch.delenv("BUFFER_KEY_EXPIRES")
+    assert sp.key_expiry_notice(dt.date(2027, 12, 19)) is None

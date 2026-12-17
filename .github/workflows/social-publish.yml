@@ -62,6 +62,7 @@ jobs:
       - name: Read sent posts and append daily UTM audit
         env:
           BUFFER_PUBLISH_API_KEY: ${{ secrets.BUFFER_PUBLISH_API_KEY }}
+          BUFFER_KEY_EXPIRES: ${{ vars.BUFFER_KEY_EXPIRES }}
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/audit_growth_links.py
   publish:
@@ -92,6 +93,7 @@ jobs:
       - name: Prepare and deliver the edition
         env:
           BUFFER_PUBLISH_API_KEY: ${{ secrets.BUFFER_PUBLISH_API_KEY }}
+          BUFFER_KEY_EXPIRES: ${{ vars.BUFFER_KEY_EXPIRES }}
           SOCIAL_PUBLISH_START: ${{ vars.SOCIAL_PUBLISH_START }}
           GITHUB_TOKEN: ${{ github.token }}
           SCHEDULE: ${{ github.event.schedule }}
