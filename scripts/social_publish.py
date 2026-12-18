@@ -348,8 +348,8 @@ def close_report(day, market):
 
 
 MAP_FEEDS = {"kospi": ("map", 500), "kosdaq": ("kosdaq-map", 200), "nasdaq100": ("nasdaq100-map", 103)}
-# ?names=ko: Korean company and GICS sector names on the US map (tiles show tickers otherwise).
-NASDAQ_MAP = (("nasdaq100", "/nasdaq100-map?names=ko", "나스닥100 히트맵"),)
+# Overseas maps stay in English (tickers, GICS sectors); only domestic maps read in Korean (owner, 12-18).
+NASDAQ_MAP = (("nasdaq100", "/nasdaq100-map", "나스닥100 히트맵"),)
 KOREAN_PAGE = ("try { localStorage.setItem('site_lang', 'ko');"
                " localStorage.setItem('kospimap.bgm.enabled.v1', 'off') } catch (e) {}")
 # Heatmap editions beyond the KRX close: KST post time (the first caption line finds earlier posts).
