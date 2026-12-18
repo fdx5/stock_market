@@ -34,14 +34,24 @@ with sync_playwright() as pw:
         }
         setVolume() {}
         emit(data) { this.events.onStateChange({data, target:this}); }
-        playVideo() { window.played.push(this.id); this.emit(1); }
+        playVideo() {
+          if (window.blockFirstPlay) {
+            window.blockFirstPlay = false;
+            this.events.onAutoplayBlocked();
+            return;
+          }
+          window.played.push(this.id);
+          this.emit(1);
+        }
         loadVideoById(id) { this.id = id; this.playVideo(); }
         pauseVideo() { this.emit(2); }
         destroy() { window.disposed = true; }
       }};
     """)
     p.goto(origin + "/christmas", wait_until="domcontentloaded")
-    p.wait_for_selector(".cv-star")
+    p.wait_for_selector("[data-spin=true]")
+    assert p.evaluate("window.played.length === 1")
+    assert p.locator(".cv-frame iframe").count() == 1
     assert p.evaluate("""async () => {
       const {carols,totalSeconds} = await import('/src/neo/christmas/carols.ts');
       const {NEO_GROUPS} = await import('/src/neo/navigation.ts');
@@ -52,9 +62,8 @@ with sync_playwright() as pw:
     }""")
     p.locator(".cv-list").click()
     assert p.locator(".cv-queue > div button").count() == 45
-    assert not requests and not p.locator(".cv-video").count()
-    p.locator(".cv-queue > div button").first.click()
-    p.wait_for_selector("[data-spin=true]")
+    assert len([path for path in requests if path.startswith("/embed/")]) == 1
+    p.locator(".cv-list").click()
     assert p.evaluate("""async () => {
       const {carols} = await import('/src/neo/christmas/carols.ts');
       for (const song of carols) {
@@ -82,5 +91,15 @@ with sync_playwright() as pw:
     p.locator(".cv-home").click()
     p.wait_for_function("window.disposed === true")
     assert not p.locator(".cv-frame").count()
+    p.add_init_script("window.blockFirstPlay = true")
+    p.goto(origin + "/christmas/", wait_until="domcontentloaded")
+    p.locator(".cv-now small").filter(has_text="▶").wait_for()
+    assert p.evaluate("window.played.length === 0")
+    p.locator(".cv-play").click()
+    p.wait_for_selector("[data-spin=true]", state="attached")
+    assert p.evaluate("window.played.length === 1")
+    p.locator(".cv-video button").click()
+    p.wait_for_function("window.disposed === true")
+    assert not p.locator(".cv-frame").count()
     browser.close()
-    print("Christmas navigation, lazy player, full queue, repeat, layout and teardown passed.")
+    print("Christmas navigation, autoplay, blocked playback recovery, full queue, repeat, layout and teardown passed.")

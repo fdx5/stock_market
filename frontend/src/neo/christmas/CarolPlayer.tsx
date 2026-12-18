@@ -7,7 +7,7 @@ type Status = "idle" | "loading" | "playing" | "paused" | "blocked" | "error";
 type Props = { lang: "ko" | "en"; active: boolean; setActive: (on: boolean) => void };
 
 export default function CarolPlayer({ lang, active, setActive }: Props) {
-  const [status, setStatus] = useState<Status>("idle");
+  const [status, setStatus] = useState<Status>(active ? "loading" : "idle");
   const [index, setIndex] = useState(0);
   const [list, showList] = useState(false);
   const [attempt, retry] = useState(0);
@@ -46,11 +46,20 @@ export default function CarolPlayer({ lang, active, setActive }: Props) {
       setStatus("loading");
       instance?.loadVideoById(carols[current.current].id);
     };
-    const stop = () => {
-      if (document.hidden || !document.body.contains(node)) player.current?.pauseVideo();
+    // Only the first visible visit should start playback. Switching tabs after
+    // a pause must never override the listener's decision.
+    let pendingStart = true;
+    const syncVisibility = () => {
+      if (closed || !player.current) return;
+      if (document.hidden || !node.isConnected) {
+        if (!pendingStart) player.current.pauseVideo();
+      } else if (pendingStart) {
+        pendingStart = false;
+        player.current.playVideo();
+      }
     };
     const leave = () => setActive(false);
-    document.addEventListener("visibilitychange", stop);
+    document.addEventListener("visibilitychange", syncVisibility);
     window.addEventListener("pagehide", leave);
     loadApi().then(YT => {
       if (closed) return;
@@ -66,8 +75,7 @@ export default function CarolPlayer({ lang, active, setActive }: Props) {
           if (closed) return;
           player.current = target;
           target.setVolume(45);
-          if (!document.hidden) target.playVideo();
-          else setStatus("paused");
+          syncVisibility();
         },
         onStateChange: ({ data, target }) => {
           if (closed) return;
@@ -93,7 +101,7 @@ export default function CarolPlayer({ lang, active, setActive }: Props) {
     }).catch(() => { if (!closed) setStatus("error"); });
     return () => {
       closed = true;
-      document.removeEventListener("visibilitychange", stop);
+      document.removeEventListener("visibilitychange", syncVisibility);
       window.removeEventListener("pagehide", leave);
       window.clearTimeout(skip);
       player.current = undefined;
@@ -147,7 +155,7 @@ export default function CarolPlayer({ lang, active, setActive }: Props) {
       <div className="cv-now" aria-live="polite">
         <i className="cv-record" data-spin={playing}><Icon name="snow" /></i>
         <div><strong>{track[lang]}</strong><small>{status === "error" ? L("재생 실패 · 다시 시도", "Playback failed · Retry")
-          : status === "blocked" ? L("영상에서 재생을 눌러주세요", "Press play in the video")
+          : status === "blocked" ? L("▶ 눌러 캐롤 듣기", "Tap ▶ for carols")
           : status === "loading" ? L("YouTube 연결 중…", "Connecting…")
           : lang === "ko" ? track.en : "Kevin MacLeod"}</small></div>
       </div>

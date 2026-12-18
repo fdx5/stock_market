@@ -17,7 +17,7 @@ export default function ChristmasVillage() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const art = useRef<HTMLImageElement>(null);
   const [ready, loaded] = useState(false);
-  const [active, setActive] = useState(false);
+  const [active, setActive] = useState(true);
   const [expanded, expand] = useState(false);
   const [message, announce] = useState("");
   const fx = useFxLevel();
