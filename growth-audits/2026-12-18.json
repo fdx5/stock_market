@@ -1,0 +1,34 @@
+{
+  "checked_at": "2026-12-18T23:44:36.808556+09:00",
+  "posts": 150,
+  "links": 116,
+  "complete": 115,
+  "platforms": {
+    "bluesky": {
+      "posts": 50,
+      "links": 50,
+      "complete": 50
+    },
+    "threads": {
+      "posts": 50,
+      "links": 19,
+      "complete": 18
+    },
+    "twitter": {
+      "posts": 50,
+      "links": 47,
+      "complete": 47
+    }
+  },
+  "missing": [
+    {
+      "platform": "threads",
+      "date": "2026-12-15T11:41:57.000Z",
+      "url": "https://kospimap.com/wave-zone/rail"
+    }
+  ],
+  "from": "2026-12-15T05:08:40.963Z",
+  "to": "2026-12-18T13:16:50.067Z",
+  "scope": "Buffer 발행 완료 게시물 플랫폼별 최대 50건 표본 · 프로필·외부 수동 게시 제외",
+  "note": "기존 SNS 작업에서 하루 한 번 점검한 표본입니다. 링크 태그 존재 여부이며 도착 방문 수가 아닙니다."
+}
