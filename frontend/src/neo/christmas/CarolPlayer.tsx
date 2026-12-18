@@ -132,8 +132,8 @@ export default function CarolPlayer({ lang, still }: Props) {
   const label = L("곡 목록", "Playlist");
   const time = L("재생 위치", "Playback position");
   return <>
-    {active && <aside className="cv-video">
-      <button aria-label={L("재생 종료", "Stop listening")} onClick={() => { setActive(false); setStatus("idle"); }}><Icon name="close" /></button>
+    {/* Owner decision (12-18): the YouTube player is not shown; the deck below controls it. */}
+    {active && <aside className="cv-audio" aria-hidden="true">
       <div className="cv-frame" ref={host} />
     </aside>}
     {active && <button className="cv-upcoming" onClick={() => select(next[0])}>

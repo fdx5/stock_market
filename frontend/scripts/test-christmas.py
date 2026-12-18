@@ -90,12 +90,12 @@ with sync_playwright() as pw:
         p.set_viewport_size({"width":width, "height":height})
         assert p.evaluate("""() => {
           const box = sel => document.querySelector(sel).getBoundingClientRect();
+          const host = document.querySelector('.cv-audio');
           const f = box('.cv-frame iframe');
-          return f.width >= 200 && f.height >= 200 && f.top >= 0 && f.bottom <= innerHeight &&
-            ['.cv-queue','.cv-deck'].every(sel => {
-              const r = box(sel);
-              return r.top >= f.bottom || r.right <= f.left || r.left >= f.right || r.bottom <= f.top;
-            });
+          // The player is hidden from visitors (owner, 12-18) but keeps its full size to play.
+          return !document.querySelector('.cv-video') && getComputedStyle(host).opacity === '0' &&
+            getComputedStyle(host).pointerEvents === 'none' && f.width >= 200 &&
+            ['.cv-queue','.cv-deck'].every(sel => box(sel).width > 0);
         }"""), (width, height)
     p.locator(".cv-home").click()
     p.wait_for_function("window.disposed === true")
@@ -107,8 +107,6 @@ with sync_playwright() as pw:
     p.locator(".cv-play").click()
     p.wait_for_selector(".cv-now [data-spin=true]", state="attached")
     assert p.evaluate("window.played.length === 1")
-    p.locator(".cv-video button").click()
-    p.wait_for_function("window.disposed === true")
-    assert not p.locator(".cv-frame").count()
+    assert p.evaluate("getComputedStyle(document.querySelector('.cv-audio')).opacity === '0'")
     browser.close()
     print("Christmas navigation, autoplay, blocked playback recovery, full queue, repeat, layout and teardown passed.")

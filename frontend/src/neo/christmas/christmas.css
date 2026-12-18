@@ -226,3 +226,7 @@
   .cv-upcoming small { color:var(--gold); font-size:10px }
   .cv-upcoming strong { font-size:13px; text-wrap:balance; overflow-wrap:anywhere }
 }
+
+/* Hidden YouTube player: stays rendered at full size so playback keeps running, but is
+   invisible, takes no layout space and cannot be clicked. */
+.cv-audio {position:fixed; left:0; top:0; width:200px; height:200px; opacity:0; pointer-events:none; z-index:-1; overflow:hidden}
