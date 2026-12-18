@@ -348,7 +348,10 @@ def close_report(day, market):
 
 
 MAP_FEEDS = {"kospi": ("map", 500), "kosdaq": ("kosdaq-map", 200), "nasdaq100": ("nasdaq100-map", 103)}
-NASDAQ_MAP = (("nasdaq100", "/nasdaq100-map", "나스닥100 히트맵"),)
+# ?names=ko: Korean company and GICS sector names on the US map (tiles show tickers otherwise).
+NASDAQ_MAP = (("nasdaq100", "/nasdaq100-map?names=ko", "나스닥100 히트맵"),)
+KOREAN_PAGE = ("try { localStorage.setItem('site_lang', 'ko');"
+               " localStorage.setItem('kospimap.bgm.enabled.v1', 'off') } catch (e) {}")
 # Heatmap editions beyond the KRX close: KST post time (the first caption line finds earlier posts).
 HEATMAP_EDITIONS = {"midday": "12:00", "nasdaq_close": "07:00"}
 
@@ -361,6 +364,9 @@ def export_maps(maps=MAPS):
         context = browser.new_context(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 1920, "height": 1200},
                                       device_scale_factor=2, locale="ko-KR",
                                       timezone_id="Asia/Seoul", reduced_motion="reduce")
+        # GitHub runners are in the US and the site picks English for non-Korean IPs: choose Korean
+        # the way the language toggle would, so sector and stock names are never captured in English.
+        context.add_init_script(KOREAN_PAGE)
         # First-party map PNG export draws into its own canvas. The page's ad
         # frames, pointer, and overlays are never part of that canvas.
         for market, route, title in maps:

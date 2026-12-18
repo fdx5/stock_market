@@ -53,6 +53,11 @@ import HotIssueTicker from "../neo/HotIssueTicker";
 import MarketQuoteRoller from "../neo/MarketQuoteRoller";
 import StockLogo from "./StockLogo";
 import "../neo/treasuryHeader.css";
+import { US_KOREAN_NAMES, US_SECTOR_KO } from "../markets/usKoreanNames";
+
+// ?names=ko: Korean company and sector names on US maps too. The SNS heatmap capture opens
+// the page this way so the posted image always reads in Korean.
+const KOREAN_LABELS = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("names") === "ko";
 
 interface SectorZone {
   sector: string;
@@ -684,7 +689,10 @@ export default function MarketMapPage({
   }, [items, translatedNames]);
   // On US maps the ticker (not the full company name) is the primary label shown on
   // tiles/table rows; the full English name only shows in the hover/tap tooltip.
-  const tileLabel = (code: string, name: string) => (market === "us" ? code : nameByCode.get(code) ?? name);
+  const tileLabel = (code: string, name: string) => (market === "us"
+    ? (KOREAN_LABELS ? US_KOREAN_NAMES[code] ?? code : code)
+    : nameByCode.get(code) ?? name);
+  const sectorLabel = (sector: string) => (KOREAN_LABELS && market === "us" ? US_SECTOR_KO[sector] ?? t(sector) : t(sector));
 
   const liveBadgeText = market === "us"
     ? (lang === "en" ? "Auto refresh: all stocks every 10s" : "전체 종목 10초 간격 자동 갱신")
@@ -754,7 +762,7 @@ export default function MarketMapPage({
 
         ctx.fillStyle = textPrimary;
         ctx.textAlign = "left";
-        ctx.fillText(truncateToWidth(ctx, t(zone.sector), nameMaxWidth), zone.rect.x + 7, zone.rect.y + zone.headerH / 2 + 1);
+        ctx.fillText(truncateToWidth(ctx, sectorLabel(zone.sector), nameMaxWidth), zone.rect.x + 7, zone.rect.y + zone.headerH / 2 + 1);
 
         ctx.fillStyle = zone.avgChangePct >= 0 ? upColor : downColor;
         ctx.textAlign = "right";
@@ -1012,7 +1020,7 @@ export default function MarketMapPage({
                 >
                   {zone.headerH > 0 && (
                     <div className="kospi-map-sector-header" style={{ height: zone.headerH }}>
-                      <span className="kospi-map-sector-name">{t(zone.sector)}</span>
+                      <span className="kospi-map-sector-name">{sectorLabel(zone.sector)}</span>
                       <span
                         className="kospi-map-sector-avg"
                         style={{ color: zone.avgChangePct >= 0 ? "var(--up-color)" : "var(--down-color)" }}
