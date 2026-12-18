@@ -437,7 +437,8 @@ export function attachDeskBgm(): () => void {
     build();
   } else if (state.on && wantsPlayback && !player && !window.matchMedia("(hover: none)").matches) {
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    const later = () => idle ? idle(() => build(), { timeout: 6000 }) : window.setTimeout(build, 2500);
+    const buildIfMounted = () => { if (mounted && state.on && wantsPlayback) build(); };
+    const later = () => idle ? idle(buildIfMounted, { timeout: 6000 }) : window.setTimeout(buildIfMounted, 2500);
     if (document.readyState === "complete") later(); else window.addEventListener("load", later, { once: true });
   }
   /* On a touch screen the player must already be built when the reader taps ON,
@@ -446,7 +447,10 @@ export function attachDeskBgm(): () => void {
      builds it, paused and silent. A mouse has hover to warm it instead. */
   if (!warmListening && !player && window.matchMedia("(hover: none)").matches) {
     warmListening = true;
-    window.addEventListener("pointerdown", () => build(), { once: true, passive: true });
+    window.addEventListener("pointerdown", () => {
+      warmListening = false;
+      if (mounted) build();
+    }, { once: true, passive: true });
   }
   return () => {
     mounted -= 1;

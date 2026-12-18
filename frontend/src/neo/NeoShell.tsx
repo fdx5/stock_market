@@ -349,10 +349,10 @@ export default function NeoShell({ path, children }: { path: string; children: R
     const to = link[0] === "/" ? "/?command" : service ? serviceLink(link[0], {code, market, region: params.get("region") ?? undefined}) : link[0];
     return <Link key={link[0]} to={to} className={NEO_FEATURED.has(link[0]) ? "ng-gold-link" : undefined} aria-current={current(link[0]) ? "page" : undefined} onClick={link[0] === "/hot-issues" ? () => reportHotIssue("entry:menu", "메뉴") : link[0] === "/exchange" ? () => reportExchange("entry:menu", "메뉴") : undefined}><span>{NEO_FEATURED.has(link[0]) ? <GoldLabel text={link[lang === "ko" ? 1 : 2]} /> : link[lang === "ko" ? 1 : 2]}{NEO_EMBLEM.has(link[0]) && <RainbowStar />}{NEO_NEW.has(link[0]) && <b className="ng-new-badge" aria-label={L("새 메뉴", "New")}>N</b>}</span><NeoIcon name="chevron" /></Link>;
   };
-  if (solar) return <div className="ng-shell ng-shell--solar">
+  if (solar || path === "/christmas" || path === "/christmas/") return <div className="ng-shell ng-shell--solar">
     <GoldCursor />
     <main className="ng-solar-page" id="neo-content" tabIndex={-1}>{children}</main>
-    {bgm.on && <div className="d2 d2-bgm-float ng-solar-bgm"><DeskBgm variant="strip" /></div>}
+    {solar && bgm.on && <div className="d2 d2-bgm-float ng-solar-bgm"><DeskBgm variant="strip" /></div>}
     {finder && <Suspense fallback={null}><div className="d2 ng-finder-host"><Finder open={finder} onClose={close} /></div></Suspense>}
   </div>;
   // Support link + music player, right of the pulse belt on every page, maps included.

@@ -24,6 +24,7 @@ const BASE_NEO_GROUPS = [
   { id: "explore", ko: "탐험 · 커뮤니티", en: "Explore", icon: "orbit", links: [
     ["/community/kr", "국내 증시 커뮤니티", "Korea community"], ["/community/global", "해외 증시 커뮤니티", "Global community"], ["/community/property", "부동산 커뮤니티", "Property community"],
     ["/discussion-explorer?code=005930&name=삼성전자&market=KR&asset=STOCK", "종목 토론", "Discussions"], ["/kospi-orbit", "코스피 궤도", "KOSPI orbit"], ["/kosdaq-orbit", "코스닥 궤도", "KOSDAQ orbit"], ["/nasdaq100-orbit", "나스닥 궤도", "NASDAQ orbit"], ["/drone-explore", "드론 탐험", "Drone explorer"], ["/space", "우주 힐링 갤러리", "Space gallery"], ["/market-bubbles", "증시 버블", "Market bubbles"], ["/hub", "태양계 입구", "Solar entrance"], ["/support", "커피 한 잔 후원", "Support KOSPIMAP"], ["/desk2", "클래식 데스크", "Classic desk"],
+    ["/christmas", "크리스마스 산타마을", "Christmas Village"],
   ] },
  ] as const;
 /** Menu destinations we want people to visit most: rendered in glowing gold. */
@@ -31,7 +32,7 @@ export const NEO_FEATURED = new Set(["/", "/desk", "/themes", "/hot-issues", "/m
 /** Menu labels that carry the rainbow-star emblem. */
 export const NEO_EMBLEM = new Set(["/", "/desk", "/hot-issues", "/map", "/sp500-map", "/my-heatmap", "/ai-prediction"]);
 /** Menu labels that carry the "N" (new) badge. */
-export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wave-zone/rail"]);
+export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wave-zone/rail", "/christmas"]);
 const RESEARCH_SECTION: Record<string,string> = {};
 export const NEO_GROUPS = BASE_NEO_GROUPS.map(group => ({...group, links:[...group.links, ...SERVICES.filter(s => (RESEARCH_SECTION[s.path] ?? "intelligence") === group.id).map(s => [s.path,s.name,s.name] as const)]}));
 /** The menu's own name for a page. Admin statistics use it too, so a page added to the menu is named there at once. */
@@ -51,7 +52,7 @@ export function routeLabel(path: string, lang: "ko" | "en") {
   return lang === "ko" ? "마켓 인텔리전스" : "Market intelligence";
 }
 export function neoRouteFamily(path: string) {
-  if (/^\/(drone-explore|drive|exchange|wave-zone|hub|type2|market-bubbles2?|.*-orbit)(\/|$)/.test(path)) return "immersive";
+  if (/^\/(drone-explore|drive|exchange|wave-zone|christmas|hub|type2|market-bubbles2?|.*-orbit)(\/|$)/.test(path)) return "immersive";
   if (/map$/.test(path)) return "map";
   if (/^\/stock\//.test(path)) return "stock";
   if (/^\/(news|market-brief|investment-videos|investors)(\/|$)/.test(path)) return "editorial";

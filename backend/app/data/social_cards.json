@@ -299,6 +299,14 @@
     "width": 1200,
     "height": 630
   },
+  "/christmas": {
+    "title": "크리스마스 산타마을 · 겨울밤의 캐롤 2시간 | KOSPIMAP",
+    "description": "오로라 아래 반짝이는 트리, 얼음 위를 달리는 아이들, 하늘을 나는 산타의 썰매. 북유럽 산타마을에서 익숙한 캐롤과 함께 겨울밤을 보내세요.",
+    "image": "/img/social/christmas-village.jpg",
+    "alt": "눈 덮인 산타마을의 얼음 호수와 크리스마스트리",
+    "width": 1200,
+    "height": 630
+  },
   "/wave-zone": {
     "title": "Wave Zone · 밤바다 3D 라운지 | KOSPIMAP",
     "description": "달빛 아래 파도를 감상하며 3D 라운지를 탐험하세요. 투명 LED 창에서 코스피·코스닥 각 200종목과 나스닥100 100종목의 등락을 확인할 수 있습니다.",

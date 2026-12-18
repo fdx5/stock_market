@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { GUIDE_SEO } from "./guides/catalog";
 import { GROWTH_SEO, HOT_ISSUE_EDITION, MOVERS_EDITION, US_MOVERS_EDITION, publicMarket, todayMetadata } from "./growth/publicLinks";
 import { syncThemeForPath } from "./theme";
-import { attachDeskBgm } from "./desk2/deskBgmStore";
+import { attachDeskBgm, setDeskBgmOn } from "./desk2/deskBgmStore";
 import LoadingState from "./components/LoadingState";
 import {loadDroneExplorePage} from './components/droneExploreLoader';
 import VoltarisIngressLink from "./components/VoltarisIngressLink";
@@ -27,6 +27,7 @@ const SOCIAL_CARDS: Record<string, { title: string; description: string; image: 
 const AssetPricePage = lazy(() => import("./neo/AssetPricePage"));
 const SkyBoard = lazy(() => import("./celestial/SkyBoard"));
 const PulseBoardPage = lazy(() => import("./neo/PulseBoardPage"));
+const ChristmasVillage = lazy(() => import("./neo/christmas/ChristmasVillage"));
 const WaveZone = lazy(() => import("./neo/waveZone/WaveZone"));
 const ExchangePage = lazy(() => import("./exchange/ExchangePage"));
 const CommunityPage = lazy(() => import("./neo/CommunityPage"));
@@ -512,6 +513,8 @@ export default function App() {
     page = new URLSearchParams(window.location.search).get("world") === "deep" ? <PulseBoardPage variant="deep" /> : <SkyBoard />;
   } else if (path === "/pulse-board-ship") {
     page = <PulseBoardPage variant="sea" />;
+  } else if (path === "/christmas" || path === "/christmas/") {
+    page = <ChristmasVillage />;
   } else if (path === "/wave-zone" || path === "/wave-zone/") {
     page = <WaveZone />;
   } else if (path === "/wave-zone/rail" || path === "/wave-zone/rail/") {
@@ -638,7 +641,9 @@ export default function App() {
   // Keep the floating recent-stocks rail on browsing/ranking workspaces only.
   // A stock detail page records the visit for use elsewhere, but must not render
   // the desk's rail itself (regardless of viewport size or navigation history).
-  const keepBgm = !["/", "/hub", "/type2", "/drive", "/walk", "/exchange", "/exchange/"].includes(path) && !path.startsWith("/admin");
+  const christmas = path === "/christmas" || path === "/christmas/";
+  useLayoutEffect(() => { if (christmas) setDeskBgmOn(false, false); }, [christmas]);
+  const keepBgm = !christmas && !["/", "/hub", "/type2", "/drive", "/walk", "/exchange", "/exchange/"].includes(path) && !path.startsWith("/admin");
   useEffect(() => keepBgm ? attachDeskBgm() : undefined, [keepBgm]);
   const showRecentDock = RECENT_DOCK_PATHS.has(path);
   // The desk's music carries on into these full-screen pages (see DeskBgmFloat).
