@@ -31,17 +31,17 @@ function bulbs(img: HTMLImageElement) {
   sample.width = W;
   sample.height = 577;
   const ctx = sample.getContext("2d")!;
-  ctx.drawImage(img,0,0);
+  ctx.drawImage(img,0,0,W,H);
   const pixels = ctx.getImageData(0,0,W,577).data;
   const points = [];
   for (let row = 90; row < 564; row += 13) {
     for (let col = 0; col < W - 16; col += 13) {
-      const tree = Math.abs(col - 1076) < (row - 56) * .43 && row < 530;
-      if (!tree && (row < 235 || random() < .69)) continue;
+      const tree = Math.abs(col - 1231) < (row - 56) * .43 && row < 530;
+      if (!tree && (row < 174 || row > 525 || random() < .34)) continue;
       for (let n = 0; n < 40; n++) {
         const x = col + Math.floor(random()*13), y = row + Math.floor(random()*13);
         const i = 4 * (y * W + x);
-        if (pixels[i] > 245 && pixels[i+1] > 181 && pixels[i+2] < 219) {
+        if (pixels[i] > 245 && pixels[i+1] > 159 && pixels[i+2] < 219) {
           points.push({x, y, phase: random()*6.28, speed: .7+random()*1.7});
           break;
         }
@@ -53,7 +53,7 @@ function bulbs(img: HTMLImageElement) {
 
 export function animateVillage(canvas: HTMLCanvasElement, img: HTMLImageElement, still: boolean, full: boolean) {
   const c = canvas.getContext("2d")!;
-  const warm = halo("255,174,56"), mist = halo("164,203,255"), ice = halo("226,249,255");
+  const steam = halo("255,226,188"), warm = halo("255,174,56"), mist = halo("164,203,255"), ice = halo("226,249,255");
   const lamps = bulbs(img);
   const flakes = Array.from({length: full ? 660 : 395}, () => ({
     x: random() * W, y: random() * H, d: random()**2, f: random()*6.28,
@@ -66,26 +66,34 @@ export function animateVillage(canvas: HTMLCanvasElement, img: HTMLImageElement,
     c.drawImage(brush, x-r, y-r, r*2, r*2);
   }
 
+  // Pin the larger twinkles to stars in the artwork, clear of the peaks.
+  const stars = [
+    [215,21],[239,9],[373,9],[495,48],[517,7],[548,19],[581,61],[605,33],
+    [623,6],[630,76],[655,37],[681,6],[717,11],[757,72],[778,54],[801,12],
+    [830,79],[902,10],[934,90],[962,7],[978,132],[1004,76],[1020,10],[1040,89],
+    [1087,33],[1119,55],[1156,6],[1310,36],[1354,43],[1378,18],[1411,28],[1481,38],[1562,12],
+  ].map(([x,y],i) => [x,y,i*2.39996]);
   function sky(t: number) {
     c.globalCompositeOperation = "lighter";
-    light(1482,78,145,.26+.11*sin(t*.65),ice);
-    for (let i=0; i<75; i++) {
-      const x=175+(i*391.76)%1360, y=12+(i*83.9)%193;
-      const pulse=(1+sin(t*(.8+i%4*.4)+i))*.5;
-      c.globalAlpha=.86*pulse;
-      sparkle(c,x,y,1+pulse*(i%7===0?6:2));
+    // Keep the moon's painted surface visible and diffuse the glow past its rim.
+    const moon = .5 + .5 * sin(.86*t);
+    light(323,54,202+28*moon,.31+.21*moon,mist);
+    c.save();
+    c.beginPath();
+    c.rect(0,0,W,H);
+    c.arc(323,54,42,0,2*PI);
+    c.clip("evenodd");
+    light(323,54,116+17*moon,.68+.31*moon,ice);
+    light(323,54,102,.57,steam);
+    c.restore();
+    for (const [x,y] of [[242,112],[317,217],[381,178],[642,176],[516,722]]) {
+      light(x,y,94,.085+.08*moon,ice);
     }
-    // Thin, shifting curtains of auroral light.
-    for (let i=0; i<2; i++) {
-      const g = c.createLinearGradient(0,0,0,216);
-      g.addColorStop(0,"#00808000"); g.addColorStop(.48,"#0bfdcd"); g.addColorStop(1,"#1479ff00");
-      c.fillStyle=g;
-      for (let x=675; x<1430; x+=3) {
-        if (Math.abs(x-1075)<58) continue;
-        const y=166-(x-675)*.16 + 17*sin(x*.018 + t*.52+i*2) + 12*sin(x*.033+t*.32);
-        c.globalAlpha=.065*(1+sin(x*.24+i+t*.5))*(1+sin(x*.02-t*.65))*.5;
-        c.fillRect(x,y-112,3,114);
-      }
+    for (const [x,y,phase] of stars) {
+      const pulse = (.5+.5*sin(t*(1.15+phase%1.7)+phase))**3;
+      light(x,y,10+23*pulse,.24+.67*pulse,ice);
+      c.globalAlpha=.44+.56*pulse;
+      sparkle(c,x,y,2+(5+phase%6)*pulse);
     }
     const u=(t%19)/2.1;
     if (u<1) {
@@ -96,7 +104,7 @@ export function animateVillage(canvas: HTMLCanvasElement, img: HTMLImageElement,
       c.fillStyle=g; c.beginPath(); c.moveTo(x,y); c.lineTo(x+115,y-46); c.lineTo(x+2,y+2); c.fill();
       sparkle(c,x,y,7);
     }
-    for (const [x,y] of [[203,335],[324,388],[566,392],[1510,229],[1341,323],[1310,320],[696,398]]) {
+    for (const [x,y] of [[601,391],[313,238],[654,400],[1079,394],[1614,310]]) {
       for (let j=0; j<9; j++) {
         const f=((t*.135+j/9+x)%1);
         light(x+f*(35+12*sin(f*8+t*.8)),y-f*119,10+f*36,.14*(1-f),mist);
@@ -104,42 +112,84 @@ export function animateVillage(canvas: HTMLCanvasElement, img: HTMLImageElement,
     }
   }
 
+  // Gas mantles and candles flicker independently. The lights chase each other
+  // along the scalloped canopy of the carousel.
+  function windowLights(t: number) {
+    for (const [x,y] of [[83,235],[149,265],[196,301],[270,518],[706,485],[985,487],[590,521],[458,228]]) {
+      const shimmer = .46 + .12*sin(t*4+x) + .08*cos(t*9+y);
+      light(x,y,67+sin(t+x)*8,shimmer);
+      light(x+sin(t*4),y-3,18,shimmer,steam);
+    }
+    for (let i=0; i<30; i++) {
+      const x=1352+10.5*i, y=415+11*cos(i*1.03);
+      light(x,y,20,.1+.68*(.5+.5*sin(t*2.8-i*.36))**3);
+    }
+  }
+
+  const villagers = [
+    [116,571,1],[241,589,-1],[211,666,-1],[266,697,-1],[378,589,1],
+    [413,586,1],[472,574,1],[530,545,1],[930,502,1],[1216,577,1],
+    [1243,543,-1],[1364,549,1],[1450,571,1],[1483,571,-1],[1558,570,-1],
+  ];
+  function market(t: number) {
+    for (const [x,y,dir] of villagers) {
+      const u = (t/(3.1+x%8*.17)+x*.173)%1;
+      if (u>.48) continue;
+      for (let j=0; j<4; j++) {
+        const f = (u-j*.026)*2.5;
+        if (f<=0 || f>=1) continue;
+        light(x+dir*(5+20*f)+j,y-14*f*f-j,4+13*f,.165*sin(f*PI),ice);
+      }
+    }
+    // A rising phrase over the violin and carolers.
+    for (let i=0;i<5;i++) {
+      const u=(t*.28+i*.2)%1;
+      const x=1374+24*i+9*sin(u*6+i), y=537-72*u;
+      c.globalAlpha=.84*sin(u*PI);
+      c.fillStyle="#fff6bf";
+      c.beginPath();
+      c.ellipse(x,y,3.6,2.3,-.5,0,2*PI);
+      c.fill();
+      c.strokeStyle="#fff6bf"; c.lineWidth=1.6;
+      c.beginPath(); c.moveTo(x+3,y); c.lineTo(x+3,y-11); c.lineTo(x+7,y-7); c.stroke();
+    }
+  }
+
   function village(t: number) {
+    market(t);
+    windowLights(t);
     for (const {x,y,phase,speed} of lamps) {
       const b=(.5+.5*sin(t*speed+phase+y*.022))**4;
       if (b<.04) continue;
       light(x,y,8+17*b,b*.73);
       if (b>.91 && phase>4) sparkle(c,x,y,7*b);
     }
-    for (const [x,y] of [[95,329],[245,492],[350,521],[453,514],[628,510],[1400,474],[1492,469],[1274,390]]) {
+    for (const [x,y] of [[72,370],[285,423],[392,475],[459,478],[534,525],[791,433],[1601,385],[1467,495]]) {
       light(x,y,84+.8*sin(t*9+x),.23+.10*sin(t*2.8+x)+.05*cos(7*t+y));
     }
     // Ripples in the torch and tree reflections.
     for (let i=0;i<130;i++) {
-      const x=[264,377,636,976,1050,1112,1225,1377][i%8]+30*sin(i*345);
-      const y=604+((i*87.1)%205);
+      const x=[567,660,721,844,1027,1112,1225,1310][i%8]+30*sin(i*345);
+      const y=642+((i*87.1)%205);
       c.globalAlpha=.34*(.5+.5*sin(i+t*2.4));
       c.drawImage(warm,x+sin(t+i)*7-31,y,62,4);
     }
-    light(1077,56,113+16*sin(t*1.8),.6+.28*sin(t*1.8));
-    sparkle(c,1077,56,22+12*sin(t*1.8));
+    for (const [x,y] of [[1227,177],[1291,266],[1178,328],[1305,400],[1163,463],[1245,490],
+      [240,251],[103,143],[709,553],[831,543],[948,551],[232,615],[1382,559],[1603,629]]) {
+      light(x,y,35,.24+.2*sin(t*2+x));
+    }
+    light(1231,78,113+16*sin(t*1.8),.6+.28*sin(t*1.8));
+    sparkle(c,1231,78,22+12*sin(t*1.8));
     c.globalCompositeOperation="source-over";
     c.globalAlpha=1;
-    // The snowman's eyes close briefly as the sleigh passes.
-    if (t%7.3<.19 && t>1) {
-      for (const [x,y] of [[1487,591],[1526,598]]) {
-        c.fillStyle="#eee5ec"; c.beginPath(); c.arc(x,y,8,0,PI*2); c.fill();
-        c.beginPath(); c.arc(x,y-3,6,.18*PI,.87*PI); c.strokeStyle="#382039"; c.lineWidth=2.6; c.stroke();
-      }
-    }
   }
 
   function santa(t: number) {
     const age=(t-launch)%48;
     if (age>21) return;
     const x=age*103-270;
-    const climb = Math.max(0, Math.min(1, (x-563)/483));
-    const y=230+14*sin(age*.72)-158*climb*climb*(3-2*climb);
+    const climb = Math.max(0, Math.min(1, (x-967)/373));
+    const y=198+16*sin(age*.72)-121*climb*climb*(3-2*climb);
     c.globalCompositeOperation="lighter";
     for(let j=0;j<88;j++){
       const d=(j*7.87+t*94)%287;
@@ -223,9 +273,9 @@ export function animateVillage(canvas: HTMLCanvasElement, img: HTMLImageElement,
   return {
     wish(x: number,y: number) {
       if (still) return;
-      if (Math.hypot(x-1077,y-56)<90) launch=time-9.3;
-      if (y>489 && y<573 && x>883 && x<1260) spectacle=time;
-      if (x>1420 && y>490) visitor=time;
+      if (Math.hypot(x-1231,y-78)<90) launch=time-9.3;
+      if (y>516 && y<607 && x>1080 && x<1360) spectacle=time;
+      if (x>1340 && y>603) visitor=time;
       if (wishes.length===5) wishes.shift();
       wishes.push({x,y,at:time});
     },

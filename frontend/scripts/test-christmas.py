@@ -27,6 +27,7 @@ with sync_playwright() as pw:
       window.YT = {Player: class {
         constructor(frame, {events}) {
           this.events = events;
+          this.at = Number(new URL(frame.src).searchParams.get("start"));
           window.carousel = this;
           window.played = [];
           this.id = frame.src.split('/embed/')[1].split('?')[0];
@@ -43,39 +44,47 @@ with sync_playwright() as pw:
           window.played.push(this.id);
           this.emit(1);
         }
-        loadVideoById(id) { this.id = id; this.playVideo(); }
+        loadVideoById(id) { this.id = id; this.at = 0; this.playVideo(); }
+        seekTo(at) { this.at = at; }
+        getCurrentTime() { return this.at; }
         pauseVideo() { this.emit(2); }
         destroy() { window.disposed = true; }
       }};
     """)
     p.goto(origin + "/christmas", wait_until="domcontentloaded")
-    p.wait_for_selector("[data-spin=true]")
+    p.wait_for_selector(".cv-now [data-spin=true]")
     assert p.evaluate("window.played.length === 1")
     assert p.locator(".cv-frame iframe").count() == 1
     assert p.evaluate("""async () => {
-      const {carols,totalSeconds} = await import('/src/neo/christmas/carols.ts');
+      const {videoId,chapters,mixLength} = await import('/src/neo/christmas/carols.ts');
       const {NEO_GROUPS} = await import('/src/neo/navigation.ts');
       const {MOBILE_MENU_GROUPS} = await import('/src/neo/mobileMenuModel.ts');
-      return totalSeconds === 7200 && carols.length === 45 &&
+      return mixLength === 11317 && videoId === 'XEUjTGfuCdA' && chapters.length === 17 &&
         [NEO_GROUPS,MOBILE_MENU_GROUPS].every(groups =>
           groups.find(g => g.id === 'explore').links.at(-1)[0] === '/christmas');
     }""")
     p.locator(".cv-list").click()
-    assert p.locator(".cv-queue > div button").count() == 45
+    assert p.locator(".cv-queue > div button").count() == 17
     assert len([path for path in requests if path.startswith("/embed/")]) == 1
+    p.locator(".cv-queue > div button").nth(2).click()
+    p.wait_for_function("window.carousel.at === 368")
     p.locator(".cv-list").click()
-    assert p.evaluate("""async () => {
-      const {carols} = await import('/src/neo/christmas/carols.ts');
-      for (const song of carols) {
-        if (window.carousel.id !== song.id) return false;
-        window.carousel.emit(0);
-      }
-      return window.played.length === 46 && window.played.at(-1) === carols[0].id;
-    }""")
+    p.locator(".cv-queue > div").hover()
+    p.mouse.wheel(0, 180)
+    p.wait_for_function("window.carousel.at > 368", timeout=5000)
+    p.keyboard.press("Escape")
+    p.locator(".cv-list").click()
+    p.locator(".cv-queue > div button").last.click()
+    p.wait_for_function("window.carousel.at === 2658")
+    p.locator(".cv-controls button").last.click()
+    p.wait_for_function("window.carousel.at === 0")
+    p.evaluate("window.carousel.emit(0)")
+    assert p.evaluate("window.played.at(-1) === 'XEUjTGfuCdA'")
+    assert len(p.context.pages) == 1
     p.locator(".cv-play").click()
-    p.wait_for_selector("[data-spin=false]")
+    p.wait_for_selector(".cv-now [data-spin=false]")
     p.locator(".cv-play").click()
-    p.wait_for_selector("[data-spin=true]")
+    p.wait_for_selector(".cv-now [data-spin=true]")
     p.locator(".cv-list").click()
     for width, height in [(1440,850), (768,1024), (844,390), (390,844), (320,568)]:
         p.set_viewport_size({"width":width, "height":height})
@@ -85,7 +94,7 @@ with sync_playwright() as pw:
           return f.width >= 200 && f.height >= 200 && f.top >= 0 && f.bottom <= innerHeight &&
             ['.cv-queue','.cv-deck'].every(sel => {
               const r = box(sel);
-              return r.top >= f.bottom || r.left >= f.right || r.bottom <= f.top;
+              return r.top >= f.bottom || r.right <= f.left || r.left >= f.right || r.bottom <= f.top;
             });
         }"""), (width, height)
     p.locator(".cv-home").click()
@@ -96,7 +105,7 @@ with sync_playwright() as pw:
     p.locator(".cv-now small").filter(has_text="▶").wait_for()
     assert p.evaluate("window.played.length === 0")
     p.locator(".cv-play").click()
-    p.wait_for_selector("[data-spin=true]", state="attached")
+    p.wait_for_selector(".cv-now [data-spin=true]", state="attached")
     assert p.evaluate("window.played.length === 1")
     p.locator(".cv-video button").click()
     p.wait_for_function("window.disposed === true")

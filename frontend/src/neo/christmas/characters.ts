@@ -26,16 +26,17 @@ function line(c: Pen, color: string, width: number, ...xy: number[]) {
 }
 const trim = "#fff0cf", ink = "#251b37";
 const coats = [
-  ["#cd1931", "#8b1434", "#ff6750", "#ffe3a0", "#642636"],
-  ["#0d8a87", "#14425b", "#68c5b9", "#fa5041", "#54283a"],
+  ["#a42131", "#611531", "#ff6750", "#ffe3a0", "#d07e30"],
+  ["#246150", "#163747", "#68c5b9", "#fa5041", "#54283a"],
   ["#f59423", "#b13d1a", "#ffe478", "#108783", "#442336"],
-  ["#524eb0", "#30225e", "#b8a7f9", "#f76661", "#ae491e"],
-  ["#ed4668", "#a01b53", "#ff9d89", "#fff4d1", "#4b2631"],
+  ["#524eb0", "#30225e", "#b8a7f9", "#f76661", "#733521"],
+  ["#994161", "#661c49", "#ff9d89", "#fff4d1", "#3c2227"],
 ];
 
 function skater(c: Pen, t: number, id: number, turn: number) {
   const [coat, dark, light, scarf, hair] = coats[id];
-  const kick = sin(t * 4.5), glide = cos(t * 2.25);
+  const stride = t * [4.1, 4.7, 5.3, 4.4, 3.9][id];
+  const kick = sin(stride), glide = cos(stride / 2);
   const hip = -39 + 2.8 * kick * kick;
   const leg = (side: number) => {
     const push = Math.max(0, kick * side);
@@ -57,37 +58,91 @@ function skater(c: Pen, t: number, id: number, turn: number) {
   leg(1);
   c.save();
   c.translate(0, hip);
-  c.rotate(.11 + .12 * glide + .09 * sin(t * 4.5));
+  c.rotate((id === 3 ? .24 : .09) + .11 * glide + .08 * kick);
   const arm = (side: number) => {
     const reach = side * (26 + 7 * glide);
-    const y = -15 + side * kick * 6 - 7 * glide;
+    const y = -15 + side * kick * 6 - 7 * glide - (id === 4 ? 13 : id === 2 ? 6 : 0);
     line(c, side > 0 ? dark : coat, 10, side * 5, -21, reach * .6, -14, reach, y);
     line(c, trim, 4, reach - 2, y - 4, reach + 1, y + 4);
     oval(c, scarf, reach + 5 * side, y - 1, 5, 5.5);
     oval(c, scarf, reach + 3 * side, y - 5, 2.3);
   };
   arm(1);
+  if (id === 0 || id === 4) {
+    fill(c, dark, "M-12 -7L-25 17Q-2 26 22 17L11 -7Z");
+    fill(c, coat, "M-10 -6L-21 14Q-3 21 20 14L10 -6Z");
+    if (id === 4) {
+      for (let x = -12; x <= 12; x += 6) line(c, "#ffcb9677", 2, x, 4, x * 1.45, 15);
+      line(c, "#462343", 2, -18, 11, 0, 14, 18, 11);
+    }
+    line(c, id === 0 ? trim : "#e7b965", id === 0 ? 4 : 1.5, -20, 14, -2, 17, 18, 14);
+  } else if (id === 1) {
+    fill(c, dark, "M-12 -12L-23 16L-3 10L2 2Z");
+  }
   fill(c, dark, "M-12 -22Q0 -36 12 -21L18 5Q0 12 -20 4Z");
   fill(c, coat, "M-10 -23Q0 -31 11 -20L15 2Q4 7 -16 2Z");
   fill(c, light, "M9 -21L13 1L10 -1Z");
   for (let i = 0; i < 3; i++) oval(c, "#ffdb76", 6 + i, -16 + i * 7, 1.55);
+  if (id === 3) {
+    for (let i=0; i<3; i++) oval(c, trim, -2+i, -16+i*7, 1.55);
+    fill(c, "#302752", "M-15 -23L-2 -9L8 -23L-3 -18Z");
+  } else if (id === 2) {
+    line(c, "#8c471c", 4, -14, -4, 13, -4);
+    line(c, trim, 4, -15, 2, 2, 5, 14, 2);
+    oval(c, "#ffdf72", 5, -4, 2.5);
+  } else if (id === 4) {
+    fill(c, "#c85873", "M-10 -29L-22 -11Q-8 -5 13 -17L8 -28Z");
+  }
   arm(-1);
   const flutter = sin(t * 7) * 4;
   line(c, scarf, 7, 0, -27, -16, -28, -28, -34 + flutter, -42, -31 - flutter);
   for (let i = -2; i <= 2; i += 2) line(c, scarf, 1, -42, -31 - flutter + i, -48, -33 - flutter + i * 2);
   c.translate(0, -42);
   oval(c, hair, -1, 1, 15, 15);
-  oval(c, "#ffc799", 5, 1, 12, 13);
-  oval(c, "#ffba84", 16, 3, 3, 2.3);
-  oval(c, "#ef806a", 8, 6, 4, 2.8);
-  oval(c, ink, 9 + turn * 2, 0, 1.55, 2.3);
-  line(c, "#8e3435", 1.2, 11, 8, 13, 8, 15, 6);
+  const skin = ["#ffd1a9", "#e9a16f", "#ffbd83", "#c17954", "#ffdbb8"][id];
+  const cheek = [12, 11, 13.5, 11.5, 12][id];
+  oval(c, skin, 5, 1, cheek, id === 1 ? 14 : 12);
+  oval(c, skin, 4 + cheek, 3, 3, 2.3);
+  oval(c, "#ef806aa8", 7, 6, 4, 2.8);
+  const eye = 9 + turn * 1.3;
+  oval(c, ink, eye, 0, 1.55, sin(t * 1.9) > .994 ? .45 : 2.4);
+  if (id === 2) {
+    for (let i=0; i<3; i++) oval(c, "#ae5836", 5+i*2, 5+i%2, .65);
+    oval(c, "#852f31", 14, 8, 1.6, 1.8);
+  } else line(c, "#8e3435", 1.2, 10, 7, 12, 8, 15, 6);
   fill(c, hair, "M-12 -8Q-6 8 1 8L2 -1L8 -6L14 -8Z");
-  oval(c, scarf, -5, 2, 5.5, 6);
-  fill(c, coat, "M-19 -3Q-20 -23 -6 -24Q10 -25 16 -9Z");
-  line(c, light, 2, -12, -11, -10, -16, -5, -13, -2, -18, 3, -15);
-  line(c, trim, 6, -17, -4, -4, -8, 15, -9);
-  oval(c, trim, -9, -25, 6, 5.5);
+  if (id === 1) {
+    c.strokeStyle = ink;
+    c.lineWidth = 1.4;
+    c.beginPath(); c.arc(eye, 0, 5, 0, PI*2); c.stroke();
+    line(c, ink, 1.3, -4, -1, eye-5, 0);
+    fill(c, "#24172a", "M-16 -4L-19 -26Q-6 -32 10 -29L13 -9Z");
+    line(c, dark, 5, -15, -11, 11, -15);
+    line(c, "#2b1a20", 5, -21, -4, 19, -10);
+    line(c, "#e2be88", 1.4, -20, -6, 18, -12);
+  } else if (id === 2) {
+    fill(c, coat, "M-9 12Q-31 -6 -12 -20Q5 -31 17 -9Q-5 -12 -2 11Z");
+    line(c, trim, 4, -3, 10, -5, 0, 0, -10, 16, -9);
+    oval(c, scarf, -5, 1, 6, 7);
+    oval(c, trim, -11, -22, 5);
+  } else if (id === 3) {
+    for (let i=0; i<5; i++) oval(c, hair, -13 + i*5, -1 - i, 5);
+    oval(c, dark, -1, -12, 18, 9);
+    line(c, coat, 6, -15, -8, 6, -10, 20, -8);
+    line(c, light, 1.5, -15, -10, 5, -12, 19, -10);
+  } else if (id === 4) {
+    oval(c, hair, -11, -13, 10, 9);
+    line(c, "#ffca77", 3, 4, -13, -5, 4);
+    oval(c, trim, -5, 3, 6);
+    fill(c, "#d6344c", "M-9 -10L-20 -17L-22 -7L-11 -9L-17 -1L-9 1Z");
+  } else {
+    for (let i=0; i<5; i++) oval(c, hair, -7-i*2.6, 1+i*3.1+flutter*.45, 4.3);
+    oval(c, dark, -5, -11, 14, 10);
+    line(c, coat, 9, -16, -4, -6, -10, 16, -9);
+    line(c, trim, 3, -15, -2, -5, -7, 16, -7);
+    oval(c, scarf, -12, -16, 6);
+    oval(c, light, -7, -17, 3.5);
+  }
   line(c, scarf, 8, -10, 13, 2, 16, 12, 13);
   c.restore();
 }
@@ -98,8 +153,8 @@ export function penguin(c: Pen, t: number) {
   if (age > 12) return;
   const progress = Math.max(0, (age - 3) / 9);
   const slide = Math.min(1, progress * 14);
-  const x = 1294 - Math.min(age, 3) * 39 - 820 * progress;
-  const y = 633 + 65 * sin(age * PI / 12);
+  const x = 1162 - Math.min(age, 3) * 32 - 640 * progress;
+  const y = 683 + 40 * sin(age * PI / 12);
   const step = sin(11 * age);
   c.save();
   c.globalAlpha = Math.min(1, age * 2, (12 - age) * 2);
@@ -126,14 +181,14 @@ export function penguin(c: Pen, t: number) {
 // Projected ellipses, staggered lanes, depth ordering and a short spray of ice at each push.
 export function rink(c: Pen, t: number) {
   const people = [
-    [455, 92, -.10, 1.05],
-    [458, 93, -.34, .91],
-    [417, 81, 2.35, .86],
-    [485, 73, 4.31, .88],
-    [389, 70, .93, .86],
+    [440, 90, -.10, 1.29],
+    [463, 84, -.44, 1.12],
+    [385, 90, 2.35, .98],
+    [470, 73, 4.31, 1.24],
+    [398, 70, .99, 1.15],
   ].map(([rx, ry, phase, scale], id) => {
     const a = t * .198 + phase + .05 * sin(t * .8 + phase);
-    return { x: 813 + rx * sin(a), y: 714 + ry * cos(a), turn: cos(a), scale: scale * (.85 + .17 * cos(a)), id };
+    return { x: 846 + rx * .70 * sin(a), y: 729 + ry * .63 * cos(a), turn: cos(a), scale: scale * (.74 + .15 * cos(a)), id };
   }).sort((a,b) => a.y - b.y);
   for (const { x, y, turn, scale, id } of people) {
     c.save();

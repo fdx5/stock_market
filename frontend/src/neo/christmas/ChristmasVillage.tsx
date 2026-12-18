@@ -17,7 +17,6 @@ export default function ChristmasVillage() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const art = useRef<HTMLImageElement>(null);
   const [ready, loaded] = useState(false);
-  const [active, setActive] = useState(true);
   const [expanded, expand] = useState(false);
   const [message, announce] = useState("");
   const fx = useFxLevel();
@@ -29,7 +28,7 @@ export default function ChristmasVillage() {
   useLayoutEffect(() => {
     const view = horizon.current!;
     const resize = new ResizeObserver(() => {
-      view.scrollLeft = Math.max(0, Math.min(view.scrollWidth - view.clientWidth, view.scrollWidth * .568 - view.clientWidth / 2));
+      view.scrollLeft = Math.max(0, Math.min(view.scrollWidth - view.clientWidth, view.scrollWidth * .611 - view.clientWidth / 2));
     });
     resize.observe(view);
     return () => resize.disconnect();
@@ -69,23 +68,23 @@ export default function ChristmasVillage() {
     } catch { announce(L("이 브라우저에서는 전체 화면을 열 수 없어요", "Fullscreen is unavailable")); }
   }
 
-  return <div className="cv" ref={root} data-active={active} data-still={still}>
+  return <div className="cv" ref={root} data-still={still}>
     <div className="cv-view" ref={horizon}>
       <div className="cv-stage">
         <img src={artwork} draggable={false} onLoad={() => loaded(true)} ref={art}
-          alt={L("오로라와 보름달 아래 눈 쌓인 산타마을. 커다란 트리 옆 얼음 호수에서 아이들이 스케이트를 탑니다.", "Skaters on a frozen lake by a glittering tree in Santa's snowy village under the northern lights.")} />
+          alt={L("1895년 알프스의 성탄 시장. 금빛 회전목마와 시계탑 아래 얼어붙은 강에서 아이들이 스케이트를 탑니다.", "An Alpine Christmas market in 1895. Skaters pass a stone bridge between a clock tower and a gilded carousel.")} />
         <canvas ref={canvas} aria-hidden="true" onClick={e => {
           const r = e.currentTarget.getBoundingClientRect();
           scene.current?.wish((e.clientX-r.left)*1672/r.width, (e.clientY-r.top)*941/r.height);
         }} />
         {!still && <>
-          <button className="cv-gifts" aria-label={L("선물 열기 · 불꽃놀이", "Gifts · Fireworks")} title={L("선물 열기", "Open a present")} onClick={() => scene.current?.wish(1000,530)} />
-          <button className="cv-friend" aria-label={L("눈사람의 친구 부르기", "Call the snowman’s friend")} title={L("눈사람의 친구 부르기", "Call the snowman’s friend")} onClick={() => scene.current?.wish(1512,622)} />
-          <button className="cv-star" aria-label={L("산타 썰매 부르기", "Call Santa's sleigh")} title={L("산타 썰매 부르기", "Call Santa's sleigh")} onClick={() => scene.current?.wish(1077,56)} />
+          <button className="cv-gifts" aria-label={L("선물 열기 · 불꽃놀이", "Gifts · Fireworks")} title={L("선물 열기", "Open a present")} onClick={() => scene.current?.wish(1190,565)} />
+          <button className="cv-friend" aria-label={L("여우의 친구 부르기", "Call the fox’s friend")} title={L("여우의 친구 부르기", "Call the fox’s friend")} onClick={() => scene.current?.wish(1450,712)} />
+          <button className="cv-star" aria-label={L("산타 썰매 부르기", "Call Santa's sleigh")} title={L("산타 썰매 부르기", "Call Santa's sleigh")} onClick={() => scene.current?.wish(1231,78)} />
         </>}
       </div>
     </div>
-    <h1><span lang="en">Merry Christmas</span><small>{L("산타마을의 겨울밤", "A NIGHT IN SANTA’S VILLAGE")}</small></h1>
+    <h1><span lang="en">Merry Christmas</span><small>{L("산타마을의 겨울밤 · 1895", "ALPINE CHRISTMAS · 1895")}</small></h1>
     <Link className="cv-home" to="/?command"><Icon name="back" /> KOSPIMAP</Link>
     <nav aria-label={L("풍경 설정", "Scene controls")}>
       <button aria-label={motion} title={motion} aria-pressed={!still} onClick={() => pause(!still)}><Icon name={still ? "magic" : "snow"} /></button>
@@ -93,6 +92,6 @@ export default function ChristmasVillage() {
       {document.fullscreenEnabled && <button aria-label={screen} title={screen} onClick={fullscreen}><Icon name={expanded ? "shrink" : "expand"} /></button>}
     </nav>
     {message && <div className="cv-toast" role="status">{message}</div>}
-    <CarolPlayer lang={lang} active={active} setActive={setActive} />
+    <CarolPlayer lang={lang} still={still} />
   </div>;
 }

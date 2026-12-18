@@ -8,6 +8,7 @@ export interface YtPlayer {
   loadVideoById(video: string | { videoId: string; startSeconds?: number }): void;
   /** Where in the track it is, in seconds. The equaliser's whole clock. */
   getCurrentTime?: () => number;
+  seekTo?: (seconds: number, allowSeekAhead: boolean) => void;
   getPlayerState?: () => number;
   setVolume(volume: number): void;
   getVideoData?: () => { title?: string } | undefined;
