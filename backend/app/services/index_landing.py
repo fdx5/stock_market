@@ -21,7 +21,7 @@ LANDINGS: dict[str, dict] = {
         "path": "/kospi", "name": "코스피", "en": "KOSPI", "history": "KS11", "live": "KOSPI",
         "market": "kospi", "map": "/map", "map_label": "코스피 시가총액 맵",
         "title": "코스피 지수 시세·차트 — 오늘 코스피 등락과 수급 | KOSPIMAP",
-        "description": "코스피(KOSPI) 지수 현재가와 전일 대비 등락, 최근 거래일 종가, 52주 최고·최저, 외국인·기관 수급과 오늘 많이 오른·내린 종목을 한 페이지에서 확인하세요.",
+        "description": "코스피(KOSPI) 지수 실시간 시세와 장 마감 시황 — 현재가와 전일 대비 등락, 최근 거래일 종가, 52주 최고·최저, 외국인·기관 수급과 오늘 많이 오른·내린 종목을 한 페이지에서 확인하세요.",
         "currency": "pt",
         "faq": [
             ("코스피(KOSPI) 지수란 무엇인가요?",
@@ -38,7 +38,7 @@ LANDINGS: dict[str, dict] = {
         "path": "/kosdaq", "name": "코스닥", "en": "KOSDAQ", "history": "KQ11", "live": "KOSDAQ",
         "market": "kosdaq", "map": "/kosdaq-map", "map_label": "코스닥 시가총액 맵",
         "title": "코스닥 지수 시세·차트 — 오늘 코스닥 등락과 수급 | KOSPIMAP",
-        "description": "코스닥(KOSDAQ) 지수 현재가와 전일 대비 등락, 최근 거래일 종가, 52주 최고·최저, 외국인·기관 수급과 오늘 많이 오른·내린 코스닥 종목을 한 페이지에서 확인하세요.",
+        "description": "코스닥(KOSDAQ) 지수 실시간 시세와 장 마감 시황 — 현재가와 전일 대비 등락, 최근 거래일 종가, 52주 최고·최저, 외국인·기관 수급과 오늘 많이 오른·내린 코스닥 종목을 한 페이지에서 확인하세요.",
         "currency": "pt",
         "faq": [
             ("코스닥(KOSDAQ) 지수란 무엇인가요?",
