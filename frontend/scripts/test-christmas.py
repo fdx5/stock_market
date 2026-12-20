@@ -85,6 +85,45 @@ with sync_playwright() as pw:
     p.wait_for_selector(".cv-now [data-spin=false]")
     p.locator(".cv-play").click()
     p.wait_for_selector(".cv-now [data-spin=true]")
+    # Another tab or window in front must not stop the music (Chrome reports both as hidden).
+    p.evaluate("""() => { window.setHidden = v => {
+      Object.defineProperty(document, 'hidden', {configurable:true, get:() => v});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }; window.pauses = 0; const stop = carousel.pauseVideo;
+      carousel.constructor.prototype.pauseVideo = function() { window.pauses++; stop.call(this); }; }""")
+    playing = lambda: p.locator(".cv-now [data-spin=true]").count() == 1
+    p.evaluate("setHidden(true)")
+    p.wait_for_timeout(300)
+    assert playing() and p.evaluate("pauses === 0")
+    # A phone pauses the media itself: it resumes when the page is back.
+    p.evaluate("carousel.emit(2)")
+    p.wait_for_selector(".cv-now [data-spin=false]")
+    p.evaluate("setHidden(false)")
+    p.wait_for_selector(".cv-now [data-spin=true]")
+    p.evaluate("carousel.emit(2); setHidden(true); setHidden(false)")
+    p.wait_for_selector(".cv-now [data-spin=true]")
+    # The visitor's own pause stays paused.
+    p.locator(".cv-play").click()
+    p.evaluate("setHidden(true); setHidden(false)")
+    p.wait_for_timeout(300)
+    assert not playing()
+    p.locator(".cv-play").click()
+    p.wait_for_selector(".cv-now [data-spin=true]")
+    # A playback fault reopens the stream where it was; an unavailable video does not.
+    p.evaluate("carousel.at = 500")
+    p.wait_for_timeout(900)
+    p.evaluate("window.old = carousel; carousel.events.onError({data:5, target:carousel})")
+    p.wait_for_function("carousel !== old && carousel.at === 500")
+    p.wait_for_selector(".cv-now [data-spin=true]")
+    # A stream stuck in buffering is reopened too.
+    p.evaluate("window.old = carousel; carousel.emit(3)")
+    p.wait_for_function("carousel !== old && carousel.at === 500", timeout=16000)
+    p.wait_for_selector(".cv-now [data-spin=true]")
+    p.evaluate("window.old = carousel; carousel.events.onError({data:150, target:carousel})")
+    p.wait_for_timeout(500)
+    assert p.evaluate("carousel === old")
+    p.locator(".cv-play").click()
+    p.wait_for_selector(".cv-now [data-spin=true]")
     p.locator(".cv-list").click()
     for width, height in [(1440,850), (768,1024), (844,390), (390,844), (320,568)]:
         p.set_viewport_size({"width":width, "height":height})

@@ -25,7 +25,7 @@ interface YtPlayerOptions {
   events: {
     onReady: (event: { target: YtPlayer }) => void;
     onStateChange: (event: { target: YtPlayer; data: number }) => void;
-    onError: () => void;
+    onError: (event: { data: number }) => void;
     onAutoplayBlocked?: () => void;
   };
 }

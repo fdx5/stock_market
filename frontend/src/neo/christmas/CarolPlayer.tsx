@@ -6,6 +6,9 @@ import CarolMeter from "./CarolMeter";
 import ChapterPicker from "./ChapterPicker";
 
 type Status = "idle" | "loading" | "playing" | "paused" | "blocked" | "error";
+// A stream that has not moved for this long is reopened where it stopped, a few times at most.
+const STALL_MS = 12000;
+const MAX_RECOVERIES = 3;
 type Props = { lang: "ko" | "en"; still: boolean };
 
 export default function CarolPlayer({ lang, still }: Props) {
@@ -19,6 +22,11 @@ export default function CarolPlayer({ lang, still }: Props) {
   const [attempt, retry] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YtPlayer>();
+  // Music is wanted until the visitor pauses it. `began`: the first play already happened.
+  const wanted = useRef(true);
+  const began = useRef(false);
+  const recoveries = useRef(0);
+  const moved = useRef(0);
 
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
   const playing = status === "playing";
@@ -30,6 +38,9 @@ export default function CarolPlayer({ lang, still }: Props) {
   function select(at: number) {
     start.current = at;
     setSeconds(at);
+    wanted.current = true;
+    recoveries.current = 0;
+    moved.current = performance.now();
     if (player.current && status !== "error") {
       seek.current = { at, until: performance.now() + 10000 };
       player.current.seekTo?.(at, true);
@@ -46,16 +57,33 @@ export default function CarolPlayer({ lang, still }: Props) {
     const node = host.current!;
     let instance: YtPlayer | undefined;
     let disposed = false;
-    let pending = true;
     let failed = false;
+    let blocked = false;
+    let state = -1;
+    let pausedAt = -Infinity;
+    moved.current = performance.now();
+    // The carols play on behind other tabs and windows: Chrome also reports a page as hidden
+    // when a window merely covers it. Only the very first play waits for a visible page.
     const sync = () => {
-      if (!player.current || disposed) return;
+      if (!player.current || disposed || failed) return;
       if (document.hidden) {
-        if (!pending) player.current.pauseVideo();
-      } else if (pending) {
-        pending = false;
+        // Phones pause media themselves, sometimes just before the page is reported hidden.
+        if (state === 2 && performance.now() - pausedAt < 1000) wanted.current = true;
+        if (!began.current) return;
+      }
+      if (document.hidden ? state === -1 : state !== 1 && state !== 3) {
+        if (!wanted.current || blocked) return;
+        began.current = true;
+        moved.current = performance.now();
         player.current.playVideo();
       }
+    };
+    const recover = () => {
+      if (disposed || !wanted.current || recoveries.current >= MAX_RECOVERIES) return false;
+      recoveries.current++;
+      setStatus("loading");
+      retry(n => n+1);
+      return true;
     };
     const stop = () => { setStatus("idle"); setActive(false); };
     document.addEventListener("visibilitychange", sync);
@@ -79,24 +107,46 @@ export default function CarolPlayer({ lang, still }: Props) {
         },
         onStateChange: ({ data, target }) => {
           if (disposed) return;
+          state = data;
+          moved.current = performance.now();
           if (data === 1) {
-            if (document.hidden) target.pauseVideo();
-            else { failed = false; setStatus("playing"); }
+            failed = blocked = false;
+            wanted.current = true;
+            setStatus("playing");
           } else if (data === 0) {
             start.current = 0;
             setSeconds(0);
-            if (!document.hidden) target.loadVideoById(videoId);
-            else setStatus("paused");
-          } else if (data === 2) setStatus("paused");
+            target.loadVideoById(videoId);
+          } else if (data === 2) {
+            // Paused from the keyboard or a headset while visible: the visitor's choice.
+            pausedAt = wanted.current ? performance.now() : -Infinity;
+            if (!document.hidden) wanted.current = false;
+            setStatus("paused");
+          }
           else if (data === 3) setStatus("loading");
         },
-        onAutoplayBlocked: () => { if (!disposed) setStatus("blocked"); },
-        onError: () => { failed = true; if (!disposed) setStatus("error"); },
+        onAutoplayBlocked: () => { blocked = true; if (!disposed) setStatus("blocked"); },
+        // 5 is a playback fault; the others mean the video itself is unavailable here.
+        onError: ({ data }) => {
+          if (disposed) return;
+          failed = true;
+          if (data !== 5 || !recover()) setStatus("error");
+        },
       } });
     }).catch(() => { if (!disposed) setStatus("error"); });
+    let clock = -1, steady = 0;
     const monitor = window.setInterval(() => {
       const t = player.current?.getCurrentTime?.();
-      if (t != null && Number.isFinite(t) && !pending && !failed) {
+      if (t != null && Number.isFinite(t) && began.current && !failed) {
+        const now = performance.now();
+        if (state === 1 || state === 3) {
+          if (state === 1 && Math.abs(t - clock) > .05) {
+            moved.current = now;
+            if (clock >= 0) steady += Math.min(1, Math.max(0, t - clock));
+            if (steady > 60) recoveries.current = 0;
+          } else if (now - moved.current > STALL_MS && recover()) return;
+          clock = t;
+        }
         // A seek is asynchronous. Ignore the outgoing timestamp while the new chapter buffers.
         const goal = seek.current;
         if (goal && performance.now() < goal.until && (t < goal.at || t > goal.at + 10)) return;
@@ -124,8 +174,14 @@ export default function CarolPlayer({ lang, still }: Props) {
   }, [status, attempt]);
 
   function toggle() {
-    if (playing) player.current?.pauseVideo();
-    else if (player.current && status !== "error") player.current.playVideo();
+    if (playing) {
+      wanted.current = false;
+      player.current?.pauseVideo();
+    } else if (player.current && status !== "error") {
+      wanted.current = true;
+      began.current = true;
+      player.current.playVideo();
+    }
     else select(start.current);
   }
   const shown = preview ?? seconds;
