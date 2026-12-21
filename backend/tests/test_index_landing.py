@@ -68,3 +68,10 @@ def test_zero_live_change_with_preopen_placeholder_bar(monkeypatch):
     monkeypatch.setattr(index_landing, "_history", lambda spec: [dict(r) for r in rows])
     data = index_landing._build("nasdaq")
     assert 3.0 < data["live"]["change_pct"] < 3.3
+
+
+def test_kospi_kosdaq_faq_covers_year_end_closing_day():
+    from app.services.index_landing import LANDINGS
+    for key in ("kospi", "kosdaq"):
+        faqs = LANDINGS[key]["faq"]
+        assert any("폐장일" in q and "12월 30일" in a for q, a in faqs)
