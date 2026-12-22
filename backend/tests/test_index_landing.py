@@ -75,3 +75,10 @@ def test_kospi_kosdaq_faq_covers_year_end_closing_day():
     for key in ("kospi", "kosdaq"):
         faqs = LANDINGS[key]["faq"]
         assert any("폐장일" in q and "12월 30일" in a for q, a in faqs)
+
+
+def test_kospi_kosdaq_faq_covers_year_end_ex_dividend_day():
+    from app.services.index_landing import LANDINGS
+    for key in ("kospi", "kosdaq"):
+        faqs = LANDINGS[key]["faq"]
+        assert any("배당락일" in q and "12월 29일" in a for q, a in faqs)
