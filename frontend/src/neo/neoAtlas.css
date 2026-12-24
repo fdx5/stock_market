@@ -276,3 +276,9 @@ html[data-fx="minimal"] .ng-pulse-run[aria-hidden]{display:none}
 @media(prefers-reduced-motion:reduce){.ng-pulse-track{animation:none}.ng-pulse-values{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:none;mask-image:none}.ng-pulse-run[aria-hidden]{display:none}}
 @media(max-width:899px){.ng-pulse-track{animation-duration:38s}.ng-pulse-run>a{padding:0 13px}}
 @media(max-width:599px){.ng-pulse-run>a{gap:7px;padding-inline:11px;font-size:9px}.ng-pulse-run>a>b{font-size:10px}.ng-pulse-run>a>em{font-size:9px}}
+/* A badge stays on its label's line: the hover arrow gives up its room, and the
+   narrow rail trims its side padding (a desktop scrollbar takes 11px more). */
+.ng-nav-group a>span:has(>.ng-new-badge){white-space:nowrap}
+.ng-nav-group a:has(.ng-new-badge){padding-right:2px}
+.ng-nav-group a:has(.ng-new-badge)>.ng-icon{display:none}
+@media(min-width:900px) and (max-width:1050px){.ng-sidebar{padding-inline:8px}.ng-nav-group a:has(.ng-new-badge){gap:8px}.ng-nav-group .ng-new-badge{margin-left:4px}}
