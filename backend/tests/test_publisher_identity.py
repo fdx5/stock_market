@@ -29,6 +29,19 @@ def test_every_capture_browser_names_itself(name):
         assert agent and not _denied(agent.group(1))
 
 
+@pytest.mark.parametrize("name", CAPTURES)
+def test_no_capture_requests_real_ads(name):
+    """AdSense limited ad serving on 2026-12-24 for invalid traffic; captures had been loading live ads."""
+    source = (ROOT / name).read_text(encoding="utf-8")
+    opened = len(re.findall(r"browser\.new_(?:page|context)\(", source))
+    assert source.count('.route("**://pagead2.googlesyndication.com/**", lambda route: route.abort())') == opened
+
+
+def test_automated_browsers_pause_ads_before_the_loader():
+    page = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
+    assert 0 < page.index("navigator.webdriver") < page.index('id="adsense-loader"')
+
+
 @pytest.mark.parametrize("name", CAPTURES + FETCHERS)
 def test_every_publisher_request_is_admitted(name):
     source = (ROOT / name).read_text(encoding="utf-8")

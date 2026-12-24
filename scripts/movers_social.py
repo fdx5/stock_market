@@ -64,6 +64,8 @@ def screenshot(day, edition):
         browser = pw.chromium.launch()
         page = browser.new_page(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 640, "height": 2200}, device_scale_factor=2,
                                 locale="ko-KR", timezone_id="Asia/Seoul", reduced_motion="reduce")
+        # Automated views must never request real ads: AdSense counts them as invalid traffic.
+        page.route("**://pagead2.googlesyndication.com/**", lambda route: route.abort())
         # GitHub runners are in the US: the site would pick English for that IP.
         page.add_init_script("try { localStorage.setItem('site_lang', 'ko') } catch (e) {}")
         page.goto(url, wait_until="networkidle", timeout=90000)

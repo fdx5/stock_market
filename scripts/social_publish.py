@@ -364,6 +364,8 @@ def export_maps(maps=MAPS):
         context = browser.new_context(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 1920, "height": 1200},
                                       device_scale_factor=2, locale="ko-KR",
                                       timezone_id="Asia/Seoul", reduced_motion="reduce")
+        # Automated views must never request real ads: AdSense counts them as invalid traffic.
+        context.route("**://pagead2.googlesyndication.com/**", lambda route: route.abort())
         # GitHub runners are in the US and the site picks English for non-Korean IPs: choose Korean
         # the way the language toggle would, so sector and stock names are never captured in English.
         context.add_init_script(KOREAN_PAGE)

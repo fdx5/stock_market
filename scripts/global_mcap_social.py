@@ -360,6 +360,8 @@ def screenshot():
             page = browser.new_page(user_agent="KOSPIMAP-SocialPublisher/1", viewport={"width": 1440, "height": 1400}, device_scale_factor=2,
                                     locale="ko-KR", timezone_id="Asia/Seoul", reduced_motion="reduce",
                                     color_scheme="dark")
+            # Automated views must never request real ads: AdSense counts them as invalid traffic.
+            page.route("**://pagead2.googlesyndication.com/**", lambda route: route.abort())
             # The site picks English for non-Korean IPs (GitHub runners are in the US) unless a
             # language was chosen before; choose Korean the way the toggle would.
             page.add_init_script(f"try {{ localStorage.setItem({json.dumps(LANG_KEY)}, 'ko') }} catch (e) {{}}")
