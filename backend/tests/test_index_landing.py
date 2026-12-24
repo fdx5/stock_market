@@ -89,3 +89,9 @@ def test_kospi_kosdaq_faq_covers_christmas_holiday():
     for key in ("kospi", "kosdaq"):
         faqs = LANDINGS[key]["faq"]
         assert any("크리스마스" in q and "12월 28일" in a for q, a in faqs)
+
+
+def test_nasdaq_faq_covers_us_year_end_holidays():
+    from app.services.index_landing import LANDINGS
+    faqs = LANDINGS["nasdaq"]["faq"]
+    assert any("휴장" in q and "12월 25일" in a and "조기 마감" in a for q, a in faqs)
