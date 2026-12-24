@@ -16,9 +16,9 @@ test('menu searches Korean, English and URLs without case or spacing sensitivity
  assert.equal(filterMobileMenu('no-such-page-xyz').length,0);
  assert.equal(filterMobileMenu(' ').length,MOBILE_MENU_GROUPS.length);
 });
-test('WRECKFANG links to its own site from the explore group',()=>{
+test('WRECKFANG opens its story page from the explore group',()=>{
  const link=MOBILE_MENU_GROUPS.find(group=>group.id==='explore').links.at(-1);
- assert.equal(link[0],'https://wreckfang.onrender.com/');
+ assert.equal(link[0],'/wreckfang');
  assert.equal(menuLinkActive(link[0],'/'),false);
  assert.ok(filterMobileMenu('wreckfang').length);
 });

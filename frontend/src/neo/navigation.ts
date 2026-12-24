@@ -25,15 +25,15 @@ const BASE_NEO_GROUPS = [
     ["/community/kr", "국내 증시 커뮤니티", "Korea community"], ["/community/global", "해외 증시 커뮤니티", "Global community"], ["/community/property", "부동산 커뮤니티", "Property community"],
     ["/discussion-explorer?code=005930&name=삼성전자&market=KR&asset=STOCK", "종목 토론", "Discussions"], ["/kospi-orbit", "코스피 궤도", "KOSPI orbit"], ["/kosdaq-orbit", "코스닥 궤도", "KOSDAQ orbit"], ["/nasdaq100-orbit", "나스닥 궤도", "NASDAQ orbit"], ["/drone-explore", "드론 탐험", "Drone explorer"], ["/space", "우주 힐링 갤러리", "Space gallery"], ["/market-bubbles", "증시 버블", "Market bubbles"], ["/hub", "태양계 입구", "Solar entrance"], ["/support", "커피 한 잔 후원", "Support KOSPIMAP"], ["/desk2", "클래식 데스크", "Classic desk"],
     ["/christmas", "크리스마스 산타마을", "Christmas Village"],
-    ["https://wreckfang.onrender.com/", "레크팽 레이싱 게임", "WRECKFANG"],
+    ["/wreckfang", "레크팽 레이싱 게임", "WRECKFANG"],
   ] },
  ] as const;
 /** Menu destinations we want people to visit most: rendered in glowing gold. */
-export const NEO_FEATURED = new Set(["/", "/desk", "/themes", "/hot-issues", "/map", "/sp500-map", "/my-heatmap", "/ai-prediction", "/wave-zone/rail", "https://wreckfang.onrender.com/"]);
+export const NEO_FEATURED = new Set(["/", "/desk", "/themes", "/hot-issues", "/map", "/sp500-map", "/my-heatmap", "/ai-prediction", "/wave-zone/rail", "/wreckfang"]);
 /** Menu labels that carry the rainbow-star emblem. */
 export const NEO_EMBLEM = new Set(["/", "/desk", "/hot-issues", "/map", "/sp500-map", "/my-heatmap", "/ai-prediction"]);
 /** Menu labels that carry the "N" (new) badge. */
-export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wave-zone/rail", "/christmas", "https://wreckfang.onrender.com/"]);
+export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wave-zone/rail", "/christmas", "/wreckfang"]);
 const RESEARCH_SECTION: Record<string,string> = {};
 export const NEO_GROUPS = BASE_NEO_GROUPS.map(group => ({...group, links:[...group.links, ...SERVICES.filter(s => (RESEARCH_SECTION[s.path] ?? "intelligence") === group.id).map(s => [s.path,s.name,s.name] as const)]}));
 /** The menu's own name for a page. Admin statistics use it too, so a page added to the menu is named there at once. */
