@@ -29,6 +29,7 @@ assert.equal(routeTemplate('/movers/us/2026-12-17/0640'),'/movers/us/{edition}')
 // Every page App.tsx opens by a fixed path, and every menu page, has a name in the statistics.
 const app=fs.readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
 const pages=[...app.matchAll(/path === "([^"]+)"/g)].map(match=>match[1]).concat(navigation.NEO_GROUPS.flatMap(group=>group.links.map(link=>link[0])));
-const unnamed=[...new Set(pages)].filter(path=>pageLabel(path).startsWith('기타'));
+// Menu links to other sites (https://...) are never pages of ours.
+const unnamed=[...new Set(pages)].filter(path=>path.startsWith("/")&&pageLabel(path).startsWith('기타'));
 assert.deepEqual(unnamed,[],'pages without a name in admin statistics: add them to the menu or to pageLabel');
 console.log('Seven asset page labels remain distinct in admin ranking and route grouping.');

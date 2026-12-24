@@ -108,8 +108,11 @@ export function Link({
   /** Quote colour convention for what the link shows (see quoteTone.css). */
   "data-quote"?: "us" | "kr";
 }) {
+  // Another site (a menu entry such as WRECKFANG) opens in a new tab, outside the router.
+  const external = /^https?:\/\//.test(to);
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.();
+    if (external) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     navigate(to);
@@ -119,7 +122,7 @@ export function Link({
   const isViewState = to.includes("?") && (serviceForPath(base) || base === "/discussion-explorer"
     || ["/desk", "/global", "/community/kr", "/community/global", "/community/property"].includes(base));
   return (
-    <a href={to} rel={isViewState ? "nofollow" : undefined} className={className} style={style} aria-label={ariaLabel} aria-current={ariaCurrent} title={title} tabIndex={tabIndex} data-quote={quote} onClick={handleClick}>
+    <a href={to} target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : isViewState ? "nofollow" : undefined} className={className} style={style} aria-label={ariaLabel} aria-current={ariaCurrent} title={title} tabIndex={tabIndex} data-quote={quote} onClick={handleClick}>
       {children}
     </a>
   );

@@ -185,7 +185,7 @@ def main():
  nav=(ROOT/'frontend/src/neo/navigation.ts').read_text(encoding='utf-8')
  entries=[]
  for group,body in re.findall(r'\{ id: "([^"]+)".*?links: \[(.*?)\n  \] \}',nav,re.S):
-  for url,ko,en in re.findall(r'\["([^"]+)", "([^"]+)", "([^"]+)"\]',body):entries.append((url.split('?')[0],ko,en,group))
+  for url,ko,en in re.findall(r'\["(/[^"]*)", "([^"]+)", "([^"]+)"\]',body):entries.append((url.split('?')[0],ko,en,group))
  assert len(entries)>=42,len(entries)
  cards={}
  for index,(path,ko,en,group) in enumerate(entries,1):
