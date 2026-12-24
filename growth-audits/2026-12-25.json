@@ -1,0 +1,28 @@
+{
+  "checked_at": "2026-12-25T00:29:05.377083+09:00",
+  "posts": 150,
+  "links": 99,
+  "complete": 99,
+  "platforms": {
+    "bluesky": {
+      "posts": 50,
+      "links": 50,
+      "complete": 50
+    },
+    "threads": {
+      "posts": 50,
+      "links": 0,
+      "complete": 0
+    },
+    "twitter": {
+      "posts": 50,
+      "links": 49,
+      "complete": 49
+    }
+  },
+  "missing": [],
+  "from": "2026-12-21T15:52:10.828Z",
+  "to": "2026-12-24T13:17:09.313Z",
+  "scope": "Buffer 발행 완료 게시물 플랫폼별 최대 50건 표본 · 프로필·외부 수동 게시 제외",
+  "note": "기존 SNS 작업에서 하루 한 번 점검한 표본입니다. 링크 태그 존재 여부이며 도착 방문 수가 아닙니다."
+}
