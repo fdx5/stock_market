@@ -61,7 +61,7 @@ with sync_playwright() as pw:
       const {MOBILE_MENU_GROUPS} = await import('/src/neo/mobileMenuModel.ts');
       return mixLength === 11317 && videoId === 'XEUjTGfuCdA' && chapters.length === 17 &&
         [NEO_GROUPS,MOBILE_MENU_GROUPS].every(groups =>
-          groups.find(g => g.id === 'explore').links.at(-1)[0] === '/christmas');
+          groups.every(g => g.links.every(link => link[0] !== '/christmas')));
     }""")
     p.locator(".cv-list").click()
     assert p.locator(".cv-queue > div button").count() == 17
