@@ -95,3 +95,10 @@ def test_nasdaq_faq_covers_us_year_end_holidays():
     from app.services.index_landing import LANDINGS
     faqs = LANDINGS["nasdaq"]["faq"]
     assert any("휴장" in q and "12월 25일" in a and "조기 마감" in a for q, a in faqs)
+
+
+def test_kospi_kosdaq_faq_covers_price_limit_and_circuit_breaker():
+    from app.services.index_landing import LANDINGS
+    for key in ("kospi", "kosdaq"):
+        faqs = LANDINGS[key]["faq"]
+        assert any("상한가" in q and "서킷브레이커" in a and "30%" in a for q, a in faqs)
