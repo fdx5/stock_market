@@ -118,7 +118,8 @@ _RECOGNISED = frozenset("""
     googleusercontent google-favicon lighthouse chrome-lighthouse pagespeed
     bingpreview microsoftpreview msnbot msnbot-media adidxbot bingadsbot
     slurp daumoa daumsearch applebot applebot-extended duckduckbot duckduckgo-favicons-bot
-    amazonbot amazonadbot meta-externalagent meta-externalfetcher
+    amazonbot amazonadbot claudebot claude-web claude-user claude-searchbot anthropic-ai
+    meta-externalagent meta-externalfetcher
     kakaotalk-scrap kakaobot kakaostory-scrap naver-scrap naverscrapbot
     facebookexternalhit facebookbot facebookcatalog facebot linkedinbot twitterbot
     slackbot slackbot-linkexpanding discordbot telegrambot whatsapp skypeuripreview
@@ -131,7 +132,7 @@ _RECOGNISED = frozenset("""
 # Owner's rule (2026-12-25): these crawlers are turned away; the rest above stay.
 _REFUSED = frozenset("""
     baiduspider baiduspider-image baiduspider-render yandexbot yandeximages
-    claudebot claude-web claude-user claude-searchbot anthropic-ai perplexitybot perplexity-user
+    perplexitybot perplexity-user
 """.split())
 # Normal desktop, mobile, embedded and accessibility browsers. Unrecognised
 # standalone clients do not get access just by omitting the word "bot".

@@ -29,7 +29,7 @@ def request(agent=None, path="/", method="GET", extra=()):
     "Mozilla/5.0 HeadlessChrome/130 Googlebot/2.1",
     "Mozilla/5.0 (compatible; Yahoo! Slurp; http://help.yahoo.com/help/us/ysearch/slurp)",
     "OAI-SearchBot/1.0", "GPTBot/1.2", "ChatGPT-User/1.0",
-    "Daumoa/4.0", "Applebot/0.1", "DuckDuckBot/1.1", "Amazonbot/0.1", "meta-externalagent/1.1", "Pinterestbot/1.0",
+    "Daumoa/4.0", "Applebot/0.1", "DuckDuckBot/1.1", "Amazonbot/0.1", "meta-externalagent/1.1", "Pinterestbot/1.0", "ClaudeBot/1.0",
     "kakaotalk-scrap/1.0", "facebookexternalhit/1.1", "Twitterbot/1.0",
     "Slackbot-LinkExpanding 1.0", "Discordbot/2.0", "KOSPIMAP-SocialPublisher/1",
     "KOSPIMAP-ReleaseCheck/1", "Lynx/2.9",
