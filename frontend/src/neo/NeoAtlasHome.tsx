@@ -1,4 +1,4 @@
-import AdZone, { MultiplexAd, SHELL_RAIL_MEDIA, useMediaQuery } from "./AdZone";
+import AdZone, { SHELL_RAIL_MEDIA, useMediaQuery } from "./AdZone";
 import MoneyFlow3D from "./MoneyFlow3D";
 import MoversEntry from "./MoversEntry";
 import { useState } from "react";
@@ -69,7 +69,6 @@ export default function NeoAtlasHome() {
       {rightColumn && <MoneyFlow3D variant="cube" />}
       <AdZone kind="rail" />
       {rightColumn && !wide && <AdZone kind="side" />}
-      <MultiplexAd slot="5096564255" media={SHELL_RAIL_MEDIA} />
     </div>
     <h1 className="sr-only">{L("관제 홈 — 국내외 증시 한눈에 보기", "Command home — markets at a glance")}</h1>
     <MarketScanner market={market} onMarketChange={chooseMarket} overview={current ? HomeOverview : null} />

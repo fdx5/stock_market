@@ -270,7 +270,7 @@ html[data-design="neo"] .ng-map-quotes :is(.ng-map-index > span, .ng-night-label
    the map filling the screen under the header. ===== */
 .stock-map-pan { touch-action:pan-x pan-y; }
 @media(max-width:899px) {
-  .ng-stock-map .ng-map-ad-mobile { display:flex; justify-content:center; margin:6px 0 2px; }
+  .ng-stock-map .ng-map-ad-mobile { display:flex; justify-content:center; margin:16px 0 24px; }
   .ng-stock-map .ng-map-ad-mobile > .ad-zone { margin:0 auto; padding:2px; gap:1px; border:0; }
   /* market switcher: one swipeable row */
   html[data-design="neo"] .ng-stock-map .ng-map-switcher { padding:6px 0; margin:0; border:0; }

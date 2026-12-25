@@ -13,6 +13,8 @@ import "./adZone.css";
    - `?adpreview=1` draws the boxes without requesting ads, for layout checks. */
 
 type AdWindow = Window & { adsbygoogle?: { push(request: object): unknown } };
+/** Set in index.html for automated browsers and the operator's own devices: no slot is requested or reserved. */
+const adsOff = () => (window as { kospimapAdsOff?: boolean }).kospimapAdsOff === true;
 type AdState = "pending" | "filled" | "empty";
 type Size = { width: number; height: number };
 export type AdZoneKind = "rail" | "side" | "feed-banner" | "break" | "break-rect" | "tower";
@@ -100,7 +102,7 @@ function AdBox({ kind, dry, lazy, className, onState }: { kind: AdZoneKind; dry:
   const { lang } = useLanguage();
   const host = useRef<HTMLElement>(null), slot = useRef<HTMLModElement>(null);
   const [size, setSize] = useState<Size | null>(null);
-  const [state, setState] = useState<AdState>("pending");
+  const [state, setState] = useState<AdState>(() => adsOff() ? "empty" : "pending");
   const [near, setNear] = useState(!lazy);
   const requested = useRef(false);
   useEffect(() => { onState?.(state); }, [state, onState]);
@@ -135,7 +137,7 @@ function AdBox({ kind, dry, lazy, className, onState }: { kind: AdZoneKind; dry:
 
   useEffect(() => {
     const ad = slot.current, loader = document.getElementById("adsense-loader");
-    if (!size || dry || !ad) return;
+    if (!size || dry || !ad || adsOff()) return;
     if (!loader) { setState("empty"); return; }
     const stopWatching = watchAdResponse(ad, setState);
     const push = () => {
@@ -172,10 +174,10 @@ function AdBox({ kind, dry, lazy, className, onState }: { kind: AdZoneKind; dry:
   </aside>;
 }
 
-/** A responsive AdSense unit (in-article or multiplex) set into the page like part of it.
+/** A responsive in-article AdSense unit set into the page like part of it.
  * Requested only when the reader nears it, so a filled ad never pushes the text being
  * read; only where `media` matches; folds away when nothing is served. */
-function FluidAd({ slot: slotId, layout, format, media = "all", className, dummy }: { slot: string; layout?: string; format: "fluid" | "autorelaxed"; media?: string; className: string; dummy: string }) {
+function FluidAd({ slot: slotId, layout, format, media = "all", className, dummy }: { slot: string; layout?: string; format: "fluid"; media?: string; className: string; dummy: string }) {
   const show = useMedia(media);
   const dry = preview();
   if (!show || (!import.meta.env.PROD && !dry)) return null;
@@ -185,7 +187,7 @@ function FluidAd({ slot: slotId, layout, format, media = "all", className, dummy
 function FluidBox({ slotId, layout, format, dry, className, dummy }: { slotId: string; layout?: string; format: string; dry: boolean; className: string; dummy: string }) {
   const host = useRef<HTMLElement>(null), slot = useRef<HTMLModElement>(null);
   const [near, setNear] = useState(false);
-  const [state, setState] = useState<AdState>("pending");
+  const [state, setState] = useState<AdState>(() => adsOff() ? "empty" : "pending");
   const requested = useRef(false);
   useEffect(() => {
     const area = host.current;
@@ -197,7 +199,7 @@ function FluidBox({ slotId, layout, format, dry, className, dummy }: { slotId: s
   }, []);
   useEffect(() => {
     const ad = slot.current, loader = document.getElementById("adsense-loader");
-    if (!near || dry || !ad) return;
+    if (!near || dry || !ad || adsOff()) return;
     if (!loader) { setState("empty"); return; }
     const stopWatching = watchAdResponse(ad, setState);
     const push = () => {
@@ -233,7 +235,3 @@ export function InArticleAd({ className = "" }: { className?: string }) {
   return <FluidAd slot="6932390106" layout="in-article" format="fluid" className={`ad-inarticle ${className}`} dummy="in-article · fluid" />;
 }
 
-/** Multiplex (related-content grid) units. */
-export function MultiplexAd({ slot, media, className = "" }: { slot: "5096564255"; media?: string; className?: string }) {
-  return <FluidAd slot={slot} format="autorelaxed" media={media} className={`ad-multiplex ${className}`} dummy={`multiplex · ${slot}`} />;
-}

@@ -2,7 +2,7 @@
    the creative's exact size reserved while loading, gone entirely when unfilled. */
 .ad-zone{--ad-w:300px;--ad-h:250px;display:flex;flex-direction:column;align-items:center;gap:6px;box-sizing:content-box;padding:8px;border:1px solid var(--line-soft,#ffffff1a);border-radius:6px;background:#0c080f;contain:layout paint}
 .ad-zone-label{align-self:stretch;font:600 10px/1 var(--f-sans);letter-spacing:.08em;color:var(--text-muted,#8a8193)}
-:is(.ad-zone,.ad-inarticle,.ad-multiplex){color-scheme:light}
+:is(.ad-zone,.ad-inarticle){color-scheme:light}
 .ad-zone-ins,.ad-zone-dummy{width:var(--ad-w);height:var(--ad-h);max-width:100%}
 .ad-zone-dummy{display:grid;place-items:center;border:1px dashed #d6b54e80;color:#d6b54e;font:12px var(--f-num);background:repeating-linear-gradient(45deg,#d6b54e0a 0 10px,transparent 10px 20px)}
 .ad-zone:is([data-state="empty"],[data-ad-fits="false"]){display:none}
@@ -13,7 +13,6 @@ html[data-tone="light"] .ad-zone{background:var(--bg-elevated)}
   .ng-atlas.ng-home--rail{display:grid;grid-template-columns:minmax(0,1fr) 318px;column-gap:24px;align-items:start}
   .ng-atlas.ng-home--rail>*{grid-column:1;min-width:0}
   .ng-atlas.ng-home--rail>.ng-home-rail{grid-column:2;grid-row:1/span 30;align-self:stretch;margin-top:14px}
-  /* not sticky: the multiplex unit continues straight under the banner */
   .ng-atlas.ng-home--rail:not(:has(.ng-home-rail>.mf3)):is(:has(.ng-home-rail>.ad-zone[data-state="empty"]),:not(:has(.ng-home-rail>.ad-zone))){grid-template-columns:minmax(0,1fr) 0;column-gap:0}
 }
 
@@ -28,7 +27,7 @@ html[data-tone="light"] .ad-zone{background:var(--bg-elevated)}
 
 /* phones: ads sit in the gap between two sections, centred, never wider than the screen */
 @media(max-width:767px){
-  .ad-zone--feed-banner{margin:18px auto 0;box-sizing:border-box;width:calc(var(--ad-w) + 18px);max-width:100%}
+  .ad-zone--feed-banner{margin:24px auto;box-sizing:border-box;width:calc(var(--ad-w) + 18px);max-width:100%}
 }
 
 /* every content page, wide screens: the shell's sticky ad column */
@@ -56,14 +55,6 @@ html[data-tone="light"] .ad-zone{background:var(--bg-elevated)}
 .hi-stories>.ad-inarticle{margin:4px 0;padding:14px 16px;border:1px solid var(--line-soft,#ffffff1a);border-radius:10px;background:#0c080f}
 html[data-tone="light"] .hi-stories>.ad-inarticle{background:var(--bg-elevated)}
 
-/* multiplex: under the home rail's banner */
-.ad-multiplex{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line-soft,#ffffff1a);border-radius:8px;background:#0c080f}
-.ad-multiplex[data-state="empty"]{display:none}
-.ad-multiplex .adsbygoogle{min-height:1px}
-html[data-tone="light"] .ad-multiplex{background:var(--bg-elevated)}
-.ng-home-rail>.ad-multiplex{margin-top:14px}
-.ng-home-rail>.ad-multiplex .ad-fluid-dummy{height:900px}
-.ad-multiplex>.ad-zone-label{padding-bottom:2px}
 /* Banner under a market map: centred in the map column, clear of the treemap above. */
 .ad-zone.kospi-map-ad-banner{margin:14px auto 4px}
 
@@ -71,7 +62,8 @@ html[data-tone="light"] .ad-multiplex{background:var(--bg-elevated)}
 .ng-home-ad-top{display:flex;justify-content:center;background:#0b070e}
 .ng-home-ad-top>.ad-zone{margin:0 auto;padding-block:2px;gap:1px;border:0}
 .ng-home-ad-shell>.ng-sidebar{top:calc(var(--ng-header) + var(--ng-pulse) + var(--ng-top-ad-shift,0px))}
-.ng-home-ad-mobile{display:flex;justify-content:center;margin:6px 0 2px}
+/* 16-24px of clear space around it: buttons and cards right beside a banner invite accidental taps */
+.ng-home-ad-mobile{display:flex;justify-content:center;margin:16px 0 24px}
 .ng-home-ad-mobile>.ad-zone{margin:0 auto;padding:2px;gap:1px;border:0}
 /* Full-screen scenes (Wave Zone): the banner above the header shortens the scene instead of pushing it below the fold. */
 html[data-design="neo"] .ng-home-ad-shell.ng-family-immersive .ng-workspace{height:calc(100dvh - var(--ng-header) - var(--ng-pulse) - var(--ng-top-ad-shift,0px))}

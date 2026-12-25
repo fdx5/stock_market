@@ -20,7 +20,20 @@
     <script>
       // Automated browsers (captures, checks, declared bots) must not request ads: AdSense
       // counts those as invalid traffic and limits serving. Visitors are unaffected.
-      if (navigator.webdriver) (window.adsbygoogle = window.adsbygoogle || []).pauseAdRequests = 1;
+      // Nor may the operator's own devices: one that has opened the admin or the monitor stays
+      // ad-free after the session ends; any other device opts out with ?ads=off (back: ?ads=on).
+      (function () {
+        var off = navigator.webdriver === true;
+        try {
+          var key = "kospimap.ads.off.v1", choice = /[?&]ads=(on|off)(?:&|$)/.exec(location.search);
+          if (choice && choice[1] === "on") localStorage.removeItem(key);
+          else if (choice || localStorage.getItem("admin_session") || localStorage.getItem("monitor_session")) localStorage.setItem(key, "1");
+          off = off || localStorage.getItem(key) === "1";
+        } catch (e) { /* storage blocked: an ordinary visitor */ }
+        if (!off) return;
+        window.kospimapAdsOff = true;
+        (window.adsbygoogle = window.adsbygoogle || []).pauseAdRequests = 1;
+      })();
     </script>
     <script id="adsense-loader" async onload="this.dataset.loaded = 'true'" onerror="this.dataset.failed = 'true'"
      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8278980164088928"
