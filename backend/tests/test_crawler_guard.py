@@ -26,8 +26,10 @@ def request(agent=None, path="/", method="GET", extra=()):
     "Mozilla/5.0 (compatible; Yeti/1.1; +https://naver.me/spd)",
     "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
     "AdsBot-Google-Mobile", "Mediapartners-Google", "Google-InspectionTool/1.0",
-    "Mozilla/5.0 HeadlessChrome/130 Googlebot/2.1", "Daumoa/4.0", "Applebot/0.1",
-    "OAI-SearchBot/1.0", "GPTBot/1.2", "ChatGPT-User/1.0", "ClaudeBot/1.0",
+    "Mozilla/5.0 HeadlessChrome/130 Googlebot/2.1",
+    "Mozilla/5.0 (compatible; Yahoo! Slurp; http://help.yahoo.com/help/us/ysearch/slurp)",
+    "OAI-SearchBot/1.0", "GPTBot/1.2", "ChatGPT-User/1.0",
+    "Daumoa/4.0", "Applebot/0.1", "DuckDuckBot/1.1", "Amazonbot/0.1", "meta-externalagent/1.1", "Pinterestbot/1.0",
     "kakaotalk-scrap/1.0", "facebookexternalhit/1.1", "Twitterbot/1.0",
     "Slackbot-LinkExpanding 1.0", "Discordbot/2.0", "KOSPIMAP-SocialPublisher/1",
     "KOSPIMAP-ReleaseCheck/1", "Lynx/2.9",
@@ -48,6 +50,14 @@ def test_visitors_and_recognised_products(ua):
 def test_unlisted_crawls(ua):
     assert guard.deny(request(ua, "/api/market/map?limit=100"))
     assert guard.deny(request(ua, "/nasdaq"))
+
+
+@pytest.mark.parametrize("name", sorted(guard._REFUSED))
+def test_other_crawlers_are_refused(name):
+    assert name not in guard._RECOGNISED and name not in guard._PUBLISHERS
+    for ua in (f"{name}/1.0", f"Mozilla/5.0 (compatible; {name}/1.0; +https://example.org)",
+               f"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; {name}/1.0) Chrome/134 Safari/537.36"):
+        assert guard.deny(request(ua, "/map"))
 
 
 def test_duplicate_agent():

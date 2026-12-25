@@ -117,10 +117,8 @@ _RECOGNISED = frozenset("""
     google-extended googleweblight apis-google google-producer google-adstxt
     googleusercontent google-favicon lighthouse chrome-lighthouse pagespeed
     bingpreview microsoftpreview msnbot msnbot-media adidxbot bingadsbot
-    daumoa daumsearch applebot applebot-extended duckduckbot duckduckgo-favicons-bot
-    baiduspider baiduspider-image baiduspider-render yandexbot yandeximages slurp
-    amazonbot amazonadbot claudebot claude-web claude-user claude-searchbot
-    anthropic-ai perplexitybot perplexity-user meta-externalagent meta-externalfetcher
+    slurp daumoa daumsearch applebot applebot-extended duckduckbot duckduckgo-favicons-bot
+    amazonbot amazonadbot meta-externalagent meta-externalfetcher
     kakaotalk-scrap kakaobot kakaostory-scrap naver-scrap naverscrapbot
     facebookexternalhit facebookbot facebookcatalog facebot linkedinbot twitterbot
     slackbot slackbot-linkexpanding discordbot telegrambot whatsapp skypeuripreview
@@ -129,6 +127,11 @@ _RECOGNISED = frozenset("""
     kakao kakaotalk daum naver naverapp line google gsa googleimageproxy
     microsoft ms-office microsoft-office google-docs
     kospimap-socialpublisher kospimap-social kospimap-releasecheck kstockhub-localreview
+""".split())
+# Owner's rule (2026-12-25): these crawlers are turned away; the rest above stay.
+_REFUSED = frozenset("""
+    baiduspider baiduspider-image baiduspider-render yandexbot yandeximages
+    claudebot claude-web claude-user claude-searchbot anthropic-ai perplexitybot perplexity-user
 """.split())
 # Normal desktop, mobile, embedded and accessibility browsers. Unrecognised
 # standalone clients do not get access just by omitting the word "bot".
@@ -202,6 +205,8 @@ def deny(request):
             return path != "/api/editorial/videos" or query not in {b"market=kr", b"market=us"}
         return True
     products = set(_PRODUCT.findall(ua))
+    if not products.isdisjoint(_REFUSED):
+        return True
     publishers = {_PUBLISHERS[p] for p in products if p in _PUBLISHERS}
     if len(publishers) > 1:
         return True
