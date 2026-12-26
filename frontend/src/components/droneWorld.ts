@@ -93,6 +93,7 @@ type Tile = {
   buildingGroup?: THREE.Group;
   survey: "none" | "running" | "placed" | "ready" | "unavailable";
   surveyHidden?: Set<string>;
+  surveyIds?: string[];
   /** A missing/failed model waits with backoff; it never completes the building.
    * Other records can continue instead of twelve failures blocking the tile. */
   surveyDeferred?:Map<string,{at:number;tries:number}>;
@@ -593,13 +594,21 @@ export class DroneWorld {
    * completed/deferred neighbours cannot hold the visible corridor back. */
   private surveyPriority(t:Tile,x:number,y:number,ax:number,ay:number,lx:number,ly:number,look:[number,number]|undefined,now:number){
     const a=t.towers!,range=this.o.hq?SURVEY_R.hq:SURVEY_R.lite;let best=Infinity;
-    for(let i=0;i<a.length;i+=TOWER){const id=a[i+6]+':'+a[i+4];
-      if(t.surveyHidden?.has(id)||(t.surveyDeferred?.get(id)?.at??0)>now)continue;
-      const dx=a[i]-x,dy=a[i+1]-y,d=Math.hypot(dx,dy),visible=!!look&&(dx*look[0]+dy*look[1])/Math.max(1,d)>.35;
+    const ids=t.surveyHidden?.size||t.surveyDeferred?.size?(t.surveyIds??=[]):null;
+    for(let i=0;i<a.length;i+=TOWER){
+      if(ids){
+        const id=ids[i/TOWER]??=a[i+6]+':'+a[i+4];
+        if(t.surveyHidden?.has(id)||(t.surveyDeferred?.get(id)?.at??0)>now)continue;
+      }
+      const dx=a[i]-x,dy=a[i+1]-y,d2=dx*dx+dy*dy;
+      const d=Math.sqrt(d2),visible=!!look&&(dx*look[0]+dy*look[1])/Math.max(1,d)>.35;
       // The viewing/travel buffers already have visible coarse buildings past
       // the radius centred on the drone. They also need detail: the old radius
       // test left those rendered buildings permanently in the coarse state.
-      if(Math.min(d,Math.hypot(a[i]-ax,a[i+1]-ay),Math.hypot(a[i]-lx,a[i+1]-ly))>range&&!visible)continue;
+      if(!visible&&d>range){
+        const fx=a[i]-ax,fy=a[i+1]-ay,vx=a[i]-lx,vy=a[i+1]-ly;
+        if(Math.min(fx*fx+fy*fy,vx*vx+vy*vy)>range*range)continue;
+      }
       best=Math.min(best,droneDetailPriority(a[i],a[i+1],t.appearances?.[a[i+7]]?.floors??Math.round(a[i+2]/3),x,y,ax,ay,look));
     }
     return best;
@@ -777,7 +786,10 @@ export class DroneWorld {
     const surveyWant: [number, Tile][] = [];
     // (ranking every building of every tile is a few ms in a dense city: four times a second is
     // enough to keep both detail slots busy nearest-first — a finished slot is refilled at once)
-    const freeSlots = (this.o.hq ? 2 : 1) - this.surveying - [...this.tiles.values(), ...this.viewTiles.values()].filter(t => t.survey === 'placed').length;
+    let placed=0;
+    for(const t of this.tiles.values())if(t.survey==='placed')placed++;
+    for(const t of this.viewTiles.values())if(t.survey==='placed')placed++;
+    const freeSlots = (this.o.hq ? 2 : 1) - this.surveying - placed;
     // (ranked at once whenever a slot has just come free — a job done, a swap drawn — else 4 a second)
     const surveyDue = freeSlots > 0 && (now - this.surveyRankAt > 250 || freeSlots > this.surveyFreeWas);
     this.surveyFreeWas = freeSlots;
@@ -790,8 +802,7 @@ export class DroneWorld {
       if(Number.isFinite(priority))surveyWant.push([priority,t]);
     }
     surveyWant.sort((a, b) => a[0] - b[0]);
-    const placed=[...this.tiles.values(),...this.viewTiles.values()].filter(t=>t.survey==='placed').length;
-    const detailSlots=Math.max(0,Math.min((this.o.hq?2:1)-this.surveying-placed,surveyWant.length));
+    const detailSlots=Math.max(0,Math.min(freeSlots,surveyWant.length));
     for(let k=0;k<detailSlots;k++)void this.surveyTile(surveyWant[k][1]);
     this.batchTiles(now);
     // Shadows from the near tiles only (with 80 m of slack: not switched back and forth); the lane
@@ -1604,7 +1615,10 @@ export class DroneWorld {
     // Apply small near-first batches so visible buildings finish while the rest
     // continue with the same worker/download limits and full source resolution.
     const priority=(i:number)=>droneDetailPriority(all[i],all[i+1],t.appearances?.[all[i+7]]?.floors??Math.round(all[i+2]/3),this.scheduleX,this.scheduleY,this.aheadX,this.aheadY,this.scheduleLook);
-    candidates.sort((a,b)=>priority(a)-priority(b));
+    // Compute each distance once, not twice per comparison in a dense tile.
+    const scores=new Float64Array(all.length/TOWER);
+    for(const i of candidates)scores[i/TOWER]=priority(i);
+    candidates.sort((a,b)=>scores[a/TOWER]-scores[b/TOWER]);
     const selected=candidates.slice(0,12),keepT:number[]=[];
     for(const i of selected)for(let k=0;k<TOWER;k++)keepT.push(all[i+k]);
     const towers = new Float32Array(keepT);
@@ -1876,7 +1890,7 @@ export class DroneWorld {
     for (const f of t.dispose) f();
     t.zup = t.yup = null; t.materials = []; t.dispose = []; t.roofs = null; t.surveyGroup = null; t.styleGeo = {}; t.lanes = t.baseLanes = t.stops = undefined;
     t.survey = "none"; t.colour = undefined; t.towers = null; t.spans = undefined; t.spanRings = undefined;t.appearances=undefined;
-    t.buildingGroup = undefined; t.surveyHidden = undefined; t.surveyPaint = undefined;t.surveyDeferred=undefined;t.surveyGeos=undefined;t.surveyStore=undefined;
+    t.buildingGroup = undefined; t.surveyHidden = undefined; t.surveyIds=undefined; t.surveyPaint = undefined;t.surveyDeferred=undefined;t.surveyGeos=undefined;t.surveyStore=undefined;
     t.plantWater=undefined;t.riverField=undefined;t.seaBody=undefined;
     t.planting = null; t.local = null; t.marks = undefined; t.fine = undefined; t.walkPaths = undefined;
   }

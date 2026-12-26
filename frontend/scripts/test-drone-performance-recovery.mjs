@@ -55,7 +55,7 @@ const net=await import('data:text/javascript;base64,'+Buffer.from(networkBundle.
 
 test('one-way bridge collision bounds retain obstacles in every centred lane',async()=>{
   const collision=await load('trafficCollision');
-  const source=readFileSync(new URL('../src/components/sceneStreet.ts',import.meta.url),'utf8'),ast=ts.createSourceFile('street.ts',source,ts.ScriptTarget.Latest,true);
+  const source=readFileSync(new URL('../src/components/streetMotion.ts',import.meta.url),'utf8'),ast=ts.createSourceFile('street.ts',source,ts.ScriptTarget.Latest,true);
   let declaration;const visit=n=>{if(ts.isVariableDeclaration(n)&&n.name.getText(ast)==='continuousBounds')declaration=n.getText(ast);ts.forEachChild(n,visit);};visit(ast);
   const sample=net.trafficPathSampler([0,100],[0,0],[0,100]),paths=[{oneway:true,width:14.2,len:100,sample}];
   const ctx={paths,Math,trajectories:new collision.VehicleTrajectoryCache(),lanesOf:()=>3,laneWidth:()=>14.2/3};

@@ -1,0 +1,59 @@
+import {streetMotion,type Car,type Conn,type Network} from './streetMotion';
+import {trafficPathSampler} from './trafficPathSample';
+import {encodeStreet,type StreetInput,type StreetOutput,type TurnPlan} from './streetFrame';
+
+// One departure network per worker. Never fetch a vehicle kit, terrain or
+// live data here. Bridges/grade separation remain with the terrain sampler.
+const scope=self as unknown as {
+  postMessage:(m:StreetOutput,b?:Transferable[])=>void;
+  onmessage:(e:MessageEvent<StreetInput>)=>void;
+};
+let network:Network, motion:ReturnType<typeof streetMotion>;
+let iterator:Generator<Car,void,Conn>, buffer:Float64Array;
+const turns=new Map<string,Conn>();
+
+let plans:TurnPlan[]=[], used:number[]=[], draws=0;
+function take(plan:TurnPlan) {
+  used.push(plan.id);draws+=plan.draws;
+  // Collision checks use reference equality for a shared connector.
+  let conn=turns.get(plan.conn.key);
+  if(!conn){conn=plan.conn;turns.set(conn.key,conn);}
+  return conn;
+}
+function resume(result:IteratorResult<Car,void>){
+  while(!result.done){
+    const {id,road,forward,lane}=result.value;
+    const plan=plans.find(p=>p.id===id&&p.offset===draws);
+    if(!plan){
+      scope.postMessage({type:'route',id,road,forward,lane,offset:draws});
+      return;
+    }
+    result=iterator.next(take(plan));
+  }
+  encodeStreet(network.cars,buffer);
+  scope.postMessage({type:'frame',buffer,used,draws},[buffer.buffer]);
+}
+
+scope.onmessage=({data:m})=>{
+  switch(m.type){
+    case 'init':
+      network={...m.network,cars:[],paths:m.roads.map(r=>({...r,
+        sample:trafficPathSampler(r.line.map(p=>p[0]),r.line.map(p=>p[1]),r.cum)}))};
+      scope.postMessage({type:'ready'});
+      break;
+    case 'start':
+      network.cars=m.cars;
+      for(const c of network.cars)turns.set(c.conn.key,c.conn);
+      motion=streetMotion(network,()=>{throw Error('Grade requires a local sampler');});
+      break;
+    case 'step':
+      buffer=m.buffer;plans=m.plans;used=[];draws=0;
+      iterator=motion.step(m.dt,m.time);
+      resume(iterator.next());
+      break;
+    case 'route': {
+      resume(iterator.next(take(m.plan)));
+      break;
+    }
+  }
+};

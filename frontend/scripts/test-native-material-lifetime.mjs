@@ -37,7 +37,7 @@ function syncFixture(text) {
  const obj={isMesh:true,material:sourceB,matrixWorld:{},userData:{},count:1};
  const mesh={material:old,matrix:{},count:1,castShadow:false};
  const api={detailReady:true,shown:true,frameNo:100,meshes:new Map([[obj,mesh]]),materials:new Map([[sourceA,old]]),textures:new Map(),unusedAt:new Map([[sourceA,0]]),sweep:119,scene:{},
-  imagesReady:()=>true,material(){this.materials.set(sourceB,replacement);return replacement;},renderer:{materialReady:()=>false,forgetMaterial(){},pipelines:new Map()}};
+  imagesReady:()=>true,material(){this.materials.set(sourceB,replacement);return replacement;},renderer:{materialReady:()=>false,forgetMaterial(){},retainGeometry(owners){assert.deepEqual([...owners],[mesh]);},pipelines:new Map()}};
  const source={updateMatrixWorld(){},traverseVisible(fn){fn(obj);}};
  const moved=text.indexOf('  _moved(obj, mesh) {');
  if(moved>=0)api._moved=new Function('sameMatrix','return (class Adapter{'+text.slice(moved,begin)+'}).prototype._moved')(()=>true);

@@ -1482,7 +1482,10 @@ export class ComplexRenderer {
     // Relief normals and roughness / metalness in one texture where they line up (the
     // facades): normal x, y, roughness, metalness; z comes back from x and y.
     const constructed = !!source.userData.constructedBuilding;
-    if(constructed)surface+='if (in.vs.facade.z <= 0.0) {\n';
+    // The facade payload is constant per triangle, unlike the UVs. Passing
+    // its bits as integers selects WGSL flat interpolation. A tiny rounding
+    // change in an interpolated seed otherwise randomises a whole window.
+    if(constructed)surface+='if (bitcast<f32>(in.vs.facade.z) <= 0.0) {\n';
     const surfaceTex = this.packedSurface(source);
     // Roughness alone (the ground): its one channel.
     const roughOnly = !surfaceTex && source.roughnessMap && source.roughnessMap !== source.metalnessMap ? this.singleChannel(source.roughnessMap) : null;
@@ -1680,7 +1683,7 @@ export class ComplexRenderer {
       // Sky objects (the moon) sit beyond the haze.
       // (atmosphere: skyFbm for the puddles and the snow's patchiness)
       modules: [atmosphere], textures, surface,
-      attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4f'}:{},vertex:constructed?'o.facade = v.facade;':'',
+      attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:{},vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':'',
       output: source.userData.sky ? '' : `// (never a NaN or an overflow into the half-float target: one such pixel, spread by the
         // bloom, would flash the whole frame black or white)
         r.color = vec4f(select(min(r.color.rgb, vec3f(30000.0)), vec3f(0.0), r.color.rgb != r.color.rgb), r.color.a);
@@ -1782,6 +1785,8 @@ export class ComplexRenderer {
     active.length = 0;
     const syncEpoch = this.syncEpoch = (this.syncEpoch ?? 0) + 1;
     let deferred = false, swapped = false;
+    const released = this.releasedGeometry ??= new Set();
+    released.clear();
     // A new complex brings dozens of materials, each with textures to upload (and encode as
     // BC7 on the GPU) and a shader to compose: all in one frame that is a long task and a
     // burst of GPU work, and the pointer stalls with it. They come a few per frame instead
@@ -1887,12 +1892,13 @@ export class ComplexRenderer {
       // Casters that moved lately (walkers, traffic, boats, the balloon) are drawn into the
       if(mesh.geometry!==obj.geometry){
         if(!geometryRoom(obj.geometry))deferred=true;
-        else{introducedBytes+=geometryBytes(obj.geometry);mesh.geometry=obj.geometry;introduced++;admitted=true;swapped=true;if(mesh.castShadow)this.castersChanged=true;}
+        else{released.add(mesh.geometry);introducedBytes+=geometryBytes(obj.geometry);mesh.geometry=obj.geometry;introduced++;admitted=true;swapped=true;if(mesh.castShadow)this.castersChanged=true;}
       }
       // shadow maps every frame; the still ones can be kept (SunShadows.render). A change
       // of either set invalidates what is kept.
       // (instance data replaced — a level of trees grown: the old buffers are let go below)
       if (obj.isInstancedMesh && (mesh.instanceMatrix !== obj.instanceMatrix || mesh.instanceColor !== obj.instanceColor)) {
+        released.add(mesh.geometry);
         mesh.instanceMatrix = obj.instanceMatrix; mesh.instanceColor = obj.instanceColor; mesh.instVersion = -1; swapped = true;
       }
       // Reused railway supports keep their source object while a clipped batch
@@ -1938,6 +1944,7 @@ export class ComplexRenderer {
     if (deferred) this.ready = false;
     let removed = false;
     for (const [obj, mesh] of this.meshes) if (mesh.syncEpoch !== syncEpoch) {
+      released.add(mesh.geometry);
       this.scene.remove(mesh); this.meshes.delete(obj); removed = true;
       if (mesh.castShadow && !mesh.moving) this.castersChanged = true;
     }
@@ -1954,7 +1961,10 @@ export class ComplexRenderer {
     // for removals/replacements, without scanning every city attribute for
     // each ahead-prepared newcomer. Measured capacity growth frees its own
     // superseded attributes in _frameBuffers.
-    if (removed || swapped) this.renderer.retainGeometry(this.meshes.values());
+    if (removed || swapped || this.sweep % 60 === 0) {
+      this.renderer.retainGeometry(this.meshes.values(), this.sweep % 60 === 0 ? null : released);
+      released.clear();
+    }
     const used = new Set();
     for (const obj of active) {
       if (Array.isArray(obj.material)) for (const m of obj.material) used.add(m);

@@ -2,7 +2,7 @@
 // Windows and joints are antialiased with pixel derivatives; distant features
 // converge to their area coverage instead of shimmering or reducing resolution.
 export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
-  let f = in.vs.facade;
+  let f = bitcast<vec4f>(in.vs.facade);
   let kind = floor((f.x % 32.0) / 8.0);
   let finish = f.x % 8.0;
   let variant = floor(f.y % 8.0);
@@ -16,6 +16,9 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   var paint = in.color.rgb;
   var rough = select(0.82, 0.9, up > 0.5);
   var metal = 0.0;
+  // Relief in metres, transformed into a surface gradient below. Physical
+  // joint widths and shading fade together once a joint is sub-pixel.
+  var relief = 0.0;
   if (up < 0.5 && finish > 0.5 && finish < 1.5) {
     let brickUV = in.uv * vec2f(f.z / 0.24, f.w / 0.075);
     let row = floor(brickUV.y);
@@ -25,6 +28,9 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let joint = 1.0 - smoothstep(0.025 - aa.x, 0.025 + aa.x, edge.x) * smoothstep(0.055 - aa.y, 0.055 + aa.y, edge.y);
     let visibility = 1.0 - smoothstep(0.2, 0.7, max(aa.x, aa.y));
     paint = mix(paint, vec3f(0.38, 0.36, 0.32), joint * visibility * 0.5);
+    let clay = fract(sin(dot(floor(brickUV+vec2f((row%2.0)*0.5,0.0)),vec2f(36.7,91.4))+buildingSeed)*3141.59);
+    paint *= 1.0 + (clay-0.5)*0.21*visibility*(1.0-joint);
+    relief = ((clay-0.5)*0.002 - joint*0.005)*visibility;
     rough = 0.92;
   } else if (up < 0.5 && finish > 1.5 && finish < 3.5) {
     let panelUV = in.uv * vec2f(f.z / select(1.2, 0.65, finish > 2.5), f.w / 1.0);
@@ -33,6 +39,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let edge = min(panel, 1.0 - panel);
     let joint = 1.0 - smoothstep(0.007 - aa.x, 0.007 + aa.x, edge.x) * smoothstep(0.007 - aa.y, 0.007 + aa.y, edge.y);
     paint *= 1.0 - joint * 0.22 * (1.0 - smoothstep(0.25, 0.8, max(aa.x, aa.y)));
+    relief = -0.007*joint*(1.0-smoothstep(0.045,0.2,max(aa.x,aa.y)));
     rough = select(0.6, 0.32, finish > 2.5);
     metal = select(0.0, 0.62, finish > 2.5);
   }
@@ -47,6 +54,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let redge = min(rf, 1.0 - rf);
     let lap = 1.0 - smoothstep(0.012 - raa.x, 0.012 + raa.x, redge.x) * smoothstep(0.012 - raa.y, 0.012 + raa.y, redge.y);
     let shade = fract(sin(dot(sheet, vec2f(12.9898, 78.233)) + buildingSeed) * 43758.5453);
+    let roofTone = skyNoise(in.P.xz * 0.37 + vec2f(3.4,6.1));
+    rough = 0.74 + roofTone * 0.2;
+    paint *= 0.84 + roofTone * 0.28;
+    relief = lap * 0.004 * (1.0-smoothstep(0.03,0.15,max(raa.x,raa.y)));
     paint *= (0.9 + 0.14 * shade) * (1.0 - lap * 0.2 * (1.0 - smoothstep(0.25, 0.8, max(raa.x, raa.y))));
   }
   var width = select(0.31, 0.36, kind < 0.5);
@@ -77,7 +88,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   // actual UV derivative to keep reversed/corner walls consistent.
   // Recover the signed wall tangent, including reversed UV islands.
   let dxP = dpdx(in.P); let dyP = dpdy(in.P);
-  let orient = select(-1.0, 1.0, dot(cross(dxP,dyP),in.N) >= 0.0);
+  let jacobian = dot(cross(dxP,dyP),in.N);
+  let orient = select(-1.0, 1.0, jacobian >= 0.0);
+  let reliefGrad = cross(dyP,in.N)*dpdx(relief) + cross(in.N,dxP)*dpdy(relief);
+  let perturb = reliefGrad * orient / max(abs(jacobian),0.000001);
   let grad = (cross(dyP, in.N) * dpdx(in.uv.x) + cross(in.N, dxP) * dpdy(in.uv.x)) * orient;
   let edge = abs(q - centre);
   let box = (1.0 - smoothstep(width - footprint.x, width + footprint.x, edge.x)) * (1.0 - smoothstep(height - footprint.y, height + footprint.y, edge.y)) * openings;
@@ -91,12 +105,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   var paneShade = 1.0;
   var paneUV = q;
   var interiorLight = vec3f(1.0);
+  var skyFacing = 0.0;
   let solidWall = clamp(1.0 - plain, 0.0, 1.0);
   let resolved = (1.0 - smoothstep(0.055, 0.23, max(footprint.x, footprint.y))) * solidWall;
   if (resolved * box > 0.0) {
     let U = normalize(grad + vec3f(1e-8));
     let V = normalize(vec3f(0.0, 1.0, 1e-8) - in.N * in.N.y);
     let eye = normalize(frame.cameraPos - in.P);
+    skyFacing = smoothstep(-0.09,0.32,reflect(-eye,in.N).y);
     let depth = select(0.135, 0.045, finish > 3.5) * resolved / max(f.zw, vec2f(0.5));
     paneUV -= vec2f(dot(eye,U), dot(eye,V)) * depth / max(dot(eye,in.N), 0.16);
     let aperture = vec2f(width,height);
@@ -104,7 +120,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let clear = smoothstep(-footprint, footprint, edgeBack);
     let inside = smoothstep(-footprint, footprint, edgeBack - frameWidth);
     let bar = smoothstep(0.008 - footprint.x, 0.008 + footprint.x, abs(paneUV.x - splitAt));
-    pane = mix(pane, box * inside.x * inside.y * bar, resolved);
+    // A slim casement rail is visible only on tall, framed openings.
+    // Unlike the outer opening it moves with the recessed glass plane.
+    let railY = centre.y - height * 0.45;
+    let railHalf = 0.022 / max(f.w,0.5);
+    let rail = (1.0 - smoothstep(railHalf-footprint.y,railHalf+footprint.y,abs(paneUV.y-railY)))
+      * (1.0-smoothstep(railHalf,railHalf*4.0,footprint.y))
+      * select(0.0,1.0,kind<1.5 && height*f.w>0.69 && finish<3.5);
+    pane = mix(pane, box * inside.x * inside.y * bar * (1.0-rail), resolved);
     pocket = box * (1.0 - clear.x * clear.y) * resolved;
     let sun = frame.sunDir;
     let ray = paneUV + vec2f(dot(sun,U), dot(sun,V)) * depth / max(dot(sun,in.N),0.12);
@@ -195,7 +218,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let blindEdge = paneTop - blindDown * 2.0 * height;
     let blind = smoothstep(blindEdge - footprint.y, blindEdge + footprint.y, paneUV.y) * step(0.001, blindDown) * nearBy;
     let blindColour = select(vec3f(0.42, 0.39, 0.33), vec3f(0.30, 0.31, 0.32), tone > 0.6);
-    glass = mix(glass, blindColour, blind * 0.55);
+    // Folded blinds behind the pane, band-limited in storey coordinates.
+    let slats = 1.0 - smoothstep(0.18,0.55,footprint.y*f.w*12.0);
+    let fold = 1.0 + 0.13*cos((paneUV.y-blindEdge)*f.w*75.398)*slats;
+    glass = mix(glass, blindColour*fold, blind * 0.55);
     glassRough = mix(glassRough, 0.55, blind * 0.6);
     glassSpec = mix(glassSpec, 0.9, blind * 0.6);
     // Slightly bowed panes break the perfectly mirrored reflection of a
@@ -203,8 +229,20 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let bow = (paneUV.x - centre.x) * (0.028 + 0.023 * tone);
     s.normal = normalize(s.normal + vec3f(in.N.z * bow, (life - 0.5) * 0.021, -in.N.x * bow) * glazing * resolved);
     glass *= paneShade;
-    glassSpec *= 0.65 + 0.35 * paneShade;
+    glassSpec *= (0.65 + 0.35 * paneShade) * (1.0 + 0.38 * skyFacing * resolved);
+    // Vary the finish of rendered walls at damp sill edges. Glazing and
+    // factory-coated cladding keep their own BRDF.
+    if (finish < 0.5 && resolved>0.0) {
+      let wallUV = in.uv * f.zw;
+      let runoff = skyNoise(wallUV*vec2f(1.75,0.36)+buildingSeed*0.01);
+      let mineral = skyNoise(wallUV*0.26);
+      let stain = (runoff-0.5)*(0.075+0.2*underSill*openings) + (mineral-0.5)*0.10;
+      paint *= 1.0 + stain*resolved*(1.0-trim);
+      rough = clamp(rough + (runoff-0.5)*0.18*resolved,0.1,0.97);
+    }
   }
+  let bump = perturb * min(1.0,0.32*inverseSqrt(max(dot(perturb,perturb),1e-6)));
+  s.normal = normalize(s.normal - bump*(1.0-glazing)*(1.0-trim));
   s.albedo = mix(paint, glass, glazing);
   s.roughness = mix(rough, glassRough, glazing);
   s.metalness = mix(metal, 0.0, glazing);

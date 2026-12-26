@@ -133,7 +133,7 @@ export class DroneSigns {
     if (this.dirty && (!this.merged.length||performance.now() - this.mergedAt > 500)) { this.merge(); this.mergedAt = performance.now(); }
     const cam = camera.position;
     this.clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    const seen: [number, Sign, number, number][] = [];
+    const seen: {d:number;s:Sign;sx:number;sy:number;rank:number}[] = [];
     for (const s of this.merged) {
       const st = STYLE[s.kind];
       const dx=s.x-cam.x,dz=-s.y-cam.z,range=Math.min(st.reach,fade[1]*.92);
@@ -141,15 +141,14 @@ export class DroneSigns {
       if (distance2>range*range) continue;
       this.v.set(s.x, s.top + 4, -s.y).applyMatrix4(this.clip);
       if (this.v.z > 1 || this.v.z < -1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) continue;
-      seen.push([Math.sqrt(distance2), s, (this.v.x * 0.5 + 0.5) * w, (0.5 - this.v.y * 0.5) * h]);
+      seen.push({d:Math.sqrt(distance2),s,sx:(this.v.x * 0.5 + 0.5) * w,sy:(0.5 - this.v.y * 0.5) * h,rank:st.rank});
     }
     // the most important and nearest first
-    seen.sort((a, b) => Number(!!b[1].focused)-Number(!!a[1].focused)||STYLE[b[1].kind].rank - STYLE[a[1].kind].rank || a[0] - b[0]);
-    const placed: [number, number, number, number][] = [];
+    seen.sort((a,b)=>Number(!!b.s.focused)-Number(!!a.s.focused)||b.rank-a.rank||a.d-b.d);
     this.boxes.length = 0;
     const t = performance.now() / 1000;
     let drawn = 0;
-    for (const [d, s, sx, sy] of seen) {
+    labels: for (const {d,s,sx,sy} of seen) {
       if (drawn >= 60) break;
       const st = STYLE[s.kind];
       const k = 1 - THREE.MathUtils.smoothstep(d, 250, 2200);
@@ -162,8 +161,11 @@ export class DroneSigns {
       const bw = tw + 14, bh = font + 9, stem = 10 + 8 * k;
       const x0 = sx - bw / 2, y0 = sy - stem - bh;
       if (x0 < -bw || x0 > w || y0 < -bh || sy > h + 4) continue;
-      if (placed.some(([px, py, pw, ph]) => x0 < px + pw + 3 && x0 + bw + 3 > px && y0 < py + ph + 3 && y0 + bh + 3 > py)) continue;
-      placed.push([x0, y0, bw, bh]);
+      // Reuse the hit boxes. Avoid a second list, tuple iteration and a
+      // fresh predicate closure for every candidate in a dense skyline.
+      for(const b of this.boxes){
+        if(x0 < b.x+b.w+3 && x0+bw+3 > b.x && y0 < b.y+b.h+3 && y0+bh+3 > b.y)continue labels;
+      }
       this.boxes.push({ x: x0, y: y0, w: bw, h: bh, sx, sy, s });
       drawn++;
       // (fading into the haze with the ground under it)

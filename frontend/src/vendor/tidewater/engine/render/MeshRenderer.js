@@ -222,10 +222,14 @@ export class MeshRenderer {
 
 	// CPU geometry may be cached across views, while GPU buffers belong to this
 	// renderer. Reconcile only when meshes enter/leave the scene, not every frame.
-	retainGeometry( objects ) {
+	retainGeometry( objects, changed = null ) {
 
+		// Local modification: a single train or tree batch can change every
+		// frame. Check all owners of the affected geometry, including shared
+		// instances, without allocating sets for every unrelated city mesh.
 		const used = new Map();
 		for ( const o of objects ) {
+			if ( changed && ! changed.has( o.geometry ) ) continue;
 			let attrs = used.get( o.geometry );
 			if ( ! attrs ) {
 				attrs = new Set( Object.values( o.geometry.attributes ).map( a => a.isInterleavedBufferAttribute ? a.data : a ) );
@@ -236,7 +240,9 @@ export class MeshRenderer {
 				if ( o.instanceColor ) attrs.add( o.instanceColor );
 			}
 		}
-		for ( const [ geometry, g ] of this.geometries ) {
+		for ( const geometry of changed ?? this.geometries.keys() ) {
+			const g = this.geometries.get( geometry );
+			if ( ! g ) continue;
 			const attrs = used.get( geometry );
 			if ( ! attrs ) { this.releaseGeometry( geometry ); continue; }
 			for ( const [ src, b ] of g.buffers ) if ( ! attrs.has( src ) && src !== g.compactDepth?.position && ! g.flatLeaf?.attributeSet?.has( src ) ) {

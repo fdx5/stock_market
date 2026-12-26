@@ -45,6 +45,18 @@ test('source disposal preserves the native predecessor until replacement ownersh
  f.r.retainGeometry([{geometry:replacement}]);assert.equal(old.vbs[0].destroyed,true);assert.equal(next.vbs[0].destroyed,false);assert.equal(f.r.geometries.size,1);
  replacement.dispose();f.r.retainGeometry([]);assert.equal(next.vbs[0].destroyed,true);assert.equal(f.r.geometries.size,0);
 });
+test('partial sweeps preserve shared instance owners without visiting unrelated attributes',()=>{
+ const f=fixture(),live=f.draw().vbs[0],g=f.r.geometries.get(f.geometry);
+ const instance=new THREE.InstancedBufferAttribute(new Float32Array(16),16);
+ const held=f.GPU.device.createBuffer(),stale=f.GPU.device.createBuffer();
+ g.buffers.set(instance,{buffer:held});g.buffers.set({},{buffer:stale});
+ const unrelated={get attributes(){throw Error('unrelated geometry');}};
+ f.r.retainGeometry([{geometry:unrelated},{geometry:f.geometry},
+   {geometry:f.geometry,isInstancedMesh:true,instanceMatrix:instance}],new Set([f.geometry]));
+ assert.equal(stale.destroyed,true);assert.equal(held.destroyed,false);assert.equal(live.destroyed,false);
+ f.r.retainGeometry([],new Set([unrelated]));assert.ok(f.r.geometries.has(f.geometry));
+ f.r.retainGeometry([],new Set([f.geometry]));assert.equal(held.destroyed,true);assert.equal(live.destroyed,true);
+});
 test('standalone renderer disposal still releases geometry immediately',()=>{
  const f=fixture(),old=f.draw();f.geometry.dispose();assert.equal(old.vbs[0].destroyed,true);assert.equal(f.r.geometries.size,0);
 });
