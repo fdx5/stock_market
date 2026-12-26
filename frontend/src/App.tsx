@@ -190,7 +190,7 @@ const PUBLIC_PAGE_SEO: Record<string, { title: string; description: string }> = 
   ...Object.fromEntries(MARKET_ASSETS.map(asset => [`/prices/${asset.key}`, { title: `${asset.ko} 시세·1년 차트·일별 가격 | K-Stock Hub`, description: `${asset.ko}의 최근 1년 가격 차트와 일자별 시가, 고가, 저가, 종가 및 등락률을 확인하세요.` }])),
   "/investors": { title: "거물 포트폴리오 | K-Stock Hub", description: "해외 투자 거물과 연관 운용사의 공개 주식 보유 비중, 신규 편입, 공통 보유 종목을 확인하세요." },
   "/space": { title: "우주 힐링 갤러리 — NASA 로먼 우주망원경 첫 이미지 확대 감상 | KOSPIMAP", description: "NASA 로먼 우주망원경이 처음 공개한 오리온 성운·우리 은하 중심·용골자리 성운 등 초고해상도 이미지를 전체 화면으로 끝없이 확대해 감상하세요." },
-  "/wreckfang": { title: "레크팽 WRECKFANG 제작기 · 첫 버전부터 현재까지 | KOSPIMAP", description: "브라우저 3D 전투 레이싱 레크팽의 9일간 제작 과정. 게임 소개 영상, 첫날과 현재 비교, 날짜별 업데이트 화면을 보고 바로 플레이해 보세요." },
+  "/wreckfang": { title: "레크팽 WRECKFANG 제작기 · 개발 방식과 주행 스킬 | KOSPIMAP", description: "12월 17일부터 26일까지 레크팽을 만든 10일간의 기록. 실제 게임 화면으로 3D 그래픽과 주행 물리의 변화를 비교하고 퍼펙트 스타트, 클린 추월, 팽 모드를 익혀 보세요." },
   "/investment-videos": { title: "오늘의 투자 영상 | K-Stock Hub", description: "국내 주식과 나스닥·미국 주식 한국어 영상. 전일부터 오늘 오전 8시까지 공개된 영상 중 수집 후보를 조회수로 정렬합니다." },
   "/support": {
     title: "커피 한 잔 후원하기 | K-Stock Hub",

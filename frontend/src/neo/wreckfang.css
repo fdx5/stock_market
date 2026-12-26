@@ -74,6 +74,28 @@
 .wf-tag { position: absolute; z-index: 1; bottom: 12px; left: 12px; padding: 3px 11px; background: #0b0c10d9; color: var(--wf-bone); font-size: 14px; font-weight: 700; pointer-events: none; }
 .wf-tag--now { left: auto; right: 12px; background: var(--wf-orange); color: #160600; }
 
+/* Story navigation, engineering and driving notes */
+.wf-index { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: -8px 0 24px; }
+.wf-index a { padding: 10px 16px; background: var(--wf-plate); border-bottom: 2px solid var(--wf-line); color: var(--wf-bone); font-size: 15px; font-weight: 700; text-decoration: none; }
+.wf-index a:first-child, .wf-index a:hover { color: var(--wf-gold); border-color: var(--wf-orange); }
+.wf-section h2 { scroll-margin-top: calc(var(--wf-top) + 58px); }
+.wf-date, .wf-notes span { display: block; margin-bottom: 8px; color: var(--wf-gold); font-size: 15px; font-weight: 750; letter-spacing: .04em; }
+.wf-decals { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px 8px; }
+.wf-decals figure > button img { aspect-ratio: 5 / 4; }
+.wf-decals figcaption { text-align: center; color: var(--wf-bone); }
+@media (max-width: 850px) { .wf-decals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.wf-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(24px, 4vw, 60px); }
+.wf-notes article { padding: 24px 0; border-top: 1px solid var(--wf-line); }
+.wf-notes h3, .wf-test h3 { font-size: clamp(20px, 1.8vw, 26px); text-wrap: balance; }
+.wf-notes p, .wf-test p { margin-top: 10px; max-width: 48em; color: var(--wf-dim); }
+.wf-test { padding: clamp(18px, 3vw, 34px); background: var(--wf-plate); border-left: 4px solid var(--wf-orange); }
+.wf-test p:last-child { font-size: 14px; }
+@media (max-width: 700px) {
+  .wf-index { display: grid; grid-template-columns: 1fr 1fr; }
+  .wf-index a { padding-inline: 4px; font-size: 14px; }
+  .wf-notes { grid-template-columns: 1fr; }
+}
+
 /* What the engineering changed */
 .wf-leaps { display: grid; gap: 8px; }
 .wf-leaps article { display: grid; grid-template-columns: 1fr 1fr; background: var(--wf-plate); }
