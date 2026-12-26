@@ -5,7 +5,7 @@ import { AUTO_MIN_AGL, AUTO_MAX_AGL, MAX_SPEED, type DroneFlight } from "./drone
 import { DroneSigns, type Sign } from "./droneSigns";
 import DroneBuildingCard from "./DroneBuildingCard";
 import DroneRadar, { type DroneWhere } from "./DroneRadar";
-import { autopilotCallout } from "./autopilotCallout";
+import { autopilotCallout, stopAutopilotChime } from "./autopilotCallout";
 import CctvPopup from './CctvPopup';
 import TrafficCctvControls from './TrafficCctvControls';
 import {TRAFFIC_CCTV_ENABLED} from './trafficCctv';
@@ -196,13 +196,19 @@ export default function DroneOverlay({ sink, flight, signs, cctv, live, radar, t
     : flight.autopilotStatus === 'altitude' ? `자동 고도 조절 중 · 목표 ${Math.round(flight.autoCruiseAgl)}m`
     : `${Math.round(flight.autoCruiseSpeed * 3.6)}km/h 항속 · 목표 ${Math.round(flight.autoCruiseAgl)}m`;
   const dir = h ? COMPASS[Math.round(h.heading / 45) % 8] : "";
-  // Button or stick takeover: a voice and brief banner; only turning ON adds a chime.
+  // The banner is independent of sound. Muting cuts a ringing chime immediately.
   const [banner, setBanner] = useState<{ on: boolean; n: number } | null>(null);
   const lastAuto = useRef(auto);
+  const quiet = useRef(muted);
+  useEffect(() => {
+    quiet.current = muted;
+    if (muted) stopAutopilotChime();
+    return stopAutopilotChime;
+  }, [muted]);
   useEffect(() => {
     if (lastAuto.current === auto) return;
     lastAuto.current = auto;
-    autopilotCallout(auto);
+    autopilotCallout(auto, quiet.current);
     setBanner(b => ({ on: auto, n: (b?.n ?? 0) + 1 }));
     const t = window.setTimeout(() => setBanner(null), 2200);
     return () => window.clearTimeout(t);
