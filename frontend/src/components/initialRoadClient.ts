@@ -22,7 +22,7 @@ export function prepareInitialRoads(job:InitialRoadJob,signal:AbortSignal):Promi
 export async function initialRoadLayer(result:InitialRoadResult){
   const geometry=(a:RoadArrays)=>{const g=new THREE.BufferGeometry();for(const x of a.attributes)g.setAttribute(x.name,new THREE.BufferAttribute(x.array,x.size));g.userData.roadProfiles=a.profiles;g.computeBoundingSphere();return g;};
   const paint=new THREE.Group();paint.name='initial road lane lines';
-  result.paint.forEach(a=>{const material=new THREE.MeshStandardMaterial({color:a.color??0xf2f2ee,roughness:.62,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});const mesh=new THREE.Mesh(geometry(a),material);mesh.receiveShadow=true;paint.add(mesh);});
+  result.paint.forEach(a=>{const material=new THREE.MeshStandardMaterial({color:a.color??0xf2f2ee,roughness:.62,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});material.userData.lanePaint=true;const mesh=new THREE.Mesh(geometry(a),material);mesh.receiveShadow=true;paint.add(mesh);});
   const group=new THREE.Group();group.name='initial surveyed roads';group.add(paint);
   let dead=false;
   return {group,paint,dispose(){if(dead)return;dead=true;group.removeFromParent();group.traverse(o=>{const m=o as THREE.Mesh;if(m.isMesh){m.geometry.dispose();(Array.isArray(m.material)?m.material:[m.material]).forEach(x=>x.dispose());}});}};

@@ -73,6 +73,12 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     width = 0.23; height = 0.29; centre.y = 0.54; coverage = 0.5;
     openings = select(1.0, 0.0, fract((floor(in.uv.x) + variant) * 0.5) > 0.25);
   }
+  // Project the eye and sunlight onto the inset pane in metres. Use the
+  // actual UV derivative to keep reversed/corner walls consistent.
+  // Recover the signed wall tangent, including reversed UV islands.
+  let dxP = dpdx(in.P); let dyP = dpdy(in.P);
+  let orient = select(-1.0, 1.0, dot(cross(dxP,dyP),in.N) >= 0.0);
+  let grad = (cross(dyP, in.N) * dpdx(in.uv.x) + cross(in.N, dxP) * dpdy(in.uv.x)) * orient;
   let edge = abs(q - centre);
   let box = (1.0 - smoothstep(width - footprint.x, width + footprint.x, edge.x)) * (1.0 - smoothstep(height - footprint.y, height + footprint.y, edge.y)) * openings;
   let frameWidth = select(0.012, 0.022, finish < 3.5);
@@ -80,7 +86,53 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let split = select(0.5, 0.333, variant % 3.0 > 1.5);
   let splitAt = select(split, centre.x + (split - 0.5) * width * 2.0, windowLayout > 0.5);
   let mullion = smoothstep(0.008 - footprint.x, 0.008 + footprint.x, abs(q.x - splitAt));
-  let pane = inner * mullion;
+  var pane = inner * mullion;
+  var pocket = 0.0;
+  var paneShade = 1.0;
+  var paneUV = q;
+  var interiorLight = vec3f(1.0);
+  let solidWall = clamp(1.0 - plain, 0.0, 1.0);
+  let resolved = (1.0 - smoothstep(0.055, 0.23, max(footprint.x, footprint.y))) * solidWall;
+  if (resolved * box > 0.0) {
+    let U = normalize(grad + vec3f(1e-8));
+    let V = normalize(vec3f(0.0, 1.0, 1e-8) - in.N * in.N.y);
+    let eye = normalize(frame.cameraPos - in.P);
+    let depth = select(0.135, 0.045, finish > 3.5) * resolved / max(f.zw, vec2f(0.5));
+    paneUV -= vec2f(dot(eye,U), dot(eye,V)) * depth / max(dot(eye,in.N), 0.16);
+    let aperture = vec2f(width,height);
+    let edgeBack = aperture - abs(paneUV - centre);
+    let clear = smoothstep(-footprint, footprint, edgeBack);
+    let inside = smoothstep(-footprint, footprint, edgeBack - frameWidth);
+    let bar = smoothstep(0.008 - footprint.x, 0.008 + footprint.x, abs(paneUV.x - splitAt));
+    pane = mix(pane, box * inside.x * inside.y * bar, resolved);
+    pocket = box * (1.0 - clear.x * clear.y) * resolved;
+    let sun = frame.sunDir;
+    let ray = paneUV + vec2f(dot(sun,U), dot(sun,V)) * depth / max(dot(sun,in.N),0.12);
+    let sunEdge = aperture - abs(ray - centre);
+    let direct = smoothstep(-footprint, footprint + 0.012, sunEdge);
+    let occluded = 1.0 - direct.x * direct.y;
+    paneShade -= resolved * (0.18 * (1.0 - smoothstep(0.0, 0.09, min(edgeBack.x,edgeBack.y))) +
+      0.34 * occluded * smoothstep(0.0, 0.2, dot(in.N,sun)) * smoothstep(0.0,0.15,sun.y));
+    // Intersect a room in metric bay space. The side walls and floor move
+    // behind the stationary glass with the viewing angle. This is an optical
+    // material only and never alters the measured shell or apartment plan.
+    if (pane * resolved > 0.01) {
+      let local = (paneUV - centre) * f.zw;
+      let rayIn = -vec2f(dot(eye,U),dot(eye,V)) / max(dot(eye,in.N),0.12);
+      let extent = max(aperture*f.zw + vec2f(0.35,0.44), vec2f(0.6));
+      let sideT = (extent - sign(rayIn)*local) / max(abs(rayIn),vec2f(0.001));
+      let roomDepth = clamp(f.z*1.1,2.1,4.5);
+      let travel = min(roomDepth,min(sideT.x,sideT.y));
+      let corner = abs(local + travel*rayIn)/extent;
+      let soft = 0.05 + 1.5*max(footprint.x,footprint.y);
+      let edges = smoothstep(vec2f(1.0-soft),vec2f(1.0+soft),corner);
+      let hitsSide = 1.0-smoothstep(roomDepth-soft,roomDepth+soft,min(sideT.x,sideT.y));
+      let horizontal = select(vec3f(1.1,1.08,1.02),vec3f(0.46,0.38,0.31),rayIn.y<0.0);
+      let walls = mix(vec3f(0.81,0.85,0.89),horizontal,smoothstep(-soft,soft,sideT.x-sideT.y));
+      let ambient = mix(vec3f(0.52,0.57,0.62),walls,hitsSide) * (1.0 - 0.37 * edges.x*edges.y);
+      interiorLight = mix(vec3f(1.0),ambient,resolved);
+    }
+  }
   // Far off, each axis box-filtered over the pixel's footprint (the exact share of the pixel the
   // windows cover across, and up): a row of windows stays a row as long as the floors are wider
   // than a pixel, and only an axis that is truly below a pixel averages out. (A single average
@@ -105,7 +157,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let glazing = mix(pane, area, distant) * clamp(1.0 - plain, 0.0, 1.0);
   let frame = (box - pane) * (1.0 - distant) * clamp(1.0 - plain, 0.0, 1.0);
   let framePaint = select(vec3f(0.54, 0.55, 0.54), vec3f(0.16, 0.18, 0.19), variant % 2.0 > 0.5);
-  paint = mix(paint, framePaint, clamp(frame, 0.0, 1.0));
+  let trim = clamp(frame - pocket, 0.0, 1.0);
+  paint = mix(paint * (1.0 - pocket * 0.46), framePaint * paneShade, trim);
+  rough = mix(rough, 0.36, trim);
+  metal = mix(metal, 0.32, trim);
   var glass = mix(vec3f(0.035, 0.065, 0.085), vec3f(0.09, 0.14, 0.18), variant / 7.0);
   var glassRough = 0.16;
   var glassSpec = 1.35;
@@ -119,7 +174,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   // (the base: a darker plinth over the lowest half floor, at every distance — it is larger than a pixel)
   let grime = (1.0 - smoothstep(0.0, 0.55, in.uv.y)) * wallShare;
   paint *= 1.0 - 0.16 * grime;
-  if (nearBy > 0.01) {
+  if (nearBy * wallShare > 0.01) {
     let bay = floor(in.uv);
     let tone = fract(sin(dot(bay, vec2f(127.1, 311.7)) + buildingSeed * 0.37) * 43758.5453);
     let life = fract(sin(dot(bay, vec2f(269.5, 183.3)) + buildingSeed * 0.71) * 24634.6345);
@@ -133,16 +188,22 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let slab = 1.0 - smoothstep(0.02, 0.05 + footprint.y, min(q.y, 1.0 - q.y));
     paint *= 1.0 - slab * 0.07 * nearBy * wallShare * (1.0 - up);
     // panes: each its own reflection (tint, sharpness) — and blinds or curtains drawn part way in some
-    glass *= 0.82 + 0.36 * life;
+    glass *= (0.82 + 0.36 * life) * interiorLight;
     glassRough = mix(0.16, 0.06 + 0.2 * tone, nearBy);
     let blindDown = select(0.0, 0.25 + 0.6 * fract(life * 7.31), life > 0.58);
     let paneTop = centre.y + height;
     let blindEdge = paneTop - blindDown * 2.0 * height;
-    let blind = smoothstep(blindEdge - footprint.y, blindEdge + footprint.y, q.y) * step(0.001, blindDown) * nearBy;
+    let blind = smoothstep(blindEdge - footprint.y, blindEdge + footprint.y, paneUV.y) * step(0.001, blindDown) * nearBy;
     let blindColour = select(vec3f(0.42, 0.39, 0.33), vec3f(0.30, 0.31, 0.32), tone > 0.6);
     glass = mix(glass, blindColour, blind * 0.55);
     glassRough = mix(glassRough, 0.55, blind * 0.6);
     glassSpec = mix(glassSpec, 0.9, blind * 0.6);
+    // Slightly bowed panes break the perfectly mirrored reflection of a
+    // whole tower. Suppress the perturbation before a bay becomes subpixel.
+    let bow = (paneUV.x - centre.x) * (0.028 + 0.023 * tone);
+    s.normal = normalize(s.normal + vec3f(in.N.z * bow, (life - 0.5) * 0.021, -in.N.x * bow) * glazing * resolved);
+    glass *= paneShade;
+    glassSpec *= 0.65 + 0.35 * paneShade;
   }
   s.albedo = mix(paint, glass, glazing);
   s.roughness = mix(rough, glassRough, glazing);
@@ -164,6 +225,6 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let warm = mix(vec3f(1.0, 0.51, 0.22), vec3f(1.0, 0.82, 0.58), smoothstep(0.0, 0.55, temperature));
   let tint = mix(warm, vec3f(0.70, 0.84, 1.0), smoothstep(0.55, 1.0, temperature));
   let brightness = (0.24 + building * 0.60 + office * 0.42) * (0.55 + floorLight * 0.50 + room * 0.38);
-  s.emissive = mat.emissive * tint * glazing * occupied * brightness;
+  s.emissive = mat.emissive * tint * glazing * occupied * brightness * interiorLight;
   }
 }`;

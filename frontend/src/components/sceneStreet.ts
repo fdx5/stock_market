@@ -134,6 +134,7 @@ export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain
   const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
+  mat.userData.asphalt = true;
   mesh.name = "road surface";
   // Driving: the asphalt at 2048 px a 4 m tile (2 mm a texel), painted in the worker meanwhile.
   let hi: THREE.Texture | null = null, want = false, dead = false;
@@ -185,10 +186,35 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
   // A road end is cut back only at a junction — two or more other roads ending there, or it meets
   // another road's side (a T): elsewhere (a road's pieces joined end to end, a dead end) the lines
   // run on unbroken.
-  const ends = roads.flatMap((r, i) => r.line.length > 1 ? [{ i, p: r.line[0] }, { i, p: r.line[r.line.length - 1] }] : []);
+  const ends = roads.map(r => r.line.length > 1 ? [r.line[0], r.line[r.line.length - 1]] : []);
+  // Index the same survey boxes used in the exact tests below. Include
+  // shoulders so a T approach can find a road across a grid boundary.
+  const cell = (v:number) => Math.floor(v / 64);
+  const bins = new Map<number,number[]>(), broad:number[]=[];
+  const all = roads.map((_,i)=>i);
+  roadBoxes.forEach(([left,bottom,right,top],i)=>{
+    const margin=Math.max(4,roads[i].width/2+1.5);
+    const x0=cell(left-margin), x1=cell(right+margin), y0=cell(bottom-margin), y1=cell(top+margin);
+    if (!Number.isFinite(x0+x1+y0+y1) || (x1-x0+1)*(y1-y0+1)>256) { broad.push(i); return; }
+    for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){
+      const key=x*65536+y;
+      const list=bins.get(key);
+      if(list)list.push(i);else bins.set(key,[i]);
+    }
+  });
+  const candidates=(ax:number,ay:number,bx=ax,by=ay)=>{
+    const x0=cell(Math.min(ax,bx)), x1=cell(Math.max(ax,bx)), y0=cell(Math.min(ay,by)), y1=cell(Math.max(ay,by));
+    if(x0===x1 && y0===y1 && !broad.length) return bins.get(x0*65536+y0)??[];
+    if((x1-x0+1)*(y1-y0+1)>256)return all;
+    const found=new Set(broad);
+    for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)
+      for(const i of bins.get(x*65536+y)??[]) found.add(i);
+    return Array.from(found);
+  };
   const sideOf = (x: number, y: number, self: number) => {
     let w = 0;
-    roads.forEach((o, j) => {
+    candidates(x,y).forEach(j => {
+      const o=roads[j];
       if (j === self || roadLevel(roads[self])!==0 || !sameRoadLevel(roads[self],o)) return;
       // (its box first: every segment of every road measured for each road end held frames)
       const b = roadBoxes[j], m = o.width / 2 + 1.5;
@@ -204,7 +230,8 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
   };
   const cutAt = (self: number, [x, y]: [number, number]) => {
     let n = 0, w = 0;
-    for (const e of ends) if (e.i !== self && sameRoadLevel(roads[self],roads[e.i]) && Math.hypot(e.p[0] - x, e.p[1] - y) < 4) { n++; w = Math.max(w, roads[e.i].width); }
+    for (const j of candidates(x,y)) if (j !== self && sameRoadLevel(roads[self],roads[j]))
+      for(const p of ends[j]) if(Math.hypot(p[0]-x,p[1]-y)<4){n++; w=Math.max(w,roads[j].width);}
     const tee = sideOf(x, y, self);
     if (n >= 2 || tee > 0) return Math.max(w, tee) / 2 + 2;
     return 0;
@@ -327,7 +354,8 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     for(let i=1;i<r.line.length;i++){
       if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
       const [ax,ay]=r.line[i-1],[bx,by]=r.line[i],dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy);if(len<1e-6)continue;
-      for(const [oi,o]of roads.entries())if(oi!==ri&&roadLevel(r)===0&&sameRoadLevel(r,o)){
+      if(roadLevel(r)===0)for(const oi of candidates(ax,ay,bx,by)){
+       const o=roads[oi];if(oi===ri||!sameRoadLevel(r,o))continue;
        const box=roadBoxes[oi];if(Math.max(ax,bx)<box[0]||Math.min(ax,bx)>box[2]||Math.max(ay,by)<box[1]||Math.min(ay,by)>box[3])continue;
        for(let j=1;j<o.line.length;j++){
         const [cx,cy]=o.line[j-1],[ex,ey]=o.line[j],ux=ex-cx,uy=ey-cy,ol=Math.hypot(ux,uy),den=dx*uy-dy*ux;
@@ -357,7 +385,13 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
       // the stop line across the lanes coming in (right-hand traffic: toward the start end on the
       // left half (+), toward the far end on the right (−))
       const st = atStart ? L.stopA : total - L.stopB;
-      if(L.stop!==false)strip(white, (atStart ? 1 : -1) * halfW / 2, halfW - 0.3, st, st + (L.stopB - L.stopA));
+      // A one-way centreline runs from the first survey point to the last.
+      // Only the downstream end has arriving vehicles, across the full width.
+      if(L.stop!==false && !(r.oneway && atStart)){
+        const centre=r.oneway?0:(atStart ? 1 : -1)*halfW/2;
+        const span=r.oneway?r.width-.6:halfW-.3;
+        strip(white,centre,span,st,st+(L.stopB-L.stopA));
+      }
     }
     // The mapped crossings along the road between its junctions (mid-block, a school's, a T's far
     // side): 4 m of zebra where the crossing's line meets the centre line.
@@ -440,6 +474,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const mesh = new THREE.Mesh(g, m);
     mesh.receiveShadow = true;
+    m.userData.lanePaint = true;
     group.add(mesh); mats.push(m);
   }
   return { group, dispose: () => { group.children.forEach(c => (c as THREE.Mesh).geometry.dispose()); mats.forEach(m => m.dispose()); } };
@@ -1540,7 +1575,8 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
    * really take, not straight on from its heading (a turn swept straight on across the waiting
    * cars of the road beside, and stopped in the junction for them). */
   const pathHits = (c: Car, o: Car, reach: number) => {
-    if (Math.hypot(o.x - c.x, o.y - c.y) > reach + (c.length + o.length) / 2 + 1) return Infinity;
+    const dx = o.x - c.x, dy = o.y - c.y, radius = reach + (c.length + o.length) / 2 + 1;
+    if (dx * dx + dy * dy > radius * radius) return Infinity;
     if(c.speed===0&&o.speed===0&&sameRoadLevel(paths[c.road],paths[o.road])&&sameRoadLevel(paths[c.road],paths[c.conn.link.road]))return stoppedPathHits.read(c,o,reach,()=>computePathHits(c,o,reach));
     return computePathHits(c,o,reach);
   };
@@ -1597,6 +1633,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   const boxes = new VehicleBuckets<number,Car>(cars.length);
   const push = <K,>(m: VehicleBuckets<K,Car>, k: K, c: Car) => m.push(k,c);
   const connCars: Car[] = [], driven: Car[] = [];
+  const compareS=(a:Car,b:Car)=>a.s-b.s, compareU=(a:Car,b:Car)=>a.u-b.u;
   const giveWayNearby:Car[]=[],travelNearby:Car[]=[];
   const gap = (c:Car,o:Car,d:number) => d-(o.length+c.length)/2;
   const firstOnTarget = (cn:Conn) => {for(const o of lanes.get(cn.toKey)??noCars)if(o.s>=cn.startS-o.length)return o;return null;};
@@ -1674,7 +1711,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
         push(onConn, c.conn.key, c); push(intoLane, c.conn.toKey, c); connCars.push(c);
         if (c.conn.cluster >= 0) push(boxes, c.conn.cluster, c);
       } else {
-        push(lanes, laneKey(c.road, c.forward, c.lane), c);
+        push(lanes, c.conn.fromKey, c);
         if(c.go)push(intoLane,c.conn.toKey,c);
         // In a box: cleared across its stop line, or rear not yet out of the last one.
         if (c.conn.cluster >= 0 && c.go) { c.arrive = null; push(boxes, c.conn.cluster, c); }
@@ -1684,8 +1721,8 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
         else c.arrive = null;
       }
     }
-    lanes.forEach(l => l.sort((a, b) => a.s - b.s));
-    onConn.forEach(l => l.sort((a, b) => a.u - b.u));
+    for(const l of lanes.values()) if(l.length>1)l.sort(compareS);
+    for(const l of onConn.values()) if(l.length>1)l.sort(compareU);
     for (const c of cars) {
       if (c.manual) { const x=c.x,y=c.y;c.pilot?.(dt);c.wheelDistance=(c.wheelDistance??0)+(c.pilot?(c.x-x)*c.hx+(c.y-y)*c.hy:c.speed*dt);place(c); continue; }
       if (c.stunned && c.stunned > 0) { c.stunned -= dt; c.speed = 0; c.why = "struck"; place(c); continue; }
@@ -1711,7 +1748,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
           if (theirs < mine || (theirs === mine && o.id < c.id)) room = Math.min(room,gap(c,o,mine-theirs));
         }
       } else {
-        const list = lanes.get(laneKey(c.road, c.forward, c.lane))!, ahead = list[list.indexOf(c) + 1];
+        const list = lanes.get(cn.fromKey)!, ahead = list[list.indexOf(c) + 1];
         if (ahead) room = gap(c,ahead,ahead.s-c.s);
         else {
           const inC = onConn.get(cn.key);
@@ -1731,7 +1768,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
         }
         // Give way to anything already turning across this lane.
         // (Not those merging into this very lane behind it: they follow this vehicle.)
-        const reach = Math.max(9, c.speed * 1.6 + c.length), own = laneKey(c.road, c.forward, c.lane);
+        const reach = Math.max(9, c.speed * 1.6 + c.length), own = cn.fromKey;
         for (const o of connCars) {
           if (o.conn.toKey === own) continue;
           const al = inCorridor(c, o, reach);
@@ -1758,16 +1795,17 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       // Zero travel already returns zero from collisionFreeTravel. Avoid building
       // candidate arrays and road-height checks for every stopped car each frame.
       if(proposed>0){
-        const nearby=travelNearby;nearby.length=0;nearby.push(...driven);
+        const nearby=travelNearby;nearby.length=0;
+        const envelope=continuousBounds(c,proposed,c.length+.06,c.width+.06);
+        for (const o of driven) if (!envelope || !missesTrajectory(envelope,o)) nearby.push(o);
         const gx=Math.floor(c.x/NEAR),gy=Math.floor(c.y/NEAR);
         const radius=Math.ceil((c.length+proposed+20)/NEAR);
-        for(let i=gx-radius;i<=gx+radius;i++)for(let j=gy-radius;j<=gy+radius;j++)nearby.push(...(bodies.get(i*4096+j)??noCars));
-        const heightAware=!sameRoadLevel(paths[c.road],paths[c.conn.link.road])||nearby.some(o=>!sameRoadLevel(paths[c.road],paths[o.road]));
-        const envelope=continuousBounds(c,proposed,c.length+.06,c.width+.06);
-        if(envelope){
-          let kept=0;for(const o of nearby)if(o!==c&&!missesTrajectory(envelope,o))nearby[kept++]=o;
-          nearby.length=kept;
+        for(let i=gx-radius;i<=gx+radius;i++)for(let j=gy-radius;j<=gy+radius;j++){
+          const bucket=bodies.get(i*4096+j);
+          if(bucket)for(const o of bucket)if(o!==c&&(!envelope||!missesTrajectory(envelope,o)))nearby.push(o);
         }
+        const heightAware=!sameRoadLevel(paths[c.road],paths[c.conn.link.road])||nearby.some(o=>!sameRoadLevel(paths[c.road],paths[o.road]));
+
         const swept={x:0,y:0,z:undefined as number|undefined,hx:0,hy:0,length:c.length,width:c.width};
         adv=nearby.length?collisionFreeTravel(proposed,d=>{poseAhead(c,d);swept.x=pose.x;swept.y=pose.y;swept.hx=pose.hx;swept.hy=pose.hy;swept.z=heightAware?heightAhead(c,d,pose.x,pose.y):undefined;return swept;},nearby,c):proposed;
       }

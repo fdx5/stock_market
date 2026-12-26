@@ -134,3 +134,69 @@ test('a red light on the next short piece of road stops the car before its line'
  }
  assert.equal(ran,0);assert.ok(passed>0,'cars do pass on green');t.dispose();
 });
+
+// Exercise the real message handlers without a network, a browser or a model download.
+function workerPair() {
+ let now=0, worker;
+ const queue=[];
+ const clock={now:()=>now};
+ const api=load(readFileSync(new URL('../src/components/droneTraffic.ts',import.meta.url),'utf8'));
+ const run=(name,extra)=>{
+   const scope={module:{exports:{}},exports:{},THREE,...api,performance:clock,...extra};
+   const ts=readFileSync(new URL('../src/components/'+name+'.ts',import.meta.url),'utf8')
+     .replace(/^import .*\r?\n/gm,'').replaceAll('import.meta.url','"https://localhost/test"');
+   vm.runInNewContext(transformSync(ts,{loader:'ts',format:'cjs'}).code,scope);
+   return scope.module.exports;
+ };
+ const self={postMessage:f=>queue.push(structuredClone(f))};
+ run('trafficWorker',{self});
+ class Transport {
+   constructor(){worker=this;}
+   postMessage(data){self.onmessage({data:structuredClone(data)});}
+   terminate(){this.terminated=true;}
+ }
+ const {DroneTrafficClient,trafficInWorker}=run('droneTrafficClient',{
+   Worker:Transport,URL,URLSearchParams,location:{pathname:'/drone-explore',search:''}
+ });
+ assert.equal(trafficInWorker(),true);
+ const client=new DroneTrafficClient(341,false);
+ return {client,worker,advance:ms=>now+=ms,reply:()=>worker.onmessage({data:queue.shift()})};
+}
+test('delayed traffic frames retain separate simulation steps and the exact car transforms',()=>{
+ const {client,reply}=workerPair(), reference=new Current(341,false,true);
+ const camera=new THREE.Vector3(0,100,0);
+ for(const sim of [client,reference]){
+   sim.addTile('a',packed(0,0));
+   sim.addTile('b',packed(90,0));
+ }
+ for(let n=0;n<50;n++){
+   for(const dt of [.02,.035,.03,.04]){
+     reference.update(dt,camera);
+     if(dt===.04)reply();
+     client.update(dt,camera);
+   }
+   reply();
+   assert.ok(reference.far.count>0);
+   assert.equal(client.view.far.count,reference.far.count);
+   const end=reference.far.count*16;
+   assert.deepEqual(client.view.far.instanceMatrix.array.subarray(0,end),reference.far.instanceMatrix.array.subarray(0,end));
+ }
+ assert.ok(client.stats.waits>0);
+ client.dispose();reference.dispose();
+});
+for(const failure of ['timeout','error']) test('traffic '+failure+' recovers only resident tiles and ignores late replies',()=>{
+ const {client,worker,reply,advance}=workerPair(), camera=new THREE.Vector3();
+ client.addTile('a',packed(0,0));client.addTile('b',packed(90,0));client.addTile('c',packed(180,0));
+ client.update(.02,camera);client.removeTile('a');
+ if(failure==='timeout')advance(2501);else worker.onerror();
+ client.update(.02,camera);
+ assert.ok(worker.terminated);
+ assert.equal(client.view.lanes.size,1);
+ reply();
+ assert.equal(client.stats.steps,0);
+ client.update(.02,camera);
+ assert.deepEqual([...client.view.lanes.keys()],['b','c']);
+ assert.equal(client.tiles.size,0);
+ client.dispose();client.update(.02,camera);
+ assert.equal(client.view.lanes.size,0);
+});

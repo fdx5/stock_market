@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 // Exercise the production sync method without a GPU or application API.
 const source=readFileSync(new URL('../src/components/tidewater/ComplexRenderer.js',import.meta.url),'utf8');
-const begin=source.indexOf('  sync(source, camera) {');
+const begin=source.indexOf('  _moved(obj, mesh) {');
 const end=source.indexOf('  /** The materials of a model taken off the scene:',begin);
 assert.ok(begin>=0&&end>begin);
 function fixture(count=17,materialCost=0){
@@ -13,7 +13,8 @@ function fixture(count=17,materialCost=0){
   class Mesh{
     constructor(geometry,material){this.geometry=geometry;this.material=material;this.matrix={copy(){}};}
   }
-  const sync=vm.runInNewContext('({'+source.slice(begin,end)+'}).sync',{
+  const {sync,_moved}=vm.runInNewContext('(class Adapter{'+source.slice(begin,end)+'}).prototype',{
+    DynamicDrawUsage:35048,leanUpdateOne:()=>{},
     Mesh,performance:{now:()=>clock},sourceMaterialsMatch:()=>true,sameMatrix:()=>true,
     leanUpdateMatrixWorld:root=>root.updateMatrixWorld(),identityMatrix:()=>false,
     boundTextures:()=>new Set(),updateForestLod:()=>{},READY_COLOUR_PASSES:[],READY_CASTER_PASSES:[],
@@ -21,7 +22,7 @@ function fixture(count=17,materialCost=0){
   const material={userData:{}},nativeMaterial={source:material};
   const objects=Array.from({length:count},()=>({isMesh:true,material,geometry:{},matrixWorld:{},count:1,castShadow:false,userData:{}}));
   const retained=[];
-  const adapter={shown:true,frameNo:1,meshes:new Map(),materials:new Map([[material,nativeMaterial]]),textures:new Map(),
+  const adapter={_moved,shown:true,frameNo:1,meshes:new Map(),materials:new Map([[material,nativeMaterial]]),textures:new Map(),
     renderer:{retainGeometry(meshes){retained.push([...meshes].map(m=>m.geometry));},pipelines:new Map()},
     scene:{add(){},remove(){}},imagesReady:()=>true,material(){clock+=materialCost;return nativeMaterial;}};
   const root={updateMatrixWorld(){},traverseVisible(f){objects.forEach(f);}};
@@ -34,6 +35,24 @@ test('shared materials cannot admit an entire tile in one visible frame and none
   assert.equal(f.adapter.meshes.size,17);assert.equal(f.adapter.pending,false);
   assert.ok(f.objects.every(o=>f.adapter.meshes.get(o).geometry===o.geometry));
   assert.equal(f.retained.length,0,'additions cannot retire a previously live geometry');
+});
+
+test('drone updates dynamic instances on short frames, then discovers new geometry on the next full walk',()=>{
+ const f=fixture(1),o=f.objects[0];
+ f.adapter.droneSky=1;
+ o.isInstancedMesh=true;
+ o.instanceMatrix={version:0,usage:35048};
+ f.run();
+ const mesh=f.adapter.meshes.get(o);
+ assert.ok(mesh);
+ o.instanceMatrix.version++;o.count=3;
+ f.objects.push({...o,geometry:{}});
+ f.run();
+ assert.equal(mesh.count,3);
+ assert.equal(mesh.instVersion,1);
+ assert.equal(f.adapter.meshes.size,1);
+ f.run();
+ assert.equal(f.adapter.meshes.size,2);
 });
 
 test('removing a scene object still reconciles its CPU/GPU ownership immediately',()=>{
@@ -50,7 +69,12 @@ test('retiring an unused material releases it without clearing live photographed
  const f=fixture(1),retired={id:99,dispose(){this.disposed=true;},uniformBlock:{}};
  const source={userData:{}},live={compiled:true};f.adapter.materials.set(source,retired);
  f.adapter.unusedAt=new Map([[source,-25000]]);f.adapter.renderer.pipelines.set('live-photo',live);
- const forgotten=[];f.adapter.renderer.forgetMaterial=m=>forgotten.push(m);f.run();
+ const forgotten=[];f.adapter.renderer.forgetMaterial=m=>forgotten.push(m);
+ // A new mesh cannot orphan another material. Retirement runs at the
+ // next periodic sweep even if the scene never changes again.
+ for(let i=0;i<59;i++)f.run();
+ assert.equal(forgotten.length,0);
+ f.run();
  assert.deepEqual(forgotten,[retired]);assert.equal(retired.disposed,true);assert.equal(f.adapter.materials.has(source),false);
  assert.equal(f.adapter.renderer.pipelines.get('live-photo'),live);
 });

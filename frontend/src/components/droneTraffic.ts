@@ -119,10 +119,27 @@ function pick<T>(list: [T, number][], r: number): T {
 /** A car seen from afar: its body and a darker glasshouse on top, about the size of the kind. */
 function blockGeometry() {
   const body = new THREE.BoxGeometry(1, 0.55, 1).translate(0, 0.45, 0);
-  const cabin = new THREE.BoxGeometry(0.86, 0.42, 0.55).translate(0, 0.93, -0.04);
+  // Normalised dimensions are scaled per vehicle by writeMatrix. Keep one
+  // shared draw, but slope the windscreen and taper the body and rear glass.
+  const cabin = new THREE.BoxGeometry(0.92, 0.39, 0.69).translate(0, 0.92, -0.045);
+  const roof = new THREE.BoxGeometry(0.755, 0.04, 0.405).translate(0, 1.125, -0.073);
+  const sill = new THREE.BoxGeometry(0.94, 0.18, 0.94).translate(0, 0.11, 0);
+  for (const g of [body, cabin]) {
+    const a = g.getAttribute("position");
+    for (let i = 0; i < a.count; i++) {
+      if (g === cabin && a.getY(i) > 1) {
+        a.setX(i, a.getX(i) * 0.82);
+        a.setZ(i, a.getZ(i) > 0 ? 0.13 : -0.276);
+      } else if (g === body && a.getY(i) < 0.4) {
+        a.setX(i, a.getX(i) * 0.94);
+        a.setZ(i, a.getZ(i) * 0.96);
+      }
+    }
+    g.computeVertexNormals();
+  }
   const paint = (g: THREE.BufferGeometry, c: number) => { const n = g.getAttribute("position").count; g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(c), 3)); return g; };
   const merged = new THREE.BufferGeometry();
-  const parts = [paint(body, 1), paint(cabin, 0.32)];
+  const parts = [paint(body, 1), paint(cabin, 0.16), paint(roof, 1), paint(sill, 0.075)];
   const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
   for (const g of parts) {
     const base = pos.length / 3;

@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 const source=readFileSync(new URL('../src/components/tidewater/ComplexRenderer.js',import.meta.url),'utf8');
-const begin=source.indexOf('  objectsReady(root) {'),end=source.indexOf('  sync(source, camera) {',begin);
+const begin=source.indexOf('  objectsReady(root) {'),end=source.indexOf('  _moved(obj, mesh) {',begin);
 assert.ok(begin>=0&&end>begin);
 const objectsReady=vm.runInNewContext('({'+source.slice(begin,end)+'}).objectsReady',{
   sourceMaterialsMatch:(a,b)=>a===b,READY_CASTER_PASSES:[],READY_COLOUR_PASSES:[],

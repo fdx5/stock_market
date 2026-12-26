@@ -77,7 +77,9 @@ test('interval lookup and height reuse preserve every paint attribute against th
   for(let k=0;k<10;k++)roads.push({line:Array.from({length:80},(_,i)=>[i*13,Math.sin(i*.2+k)*17+k*65]),width:8+k*2,lanes:2+k%5,oneway:k%3===0,...(k===2?{structure:'bridge',layer:1}:{})});
   roads.push({line:[[0,0],[0,0],[50,0]],width:8,lanes:2});
   const terrain={at:(x,y)=>Math.sin(x*.004)*3+Math.cos(y*.01)*2,base:()=>0,relief:0,elevation:null,source:'fixture'};
-  const arms=(i,start)=>i%3?null:{crossA:10,crossB:13,stopA:14,stopB:14.35,zebra:true,stop:true};
+  // The deployed builder painted two-way stops on one-way roads. Compare
+  // every other attribute unchanged and measure the corrected stops below.
+  const arms=(i,start)=>i%3===2?null:{crossA:10,crossB:13,stopA:14,stopB:14.35,zebra:true,stop:!roads[i].oneway};
   const crossings=[{line:[[420,-100],[420,800]],layer:0},
     ...Array.from({length:250},(_,i)=>({line:[[3000+i*4,3000],[3000+i*4,3040]],layer:i%2}))];
   const [a,b]=await Promise.all([actual,previous].map(m=>m.buildRoadMarkings(roads,terrain,arms,()=>false,crossings)));
@@ -89,4 +91,18 @@ test('interval lookup and height reuse preserve every paint attribute against th
   }
   assert.deepEqual(a.group.userData.roadMarkings,b.group.userData.roadMarkings);
   a.dispose();b.dispose();
+
+  for(const sign of [1,-1]){
+    const oneWay=await actual.buildRoadMarkings([{line:[[0,0],[sign*100,0]],width:10,lanes:3,oneway:true}],terrain,
+      ()=>({crossA:10,crossB:13,stopA:14,stopB:14.35,zebra:false,stop:true}));
+    const pos=oneWay.group.children[0].geometry.getAttribute('position');
+    const strip=[];
+    for(let i=0;i<pos.count;i++){
+      const along=sign*pos.getX(i);
+      assert.ok(along<13.99 || along>14.36,'no stop for oncoming traffic at the upstream end');
+      if(along>=85.64 && along<=86.01)strip.push(pos.getZ(i));
+    }
+    assert.ok(Math.abs(Math.max(...strip)-4.7)<1e-4 && Math.abs(Math.min(...strip)+4.7)<1e-4,'downstream stop spans all three lanes');
+    oneWay.dispose();
+  }
 });

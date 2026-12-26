@@ -77,7 +77,14 @@ test('the road paint in slices: the same vertices and normals, to the bit', asyn
   for (const seed of [5, 17]) {
     const roads = network(seed), {crossings, points} = crossingsOf(roads, seed + 3);
     const arms = await armsOf(old, roads, seed, crossings, points);
-    const [a, b] = await Promise.all([now, old].map(m => m.buildRoadMarkings(arms.roads, undefined, arms.at, arms.inside, arms.crossings)));
+    // The old snapshot only knows half-width two-way stop bars. Compare
+    // all other marks byte for byte. One-way stop extents have a dedicated
+    // two-direction fixture in test-road-paint-priority.mjs.
+    const at=(i,start)=>{
+      const arm=arms.at(i,start);
+      return arm && arms.roads[i].oneway ? {...arm,stop:false} : arm;
+    };
+    const [a, b] = await Promise.all([now, old].map(m => m.buildRoadMarkings(arms.roads, undefined, at, arms.inside, arms.crossings)));
     assert.equal(a.group.children.length, b.group.children.length);
     a.group.children.forEach((m, k) => {
       const o = b.group.children[k];

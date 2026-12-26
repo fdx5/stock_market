@@ -42,6 +42,7 @@ export class DroneSigns {
   private mergedAt = 0;
   private widths = new Map<string, number>();
   private v = new THREE.Vector3();
+  private clip = new THREE.Matrix4();
   canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private size = [0, 0, 0];
@@ -131,14 +132,16 @@ export class DroneSigns {
     // (gathered again at most twice a second: tiles arrive in bursts)
     if (this.dirty && (!this.merged.length||performance.now() - this.mergedAt > 500)) { this.merge(); this.mergedAt = performance.now(); }
     const cam = camera.position;
-    const seen: [number, Sign, number, number, number][] = [];
+    this.clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    const seen: [number, Sign, number, number][] = [];
     for (const s of this.merged) {
       const st = STYLE[s.kind];
-      const d = Math.hypot(s.x - cam.x, -s.y - cam.z);
-      if (d > Math.min(st.reach, fade[1] * 0.92)) continue;
-      this.v.set(s.x, s.top + 4, -s.y).project(camera);
+      const dx=s.x-cam.x,dz=-s.y-cam.z,range=Math.min(st.reach,fade[1]*.92);
+      const distance2=dx*dx+dz*dz;
+      if (distance2>range*range) continue;
+      this.v.set(s.x, s.top + 4, -s.y).applyMatrix4(this.clip);
       if (this.v.z > 1 || this.v.z < -1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) continue;
-      seen.push([d, s, (this.v.x * 0.5 + 0.5) * w, (0.5 - this.v.y * 0.5) * h, d]);
+      seen.push([Math.sqrt(distance2), s, (this.v.x * 0.5 + 0.5) * w, (0.5 - this.v.y * 0.5) * h]);
     }
     // the most important and nearest first
     seen.sort((a, b) => Number(!!b[1].focused)-Number(!!a[1].focused)||STYLE[b[1].kind].rank - STYLE[a[1].kind].rank || a[0] - b[0]);

@@ -1,6 +1,7 @@
 // Native WebGPU adapter for the MIT-licensed Tidewater engine.
 // Copyright (c) 2026 DRG Software Solutions LLC (engine).
 // Upstream and full MIT notice: ../../vendor/tidewater/{NOTICE.md,LICENSE}.
+import { DynamicDrawUsage } from 'three';
 import { GPU } from '../../vendor/tidewater/engine/gpu/GPU.js';
 import { Texture, RenderTarget } from '../../vendor/tidewater/engine/gpu/Texture.js';
 import { generateMipmaps, warmMipmaps } from '../../vendor/tidewater/engine/gpu/Mipmaps.js';
@@ -470,7 +471,15 @@ fn fragment(in: FSIn) -> vec4f {
   let d = textureLoad(src, clamp(ip + vec2i(0, 1), vec2i(0), size - 1), 0).rgb;
   let e = textureLoad(src, clamp(ip + vec2i(0, -1), vec2i(0), size - 1), 0).rgb;
   let edge = length(a - b) + length(d - e);
-  c = mix(c, (a + b + d + e + c * 4.0) / 8.0, smoothstep(0.15, 0.8, edge) * 0.65);
+  let mean4 = (a + b + d + e) * 0.25;
+  // A restrained detail pass on resolved midtones. Keep the existing edge
+  // filter on high contrast silhouettes and never create a halo outside
+  // the colour range of the neighbouring pixels.
+  let strength = frame.cameraWaterHeight * smoothstep(0.015,0.07,edge) * (1.0-smoothstep(0.16,0.48,edge));
+  let minimum = min(min(a,b),min(d,e));
+  let maximum = max(max(a,b),max(d,e));
+  let detail = clamp(c + (c-mean4) * 0.28, min(c,minimum), max(c,maximum));
+  c = mix(mix(c,detail,strength), (mean4+c)*0.5, smoothstep(0.15, 0.8, edge) * 0.65);
 #if AO
   c *= occl;
 #if AO_SHOW
@@ -745,7 +754,8 @@ const GROUND_DETAIL = /* wgsl */`{
   let clump = mix(0.7, 1.15, broad) * mix(1.0, mix(0.74, 1.2, grain), fine);
   var dry = 0.0;
   if (grass * mid > 0.0) { dry = smoothstep(0.55, 0.8, skyNoise(xz * 0.045 + 9.1)); }
-  alb *= mix(1.0, clump, grass);
+  let meadow = mix(vec3f(0.61,0.66,0.54),vec3f(1.02,0.95,0.77),broad);
+  alb *= mix(vec3f(1.0), clump * meadow, grass);
   alb = mix(alb, alb * vec3f(1.35, 1.1, 0.7), dry * grass * 0.7 * mid);
   // (asphalt is a neutral dark grey, never the blue the painted plan and the sky tint give it)
   alb = mix(alb, vec3f(luminance(alb)) * vec3f(1.02, 1.0, 0.97), tar * 0.7);
@@ -819,6 +829,41 @@ const DETAIL_WGSL = (metres, albedo, relief, avgRough) => /* wgsl */`{
 }`;
 // The modelled cars (gen-cars.py): each part from its uv slot. Only the body takes the
 // instance's paint (a clear-coated finish); rims and trim chrome are metal, lamps glass.
+// The same road surface response is used for the departure mesh and
+// streamed tiles. Domain is in metres, independent of tile or texture origin.
+const STREET_SURFACE = /* wgsl */`{
+  let p = in.P.xz;
+  let px = max(length(fwidth(p)), 0.0001);
+  let close = 1.0 - smoothstep(0.08, 0.42, px);
+  let patchTone = skyNoise(p * 0.095);
+  let wear = skyNoise(p * 0.54 + patchTone);
+  let grain = (luminance(s.albedo) - 0.055);
+  s.albedo *= (0.78 + 0.36 * patchTone) * (0.89 + 0.18 * wear);
+  s.roughness = clamp(0.66 + 0.22 * wear + 0.12 * patchTone + grain, 0.56, 0.97);
+  let n = normalize(in.N);
+  let slope = dpdx(grain) * cross(dpdy(in.P),n) + dpdy(grain) * cross(n,dpdx(in.P));
+  s.normal = normalize(s.normal - slope * min(0.018 / (px * px), 180.0) * close);
+}`;
+const STRIPE = /* wgsl */`{
+  let visibility = 1.0 - smoothstep(0.025,0.16,length(fwidth(in.P.xz)));
+  let weathering = skyNoise(in.P.xz * 0.92);
+  let bead = skyHash(floor(in.P.xz * 38.0));
+  s.albedo *= (0.79 + weathering * 0.21) * (1.0 - visibility * smoothstep(0.72,0.98,bead) * 0.34);
+  s.roughness = 0.57 + 0.22 * weathering;
+  s.specularIntensity = 0.85 + 0.35 * visibility * bead;
+}`;
+const CANOPY = /* wgsl */`{
+  // Stable world-space variation shared by near clusters and distant crowns.
+  let lightSide = clamp(dot(s.normal, frame.sunDir), -1.0, 1.0);
+  let high = smoothstep(-0.55, 0.8, s.normal.y);
+  let tint = skyNoise(in.P.xz * 0.16 + in.P.y * 0.062);
+  let clumps = skyNoise(in.P.xz * 0.82 - in.P.y * 0.33);
+  let shade = mix(vec3f(0.56,0.68,0.69),vec3f(1.08,1.04,0.87),high);
+  let warm = vec3f(0.80,0.92,0.94) + tint * vec3f(0.37,0.15,0.01);
+  s.albedo *= shade * warm * (0.80 + 0.37 * clumps);
+  s.translucency *= warm * (0.52 + 0.78 * high) * (1.0 - 0.22 * lightSide);
+  s.roughness = mix(0.91,0.63,high * clumps);
+}`;
 const CAR_MODEL = /* wgsl */`{
   let part = i32(floor(in.uv.x * 16.0));
   var paint = vec3f(0.8);
@@ -827,13 +872,18 @@ const CAR_MODEL = /* wgsl */`{
 #endif
   s.clearcoat = 0.0; s.metalness = 0.0; s.roughness = 0.6; s.emissive = vec3f(0.0);
   switch part {
-    case 0: { s.albedo = paint * 0.92; s.clearcoat = 1.0; s.clearcoatRoughness = 0.12; s.roughness = 0.32; s.metalness = 0.35; }
-    case 1: { s.albedo = vec3f(0.012, 0.015, 0.02); s.roughness = 0.12; s.specularIntensity = 3.0; }
+    case 0: {
+      let flake = clamp(dot(in.N, normalize(frame.cameraPos - in.P)), 0.0, 1.0);
+      s.albedo = paint * (0.73 + 0.24 * flake) * (0.9 + 0.1 * in.N.y);
+      s.clearcoat = 1.0; s.clearcoatRoughness = 0.085;
+      s.roughness = 0.25; s.metalness = 0.38;
+    }
+    case 1: { s.albedo = vec3f(0.009, 0.017, 0.022); s.roughness = 0.08; s.specularIntensity = 1.85; }
     case 2: { s.albedo = vec3f(0.03); s.roughness = 0.55; }
     case 3: { s.albedo = vec3f(0.6, 0.61, 0.63); s.metalness = 1.0; s.roughness = 0.3; }
     case 4: { s.albedo = vec3f(0.78, 0.79, 0.8); s.metalness = 1.0; s.roughness = 0.16; }
     case 5: { s.albedo = vec3f(0.85, 0.85, 0.82); s.roughness = 0.12; s.specularIntensity = 2.0; }
-    case 6: { s.albedo = vec3f(0.42, 0.02, 0.02); s.roughness = 0.14; s.specularIntensity = 2.0; }
+    case 6: { s.albedo = vec3f(0.37, 0.009, 0.006); s.emissive = vec3f(0.55, 0.012, 0.004) * (1.0 - smoothstep(-0.06, 0.12, frame.sunDir.y)); s.roughness = 0.14; s.specularIntensity = 2.0; }
     case 7: { s.albedo = vec3f(0.78, 0.78, 0.75); s.roughness = 0.45; }
     case 8: { s.albedo = vec3f(0.95, 0.6, 0.1); s.roughness = 0.4; }
     case 10: { s.albedo = vec3f(0.66, 0.68, 0.7); s.metalness = 0.6; s.roughness = 0.38; }
@@ -860,13 +910,15 @@ const CAR_PAINT = /* wgsl */`{
   let paint = clamp((in.color.rgb - 0.3) / 0.7, vec3f(0.0), vec3f(1.0));
   s.albedo = mix(s.albedo, paint * mat.color * 0.92, body);
 #endif
-  s.clearcoat = body; s.clearcoatRoughness = 0.12;
+  s.clearcoat = body; s.clearcoatRoughness = 0.085;
+  let facing = clamp(dot(in.N,normalize(frame.cameraPos-in.P)),0.0,1.0);
+  s.albedo *= mix(1.0,0.78+0.22*facing,body);
   s.roughness = mix(mix(s.roughness, 0.85, dark), 0.3, body);
   s.metalness = mix(s.metalness * (1.0 - dark), 0.3, body);
   s.albedo = mix(s.albedo, vec3f(0.01, 0.012, 0.015), glass);
   s.roughness = mix(s.roughness, 0.12, glass);
   s.metalness = mix(s.metalness, 0.0, glass);
-  s.specularIntensity = mix(s.specularIntensity, 3.0, glass);
+  s.specularIntensity = mix(s.specularIntensity, 1.85, glass);
 }`;
 
 /** The device, ahead of the first view (ComplexHologram.warmGpu). */
@@ -1536,6 +1588,8 @@ export class ComplexRenderer {
       }\n`;
     }
     if (DETAIL_ALLOWED && source.userData.groundDetail) surface += (source.userData.naturalGround ? GROUND_DETAIL.replace('vec3f(0.95, 1.12, 0.62)','vec3f(0.8, 1.2, 0.8)').replace('dry * grass * 0.7 * mid','dry * grass * 0.2 * mid') : GROUND_DETAIL) + '\n';
+    if (source.userData.asphalt) surface += STREET_SURFACE;
+    if (source.userData.lanePaint) surface += STRIPE;
     const scan = DETAIL_ALLOWED && details?.[source.userData.detail];
     if (scan) {
       textures.detailMap = scan.tex;
@@ -1593,6 +1647,7 @@ export class ComplexRenderer {
         let texel = in.uv * vec2f(textureDimensions(map));
         let mip = max(0.0, log2(max(length(dpdx(texel)), length(dpdy(texel)))));
         s.alpha *= 1.0 + min(mip, 4.0) * 0.28; }`;
+    if (source.userData.volumeFoliage || source.userData.leafCluster || source.userData.foliage) surface += '\n#if !PASS_DEPTH\n' + CANOPY + '\n#endif\n';
     if (source.userData.contextBuilding) surface += WALL_WEATHER + 'if (in.N.y > 0.7) { s.albedo = vec3f(0.24, 0.245, 0.255); s.emissive = vec3f(0.0); s.metalness = 0.0; s.roughness = 0.9;\n' + ROOF_DETAIL + ' }';
     if(constructed)surface+='} else '+BUILDING_APPEARANCE_WGSL+'\n';
     // Weather: rain darkens what faces up and makes it glossy (puddles where the ground
@@ -1703,7 +1758,9 @@ export class ComplexRenderer {
     // (the short walk on the frames the view's own traffic steps — syncShort, set by the caller —
     // or every other one)
     const short = this.syncShort ?? ((this.syncFrame = (this.syncFrame ?? 0) + 1) % 2 === 0);
-    if (this.halfSync && this.shown && short && this.longAt === this.frameNo - 1) {
+    // The desktop drone has the same moving-object list as the phone.
+    // Keep full shadow cascades, render resolution and per-frame motion.
+    if ((this.halfSync || this.droneSky) && this.shown && short && this.longAt === this.frameNo - 1) {
       // (their world matrices too, each on its own: the parents of what moves stand still)
       const base = Object.getPrototypeOf(source).updateMatrixWorld;
       for (let i = 0; i < movers.length; i += 2) {
@@ -1724,7 +1781,7 @@ export class ComplexRenderer {
     const active = this.active ??= [];
     active.length = 0;
     const syncEpoch = this.syncEpoch = (this.syncEpoch ?? 0) + 1;
-    let added = false, deferred = false, swapped = false;
+    let deferred = false, swapped = false;
     // A new complex brings dozens of materials, each with textures to upload (and encode as
     // BC7 on the GPU) and a shader to compose: all in one frame that is a long task and a
     // burst of GPU work, and the pointer stalls with it. They come a few per frame instead
@@ -1736,7 +1793,7 @@ export class ComplexRenderer {
     // 30-50 ms task in the browser's GPU process that the whole page's drawing waits behind)
     const texels = () => { let n = 0; for (const t of this.textures.values()) n += t.width * t.height; return n; };
     const room = (this.shown ? 1 : 1.5) * 1e6;
-    const startTexels = texels();
+    let startTexels;
     // (the texels made this frame, counted once a material is made — the sum over every texture,
     // taken for each mesh looked at, ate the frame's 3 ms itself, and a tile's ground late in
     // the list was put off frame after frame)
@@ -1773,6 +1830,7 @@ export class ComplexRenderer {
         if ((made && (performance.now() > until || madeTexels > room)) || !this.imagesReady(obj.material)) {
           deferred = true;
         } else {
+          startTexels ??= texels();
           const replacement = Array.isArray(obj.material) ? obj.material.map(m => this.material(m)) : this.material(obj.material); made++; madeTexels = texels() - startTexels; this.ready = false;
           const passes=mesh.castShadow?READY_CASTER_PASSES:READY_COLOUR_PASSES;
           if(this.shown && !(Array.isArray(replacement) ? replacement : [replacement]).every(m => this.renderer.materialReady(mesh,m,passes)))deferred=true;
@@ -1784,6 +1842,7 @@ export class ComplexRenderer {
         // asked before the per-frame cap on new materials: asked after it, a big canvas behind a
         // frame's other newcomers never got its strips at all, and the drone's tiles waited on it)
         const imagesIn = this.imagesReady(obj.material);
+        startTexels ??= texels();
         if (made && (performance.now() > until || madeTexels > room)) { deferred = true; return; }
         if (!geometryRoom(obj.geometry)) { deferred = true; return; }
         if (!imagesIn) { deferred = true; return; }
@@ -1814,7 +1873,6 @@ export class ComplexRenderer {
         admitted=true;
         this.scene.add(mesh);
         this.ready = false;
-        added = true;
         // A new caster joins the cached shadows (as still, until it moves).
         if (mesh.castShadow) this.castersChanged = true;
         mesh.matrix.copy(obj.matrixWorld); mesh.matrixWorldNeedsUpdate = true;
@@ -1849,7 +1907,7 @@ export class ComplexRenderer {
       this._moved(obj, mesh);
       // (worked out again only when the place changed: _moved compares the whole matrix anyway)
       if (mesh.worldInstances === undefined || mesh.worldAt !== mesh.worldTransformVersion) { mesh.worldInstances = !!obj.isInstancedMesh && identityMatrix(obj.matrixWorld); mesh.worldAt = mesh.worldTransformVersion; }
-      if (mesh.moving || obj.userData.forestLod) movers.push(obj, mesh);
+      if (mesh.moving || obj.userData.forestLod || (obj.isInstancedMesh && obj.instanceMatrix.usage === DynamicDrawUsage)) movers.push(obj, mesh);
       // Prepare buffers even outside the current frustum. The same byte/time
       // admission limit covers new models and appended ranges; readiness then
       // means the exact current geometry is queued on the GPU, not just that a
@@ -1889,7 +1947,9 @@ export class ComplexRenderer {
     // shown and hidden again (weather, time of day, a burner's flame) would otherwise
     // rebuild them all each time — a stutter. Switching complexes still frees them.
     this.sweep = (this.sweep ?? 0) + 1;
-    if (!removed && !added && !swapped && !this.forgetSoon?.size && this.sweep % 120 !== 0) return;
+    // Pure additions cannot release buffers. Sweep dormant materials
+    // periodically and process removals and explicit forgets immediately.
+    if (!removed && !swapped && !this.forgetSoon?.size && this.sweep % 60 !== 0) return;
     // Adding a mesh cannot orphan an existing buffer. Reconcile immediately
     // for removals/replacements, without scanning every city attribute for
     // each ahead-prepared newcomer. Measured capacity growth frees its own
@@ -2048,7 +2108,8 @@ export class ComplexRenderer {
       // The occlusion comes from the solid scene alone: buildings, ground, people. Plant
       // cards would shade the ground in a star round each trunk (their bases), so they are
       // drawn after it, and the finish leaves whatever lies in front of that depth unshaded.
-      const plants = [], solid = [];
+      const plants = this.plantItems ??= [], solid = this.solidItems ??= [];
+      plants.length = solid.length = 0;
       for (const item of lists.opaque) (item.material.userData.foliage ? plants : solid).push(item);
       this.renderer.render(this.scene, { ...pass, timestampWrites: timer.pass('scene'), items: { opaque: solid, transparent: [] }, clearColors: [[0, 0, 0, 1]], clearDepth: 0 });
       this.aoPass.timestampWrites = timer.pass('ao');
@@ -2149,6 +2210,7 @@ export class ComplexRenderer {
   dispose() {
     this.disposed = true;
     this.health.dispose();
+    this.plantItems = this.solidItems = this.active = this.movers = null;
     this.snaps = null;
     this.stagings?.forEach(st => st.tex.destroy()); this.stagings = null;
     if (shadowOwner === this) shadowOwner = null;

@@ -12,7 +12,7 @@ type In =
   | { type: "add"; tile: string; packed: Float32Array; stops?: Float32Array; banks?: Float32Array }
   | { type: "remove"; tile: string }
   | { type: "take"; id: number }
-  | { type: "step"; dt: number; cam: [number, number, number]; look: [number, number, number] | null }
+  | { type: "step"; steps: number[]; cam: [number, number, number]; look: [number, number, number] | null }
   | { type: "dispose" };
 
 let sim: DroneTraffic | null = null;
@@ -32,7 +32,7 @@ scope.onmessage = (e: MessageEvent<In>) => {
       const t0 = performance.now();
       cam.set(m.cam[0], m.cam[1], m.cam[2]);
       if (m.look) look.set(m.look[0], m.look[1], m.look[2]);
-      sim.update(m.dt, cam, m.look ? look : undefined);
+      for (const dt of m.steps) sim.update(dt, cam, m.look ? look : undefined);
       const f: TrafficFrame = sim.frame();
       f.ms = performance.now() - t0;
       const moved: Transferable[] = [f.far.m.buffer, f.far.c.buffer, f.bodies.buffer, ...f.beacons.map(b => b.buffer)];

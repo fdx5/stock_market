@@ -30,15 +30,17 @@ test('actual GPU bindings and still drawn array materials survive deferred repla
 function syncFixture(text) {
  const begin=text.indexOf('  sync(source'),end=text.indexOf('\n  /** The materials of a model',begin);
  assert.ok(begin>=0 && end>begin, 'renderer sync method must be exercised');
- const invoke=new Function('source','sourceMaterialsMatch','boundTextures','sameMatrix','performance','camera','READY_COLOUR_PASSES','READY_CASTER_PASSES',text.slice(begin,end).replace(/  sync\(source(?:, camera)?\) \{/,'') .replace(/\}\s*$/,''));
+ const invoke=new Function('source','sourceMaterialsMatch','boundTextures','sameMatrix','performance','camera','READY_COLOUR_PASSES','READY_CASTER_PASSES','const leanUpdateMatrixWorld=root=>root.updateMatrixWorld();\n'+text.slice(begin,end).replace(/  sync\(source(?:, camera)?\) \{/,'') .replace(/\}\s*$/,''));
  const sourceA={version:0,userData:{}},sourceB={version:0,userData:{}};
  const old={source:sourceA,srcVersion:0,bindings:{},uniformBlock:{buffer:{destroy(){}}},dispose(){this.disposed=true;}};
  const replacement={source:sourceB,srcVersion:0,bindings:{},uniformBlock:{buffer:{destroy(){}}},dispose(){this.disposed=true;}};
- const obj={isMesh:true,material:sourceB,matrixWorld:{},count:1};
+ const obj={isMesh:true,material:sourceB,matrixWorld:{},userData:{},count:1};
  const mesh={material:old,matrix:{},count:1,castShadow:false};
  const api={detailReady:true,shown:true,frameNo:100,meshes:new Map([[obj,mesh]]),materials:new Map([[sourceA,old]]),textures:new Map(),unusedAt:new Map([[sourceA,0]]),sweep:119,scene:{},
   imagesReady:()=>true,material(){this.materials.set(sourceB,replacement);return replacement;},renderer:{materialReady:()=>false,forgetMaterial(){},pipelines:new Map()}};
  const source={updateMatrixWorld(){},traverseVisible(fn){fn(obj);}};
+ const moved=text.indexOf('  _moved(obj, mesh) {');
+ if(moved>=0)api._moved=new Function('sameMatrix','return (class Adapter{'+text.slice(moved,begin)+'}).prototype._moved')(()=>true);
  invoke.call(api,source,sourceMaterialsMatch,boundTextures,()=>true,{now:()=>25001},undefined,[],[]);
  return {old,mesh,replacement,api,source,invoke};
 }
