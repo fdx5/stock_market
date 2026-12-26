@@ -44,3 +44,18 @@ test('the lean walk gives three\'s world matrices, frame after frame',()=>{
     assert.deepEqual(B.all.at(-1).matrixWorldInverse.elements,A.all.at(-1).matrixWorldInverse.elements);
   }
 });
+
+test('gathered native list matches traverseVisible and keeps hidden parent transforms current',()=>{
+ const root=new THREE.Scene(),hidden=new THREE.Group(),child=new THREE.Mesh();
+ const custom=new THREE.Group(),front=new THREE.Mesh(),far=new THREE.Mesh();
+ custom.updateMatrixWorld=function(force){THREE.Group.prototype.updateMatrixWorld.call(this,force);};
+ custom.add(far);hidden.add(child);root.add(front,hidden,new THREE.Mesh(undefined,new THREE.ShaderMaterial()),custom);
+ hidden.visible=false;hidden.position.x=10;
+ const list=[];
+ assert.equal(leanUpdateMatrixWorld(root,list),list);
+ assert.deepEqual(list,[front,far]);assert.equal(child.matrixWorld.elements[12],10);
+ hidden.visible=true;hidden.position.x=-5;list.length=0;
+ leanUpdateMatrixWorld(root,list);
+ const ref=[];root.traverseVisible(o=>{if(o.isMesh&&!o.material?.isShaderMaterial)ref.push(o);});
+ assert.deepEqual(list,ref);assert.equal(child.matrixWorld.elements[12],-5);
+});

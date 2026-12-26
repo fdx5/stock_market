@@ -9,6 +9,7 @@ import { matchSurveyBuildings,surveyCompleteFor,surveyAlignment,type SurveyBlock
 import type {SurveyShapeModel} from './surveyShapeModel';
 import {modelBlocksRoad} from './roadModelConflict';
 import {ringIndex} from './footprintIndex';
+import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyLedges} from './surveyLedges';
 import {applyBuildingAppearance,surveyedAppearance,type BuildingAppearance} from './buildingAppearance';
 import {mergeSurveyParts} from './surveyPartMerge';
@@ -110,12 +111,22 @@ async function survey(e: MessageEvent<SurveyJob>) {
   }
   type Piece = { g: THREE.BufferGeometry; style: number; source: number; surface: number };
   const byMat = new Map<number, Piece[]>();
-  const put = (m: number, g: THREE.BufferGeometry | null, c: THREE.Color, bl: (typeof blocks)[number], surface = 0) => {
+  const put = (m: number, g: THREE.BufferGeometry | null, c: THREE.Color, bl: (typeof blocks)[number], surface = 0, serviceRoof?:number) => {
     if (!g) return;
+    if(surface===3){
+      // Folded metal has its own vertex colours. Exclude it from subsequent
+      // wall/roof tint spans while sharing the already bound facade material.
+      const shared=fastMergeVertices(g);
+      if(shared!==g)g.dispose();
+      const list=byMat.get(m)??[];
+      list.push({g:shared,style:bl.style,source:bl.source,surface});
+      byMat.set(m,list);
+      return;
+    }
     const n = g.getAttribute("position").count, col = new Float32Array(n * 3);
     for (let j = 0; j < n; j++) { col[j * 3] = c.r; col[j * 3 + 1] = c.g; col[j * 3 + 2] = c.b; }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    if(bl.appearance){applyBuildingAppearance(g,bl.appearance,bl.g-.25,surface!==0);m=bl.style;}
+    if(bl.appearance){applyBuildingAppearance(g,bl.appearance,bl.g-.25,surface!==0,serviceRoof);m=bl.style;}
     const uv = g.getAttribute('uv');
     if (!bl.appearance&&m >= 0 && surface === 0 && uv && bl.scale !== 1) for (let j = 0; j < uv.count; j++) uv.setY(j,uv.getY(j)*bl.scale);
     // (one attribute set per material: merged geometries must agree)
@@ -141,8 +152,9 @@ async function survey(e: MessageEvent<SurveyJob>) {
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
       const trim=bl.appearance?surveyLedges(shape.walls,shape.z0,bl.appearance):null;
       put(-1,trim,bl.c,bl,2);
+      if(bl.appearance)put(bl.style,surveyRoofEdges(shape.roofs,shape.z0,bl.appearance),bl.c,bl,3);
       put(bl.style, shape.walls, bl.c, bl); put(-1, shape.roofs, bl.c, bl, 1);
-      put(-1, shape.cores, bl.c, bl,2); put(-1, shape.bands, bl.c, bl,2); put(-1, shape.ends, bl.c.clone().multiplyScalar(0.86), bl, 2);
+      put(-1, shape.cores, bl.c, bl,2,shape.roofZ??undefined); put(-1, shape.bands, bl.c, bl,2); put(-1, shape.ends, bl.c.clone().multiplyScalar(0.86), bl, 2);
       shape.painted?.dispose();
     }
     matched++;

@@ -8,8 +8,8 @@ import {readFileSync} from 'node:fs';
 globalThis.self??={}; // module-worker execution, without a display/RAF queue
 const dir=new URL('../src/components/',import.meta.url).pathname.replace(/^\/(\w:)/,'$1');
 const plugin={name:'test-assets',setup(b){b.onResolve({filter:/\?(url|worker)$|\.wasm$/},a=>({path:a.path,namespace:'asset'}));b.onLoad({filter:/.*/,namespace:'asset'},a=>({contents:`export default ${JSON.stringify(a.path)}`}));}};
-const output=await build({stdin:{contents:"export {initialRoadGeometry} from './initialRoadGeometry';",resolveDir:dir,loader:'ts'},bundle:true,write:false,format:'esm',platform:'node',plugins:[plugin],logLevel:'silent',define:{'import.meta.env':'{"DEV":false,"PROD":true}'}});
-const {initialRoadGeometry}=await import('data:text/javascript;base64,'+Buffer.from(output.outputFiles[0].text).toString('base64'));
+const output=await build({stdin:{contents:"export {initialRoadGeometry} from './initialRoadGeometry';export {installRoadGrade,fittedCarriageways} from './pavementClient';export {carriagewayGeometry} from './sceneStreet';export {pavementGeometry,asphaltGeometry,unpackWalk} from './pavementGeometry';export {sidewalkRuns} from './sceneSidewalk';",resolveDir:dir,loader:'ts'},bundle:true,write:false,format:'esm',platform:'node',plugins:[plugin],logLevel:'silent',define:{'import.meta.env':'{"DEV":false,"PROD":true}'}});
+const {installRoadGrade,fittedCarriageways,initialRoadGeometry,pavementGeometry,sidewalkRuns,carriagewayGeometry,asphaltGeometry,unpackWalk}=await import('data:text/javascript;base64,'+Buffer.from(output.outputFiles[0].text).toString('base64'));
 
 test('the full departure area gets finite, footprint-safe lane geometry without traffic/network/RAF',async()=>{
  const n=19,R=180,cell=20,h=new Float32Array(n*n),ground=new Float32Array(n*n*3),xs=new Float64Array(n),ys=new Float64Array(n);
@@ -51,4 +51,92 @@ test('underground roads never acquire first-visible surface paint',async()=>{
  const result=await initialRoadGeometry({roads:[{line:[[-40,0],[40,0]],width:12,lanes:4,structure:'tunnel'},
   {line:[[0,-40],[0,40]],width:10,lanes:2,layer:-1}],ground:new Float32Array(12),xs:new Float64Array([-100,100]),ys:new Float64Array([100,-100]),footprints:[],half:100});
  assert.deepEqual(result.paint,[]);
+});
+
+test('walk worker hands back complete bounded paving, tactile and kerb attributes without touching DEM',async()=>{
+ const n=15,R=140,cell=20,h=new Float32Array(n*n),ground=new Float32Array(n*n*3),xs=new Float64Array(n),ys=new Float64Array(n);
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+  const x=-R+i*cell,y=R-j*cell,k=j*n+i;
+  xs[i]=x;ys[j]=y;ground.set([x,y,1],k*3);h[k]=1;
+ }
+ const roads=[{line:[[-120,0],[120,0]],width:16,lanes:4}];
+ const runs=sidewalkRuns(roads,[],true),before=ground.slice();
+ const result=await pavementGeometry({runs,roads,terrain:{h,n,R,cell},ground,xs,ys,
+   footprints:[[[8,7],[23,7],[23,14],[8,14]]],half:100,pits:[[-34,9]]});
+ assert.deepEqual(ground,before);
+ assert.deepEqual(result.parts.map(p=>p.kind).sort(),[-1,-2,0].sort());
+ for(const part of result.parts){
+  assert.ok(part.sphere.every(Number.isFinite));
+  const arrays=Object.fromEntries(part.attributes.map(a=>[a.name,a.array]));
+  assert.ok(arrays.normal&&arrays.roadLevel);
+  assert.ok(part.kind===-2?arrays.color:arrays.uv);
+  const p=arrays.position;
+  for(let i=0;i<p.length;i+=3){
+   assert.ok(Math.abs(p[i])<=100.001);
+   assert.ok(!(p[i]>8.001&&p[i]<22.999&&-p[i+2]>7.001&&-p[i+2]<13.999));
+  }
+ }
+});
+test('pavement jobs cancel cleanly, time out and allow a new attempt',async()=>{
+ const workers=[],timers=[];
+ class Worker {constructor(){workers.push(this);} postMessage(){} terminate(){this.ended=true;}}
+ const source=readFileSync(dir+'/pavementClient.ts','utf8');
+ const tree=source.slice(source.indexOf('export function preparePavements'),source.indexOf('export function pavementLayer'));
+ const scope={module:{exports:{}},Worker,URL,Error,Promise,setTimeout:f=>(timers.push(f),timers.length),clearTimeout(){}};
+ vm.runInNewContext(transformSync(tree,{loader:'ts',format:'cjs'}).code.replace('import_meta.url','"http://test/pavementClient.ts"'),scope);
+ const start=scope.module.exports.preparePavements;
+ const stop=new AbortController();
+ const pending=start({},stop.signal);stop.abort();await assert.rejects(pending,/cancelled/);
+ const next=start({},new AbortController().signal);timers[1]();await assert.rejects(next,/timeout/);
+ const last=start({},new AbortController().signal);
+ workers[2].onmessage({data:{result:{parts:[]}}});
+ assert.equal((await last).parts.length,0);
+ assert.ok(workers.every(w=>w.ended));
+});
+
+test('worker and foreground asphalt preserve identical terrain, normals and profiles and use direction-aware lane UVs',async()=>{
+ const n=7,R=60,cell=20,h=Float32Array.from({length:n*n},(_,i)=>2+(i%n)*.4);
+ const roads=[{line:[[-40,0],[0,0],[26,11]],width:11,lanes:3},{line:[[-30,-24],[30,-24]],width:8,lanes:2,oneway:true}];
+ const result=await asphaltGeometry({terrain:{n,R,h,cell},roads,carriageways:roads});
+ const terrain={at:(x,y)=>2+.02*(x+60)};
+ const mesh=unpackWalk(result),plain=await carriagewayGeometry(roads,terrain);
+ assert.equal(mesh.attributes.position.count,plain.attributes.position.count);
+ for(const key of ['position','normal','roadLevel','roadProfile']){
+   const a=mesh.attributes[key].array,b=plain.attributes[key].array;
+   assert.ok(a.every((x,i)=>Math.abs(x-b[i])<1e-5),key);
+ }
+ assert.deepEqual(result.profiles,plain.userData.roadProfiles);
+ const uv=mesh.attributes.uv.array;
+ assert.ok(uv.every((v,i)=>i%2?[0,3,-2].includes(v):Math.abs(v)<=.50001));
+ assert.ok(uv.includes(3)&&uv.includes(-2)&&uv.includes(-.5)&&uv.includes(.5));
+ assert.ok(result.sphere.every(Number.isFinite));
+});
+
+test('fitted road profiles cross the actual structured clone boundary without traffic callbacks',()=>{
+ const road={line:[[0,0],[20,20]],lanes:2,width:8,structure:'bridge',profile_line:[[-20,-20],[40,40]],layer:1};
+ const path={...road,sample:{road:()=>null},cum:[0,28],len:28};
+ const independent=structuredClone(fittedCarriageways([path]));
+ assert.deepEqual(independent,[road]);
+ assert.equal(typeof path.sample.road,'function');
+});
+
+test('the grade returns to its original grid only, with unchanged positions over a bridge',async()=>{
+ const THREE=await import('three');
+ const xs=Float64Array.from([-16,-8,0,8,16]),ys=xs.slice().reverse(),pos=[];
+ for(const y of ys)for(const x of xs)pos.push(x,y,4);
+ const source=new THREE.BufferAttribute(Float32Array.from(pos),3);
+ const live=new THREE.BufferGeometry().setAttribute('position',source)
+   .setAttribute('normal',new THREE.BufferAttribute(new Float32Array(pos.length),3));
+ const roads=[{width:6,lanes:2,line:[[-15,0],[15,0]]},{width:7,lanes:2,structure:'bridge',line:[[-15,16],[15,16]],layer:1}];
+ const job={roads,carriageways:roads,relief:{xs,ys,ground:source.array}};
+ const deck=await asphaltGeometry(structuredClone(job));
+ assert.ok(deck.cut);assert.equal(source.getZ(12),4);
+ assert.equal(installRoadGrade(live,deck,source,source.version+1),false);
+ assert.equal(installRoadGrade(live,deck,source.clone(),source.version),false);
+ assert.equal(source.getZ(12),4);
+ assert.equal(installRoadGrade(live,deck,source,source.version),true);
+ assert.ok(source.getZ(12)<0);assert.equal(source.getZ(2),4);
+ assert.ok(live.boundingSphere.radius>16);
+ assert.ok(live.attributes.normal.array.every(Number.isFinite));
+ assert.equal(installRoadGrade(live,deck,source,0),false);
 });

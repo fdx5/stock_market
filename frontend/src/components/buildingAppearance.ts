@@ -73,14 +73,14 @@ export function observedRoofColour(p:BuildingAppearance,roof:readonly number[],p
 /** Appearance attributes never change measured positions, indices or normals.
  * One shader reads per-building parameters: GPU sharing does not force identical
  * paint, glazing, cladding joints or window proportions. */
-export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:BuildingAppearance,ground:number,plain=false){
+export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:BuildingAppearance,ground:number,plain=false,serviceRoof?:number){
   const pos=geometry.getAttribute('position'),normal=geometry.getAttribute('normal'),oldUV=geometry.getAttribute('uv');
   const uv=new Float32Array(pos.count*2),color=new Float32Array(pos.count*3),facade=new Float32Array(pos.count*4);
-  const style=['apt','villa','shop','office'].indexOf(p.style),kind=Math.max(0,style)*8+p.finish+(plain?32:0);
+  const style=['apt','villa','shop','office'].indexOf(p.style),kind=Math.max(0,style)*8+p.finish+(serviceRoof!==undefined?96:plain?32:0);
   for(let i=0;i<pos.count;i++){
     const roof=normal&&Math.abs(normal.getZ(i))>.7;
     const along=oldUV?.getX(i)??pos.getX(i);
-    uv[i*2]=along/p.bay;uv[i*2+1]=(pos.getZ(i)-ground)/p.storey;
+    uv[i*2]=along/p.bay;uv[i*2+1]=(pos.getZ(i)-(serviceRoof??ground))/p.storey;
     color.set(roof?p.roof:p.wall,i*3);facade.set([kind,p.variant+(p.layout??0)*8+(p.lightSeed??0)*.99,p.bay,p.storey],i*4);
   }
   geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));

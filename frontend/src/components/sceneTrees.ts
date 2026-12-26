@@ -6,6 +6,7 @@ import { bitmapTexture } from "./bitmapTexture";
 import { onSceneMemoryRelease } from "./sceneMemory";
 import { textureBudgetEnabled } from './textureBudget';
 import { loadCompactTrees } from './compactTreeKit';
+import {sceneDeviceBudget} from './sceneDeviceBudget';
 import { gpuCaps } from './gpuCaps';
 import { compressedTexture } from './compressedTexture';
 import {packTrees}from'./treeGeometryWire';
@@ -31,7 +32,7 @@ onSceneMemoryRelease(() => {
     for (const list of k.variants.values()) for (const v of list) {
       v.bark.dispose(); v.leaves.dispose(); v.farBark.dispose(); v.farLeaves.dispose(); v.farthestLeaves.dispose();
     }
-    k.texture.dispose(); k.twigs.dispose(); k.bark.forEach(t => t.dispose());
+    k.texture.dispose(); k.twigs.userData.sprayMap?.dispose(); k.twigs.dispose(); k.bark.forEach(t => t.dispose());
     k.variants.clear(); k.bark.clear();
   }).catch(() => {});
 });
@@ -41,7 +42,13 @@ export function loadTreeKit(): Promise<TreeKit> {
     kit ??= Promise.all([loadCompactTrees(), bitmapTexture('/3d/leaves.webp',true),
       bitmapTexture('/3d/dense-twigs.webp',true),
       bitmapTexture('/3d/bark-plane.webp',true).then(t=>{t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;return new Map([['shared',t]]);}),
-    ]).then(async([compact,texture,twigs,bark])=>{
+      sceneDeviceBudget().constrained?null:bitmapTexture('/3d/twigs.webp',true).catch(()=>null),
+    ]).then(async([compact,texture,twigs,bark,sprays])=>{
+      if(sprays){
+        sprays.colorSpace=THREE.SRGBColorSpace;
+        sprays.anisotropy=4;
+        twigs.userData.sprayMap=sprays;
+      }
       for(const t of [texture,twigs]){t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;}
       if(gpuCaps.bc||gpuCaps.etc2)twigs.userData.compressed=await compressedTexture('/3d/dense-twigs',gpuCaps.bc?'bc7':'etc2').catch(()=>null);
       return {...compact,texture,twigs,bark};

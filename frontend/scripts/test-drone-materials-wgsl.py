@@ -36,7 +36,7 @@ struct Surface {
 """
 END = "return vec4f(s.albedo+s.emissive,s.alpha);}"
 MATERIALS = [
-    "BUILDING_APPEARANCE_WGSL", "GROUND_DETAIL", "STREET_SURFACE",
+    "BUILDING_APPEARANCE_WGSL", "GROUND_DETAIL", "STREET_SURFACE", "LANE_WEAR",
     "CANOPY", "CIVIL_CONCRETE", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
 ]
 

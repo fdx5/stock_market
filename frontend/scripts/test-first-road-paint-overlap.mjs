@@ -16,7 +16,7 @@ function fixture(){
  const f={group:Object.assign(new Group(),{geometry:{}}),disposed:0,dispose(){this.disposed++;}};
  const m={group:new Group(),disposed:0,dispose(){this.disposed++;}};
  const scope={module:{exports:{}},Promise,AbortController,performance,THREE:{Group},preparedRoadArms:{roads:[],at:null,inside:null,crossings:[]},
-  pavementExclusions:[],physicalFootprints:[],roadFootprints:()=>[],roadWater:null,roadLayer:null,marks:null,surface:null,
+  waterRevision:{},pavementExclusions:[],physicalFootprints:[],roadFootprints:()=>[],roadWater:null,roadLayer:null,marks:null,surface:null,
   data:{},alive:true,laidWater:null,marksGen:0,sliceDeadline:()=>Infinity,roadTerrain:{},hostRef:{current:null},pausedRef:{current:false},
   cutGroundToRoads:()=>{calls.push('ground');return ground.promise;},groundGeo:{},buildRoadSurface:async()=>{calls.push('asphalt');return f;},
   buildRoadMarkings:()=>{calls.push('paint');return paint.promise;},roadHeight:()=>0,textureBudgetEnabled:()=>true,

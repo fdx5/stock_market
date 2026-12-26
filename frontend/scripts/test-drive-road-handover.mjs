@@ -16,7 +16,8 @@ for(const bvhEnabled of [false,true])test(`new roads use new region coordinates 
   const calls = [];
   const deps = { THREE, performance,sliceDeadline:()=>performance.now()+10, preparedRoadArms: { roads: newRoads, at() {}, inside() {} },
     stage: { traffic: { arms: { roads: oldRoads } }, addWarm: (parent, obj) => parent.add(obj), drawReady: () => ready },
-    marksGen: 0, alive: true, roadTerrain: {}, physicalFootprints: [], groundGeo: {},roadWater:null,laidWater:null,
+    marksGen: 0, alive: true, roadTerrain: {}, physicalFootprints: [], groundGeo: {},waterRevision:{},roadWater:null,laidWater:null,
+    initialRoadStop:new AbortController(),initialRoads:null,
     roadBvhAbort:null,roadBvhEnabled:()=>bvhEnabled,
     buildRoadBvh:async()=>{assert.equal(oldDisposed,0);return {parts:[],buildMs:1,workers:1};},roadBvhIndex:()=>({query:()=>[]}),
     cutSceneSurface: async () => {},clipSceneStreetBox:async()=>{},roadFootprints:()=>[],pavementExclusions:[],FAR_HALF:680,cutGroundToRoads:async()=>{}, textureBudgetEnabled: () => false, drapeRoadSurface: async () => {},
@@ -28,6 +29,7 @@ for(const bvhEnabled of [false,true])test(`new roads use new region coordinates 
     asphaltAt: null,relayWalks:null, roadSurfaceHeight: () => () => 0, hostRef: { current: null }, later: async () => true,
     frameSlice: async () => { assert.equal(oldDisposed, 0); slices++; ready = true; } };
   await new Function(...Object.keys(deps), script)(...Object.values(deps))();
+  assert.equal(deps.initialRoadStop.signal.aborted,true);
   assert.deepEqual(calls, [newRoads, newRoads]);
   assert.equal(slices, 1); assert.equal(oldDisposed, 2);
   assert.equal(decor.children.length, 1);

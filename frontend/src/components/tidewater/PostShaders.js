@@ -35,8 +35,11 @@ fn fragment(in: FSIn) -> vec4f {
   let COUNT = 12;
   for (var i = 0; i < COUNT; i++) {
     let t = (f32(i) + ign) / f32(COUNT);
-    let a = t * 18.8495559 + ign * 6.2831853;
-    let o = vec2f(cos(a), sin(a)) * rPx * (0.12 + 0.88 * t * t);
+    // Golden angle: avoid revisiting the same four directions. Include
+    // short-range contacts at window ledges, wheels and wall bases.
+    let a = f32(i) * 2.39996323 + ign * 6.2831853;
+    let ring = max(1.5, rPx * (0.035 + 0.965 * t * t));
+    let o = vec2f(cos(a), sin(a)) * ring;
     let S = aoView(ip + vec2i(o), size);
     let v = S - P;
     let vv = dot(v, v);

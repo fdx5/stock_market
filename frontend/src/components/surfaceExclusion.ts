@@ -15,22 +15,51 @@ export async function excludeSurface(geometry:THREE.BufferGeometry,rings:readonl
   const out:number[][]=[],dist=(p:number[])=>((b[0]-a[0])*(north(p)-a[1])-(b[1]-a[1])*(p[po]-a[0]))*sign;
   for(let i=0;i<poly.length;i++){const p=poly[i],q=poly[(i+1)%poly.length],dp=dist(p),dq=dist(q),ip=inside?dp>=0:dp<=0,iq=inside?dq>=0:dq<=0;if(ip)out.push(p);if(ip!==iq){const t=dp/(dp-dq);out.push(p.map((v,k)=>v+(q[k]-v)*t));}}return out;
  };
+ const candidates=new Set<number>();
  for(let k=0;k<position.count;k+=3){
   if(k%900===0&&!await pace()){if(source!==geometry)source.dispose();return;}
-  const xs=[position.getX(k),position.getX(k+1),position.getX(k+2)],ys=[0,1,2].map(i=>zUp?position.getY(k+i):-position.getZ(k+i)),candidates=new Set<number>();
-  // A plan-view footprint cannot prove a collision with an elevated deck.
-  // Road meshes and paint retain their level attributes through worker copies.
-  const levels=source.getAttribute('roadLevel'),elevated=levels&&[0,1,2].every(i=>levels.getX(k+i)>0);
-  if(!elevated)for(let x=Math.floor(Math.min(...xs)/cell);x<=Math.floor(Math.max(...xs)/cell);x++)for(let y=Math.floor(Math.min(...ys)/cell);y<=Math.floor(Math.max(...ys)/cell);y++){const l=bins.get(binKey(x,y));if(l)for(const id of l)candidates.add(id);}
-  // (no footprint near it — nearly every triangle: copied as it is)
-  if(!candidates.size){attributes.forEach(([,a],j)=>{const o=outputs[j],n=a.itemSize,arr=a.array;for(let v=k*n,e=(k+3)*n;v<e;v++)o.push(arr[v]);});continue;}
-  const original=[0,1,2].map(i=>attributes.flatMap(([,a])=>Array.from({length:a.itemSize},(_,j)=>a.array[(k+i)*a.itemSize+j])));
+  const ax=position.getX(k),bx=position.getX(k+1),cx=position.getX(k+2);
+  const ay=zUp?position.getY(k):-position.getZ(k),by=zUp?position.getY(k+1):-position.getZ(k+1),cy=zUp?position.getY(k+2):-position.getZ(k+2);
+  const tx0=Math.min(ax,bx,cx),tx1=Math.max(ax,bx,cx),ty0=Math.min(ay,by,cy),ty1=Math.max(ay,by,cy);
+  // Reject entire triangles before expanding UVs, normals, colour and road
+  // profiles into polygons. A separating half-plane works for vertical
+  // kerbs as well: a line on a boundary has no interior to subtract.
+  const levels=source.getAttribute('roadLevel');
+  const elevated=levels&&levels.getX(k)>0&&levels.getX(k+1)>0&&levels.getX(k+2)>0;
+  let blocked=false;
+  candidates.clear();
+  if(!elevated)outer:for(let x=Math.floor(tx0/cell);x<=Math.floor(tx1/cell);x++)for(let y=Math.floor(ty0/cell);y<=Math.floor(ty1/cell);y++){
+   const l=bins.get(binKey(x,y));if(!l)continue;
+   blocker:for(const id of l){
+    const bb=boxes[id];if(bb[0]>tx1||bb[2]<tx0||bb[1]>ty1||bb[3]<ty0||candidates.has(id))continue;
+    const t=blockers[id],sign=bb[4];if(!sign)continue;
+    let inside=true;
+    for(let e=0;e<3;e++){
+     const a=t[e],b=t[(e+1)%3],dx=(b[0]-a[0])*sign,dy=(b[1]-a[1])*sign;
+     const p=dx*(ay-a[1])-dy*(ax-a[0]),q=dx*(by-a[1])-dy*(bx-a[0]),r=dx*(cy-a[1])-dy*(cx-a[0]);
+     if(Math.max(p,q,r)<=0)continue blocker;
+     if(Math.min(p,q,r)<=1e-8)inside=false;
+    }
+    if(inside){blocked=true;break outer;}
+    candidates.add(id);
+   }
+  }
+  if(blocked){changed=true;continue;}
+  if(!candidates.size){
+   for(let j=0;j<attributes.length;j++){
+    const a=attributes[j][1],o=outputs[j],n=a.itemSize,arr=a.array;
+    for(let v=k*n,e=(k+3)*n;v<e;v++)o.push(arr[v]);
+   }
+   continue;
+  }
+  const original:number[][]=[[],[],[]];
+  for(let j=0;j<attributes.length;j++){
+   const a=attributes[j][1],n=a.itemSize,arr=a.array;
+   for(let i=0;i<3;i++)for(let c=0;c<n;c++)original[i].push(arr[(k+i)*n+c]);
+  }
   let pieces=[original];
-  const tx0=Math.min(...xs),tx1=Math.max(...xs),ty0=Math.min(...ys),ty1=Math.max(...ys);
   for(const id of candidates){
-   // (a footprint triangle whose box misses this one's: nothing to clip)
-   const bb=boxes[id];if(bb[0]>tx1||bb[2]<tx0||bb[1]>ty1||bb[3]<ty0)continue;
-   const t=blockers[id],sign=Math.sign((t[1][0]-t[0][0])*(t[2][1]-t[0][1])-(t[1][1]-t[0][1])*(t[2][0]-t[0][0]));if(!sign)continue;
+   const t=blockers[id],sign=boxes[id][4];
    const next:number[][][]=[];
    for(const poly of pieces){let rest=poly;
     // A boundary touch with zero horizontal intersection area is not paving
@@ -39,7 +68,7 @@ export async function excludeSurface(geometry:THREE.BufferGeometry,rings:readonl
     let area=0;for(let i=0;i<overlap.length;i++){const p=overlap[i],q=overlap[(i+1)%overlap.length];area+=p[po]*north(q)-q[po]*north(p);}
     // A vertical kerb has zero plan area. Remove its portion strictly inside a
     // crossing carriageway too, but preserve a kerb touching the road boundary.
-    const centre=overlap.length?overlap[0].map((_,i)=>overlap.reduce((s,p)=>s+p[i]/overlap.length,0)):[];
+    const centre=Math.abs(area)<1e-8&&overlap.length>=3?overlap[0].map((_,i)=>overlap.reduce((s,p)=>s+p[i]/overlap.length,0)):[];
     const vertical=Math.abs(area)<1e-8&&overlap.length>=3&&[...overlap,centre].some(p=>t.every((a,i)=>{const b=t[(i+1)%3];return ((b[0]-a[0])*(north(p)-a[1])-(b[1]-a[1])*(p[po]-a[0]))*sign>1e-8;}));
     if(Math.abs(area)<1e-8&&!vertical){next.push(poly);continue;}changed=true;
     for(let edge=0;edge<3&&rest.length>=3;edge++){const outside=half(rest,t[edge],t[(edge+1)%3],sign,false);if(outside.length>=3)next.push(outside);rest=half(rest,t[edge],t[(edge+1)%3],sign,true);}
@@ -69,6 +98,7 @@ function blockersOf(rings:readonly Pt[][]){
    for(let x=Math.floor(Math.min(...p.map(q=>q[0]))/cell);x<=Math.floor(Math.max(...p.map(q=>q[0]))/cell);x++)for(let y=Math.floor(Math.min(...p.map(q=>q[1]))/cell);y<=Math.floor(Math.max(...p.map(q=>q[1]))/cell);y++){const key=binKey(x,y),l=bins.get(key);if(l)l.push(id);else bins.set(key,[id]);}
   }
  }
- const boxes=blockers.map(p=>[Math.min(p[0][0],p[1][0],p[2][0]),Math.min(p[0][1],p[1][1],p[2][1]),Math.max(p[0][0],p[1][0],p[2][0]),Math.max(p[0][1],p[1][1],p[2][1])]);
+ const boxes=blockers.map(p=>[Math.min(p[0][0],p[1][0],p[2][0]),Math.min(p[0][1],p[1][1],p[2][1]),Math.max(p[0][0],p[1][0],p[2][0]),Math.max(p[0][1],p[1][1],p[2][1]),
+  Math.sign((p[1][0]-p[0][0])*(p[2][1]-p[0][1])-(p[1][1]-p[0][1])*(p[2][0]-p[0][0]))]);
  hit={blockers,bins,boxes};blockerCache.set(rings,hit);return hit;
 }

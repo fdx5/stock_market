@@ -11,10 +11,22 @@ import type * as THREE from "three";
 
 type Lean = THREE.Object3D & { __trs?: Float64Array; pivot?: THREE.Vector3 | null; __leanPass?: number; __leanForce?: boolean };
 
-export function leanUpdateMatrixWorld(root: THREE.Object3D) {
+export function leanUpdateMatrixWorld(root: THREE.Object3D,visibleMeshes?:THREE.Mesh[]) {
+  // Gather the visible render list in the same depth-first order as
+  // traverseVisible. Hidden children still inherit matrix updates.
+  const push = (node:THREE.Object3D)=>{
+    const mesh=node as THREE.Mesh;
+    if(mesh.isMesh&&!(mesh.material as THREE.ShaderMaterial)?.isShaderMaterial)visibleMeshes!.push(mesh);
+  };
   const base = Object.getPrototypeOf(root).updateMatrixWorld as THREE.Object3D["updateMatrixWorld"];
-  const visit = (o: Lean, force: boolean) => {
-    if (o.updateMatrixWorld !== base) { o.updateMatrixWorld(force); return; }
+  const visit = (o: Lean, force: boolean,shown:boolean) => {
+    const visible=shown&&o.visible;
+    if (o.updateMatrixWorld !== base) {
+      o.updateMatrixWorld(force);
+      if(visible)o.traverseVisible(push);
+      return;
+    }
+    if(visible)push(o);
     if (o.matrixAutoUpdate) {
       const p = o.position, q = o.quaternion, s = o.scale, k = o.__trs;
       if (o.pivot || !k || k[0] !== p.x || k[1] !== p.y || k[2] !== p.z || k[3] !== q.x || k[4] !== q.y || k[5] !== q.z || k[6] !== q.w
@@ -33,9 +45,10 @@ export function leanUpdateMatrixWorld(root: THREE.Object3D) {
       force = true;
     }
     const children = o.children;
-    for (let i = 0, l = children.length; i < l; i++) visit(children[i], force);
+    for (let i = 0, l = children.length; i < l; i++) visit(children[i], force,visible);
   };
-  visit(root, false);
+  visit(root, false,!!visibleMeshes);
+  return visibleMeshes;
 }
 
 /** One object's world matrix brought up to date without the walk over the whole tree (the

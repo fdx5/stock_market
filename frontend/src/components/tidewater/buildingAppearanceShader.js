@@ -118,6 +118,37 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     width = 0.23; height = 0.29; centre.y = 0.54; coverage = 0.5;
     openings = select(1.0, 0.0, fract((floor(in.uv.x) + variant) * 0.5) > 0.25);
   }
+  // Street-level shopfronts and the lobby of an office use a single
+  // continuous transom, stone piers and a recessed pane. Never cut a
+  // service wall, a roof band or a basement. Upper floors keep their
+  // independent structural opening layout.
+  let shop = kind > 1.5 && kind < 2.5;
+  let officeWall = kind > 2.5;
+  let business = (shop || officeWall) && plain < .5;
+  let lobby = business && in.uv.y >= 0. && in.uv.y < 1.;
+  let bayNumber = floor(in.uv.x);
+  let bayGroup = floor((bayNumber+variant)/3.);
+  let sectionTone = fract(sin(bayGroup*73.15+buildingSeed)*4827.4);
+  let closeBlock = 1.0-smoothstep(.09,.55,max(footprint.x,footprint.y));
+  if (business) {
+    let stone = select(vec3f(.24,.208,.179),vec3f(.16,.189,.214),variant>3.5);
+    let column = 1.-smoothstep(.043-footprint.x,.043+footprint.x,min(q.x,1.-q.x));
+    let rib = smoothstep(.515,.77,sectionTone) * select(.28,.8,shop);
+    paint = mix(paint,stone,closeBlock*(.28*column+rib*.45));
+    if (lobby) {
+      width = select(.445,.472,officeWall);
+      height = .339;
+      centre = vec2f(.5,.404);
+      openings=1.;coverage=1.;
+      let baseStone = mix(stone*.56,stone*1.45,sectionTone);
+      let metalStrip = 1.-smoothstep(.013-footprint.y,.013+footprint.y,abs(q.y-.768));
+      let fascia = smoothstep(.774-footprint.y,.774+footprint.y,q.y);
+      let anodised = mix(vec3f(.055,.084,.103),vec3f(.274,.15,.089),smoothstep(.44,.53,sectionTone));
+      paint=mix(baseStone,mix(anodised,baseStone,.65*column),fascia);
+      paint=mix(paint,vec3f(.59,.57,.515),metalStrip*closeBlock);
+      rough=mix(.51,.32,fascia);metal=.27*fascia;
+    }
+  }
   // Inferred apartment elevations: keep the same structural stacks from
   // floor to floor. Windowless faces and registered roof rooms are excluded.
   let housing = kind < 0.5 && plain < 0.5 && windowLayout < 0.5 && finish < 3.5;
@@ -169,13 +200,20 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let V = normalize(vec3f(0.0, 1.0, 1e-8) - in.N * in.N.y);
     let eye = normalize(frame.cameraPos - in.P);
     skyFacing = smoothstep(-0.09,0.32,reflect(-eye,in.N).y);
-    let depth = select(select(0.135, 0.26, loggia), 0.045, finish > 3.5) * resolved / max(f.zw, vec2f(0.5));
+    let depth = select(select(select(0.135, 0.26, loggia), 0.045, finish > 3.5), .315, lobby) * resolved / max(f.zw, vec2f(0.5));
     paneUV -= vec2f(dot(eye,U), dot(eye,V)) * depth / max(dot(eye,in.N), 0.16);
     let aperture = vec2f(width,height);
     let edgeBack = aperture - abs(paneUV - centre);
     let clear = smoothstep(-footprint, footprint, edgeBack);
     let inside = smoothstep(-footprint, footprint, edgeBack - frameWidth);
     var bar = smoothstep(0.008 - footprint.x, 0.008 + footprint.x, abs(paneUV.x - splitAt));
+    if (lobby) {
+      let upper = abs(paneUV.y - .585);
+      let transom = smoothstep(.013-footprint.y,.013+footprint.y,upper);
+      let doorSeam = abs(abs(paneUV.x-.5)-.24);
+      let uprights = smoothstep(.012-footprint.x,.012+footprint.x,doorSeam);
+      bar = transom*select(bar,uprights,sectionTone>.38);
+    }
     if (loggia) {
       let sideBar = abs(abs(paneUV.x - centre.x)-width*0.52);
       bar = smoothstep(0.013-footprint.x,0.013+footprint.x,sideBar);
@@ -245,6 +283,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   rough = mix(rough, 0.36, trim);
   metal = mix(metal, 0.32, trim);
   var glass = mix(vec3f(0.035, 0.065, 0.085), vec3f(0.09, 0.14, 0.18), variant / 7.0);
+  if (business) {
+    let tint = select(vec3f(.068,.143,.158),vec3f(.104,.146,.192),variant>3.);
+    glass=mix(glass,tint,select(.72,.43,lobby));
+  }
   var glassRough = 0.16;
   var glassSpec = 1.35;
   // Wear and life (11-15, "실사처럼"): what makes a facade read as built and lived in, not drawn —
@@ -273,7 +315,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // panes: each its own reflection (tint, sharpness) — and blinds or curtains drawn part way in some
     glass *= (0.82 + 0.36 * life) * interiorLight;
     glassRough = mix(0.16, 0.06 + 0.2 * tone, nearBy);
-    let blindDown = select(0.0, 0.25 + 0.6 * fract(life * 7.31), life > 0.58);
+    let blindDown = select(0.0, 0.25 + 0.6 * fract(life * 7.31), life > 0.58 && !lobby);
     let paneTop = centre.y + height;
     let blindEdge = paneTop - blindDown * 2.0 * height;
     let blind = smoothstep(blindEdge - footprint.y, blindEdge + footprint.y, paneUV.y) * step(0.001, blindDown) * nearBy;
@@ -342,8 +384,55 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let fence = smoothstep(.04-pixel.y,.04+pixel.y,y)*(1.0-smoothstep(.97-pixel.y,.97+pixel.y,y));
     railing = clamp(max(cap,screen*fence)*box*resolved,0.0,1.0);
   }
+  // A folded coping shares the building pipeline. Its source colour and
+  // brushed finish must survive the roof membrane and wall weathering code.
+  let coping = f.x >= 64. && f.x < 96.;
+  // Structural end walls and service enclosures keep their measured faces.
+  // In particular neither admits a lit room or an apartment window.
+  if (f.x >= 32. && !coping && up < .5) {
+    let heightM = in.uv.y * f.w;
+    let alongM = wallM.x + buildingSeed*.021;
+    let edgeM = max(wallPixel,vec2f(.002));
+    let streak = skyNoise(vec2f(alongM*1.17,heightM*.17));
+    let castM = vec2f(alongM,heightM);
+    let cellM = vec2f(2.4,max(2.7,f.w));
+    let lineM = abs(fract(castM/cellM+.5)-.5)*cellM;
+    let recess = (1.-smoothstep(vec2f(.014)-edgeM,vec2f(.014)+edgeM,lineM))*min(vec2f(1.),.047/edgeM);
+    let rib = max(recess.x,recess.y);
+    let streakMask=smoothstep(.46,.93,streak);
+    paint *= (1.-.37*rib)*(1.-.115*streakMask);
+    if(f.x < 64. && kind < .5){
+      // Low plinth and a continuous band around a small group of floors.
+      let plinth=1.-smoothstep(2.88-edgeM.y,2.88+edgeM.y,heightM);
+      let breakAt=3.+floor(variant*.53);
+      let belt=1.-smoothstep(.46-footprint.y,.46+footprint.y,abs(in.uv.y-breakAt));
+      let tint=mix(vec3f(.38,.40,.43),vec3f(.54,.45,.33),fract(variant*.31));
+      paint*=mix(vec3f(1.),tint,max(plinth,.47*belt));
+    }
+    if(f.x >= 96.){
+      // Height is relative to the roof deck, not the ground floor.
+      // Weatherproof louvres are opaque. Their blades converge to
+      // an area average before the 9 cm spacing becomes subpixel.
+      let edge=abs(vec2f(fract(alongM/4.8)*4.8-2.4,heightM-2.08));
+      let casing=1.-smoothstep(vec2f(.78,.26)-edgeM,vec2f(.78,.26)+edgeM,edge);
+      let opening=1.-smoothstep(vec2f(.73,.21)-edgeM,vec2f(.73,.21)+edgeM,edge);
+      let vanes=.5+.5*cos(heightM*69.81317)*(1.-smoothstep(.017,.049,edgeM.y));
+      let grille=opening.x*opening.y;
+      let trimMask=casing.x*casing.y;
+      let zinc=vec3f(.30,.32,.34);
+      paint=mix(paint,zinc,trimMask);
+      paint=mix(paint,zinc*(.42+.58*vanes),grille);
+      rough=mix(rough,.53,trimMask);metal=mix(metal,.46,trimMask);
+    }
+  }
+  if (coping) {
+    let gap = abs(fract(in.uv.x/2.4+.5)-.5)*2.4;
+    let joint = (1.-smoothstep(.009-footprint.x,.009+footprint.x,gap))*min(1.,.019/footprint.x);
+    paint=in.color.rgb*(1.-.58*joint);
+    rough=.36+.21*joint;metal=.62;
+  }
   let bump = perturb * min(1.0,0.32*inverseSqrt(max(dot(perturb,perturb),1e-6)));
-  s.normal = normalize(s.normal - bump*(1.0-glazing)*(1.0-trim));
+  s.normal = normalize(s.normal - bump*(1.0-glazing)*(1.0-trim)*select(1.,0.,coping));
   s.albedo = mix(paint, glass, glazing);
   s.roughness = mix(rough, glassRough, glazing);
   s.metalness = mix(metal, 0.0, glazing);

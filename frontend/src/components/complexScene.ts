@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import {streetSelection} from './streetSelection';
+import {builtParcel} from './builtParcel';
 import { moonGlow } from "./moonGlow";
 import { RealEstateBuildingsResponse,type RealEstateRoad } from "../api/client";
 import {roadLevel} from './roadLevels';
@@ -819,7 +821,7 @@ export function streetLamps(data: RealEstateBuildingsResponse): Lamp[] {
       carry = (carry - len) % 25; if (carry < 0) carry += 25;
     }
   }
-  return lamps.slice(0, 400);
+  return streetSelection(lamps,400,l=>[l.x,l.y,l.road?.width??0],2);
 }
 
 type Season = "spring" | "summer" | "autumn" | "winter";
@@ -1001,9 +1003,9 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   // grounds dirt, rivers water, forest floor, fields soil, building lots paving.
   const parcels = data.parcels ?? [];
   const inSite = (x: number, y: number) => data.site.some(r => inRing([x, y], r));
-  const lotTones = ["#a9a59c", "#b3aea4", "#9e9a92", "#bbb4a7", "#a49e92", "#aeaaa2", "#98958f"];
+  const lotTones = ["#928e88", "#99968f", "#83817c", "#a4a19b", "#878380", "#999693", "#7c7d7c"];
   const LAND: Record<string, { c: string | ((i: number) => string); r: number }> = {
-    대: { c: landscape ? lawn : i => lotTones[i % lotTones.length], r: landscape ? 245 : 205 }, 도: { c: "#55585c", r: 185 }, 차: { c: "#4b4e52", r: 190 },
+    대: { c: i => lotTones[i % lotTones.length], r: 205 }, 도: { c: "#55585c", r: 185 }, 차: { c: "#4b4e52", r: 190 },
     주: { c: "#8f8d88", r: 170 }, 장: { c: "#8a8a86", r: 200 }, 창: { c: "#8e8c87", r: 200 }, 철: { c: "#6d655b", r: 245 },
     공: { c: lawn, r: 245 }, 체: { c: "#5d8744", r: 240 }, 원: { c: lawn, r: 245 }, 묘: { c: lawn, r: 245 },
     학: { c: "#bfa27a", r: 250 }, 임: { c: landscape ? "#376a43" : "#46542f", r: 252 }, 전: { c: "#86704f", r: 252 }, 답: { c: paddy, r: 200 },
@@ -1073,6 +1075,15 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
       if (p.kind === "학" && !rough) { yield* schoolGround(ctx, p.ring, i); continue; }
       const spec = (WATER_KINDS.has(p.kind) && covered[i] ? LAND.도 : LAND[p.kind]) ?? LAND.대;
       path(ctx, p.ring);
+      if(landscape&&p.kind==='대'){
+        const site=builtParcel(p.ring,lotTones);
+        const stone=rough?'rgb(0,203,0)':site.paving;
+        if(site.court){
+          ctx.fillStyle=rough?'rgb(0,245,0)':lawn;ctx.fill();
+          ctx.save();ctx.clip();ctx.strokeStyle=stone;ctx.lineWidth=m(8);ctx.stroke();ctx.restore();
+        }else{ctx.fillStyle=stone;ctx.fill();}
+        continue;
+      }
       ctx.fillStyle = rough ? `rgb(0,${spec.r},0)` : typeof spec.c === "function" ? spec.c(i) : spec.c;
       ctx.fill();
     }
@@ -1165,9 +1176,25 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
     }
   }
 
+  // At departure most street facades are in the road clearance survey,
+  // not the short context list. Reuse those exact outlines in both maps.
+  const frontages = [...(data.road_building_footprints??[]),...data.context.map(b=>b.rings[0])];
   const layout = function* (ctx: CanvasRenderingContext2D, c: { base: string; walk: string; asphalt: string; lawn: string; path: string; apron: string; bed: string }): Generator<void, void> {
     ctx.fillStyle = c.base; ctx.fillRect(0, 0, S, S);
     ctx.lineJoin = "round"; ctx.lineCap = "round";
+    if(landscape){
+      // The parcel paint below replaces this local fallback wherever the
+      // cadastre is available. The mask also supplies the roughness layer.
+      for(let i=0;i<frontages.length;i++){
+        const ring=frontages[i];
+        if(!ring||ring.length<3)continue;
+        const lot=builtParcel(ring,lotTones);
+        ctx.strokeStyle=ctx.fillStyle=ctx===rg?'rgb(0,203,0)':lot.paving;
+        ctx.lineWidth=m(lot.court?6:11);
+        path(ctx,ring);ctx.fill();ctx.stroke();
+        if((i&255)===255)yield;
+      }
+    }
     yield* paintLand(ctx, ctx === rg);
     yield;
     ctx.save();
@@ -1196,8 +1223,13 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
     beds.forEach(([x, y, rx, ry, a]) => { ctx.beginPath(); ctx.ellipse(X(x), Y(y), m(rx), m(ry), a, 0, Math.PI * 2); ctx.fill(); });
     ctx.restore();
     if (landscape) {
-      ctx.strokeStyle = c.apron; ctx.lineWidth = m(3);
-      data.context.forEach(b => { path(ctx, b.rings[0]); ctx.stroke(); });
+      // A narrow threshold around the surveyed footprint runs up to
+      // the facade, including the parts beyond the central housing site.
+      ctx.strokeStyle = c.apron;
+      data.context.forEach(b => {
+        ctx.lineWidth=m(/근린|판매|업무|^0[347]|^14/.test(b.use??'')?7:3);
+        path(ctx,b.rings[0]);ctx.stroke();
+      });
     }
     // Roads last, at their surveyed width with the sidewalk each side (raised in 3D by
     // sceneSidewalk.ts): a road that crosses the parcel is real and stays paved.
@@ -1289,6 +1321,17 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   yield;
   // Fade toward the edge, so nothing streaks past the painted area.
   for (const [ctx, base] of [[cg, landscape ? "76,120,70" : "142,140,134"], [rg, landscape ? "0,245,0" : "0,190,0"]] as const) {
+    if(landscape){
+      // Fade only the clamped texture edges. A radial wash turned the
+      // corners of a square survey (even paved lots) into flat lawn.
+      for(let side=0;side<4;side++){
+        const edge=ctx.createLinearGradient(0,0,0,S*.018);
+        edge.addColorStop(0, `rgba(${base},1)`);edge.addColorStop(1, `rgba(${base},0)`);
+        ctx.fillStyle=edge;ctx.fillRect(0,0,S,S*.018);
+        ctx.translate(S,0);ctx.rotate(Math.PI/2);
+      }
+      continue;
+    }
     const fade = ctx.createRadialGradient(S / 2, S / 2, S * 0.36, S / 2, S / 2, S * 0.5);
     fade.addColorStop(0, `rgba(${base},0)`); fade.addColorStop(1, `rgba(${base},1)`);
     ctx.fillStyle = fade; ctx.fillRect(0, 0, S, S);

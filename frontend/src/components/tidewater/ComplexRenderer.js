@@ -127,6 +127,16 @@ async function device() {
     SceneLighting.set('envSpecular', new ShaderModule({ name: 'complex reflected surroundings', deps: [atmosphere],
       bindings: { env: { uniform: EnvUniforms }, envCube: { texture: envTexture, viewDimension: 'cube' }, envPrev: { texture: envPrevTexture, viewDimension: 'cube' } }, code: `
       var<private> envP: vec3f;
+      fn reflectedProbeDirection(ray:vec3f, centre:vec4f) -> vec3f {
+        let d=envP-centre.xyz;
+        // Local parallax within the capture volume. Outside, approach
+        // the distant reflection direction without folding a ray back.
+        let ratio=dot(d,d)/(centre.w*centre.w);
+        let offset=d*(1.-smoothstep(.42,1.18,ratio));
+        let b=dot(offset,ray);
+        let t=sqrt(max(0.,b*b+centre.w*centre.w-dot(offset,offset)))-b;
+        return normalize(offset+ray*t)*vec3f(1.,1.,-1.);
+      }
       fn hookEnvSpecular(R: vec3f, roughness: f32) -> vec3f {
         let sky = mix(skyBase(R), frame.horizonColor, roughness * 0.55) * frame.envIntensity;
         // (smooth surfaces only — glass, car paint, wet paving: a painted band or wall keeps the
@@ -134,13 +144,11 @@ async function device() {
         let w = env.on * (1.0 - smoothstep(0.15, 0.3, roughness));
         if (w <= 0.0) { return sky; }
         // (where the ray leaves the sphere round the complex, seen from the cube's centre)
-        let o = envP - env.probe.xyz; let b = dot(o, R); let c = dot(o, o) - env.probe.w * env.probe.w;
-        let t = max(-b + sqrt(max(b * b - c, 0.0)), 0.0);
-        let dir = normalize(o + R * t) * vec3f(1.0, 1.0, -1.0);
+        let dir = reflectedProbeDirection(R,env.probe);
         // (a new capture fades in over a second: swapped at once, every window's reflection
         // changed in one frame — a flicker whenever the sun had moved on a few degrees)
         var previous = vec4f(0.0); var current = vec4f(0.0);
-        if (env.fade < 1.0) { previous = textureSampleLevel(envPrev, smpLinearClamp, dir, 0.0); }
+        if (env.fade < 1.0) { previous = textureSampleLevel(envPrev, smpLinearClamp, reflectedProbeDirection(R,env.priorProbe), 0.0); }
         if (env.fade > 0.0) { current = textureSampleLevel(envCube, smpLinearClamp, dir, 0.0); }
         let s = mix(previous, current, env.fade);
         // (leaves are drawn with a partial alpha: any cover counts)
@@ -654,7 +662,7 @@ const RECESS_WGSL = /* wgsl */`
 }
 `;
 const ENV_SIZE = 256;
-const EnvUniforms = new UniformBlock('Env', { probe: ['vec4f', [0, 25, 0, 320]], on: ['f32', 0], fade: ['f32', 1], pad1: ['f32', 0], pad2: ['f32', 0] }, { label: 'complex env' });
+const EnvUniforms = new UniformBlock('Env', { probe: ['vec4f', [0, 25, 0, 320]], priorProbe: ['vec4f',[0,25,0,320]], on: ['f32', 0], fade: ['f32', 1], pad1: ['f32', 0], pad2: ['f32', 0] }, { label: 'complex env' });
 let envView = null, envBlank = null;
 const envTexture = () => envView?.env?.tex ?? (envBlank ??= new Texture({ width: 4, height: 4, dimension: 'cube', format: 'rgba16float', usage: ['sample', 'render'], label: 'complex env blank' }));
 // (the capture before the current one: the reflections fade from it — env.fade — not jump)
@@ -878,6 +886,22 @@ const STREET_SURFACE = /* wgsl */`{
   let n = normalize(in.N);
   let slope = dpdx(grain) * cross(dpdy(in.P),n) + dpdy(grain) * cross(n,dpdx(in.P));
   s.normal = normalize(s.normal - slope * min(0.018 / (px * px), 180.0) * close);
+}`;
+// Lateral coordinates interpolate with the actual road miters, even after
+// footprint clipping and terrain draping. The lane split follows paint:
+// positive side rounds down, negative side rounds up on odd two-way roads.
+const LANE_WEAR = /* wgsl */`{
+  let laneLayout = round(in.uv.y);
+  let count = select(ceil(laneLayout*.5),floor(laneLayout*.5),in.uv.x>=0.);
+  let lane = select((in.uv.x+.5)*abs(laneLayout),abs(in.uv.x)*2.*count,laneLayout>0.);
+  let wheel = abs(abs(fract(lane)-.5)-.236);
+  let px = max(fwidth(lane),.001);
+  let polish = (1.-smoothstep(.028-px,.134+px,wheel))*(1.-smoothstep(.085,.31,px))
+             *select(0.,1.,abs(laneLayout)>.5);
+  let wheelWear = polish*(.53+.47*skyNoise(in.P.xz*.27));
+  s.albedo *= 1.-.17*wheelWear;
+  s.roughness = max(.56,s.roughness-.082*wheelWear);
+  s.specularIntensity *= 1.+.06*wheelWear;
 }`;
 const STRIPE = /* wgsl */`{
   let visibility = 1.0 - smoothstep(0.025,0.16,length(fwidth(in.P.xz)));
@@ -1134,6 +1158,7 @@ export class ComplexRenderer {
       depth: new RenderTarget(ENV_SIZE, ENV_SIZE, { colors: [], depth: 'depth32float', label: 'complex env depth' }),
       block: createViewUniforms('complex env view'), cam: new PerspectiveCamera(90, 1, 0.5, 4000),
       face: -1, dirtyAt: performance.now(), key: '', meshes: 0, on: false,
+      centre: [0,25,0,320], previous: [0,25,0,320], target: null, capturedAt: -Infinity,
     };
     this.finish = new FullscreenPass({ label: 'complex filmic resolve', modules: [new ShaderModule({ name: 'complex precipitation', code: PRECIP_WGSL })], code: finishCode, colorFormats: [GPU.format],
       defines: { AO: this.aoOn ? 1 : 0, AO_SHOW: lookParams.get('ao') === 'show' ? 1 : 0, TONEMAP_NEUTRAL: TONEMAP_NEUTRAL ? 1 : 0, BLOOM: this.bloomOn ? 1 : 0 },
@@ -1334,7 +1359,7 @@ export class ComplexRenderer {
   imagesReady(material) {
     let ready = true;
     for (const m of Array.isArray(material) ? material : [material]) {
-      for (const t of [m.map, m.emissiveMap, m.userData?.farGround?.map]) {
+      for (const t of [m.map, m.emissiveMap, m.userData?.sprayMap, m.userData?.farGround?.map]) {
         if (!t || this.textures.has(t) || t.userData?.compressed) continue;
         if (this.immutableKey(t) && this.pool().peek(this.immutableKey(t))) continue;
         if (!this.snapshot(t)) ready = false;
@@ -1569,6 +1594,7 @@ export class ComplexRenderer {
     // its bits as integers selects WGSL flat interpolation. A tiny rounding
     // change in an interpolated seed otherwise randomises a whole window.
     if(constructed)surface+='if (bitcast<f32>(in.vs.facade.z) <= 0.0) {\n';
+    if(source.userData.laneWear) surface+='puv=vec2f(in.P.x,-in.P.z)*.25;\n';
     const surfaceTex = this.packedSurface(source);
     // Roughness alone (the ground): its one channel.
     const roughOnly = !surfaceTex && source.roughnessMap && source.roughnessMap !== source.metalnessMap ? this.singleChannel(source.roughnessMap) : null;
@@ -1675,6 +1701,7 @@ export class ComplexRenderer {
     }
     if (DETAIL_ALLOWED && source.userData.groundDetail) surface += (source.userData.naturalGround ? GROUND_DETAIL.replace('vec3f(0.95, 1.12, 0.62)','vec3f(0.8, 1.2, 0.8)').replace('dry * grass * 0.7 * mid','dry * grass * 0.2 * mid') : GROUND_DETAIL) + '\n';
     if (source.userData.asphalt) surface += STREET_SURFACE;
+    if (source.userData.laneWear) surface += LANE_WEAR;
     if (source.userData.civilConcrete) surface += CIVIL_CONCRETE;
     if (source.userData.trackBed) surface += `{
       let fade=1.0-smoothstep(.024,.23,length(fwidth(in.P.xz)));
@@ -1731,6 +1758,42 @@ export class ComplexRenderer {
     // Leaf-cluster cards of the mesh trees: light through the leaves, and a card turning
     // edge-on thins out (no hard straight line of leaves).
     if (source.userData.volumeFoliage) surface += 's.translucency = s.albedo * 0.12;';
+    const twigDetail = source.userData.sprayMap && this.texture(source.userData.sprayMap);
+    if (twigDetail) textures.sprayMap = twigDetail;
+    if (source.userData.meshLeaves) surface += `
+#if !PASS_DEPTH
+    {
+      // A spray has four sloped faces. Split its perimeter along the
+      // photographed leaf groups, in atlas space so the notches stay on
+      // the branch as the drone turns. Fade before they become subpixel.
+      let twig = (fract(in.uv * vec2f(8.,3.)) - .5) * vec2f(2.13333,2.08696);
+      let span = fwidth(twig);
+      let resolved = 1.-smoothstep(.027,.22,max(span.x,span.y));
+      let outline = abs(twig.x)+abs(twig.y);
+      let ddx = dpdx(in.uv); let ddy = dpdy(in.uv);
+      if (resolved > .0) {
+        let flecks = skyNoise(twig*vec2f(12.,19.));
+        let lobes = skyNoise(twig*vec2f(4.6,7.3)+2.8);
+        let detail = .65*flecks+.35*lobes;
+        var opening = detail + min(.18,s.albedo.g*.55);
+        var gate = smoothstep(.16,1.,outline)*.61 + .12;
+        ${twigDetail ? `
+        // Both atlases are 8x3 with matching species and variants. Read
+        // the true branch silhouette only when its notches can resolve.
+        let spray = textureSampleGrad(sprayMap,smpLinearClamp,in.uv,ddx,ddy);
+        let alpha = smoothstep(.08,.64,spray.a);
+        opening = .65*detail+.51*alpha;
+        gate = .13+.61*smoothstep(.15,.99,outline);
+        s.albedo *= 1.+(.53*alpha-.13)*resolved;
+        ` : ''}
+        if (opening < resolved*gate) { discard; }
+        s.albedo *= mix(1.,.52+.93*detail,resolved);
+        s.normal = normalize(s.normal + vec3f(twig.x*.37,.34+detail*.35,twig.y*.4)*resolved);
+      }
+      s.translucency = s.albedo*vec3f(.28,.37,.15);
+    }
+#endif
+`;
     if (source.userData.leafCluster) surface += `s.translucency = s.albedo * 0.4;
       { let ng = normalize(cross(dpdx(in.P), dpdy(in.P))); let v = normalize(frame.cameraPos - in.P);
         s.alpha *= smoothstep(0.08, 0.3, abs(dot(ng, v)));
@@ -1872,17 +1935,15 @@ export class ComplexRenderer {
     const short = this.syncShort ?? ((this.syncFrame = (this.syncFrame ?? 0) + 1) % 2 === 0);
     // The desktop drone has the same moving-object list as the phone.
     // Keep full shadow cascades, render resolution and per-frame motion.
-    // Once the desktop flight has no admissions outstanding, give the
-    // moving list a second frame. A queued upload or a readiness request
-    // restores the two-frame cadence. Camera, shadows, vehicles and forests
-    // still run every frame at the original resolution.
+    // Audit a stationary city every third frame during an uninterrupted
+    // flight. A new tile, replacement readiness check or disposal restores
+    // the normal admission cadence immediately. Camera, frustum, shadows,
+    // live instance buffers and crown draw ranges are still per frame.
     const age = this.frameNo - this.longAt;
-    const cruising = this.droneSky && !this.halfSync && !this.pending && this.ready && !this.needsAdmission && !this.forgetSoon?.size;
-    // Never schedule two back-to-back full scans on desktop when a
-    // three-frame cruising cycle falls out of phase with the traffic tick.
-    const alternate = this.droneSky && !this.halfSync && age === 1 && !this.needsAdmission && !this.forgetSoon?.size;
+    const flightIdle = this.droneSky && !this.halfSync && !this.needsAdmission && !this.forgetSoon?.size;
+    const cruiseFrames = flightIdle && !this.pending && this.ready ? 2 : 1;
     if ((this.halfSync || this.droneSky) && this.shown &&
-        (alternate || (short && age === 1) || (cruising && age >= 1 && age <= 2))) {
+        ((short && age === 1) || (flightIdle && age >= 1 && age <= cruiseFrames))) {
       // (their world matrices too, each on its own: the parents of what moves stand still)
       const base = Object.getPrototypeOf(source).updateMatrixWorld;
       const transformPass=beginLeanPass();
@@ -1890,20 +1951,22 @@ export class ComplexRenderer {
         const obj = movers[i], mesh = movers[i + 1];
         if (this.meshes.get(obj) !== mesh || mesh.geometry !== obj.geometry) continue;
         leanUpdateOne(obj, base, transformPass);
-        if (camera && obj.userData.forestLod) updateForestLod(obj, camera);
+        if (camera && obj.userData.forestLod && !obj.geometry.userData.crownPrefixes) updateForestLod(obj, camera);
         if (obj.isInstancedMesh && (mesh.instanceMatrix !== obj.instanceMatrix || mesh.instanceColor !== obj.instanceColor)) continue;
         this._moved(obj, mesh);
       }
       return;
     }
     this.needsAdmission = false;
-    leanUpdateMatrixWorld(source);
     movers.length = 0;
     this.longAt = this.frameNo;
     // A visible tree visits each source once. A reusable list and native mesh
     // stamps avoid rebuilding/probing a large hash set on every flight frame.
     const active = this.active ??= [];
     active.length = 0;
+    // Gather during matrix propagation. A plain adapter can still supply
+    // its own traversal when it does not support the optional output.
+    const gathered = leanUpdateMatrixWorld(source,active);
     const syncEpoch = this.syncEpoch = (this.syncEpoch ?? 0) + 1;
     let deferred = false, swapped = false;
     const released = this.releasedGeometry ??= new Set();
@@ -1948,19 +2011,31 @@ export class ComplexRenderer {
     // Four large merged facades still caused a burst of main-thread buffer
     // copies. Bound bytes too, with one unconditional admission for progress.
     const geometryRoom = geo => introduced === 0 || (introduced < 4 && introducedBytes + geometryBytes(geo) <= 2 * 1024 * 1024 && performance.now() <= until);
-    source.traverseVisible(obj => {
-      if (!obj.isMesh || obj.material?.isShaderMaterial) return;
-      if(camera && obj.userData.forestLod)updateForestLod(obj,camera);
-      active.push(obj);
+    const syncObject = obj => {
+      if(camera && obj.userData.forestLod && !obj.geometry.userData.crownPrefixes)updateForestLod(obj,camera);
       let mesh = this.meshes.get(obj);
       if (mesh) mesh.syncEpoch = syncEpoch;
       let admitted=false;
       // (a caster turned on or off — the drone's far tiles — joins or leaves the shadows)
-      if (flight && mesh && !obj.isInstancedMesh && !mesh.moving &&
+      if (flight && mesh && !mesh.moving &&
           mesh.geometry===obj.geometry && mesh.castShadow===obj.castShadow &&
+          (!obj.isInstancedMesh || (
+            obj.instanceMatrix.usage!==DynamicDrawUsage && mesh.count===obj.count &&
+            mesh.instanceMatrix===obj.instanceMatrix && mesh.instVersion===obj.instanceMatrix.version &&
+            mesh.instanceColor===obj.instanceColor && mesh.boundingSphere===obj.boundingSphere &&
+            mesh.frustumCulled===obj.frustumCulled &&
+            mesh.instanceRanges===(obj.frustumCulled?obj.userData.instanceRanges:undefined) &&
+            mesh.instanceLod===(mesh.instanceRanges?obj.userData.instanceLod:undefined) &&
+            (!obj.userData.forestLod||obj.geometry.userData.crownPrefixes))) &&
           mesh.visible!==!!obj.userData.batchedInto && mesh.material.source===obj.material &&
           mesh.material.srcVersion===obj.material.version && mesh.buffersCheckedAt!==-Infinity &&
-          obj.id!==undefined && (obj.id&3)!==auditSlot && sameMatrix(mesh.matrix,obj.matrixWorld)) return;
+          obj.id!==undefined && sameMatrix(mesh.matrix,obj.matrixWorld)){
+        if((obj.id&3)!==auditSlot||!this.renderer.geometryReady)return;
+        if(this.renderer.geometryReady(mesh,mesh.material,true)){
+          mesh.buffersCheckedAt=prepareNow;
+          return;
+        }
+      }
       if (mesh && mesh.castShadow !== obj.castShadow) { mesh.castShadow = obj.castShadow; this.castersChanged = true; }
       if (mesh && !sourceMaterialsMatch(mesh.material, obj.material)) {
         if ((made && (performance.now() > until || madeTexels > room)) || !this.imagesReady(obj.material)) {
@@ -2036,7 +2111,11 @@ export class ComplexRenderer {
       // grows/shrinks. Its world-space instance bounds can change independently
       // of geometry/matrix identity; a first-admission sphere would wrongly cull
       // the updated structure. The same rule applies to other static batches.
-      if(obj.isInstancedMesh){if(obj.frustumCulled&&!obj.boundingSphere)obj.computeBoundingSphere();mesh.boundingSphere=obj.boundingSphere;}
+      if(obj.isInstancedMesh){
+        mesh.frustumCulled=obj.frustumCulled;
+        if(obj.frustumCulled&&!obj.boundingSphere)obj.computeBoundingSphere();
+        mesh.boundingSphere=obj.boundingSphere;
+      }
       // (a pooled mesh's instances in blocks, each with its sphere: drawn as the blocks in sight)
       if(obj.isInstancedMesh){mesh.instanceRanges=obj.frustumCulled?obj.userData.instanceRanges:undefined;mesh.instanceLod=mesh.instanceRanges?obj.userData.instanceLod:undefined;}
       // Pooled woodland/traffic already place instances in world space. Multiplying
@@ -2044,7 +2123,7 @@ export class ComplexRenderer {
       this._moved(obj, mesh);
       // (worked out again only when the place changed: _moved compares the whole matrix anyway)
       if (mesh.worldInstances === undefined || mesh.worldAt !== mesh.worldTransformVersion) { mesh.worldInstances = !!obj.isInstancedMesh && identityMatrix(obj.matrixWorld); mesh.worldAt = mesh.worldTransformVersion; }
-      if (mesh.moving || obj.userData.forestLod || (obj.isInstancedMesh && obj.instanceMatrix.usage === DynamicDrawUsage)) movers.push(obj, mesh);
+      if (mesh.moving || (obj.userData.forestLod && !obj.geometry.userData.crownPrefixes) || (obj.isInstancedMesh && obj.instanceMatrix.usage === DynamicDrawUsage)) movers.push(obj, mesh);
       // Prepare buffers even outside the current frustum. The same byte/time
       // admission limit covers new models and appended ranges; readiness then
       // means the exact current geometry is queued on the GPU, not just that a
@@ -2073,7 +2152,11 @@ export class ComplexRenderer {
           }else{deferred=true;mesh.buffersCheckedAt=-Infinity;}
         }
       }
+    };
+    if(gathered!==active)source.traverseVisible(obj=>{
+      if(obj.isMesh&&!obj.material?.isShaderMaterial)active.push(obj);
     });
+    for(let i=0;i<active.length;i++)syncObject(active[i]);
     this.pending = deferred;
     if (deferred) this.ready = false;
     let removed = false;
@@ -2128,7 +2211,7 @@ export class ComplexRenderer {
     // Some meshes still draw the previous version while a replacement uploads.
     // Its texture bindings must survive for exactly as long as its uniform block.
     if (this.retired?.length) return;
-    const kept = new Set([...this.materials.keys()].flatMap(m => [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap, m.userData.farGround?.map]));
+    const kept = new Set([...this.materials.keys()].flatMap(m => [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap, m.userData.sprayMap, m.userData.farGround?.map]));
     const bound = boundTextures(this.materials.values());
     const unusedTextures = new Set();
     for (const [src, tex] of this.textures) if (!kept.has(src) && !bound.has(tex)) { unusedTextures.add(tex); this.textures.delete(src); }
@@ -2324,6 +2407,8 @@ export class ComplexRenderer {
     const e = this.env, now = performance.now();
     envView = this;
     EnvUniforms.set('on', e.on ? 1 : 0);
+    EnvUniforms.set('probe', e.centre);
+    EnvUniforms.set('priorProbe', e.previous);
     EnvUniforms.set('fade', e.fadeAt ? Math.min(1, (now - e.fadeAt) / 1000) : 1);
     // (the sun in 3° steps: captured again each degree, the reflections changed every few minutes)
     const key = `${Math.round(look.keyElev / 3)}|${Math.round(look.keyAz / 3)}|${(look.rain ?? 0).toFixed(1)}|${(look.snow ?? 0).toFixed(1)}|${(look.stars ?? 0).toFixed(1)}|${(look.overcast ?? 0).toFixed(1)}`;
@@ -2332,10 +2417,24 @@ export class ComplexRenderer {
     // (once the scene has held still for 3 s — a new complex's decoration all in — and then a face
     // every third frame: each is a whole scene drawn again, and in a row they made the load stutter)
     // (not while the last one still fades in: its predecessor, being faded from, is the cube drawn into)
-    if (e.face < 0) { if (!e.dirtyAt || now - e.dirtyAt < 3000 || !this.ready || (e.fadeAt && now - e.fadeAt < 1100)) return; e.face = 0; e.dirtyAt = 0; }
-    if (this.frameNo % 3) return;
+    if (e.face < 0) {
+      const eye=this.camera.position;
+      const travelled=this.droneSky && Math.hypot(eye.x-e.centre[0],eye.y-e.centre[1],eye.z-e.centre[2])>115;
+      const changed=e.dirtyAt && now-e.dirtyAt>=3000;
+      if ((!changed&&!travelled)||!this.ready||(e.fadeAt&&now-e.fadeAt<1100))return;
+      // Keep one capture origin across all six faces, including turns.
+      // The last complete pair remains bound until this one is finished.
+      e.target=this.droneSky?[eye.x,eye.y,eye.z,320]:[0,25,0,320];
+      e.face=0;e.dirtyAt=0;
+    }
+    // A cube face is a second view. Keep these off frames doing a full
+    // scene sync, and do not schedule another during the next four frames.
+    if(this.droneSky){
+      if(this.longAt===this.frameNo||this.frameNo-e.capturedAt<5)return;
+    }else if(this.frameNo%3)return;
+    e.capturedAt=this.frameNo;
     const [dx, dy, dz, ux, uy, uz] = ENV_FACES[e.face];
-    const probe = EnvUniforms.fields.probe.value;
+    const probe = e.target;
     const cam = e.cam;
     cam.far = this.camera.far;
     cam.position.set(probe[0], probe[1], probe[2]);
@@ -2349,7 +2448,10 @@ export class ComplexRenderer {
       depthView: e.depth.depthTexture.view(), depthFormat: 'depth32float', clearColors: [[0, 0, 0, 0]], clearDepth: 0,
     });
     GPU.getEncoder().copyTextureToTexture({ texture: e.faceRT.texture.getGPU() }, { texture: e.back.getGPU(), origin: [0, 0, e.face] }, [ENV_SIZE, ENV_SIZE, 1]);
-    if (++e.face === 6) { e.face = -1; e.on = true; [e.tex, e.back] = [e.back, e.tex]; e.fadeAt = performance.now(); }
+    if (++e.face === 6) {
+      e.previous=e.centre;e.centre=e.target;e.target=null;
+      e.face=-1;e.on=true;[e.tex,e.back]=[e.back,e.tex];e.fadeAt=performance.now();
+    }
   }
   dispose() {
     this.disposed = true;

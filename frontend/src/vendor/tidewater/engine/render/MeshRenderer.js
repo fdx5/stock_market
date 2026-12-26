@@ -853,34 +853,63 @@ export class MeshRenderer {
 		// reflections) draw the full model's mesh whole and none of its lighter twins.
 		const lod = o.instanceLod, eye = lod && pass.camera === this.lodCamera ? this.lodCamera.matrixWorld.elements : null;
 		if ( lod && ! eye && lod.min > 0 ) return runs;
+		// A desktop grove packs nested subsets in one index buffer. A triple
+		// (start, instances, shift) is also part of the render bundle key.
+		// Secondary views and shadows always retain the complete geometry.
+		const crown = o.geometry?.userData?.crownPrefixes;
+		const cameraEye = crown && pass.camera === this.lodCamera ? this.lodCamera.matrixWorld.elements : null;
+		const bands = cameraEye ? ( ranges.bands ??= new Uint8Array( list.length / 6 ) ) : null;
+		// The cuts are fixed per mesh. Do not take a square root for
+		// every woodland block, every shadow cascade and every view.
+		const minSq = eye ? lod.min * lod.min : 0, maxSq = eye ? lod.max * lod.max : Infinity;
 		for ( let i = 0; i < list.length; i += 6 ) {
 
 			_runSphere.center.set( list[ i + 2 ], list[ i + 3 ], list[ i + 4 ] ).applyMatrix4( m );
 			if ( eye ) {
 
-				const d = Math.hypot( _runSphere.center.x - eye[ 12 ], _runSphere.center.y - eye[ 13 ], _runSphere.center.z - eye[ 14 ] );
-				if ( d < lod.min || d >= lod.max ) continue;
+				const c = _runSphere.center, dx = c.x - eye[ 12 ], dy = c.y - eye[ 13 ], dz = c.z - eye[ 14 ];
+				const d2 = dx * dx + dy * dy + dz * dz;
+				if ( d2 < minSq || d2 >= maxSq ) continue;
 
 			}
 			// (a little slack: the jitter of the frame's projection, rounding)
 			_runSphere.radius = list[ i + 5 ] * scale + 1;
-			if ( ! f.intersectsSphere( _runSphere ) ) continue;
-			// A woodland block is broad and shallow. Its circumscribed sphere used to
-			// admit many whole blocks above/below a narrow shadow cascade. Keep the
-			// sphere broad phase, then its exact conservative affine-transformed box.
-			if ( half ) {
+			// Test each plane once. Reject a sphere before projecting its box.
+			// Combining both conservative tests preserves the old intersection.
+			if ( ! half ) {
+				if ( ! f.intersectsSphere( _runSphere ) ) continue;
+			} else {
 				const j = i / 2, x = half[ j ], y = half[ j + 1 ], z = half[ j + 2 ], e = m.elements;
 				const hx = Math.abs( e[ 0 ] ) * x + Math.abs( e[ 4 ] ) * y + Math.abs( e[ 8 ] ) * z + 1;
 				const hy = Math.abs( e[ 1 ] ) * x + Math.abs( e[ 5 ] ) * y + Math.abs( e[ 9 ] ) * z + 1;
 				const hz = Math.abs( e[ 2 ] ) * x + Math.abs( e[ 6 ] ) * y + Math.abs( e[ 10 ] ) * z + 1;
 				let outside = false;
-				for ( const p of f.planes ) {
-					const n = p.normal;
-					if ( p.distanceToPoint( _runSphere.center ) + Math.abs( n.x ) * hx + Math.abs( n.y ) * hy + Math.abs( n.z ) * hz < 0 ) { outside = true; break; }
+				for ( let plane = 0; plane < f.planes.length; plane ++ ) {
+					const p = f.planes[ plane ], n = p.normal, distance = p.distanceToPoint( _runSphere.center );
+					if ( distance < - _runSphere.radius || distance + Math.abs( n.x ) * hx + Math.abs( n.y ) * hy + Math.abs( n.z ) * hz < 0 ) { outside = true; break; }
 				}
 				if ( outside ) continue;
 			}
 			const start = list[ i ], n = list[ i + 1 ];
+			if ( crown ) {
+				let band = 0;
+				if ( cameraEye ) {
+					const c = _runSphere.center;
+					const dx = c.x - cameraEye[ 12 ], dy = c.y - cameraEye[ 13 ], dz = c.z - cameraEye[ 14 ];
+					const distance2 = dx * dx + dy * dy + dz * dz;
+					// Measure from the nearest edge. Only the main camera updates
+					// hysteresis, so the reflection cannot change the next frame.
+					const old = bands[ i / 6 ];
+					const farCut = _runSphere.radius + ( old === 2 ? 552.5 : 747.5 );
+					const nearCut = _runSphere.radius + ( old ? 255 : 345 );
+					band = distance2 > farCut * farCut ? 2 : distance2 > nearCut * nearCut ? 1 : 0;
+					bands[ i / 6 ] = band;
+				}
+				const k = runs.length - 3;
+				if ( k >= 0 && runs[ k + 2 ] === band && runs[ k ] + runs[ k + 1 ] === start ) runs[ k + 1 ] += n;
+				else runs.push( start, n, band );
+				continue;
+			}
 			if ( runs.length && runs[ runs.length - 2 ] + runs[ runs.length - 1 ] === start ) runs[ runs.length - 1 ] += n;
 			else runs.push( start, n );
 
@@ -1325,7 +1354,7 @@ export class MeshRenderer {
 			enc.setIndexBuffer( index.buffer, index.format );
 			if ( r.runs ) {
 
-				for ( let i = 0; i < r.runs.length; i += 2 ) enc.drawIndexed( count, r.runs[ i + 1 ], it.start, 0, r.runs[ i ] );
+				_indexedRuns( enc, geo, count, it.start, r.runs );
 				this.stats.triangles += count / 3 * _drawnInstances( r );
 
 			} else {
@@ -1430,9 +1459,11 @@ export class MeshRenderer {
 				const count = Math.min( it.count, geo.index.count - it.start );
 				if ( count <= 0 ) continue;
 				rp.setIndexBuffer( index.buffer, index.format );
-				if ( runs ) for ( let i = 0; i < runs.length; i += 2 ) rp.drawIndexed( count, runs[ i + 1 ], it.start, 0, runs[ i ] );
-				else rp.drawIndexed( count, instances === Infinity ? 1 : instances, it.start, 0, 0 );
-				this.stats.triangles += count / 3 * instances;
+				if ( runs ) this.stats.triangles += _indexedRuns( rp, geo, count, it.start, runs ) / 3;
+				else {
+					rp.drawIndexed( count, instances === Infinity ? 1 : instances, it.start, 0, 0 );
+					this.stats.triangles += count / 3 * instances;
+				}
 
 			} else {
 
@@ -1453,12 +1484,27 @@ export class MeshRenderer {
 
 }
 
-// instances a row draws: all of them, or the sum of its runs
+// Prefixes only apply to complete crown draws. Each prefix is an exact
+// multiple of a whole spray in the original and compact vertex layouts.
+function _indexedRuns( encoder, geo, count, start, runs ) {
+	const crown = geo.userData?.crownPrefixes;
+	let indices = 0;
+	for ( let i = 0; i < runs.length; i += crown ? 3 : 2 ) {
+		const n = crown && start === 0 && count === geo.index.count ? count >> runs[ i + 2 ] : count;
+		encoder.drawIndexed( n, runs[ i + 1 ], start, 0, runs[ i ] );
+		indices += n * runs[ i + 1 ];
+	}
+	return indices;
+}
+
+// Full-model equivalents for the triangle counters, including cached bundles.
 function _drawnInstances( r ) {
 
 	if ( ! r.runs ) return r.instances;
 	let n = 0;
-	for ( let i = 1; i < r.runs.length; i += 2 ) n += r.runs[ i ];
+	const crown = r.geo.userData?.crownPrefixes;
+	const partial = r.it.start !== 0 || r.it.count < r.geo.index?.count;
+	for ( let i = 1; i < r.runs.length; i += crown ? 3 : 2 ) n += r.runs[ i ] / ( crown && ! partial ? 1 << r.runs[ i + 1 ] : 1 );
 	return n;
 
 }

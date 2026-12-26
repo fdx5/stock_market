@@ -26,7 +26,7 @@ import {lowerUnderRiver,type RiverLowerArgs,type RiverLowerResult} from './river
  */
 
 /** What painting the ground reads of a complex's data (sent instead of all of it). */
-export type GroundData = Pick<RealEstateBuildingsResponse, "site" | "roads" | "parcels" | "streets"> & { buildings: { rings: [number, number][][] }[]; context: { rings: [number, number][][] }[] };
+export type GroundData = Pick<RealEstateBuildingsResponse, "site" | "roads" | "parcels" | "streets" | "road_building_footprints"> & { buildings: { rings: [number, number][][] }[]; context: { rings: [number, number][][] }[] };
 
 export type SceneOps = {
   tileStreets:{args:TileStreetsArgs;result:TileStreetsResult|null};

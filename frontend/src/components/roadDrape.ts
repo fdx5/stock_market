@@ -206,6 +206,15 @@ export async function drapeRoadSurface(road: THREE.BufferGeometry,ground: THREE.
     let needsDrape=false;
     const i0=segment(xs,Math.min(...triangle.map(p=>p[0])),true),i1=segment(xs,Math.max(...triangle.map(p=>p[0])),true);
     const j0=segment(ys,Math.max(...triangle.map(p=>p[1])),false),j1=segment(ys,Math.min(...triangle.map(p=>p[1])),false);
+    // A linear triangle cannot rise above its highest vertex. When the
+    // lowest deck corner clears every post of the overlapping DEM cells,
+    // the exact clip below would prove the entire triangle unchanged.
+    const clearance=Math.min(heights[0],heights[1],heights[2])-lift-1e-5;
+    let above=true;
+    check:for(let j=j0;j<=j1+1;j++)for(let i=i0;i<=i1+1;i++){
+      if(!(P.getZ(j*row+i)<clearance)){above=false;break check;}
+    }
+    if(above){copy(k);continue;}
     for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
       const ids=[j*row+i,(j+1)*row+i,(j+1)*row+i+1,j*row+i+1];
       for(const indices of [[ids[0],ids[1],ids[3]],[ids[1],ids[2],ids[3]]]){

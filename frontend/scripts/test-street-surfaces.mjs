@@ -31,7 +31,7 @@ test('worker surface bounds are reused exactly without another vertex scan on th
  assert.equal(target.index.array,source.index.array);
 });
 test('paving reuses exact repeated heights within a build, yields on long runs and refreshes the next build',async()=>{
- const text=readFileSync(new URL('../src/components/sceneSidewalk.ts',import.meta.url),'utf8'),code=text.slice(text.indexOf('export async function buildSidewalks'),text.indexOf('/** Street trees:'));
+ const text=readFileSync(new URL('../src/components/sceneSidewalk.ts',import.meta.url),'utf8'),code=text.slice(text.indexOf('export async function sidewalkGeometry'),text.indexOf('/** Street trees:'));
  let clock=0,frames=0,calls=0,base=2;const points=new Set(),module={exports:{}};
  vm.runInNewContext(transformSync(code,{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,THREE,PAVER_STYLES:['stretcher','herringbone','granite','basket'],KERB_H:.15,performance:{now:()=>clock+=4},frameSlice:async()=>{frames++;},paintedTexture:async()=>new THREE.Texture(),roadLevel:()=>0,
   roadHeight:(_r,_t,x,y)=>{calls++;points.add(x+','+y);return base+x*.01;},runPt:(r,i,off)=>[r.cx[i]+r.nx[i]*r.side*off,r.cy[i]+r.ny[i]*r.side*off]});

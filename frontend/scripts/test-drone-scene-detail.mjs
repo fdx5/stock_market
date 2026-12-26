@@ -65,3 +65,39 @@ test('rail rooftop plant and cabs remain one geometry per level',()=>{
  assert.equal(kit.material.userData.railCar,true);
  kit.dispose();
 });
+test('surveyed coping omits shared diagonals, retains courtyards and never edits the original roof',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const g=new THREE.BufferGeometry();
+ const points=[0,0,8,8,0,8,8,7,8, 0,0,8,0,7,8,8,7,8];
+ g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+ const a=surveyRoofEdges(g,0,{variant:2,finish:1});
+ assert.equal(a.attributes.position.count,4*12);
+ assert.deepEqual(Array.from(g.attributes.position.array),points);
+ for(let i=0;i<a.attributes.position.count;i++){
+   const v=new THREE.Vector3().fromBufferAttribute(a.attributes.position,i);
+   assert.ok(v.z>7.89&&v.z<8.04);
+   assert.ok(Math.min(Math.abs(v.x),Math.abs(v.x-8),Math.abs(v.y),Math.abs(v.y-7))<.19);
+   assert.equal(a.attributes.facade.getX(i),64);
+ }
+ g.attributes.position.setZ(2,10);
+ g.attributes.position.setZ(5,10);
+ assert.equal(surveyRoofEdges(g,0,{variant:2,finish:1}),null);
+ a.dispose();g.dispose();
+});
+test('built parcels keep a stable tone across reordering, projection origin and winding',()=>{
+ const {builtParcel}=load('components/builtParcel');
+ const ring=[[5,0],[20,0],[20,40],[5,40]],tones=['a','b','c','d'];
+ const a=builtParcel(ring,tones);
+ assert.equal(a.court,false);
+ assert.deepEqual(builtParcel(ring.map(([x,y])=>[x+125,y-400]).reverse(),tones),a);
+ assert.equal(builtParcel(ring.map(([x,y])=>[x*6,y*6]),tones).court,true);
+});
+test('street furniture allocation covers independent blocks and preserves total capacity',()=>{
+ const {streetSelection}=load('components/streetSelection');
+ const items=Array.from({length:1200},(_,i)=>[Math.floor(i/300)*150,10,i%2===0?8:28]);
+ const selected=streetSelection(items,400,p=>p,2);
+ assert.equal(selected.length,400);assert.equal(new Set(selected).size,400);
+ assert.ok(selected.every(p=>p[2]===28));
+ for(const x of [0,150,300,450])assert.equal(selected.filter(p=>p[0]===x).length,100);
+ assert.equal(streetSelection(items,1200,p=>p,2),items);
+});

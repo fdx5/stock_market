@@ -1,3 +1,4 @@
+import {streetSelection} from './streetSelection';
 import {ringIndex} from './footprintIndex';
 import { frameSlice } from "./frameSlice";
 import * as THREE from "three";
@@ -121,7 +122,7 @@ export function sidewalkRuns(roads: RealEstateRoad[], footprints: Ring[],visual=
 
 /** Raised sidewalks with a granite kerb along each run, and tree pits. One draw for the
  * paving, one for kerbs and pits. */
-export async function buildSidewalks(runs: Run[], terrain: Terrain, pits: [number, number][]) {
+export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: [number, number][],pause:()=>Promise<void>=()=>frameSlice()) {
   // Adjacent paving/guide quads repeatedly ask for the same exact point. Keep
   // these heights only for this build; no stale water/road revision survives it.
   const heights=new Map<RealEstateRoad,Map<string,number>>();
@@ -153,14 +154,14 @@ export async function buildSidewalks(runs: Run[], terrain: Terrain, pits: [numbe
   let slice = performance.now();
   for (const r of runs) {
     currentLevel=r.sourceRoad?roadLevel(r.sourceRoad):0;
-    if (performance.now() - slice > 4) { await frameSlice(); slice = performance.now(); }
+    if (performance.now() - slice > 4) { await pause(); slice = performance.now(); }
     const n = r.cum.length;
     ({ pos, uv, nor } = styled[styleOf(r.road)]);
     // the guide strip: 30 cm, a little past the middle of a pavement 2.6 m or wider
     if (r.width >= 2.6) {
       const o0 = r.half + r.width * 0.55, o1 = o0 + 0.3;
       for (let i = 0; i < n - 1; i++) {
-        if((i&7)===0&&performance.now()-slice>3){await frameSlice();slice=performance.now();}
+        if((i&7)===0&&performance.now()-slice>3){await pause();slice=performance.now();}
         const p0 = runPt(r, i, o0), p1 = runPt(r, i, o1), q0 = runPt(r, i + 1, o0), q1 = runPt(r, i + 1, o1);
         const y = (q: [number, number]) => heightAt(r,q) + KERB_H + 0.006;
         const V = (q: [number, number]): [number, number, number] => [q[0], y(q), -q[1]];
@@ -174,7 +175,7 @@ export async function buildSidewalks(runs: Run[], terrain: Terrain, pits: [numbe
       }
     }
     for (let i = 0; i < n - 1; i++) {
-      if((i&7)===0&&performance.now()-slice>3){await frameSlice();slice=performance.now();}
+      if((i&7)===0&&performance.now()-slice>3){await pause();slice=performance.now();}
       const a0 = runPt(r, i, r.half), a1 = runPt(r, i, r.half + r.width), b0 = runPt(r, i + 1, r.half), b1 = runPt(r, i + 1, r.half + r.width);
       const ya0 = heightAt(r,a0) + KERB_H, ya1 = heightAt(r,a1) + KERB_H, yb0 = heightAt(r,b0) + KERB_H, yb1 = heightAt(r,b1) + KERB_H;
       // Top: two triangles, wound so the face points up whichever side of the road.
@@ -221,56 +222,52 @@ export async function buildSidewalks(runs: Run[], terrain: Terrain, pits: [numbe
       kQuad(q, 0, 1, 0, c.r, c.g, c.b, [0, 3, 2, 0, 2, 1]);
     }
   }
-  const group = new THREE.Group();
-  const disposables: { dispose(): void }[] = [];
-  // (the textures painted in a worker, all four at once: texPaint)
-  const used = styled.map(st => st.pos.length > 0);
-  const maps = await Promise.all(PAVER_STYLES.map((style, k) => used[k] ? paintedTexture("paver", 1024, style) : Promise.resolve(null)));
-  styled.forEach((st, k) => {
-    const map = maps[k];
-    if (!st.pos.length || !map) return;
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(st.pos, 3));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(st.nor, 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(st.uv, 2));
-    geo.setAttribute('roadLevel',new THREE.Float32BufferAttribute(st.levels,1));
-    // (granite a touch smoother; clay and concrete matt)
-    const mat = new THREE.MeshStandardMaterial({ map, roughness: k === 2 ? 0.7 : 0.9, metalness: 0 });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    mesh.name = `paving ${PAVER_STYLES[k]}`;
-    group.add(mesh);
-    disposables.push(geo, mat, map);
-  });
-  if (tPos.length) {
-    const map = await paintedTexture("tactile", 512);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(tPos, 3));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(tNor, 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(tUv, 2));
-    geo.setAttribute('roadLevel',new THREE.Float32BufferAttribute(tLevels,1));
-    const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    mesh.name = "tactile strip";
-    group.add(mesh);
-    disposables.push(geo, mat, map);
-  }
-  if (kPos.length) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(kPos, 3));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(kNor, 3));
-    geo.setAttribute("color", new THREE.Float32BufferAttribute(kCol, 3));
-    geo.setAttribute('roadLevel',new THREE.Float32BufferAttribute(kLevels,1));
-    geo.setIndex(kIdx);
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    disposables.push(geo, mat);
-  }
   heights.clear();
-  return { group, dispose: () => disposables.forEach(d => d.dispose()) };
+  const parts:WalkPart[]=[];
+  function add(kind:number,pos:number[],nor:number[],levels:number[],data:number[],index?:number[]){
+    if(!pos.length)return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+    geo.setAttribute("normal",new THREE.Float32BufferAttribute(nor,3));
+    geo.setAttribute("roadLevel",new THREE.Float32BufferAttribute(levels,1));
+    geo.setAttribute(index?"color":"uv",new THREE.Float32BufferAttribute(data,index?3:2));
+    if(index)geo.setIndex(index);
+    parts.push({kind,geo});
+  }
+  styled.forEach((st,k)=>add(k,st.pos,st.nor,st.levels,st.uv));
+  add(-1,tPos,tNor,tLevels,tUv);
+  add(-2,kPos,kNor,kLevels,kCol,kIdx);
+  return parts;
+}
+
+export type WalkPart={kind:number;geo:THREE.BufferGeometry};
+
+/** The GPU materials stay on the owning view. Both geometry paths use the
+ * same maps and vertex attributes, including the kerbs' real side faces. */
+export async function paintSidewalks(parts:WalkPart[]) {
+  const group=new THREE.Group();
+  const owned:{dispose():void}[]=parts.map(p=>p.geo);
+  const maps=await Promise.allSettled(parts.map(({kind})=>kind===-2?null:
+    kind===-1?paintedTexture("tactile",512):paintedTexture("paver",1024,PAVER_STYLES[kind])));
+  for(const result of maps)if(result.status==='fulfilled'&&result.value)owned.push(result.value);
+  const failed=maps.find(r=>r.status==='rejected');
+  if(failed){owned.forEach(d=>d.dispose());throw failed.reason;}
+  parts.forEach(({kind,geo},i)=>{
+    const result=maps[i],map=result.status==='fulfilled'?result.value:null;
+    const mat=new THREE.MeshStandardMaterial(kind===-2?
+      {vertexColors:true,roughness:.7,metalness:0,side:THREE.DoubleSide}:kind===-1?
+      {map,roughness:.6,metalness:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}:
+      {map,roughness:kind===2?.7:.9,metalness:0});
+    const mesh=new THREE.Mesh(geo,mat);
+    mesh.receiveShadow=true;
+    mesh.name=kind===-2?"granite kerbs":kind===-1?"tactile strip":`paving ${PAVER_STYLES[kind]}`;
+    group.add(mesh);owned.push(mat);
+  });
+  return {group,dispose:()=>{for(const d of owned)d.dispose();owned.length=0;}};
+}
+
+export async function buildSidewalks(runs:Run[],terrain:Terrain,pits:[number,number][]){
+  return paintSidewalks(await sidewalkGeometry(runs,terrain,pits));
 }
 
 /** Street trees: 8 m apart in pits 0.8 m in from the kerb (가로수 식재 기준), one species
@@ -278,10 +275,27 @@ export async function buildSidewalks(runs: Run[], terrain: Terrain, pits: [numbe
  * ends of a run (junction corners, signal poles). Returns [x, y, road] per tree. */
 export function streetTrees(runs: Run[], lamps: { x: number; y: number }[]): [number, number, number][] {
   const out: [number, number, number][] = [];
-  const nearLamp = (x: number, y: number) => lamps.some(l => Math.abs(l.x - x) < 4 && Math.abs(l.y - y) < 4 && Math.hypot(l.x - x, l.y - y) < 4);
+  const widths=new Map<number,number>();
+  const positions=new Map<number,{x:number;y:number}[]>();
+  const cell=(x:number,y:number)=>x*131072+y;
+  const add=(x:number,y:number)=>{
+    const key=cell(Math.floor(x/6),Math.floor(y/6));
+    let bucket=positions.get(key);if(!bucket)positions.set(key,bucket=[]);
+    bucket.push({x,y});
+  };
+  for(const lamp of lamps)add(lamp.x,lamp.y);
+  const occupied=(x:number,y:number)=>{
+    const i=Math.floor(x/6),j=Math.floor(y/6);
+    for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++){
+      const nearby=positions.get(cell(a,b));if(!nearby)continue;
+      for(const p of nearby)if((p.x-x)**2+(p.y-y)**2<16)return true;
+    }
+    return false;
+  };
   for (const r of runs) {
     const len = r.cum[r.cum.length - 1];
     if (len < 16) continue;
+    widths.set(r.road,r.half*2);
     // Same phase on both sides of a road: trees face each other across it.
     const phase = 6 + ((r.road * 3.7) % 4);
     let i = 0;
@@ -291,9 +305,10 @@ export function streetTrees(runs: Run[], lamps: { x: number; y: number }[]): [nu
       const off = r.half + 0.8;
       const [ax, ay] = runPt(r, i, off), [bx, by] = runPt(r, i + 1, off);
       const x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
-      if (nearLamp(x, y)) continue;
+      if (occupied(x, y)) continue;
+      add(x,y);
       out.push([x, y, r.road]);
     }
   }
-  return out.slice(0, 900);
+  return streetSelection(out,900,([x,y,road])=>[x,y,widths.get(road)??0],4);
 }

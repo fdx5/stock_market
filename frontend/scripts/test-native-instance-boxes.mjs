@@ -40,3 +40,28 @@ test('affine block boxes never remove geometry intersecting camera or shadow fru
  }
  assert.ok(extraRejected>100);assert.equal(checked,96*121);
 });
+
+test('each visible crown block retains its own prefix across hysteresis and shadow passes',()=>{
+ const r=renderer(),camera=new OrthographicCamera(-100,100,100,-100,.1,3000);
+ camera.updateMatrixWorld();r.lodCamera=camera;
+ const o={matrixWorld:new Matrix4(),geometry:{userData:{crownPrefixes:true}},count:10,
+    instanceRanges:{total:10,list:Float64Array.of(0,1,0,0,-50,10,1,3,0,0,-110,10,4,1,0,0,-520,10,5,5,0,0,-960,10)}};
+ const runs=()=>Array.from(r._instanceRuns(o,{camera}));
+ assert.deepEqual(runs(),[0,4,0,4,1,1,5,5,2]);
+ o.instanceRanges.list[22]=-630;
+ assert.deepEqual(runs(),[0,4,0,4,1,1,5,5,2]);
+ const shadow=new OrthographicCamera(-100,100,100,-100,.1,3000);shadow.updateMatrixWorld();
+ assert.deepEqual(Array.from(r._instanceRuns(o,{camera:shadow})),[0,10,0]);
+ o.instanceRanges.list[22]=-445;
+ assert.deepEqual(runs(),[0,4,0,4,6,1]);
+ o.instanceRanges.list[22]=-42;
+ assert.deepEqual(runs(),[0,4,0,4,1,1,5,5,0]);
+});
+test('prefix draw count and render statistics preserve instance offsets and partial draws',()=>{
+ const fn=vm.runInNewContext('('+source.slice(source.indexOf('function _indexedRuns('),source.indexOf('// Full-model equivalents'))+')');
+ const geo={userData:{crownPrefixes:true},index:{count:2304}},draws=[],pass={drawIndexed(...args){draws.push(args);}};
+ assert.equal(fn(pass,geo,2304,0,[0,1,0,1,2,1,3,2,2]),2304+2*1152+2*576);
+ assert.deepEqual(draws,[[2304,1,0,0,0],[1152,2,0,0,1],[576,2,0,0,3]]);
+ assert.equal(fn(pass,geo,384,960,[4,3,2]),1152);
+ assert.deepEqual(draws.at(-1),[384,3,960,0,4]);
+});

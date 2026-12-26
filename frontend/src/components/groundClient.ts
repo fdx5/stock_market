@@ -12,7 +12,8 @@ import type {HeightGrid} from './waterCore';
 export async function groundPlan(data: RealEstateBuildingsResponse, T: number, size: number, seed: number, pace: () => Promise<boolean>, grid?: HeightGrid): Promise<GroundPlan | null> {
   const ring0 = (b: { rings: [number, number][][] }) => ({ rings: [b.rings[0]] });
   const job = sceneWork("ground", {
-    data: { site: data.site, roads: data.roads, parcels: data.parcels, streets: data.streets, buildings: data.buildings.map(ring0), context: data.context.map(ring0) },
+    data: { site: data.site, roads: data.roads, parcels: data.parcels, streets: data.streets, buildings: data.buildings.map(ring0), context: data.context.map(ring0),
+      road_building_footprints: textureBudgetEnabled()?data.road_building_footprints:undefined },
     T, size, seed, landscape: textureBudgetEnabled(), grid:textureBudgetEnabled()?grid:undefined,
   });
   if (job) {

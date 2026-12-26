@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { BoundedCache } from '../src/vendor/tidewater/engine/gpu/BoundedCache.js';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
@@ -29,8 +30,8 @@ test('an expired shader worker cannot terminate or reject a replacement worker',
     answer(value) {this.onmessage({data:{id:this.job.id,value}});}
   }
   const source=readFileSync(new URL('../src/vendor/tidewater/engine/gpu/ShaderAnalysis.js',import.meta.url),'utf8')
-    .replace('export function','function').replace('import.meta.url','"http://test.invalid/ShaderAnalysis.js"');
-  const context=vm.createContext({Worker:WorkerStub,URL,Map,Error,
+    .replace(/^import \{ BoundedCache \} from .*;$/m,'').replace('export function','function').replace('import.meta.url','"http://test.invalid/ShaderAnalysis.js"');
+  const context=vm.createContext({BoundedCache,Worker:WorkerStub,URL,Map,Error,
     setTimeout:fn=>(timers.push(fn),timers.length),clearTimeout(){}});
   vm.runInContext(source+';globalThis.analyze=shaderAnalysis',context);
   const first=context.analyze('reach','first',{});workers[0].answer('ok');assert.equal(await first,'ok');

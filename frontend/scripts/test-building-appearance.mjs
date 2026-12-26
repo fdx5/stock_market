@@ -123,3 +123,29 @@ test('low-rise layouts reuse existing attributes and survive measured replacemen
  assert.equal(measured.layout,input.layout);assert.equal(measured.floors,4);assert.equal(measured.finish,1);assert.equal(measured.storey,4.5);
  apply(g,measured,0,true);assert.equal(Math.floor(g.attributes.facade.getY(0)),input.variant+input.layout*8);
 });
+
+test('surveyed service enclosures use roof-relative metres and an opaque facade family distinct from coping',()=>{
+ const p=profile({id:'core-42',height:60,floors:20,use:'02000'});
+ const g=new THREE.BoxGeometry(5,7,2).translate(0,0,61);
+ apply(g,p,0,true,60);
+ for(let i=0;i<g.attributes.position.count;i++){
+   assert.ok(g.attributes.facade.getX(i)>=96);
+   assert.ok(Math.abs(g.attributes.uv.getY(i)*p.storey-(g.attributes.position.getZ(i)-60))<1e-5);
+ }
+ g.dispose();
+});
+
+test('the shared vehicle contact mask is soft, symmetric, mipmapped and transparent on every border',()=>{
+ const code=readFileSync(new URL('../src/components/vehicleContact.ts',import.meta.url),'utf8');
+ const m={THREE,module:{exports:{}},exports:{}};
+ vm.runInNewContext(transformSync(code.replace(/^import .*\r?\n/gm,''),{loader:'ts',format:'cjs'}).code,m);
+ const tex=m.module.exports.vehicleContactMap();
+ const {data,width:n}=tex.image;
+ const alpha=(x,y)=>data[(y*n+x)*4+3];
+ assert.ok(tex.generateMipmaps&&alpha(n/2,n/2)>128);
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   if(!x||!y||x===n-1||y===n-1)assert.equal(alpha(x,y),0);
+   assert.equal(alpha(x,y),alpha(n-1-x,n-1-y));
+ }
+ tex.dispose();
+});

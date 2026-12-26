@@ -11,6 +11,8 @@ import { captionedShot, saveImage3d, shareLink3d, view3dUrl, type ShareStage } f
 import { OnScreen } from "./mapExport";
 import KakaoIcon from "./KakaoIcon";
 import * as THREE from "three";
+import {packWalk,walkReference} from './pavementGeometry';
+import {preparePavements,pavementLayer,unpackAsphalt,fittedCarriageways,installRoadGrade} from './pavementClient';
 import {prepareInitialRoads,initialRoadLayer} from './initialRoadClient';
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
@@ -62,6 +64,8 @@ import { buildBoats, noBoatsReason, prepareWakes } from "./sceneBoats";
 import { buildKids, schoolBorders } from "./sceneKids";
 import type { Palette } from "./complexScene";
 import { convexHull, photoBuildings, photoBuildingsNear, photoColours, photoRhythm, photoWallPaint, surveyedShape, type PhotoBuilding, type WallPaint } from "./vworld3d";
+import {surveyRoofEdges} from './surveyRoofEdges';
+import {surveyLedges} from './surveyLedges';
 import {buildingAppearanceProfile,applyBuildingAppearance,surveyedAppearance} from './buildingAppearance';
 import {surveyAlignment} from './surveyBuildingMatch';
 import {mergedBuildingOwners,nearBuildingSource,type NearBuildingSource} from './nearBuildingTargets';
@@ -1715,7 +1719,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     if (!pausedRef.current) { prefetchPaint(complexId, complexName); preloadPlants(); }
     if (hostRef.current) {
       for(const key of ['roadsVisibleAt','roadsFirstAt','roadsInitialWorkerMs','roadsInitialVertices','roadsInitialTimings','roadsInitialError'])delete hostRef.current.dataset[key];
-      for(const key of ['shownAt','plantsStartedAt','plantsPhase','plantsReadyAt','plantsTiming','roadsReadyAt','lampsReadyAt','trafficReadyAt','trafficArmedAt','sceneReady','ringAt','ring','ringSurveyed','ringStart','ringGot','photoBuildings','farGround','farPlants','farGroves','farPlantsReadyAt','waterReadyAt','waterDataReadyAt','boatsReadyAt','walkersReadyAt','parcelActorsReadyAt','boats','kids','sharp'])delete hostRef.current.dataset[key];
+      for(const key of ['shownAt','asphaltWorkerMs','pavementsFirstAt','pavementsReadyAt','pavementsWorkerMs','plantsStartedAt','plantsPhase','plantsReadyAt','plantsTiming','roadsReadyAt','lampsReadyAt','trafficReadyAt','trafficArmedAt','sceneReady','ringAt','ring','ringSurveyed','ringStart','ringGot','photoBuildings','farGround','farPlants','farGroves','farPlantsReadyAt','waterReadyAt','waterDataReadyAt','boatsReadyAt','walkersReadyAt','parcelActorsReadyAt','boats','kids','sharp'])delete hostRef.current.dataset[key];
       hostRef.current.dataset.selectAt = started.toFixed(0);
     }
     const slowTimer = window.setTimeout(() => { if (live) setSlowData(true); }, 3000);
@@ -2719,7 +2723,10 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const m = sharedContextMaterial(style);
           if(realDroneAppearance){
             const profile=buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style});
-            for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.bands,true],[shape.ends,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(hull)-.25,plain));
+            const trim=surveyLedges(shape.walls,shape.z0,profile);
+            if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
+            put(m,surveyRoofEdges(shape.roofs,shape.z0,profile));
+            for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.bands,true],[shape.ends,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(hull)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
             pickSurveyed(shape,cx,cy,height,hull);surveyedNear.push(cx,cy);matched++;continue;
           }
           put(m, paint(shape.walls, c)); put(m, paint(shape.roofs, c));
@@ -2767,7 +2774,10 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const b=f.owner.startsWith('b')?data.buildings[Number(f.owner.slice(1))]:neighbours[Number(f.owner.slice(1))];
           const body=shape.roofZ===null?height:shape.roofZ-shape.z0;
           const profile=surveyedAppearance(appearanceFor(b),body),m=sharedContextMaterial(profile.style as ContextStyle);
-          for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.ends,true],[shape.bands,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(f.ring)-.25,plain));
+          const trim=surveyLedges(shape.walls,shape.z0,profile);
+          if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
+          put(m,surveyRoofEdges(shape.roofs,shape.z0,profile));
+          for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.ends,true],[shape.bands,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(f.ring)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
           shape.painted?.dispose();
         } else if (main) {
           put(ownWalls[k++ % 2], shape.walls);
@@ -3119,12 +3129,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     const roadWaterIn=()=>{waterKnown();if(roadWater)liftRoadsOverWater(roadWater);};
     const useRoadWater=(field:WaterField)=>{if(roadWater===field)return;roadWater=field;roadWaterIn();waterRevision={};approachTerrain=roadApproachTerrain(roads,waterTerrain);asphaltAt=null;bridgesTried=false;};
     const roadTerrain: Terrain = { ...approachTerrain, roadAt:(road,x,y)=>roadHeight(road,approachTerrain,x,y) };
-    const walkTerrain:Terrain={...roadTerrain,roadAt:(road,x,y)=>{
-      const near=nearestRoadPoint(road.line,x,y),scale=Math.min(1,(road.width/2)/Math.max(1e-6,near.distance));
-      const sx=near.point[0]+(x-near.point[0])*scale,sy=near.point[1]+(y-near.point[1])*scale;
-      const reference=roadHeight(road,roadTerrain,sx,sy)+.08;
-      return asphaltAt?.(sx,sy,reference,roadLevel(road),roadLevel(road)?roadProfileKey(road):undefined)??reference;
-    }};
+    const walkTerrain:Terrain=walkReference(roadTerrain,(...p)=>asphaltAt?.(...p));
     const trafficTerrain:Terrain={...roadTerrain,heightRevision:()=>asphaltAt??waterRevision,roadAt:(road,x,y)=>{
       const level=roadLevel(road),profile=roadProfileKey(road);
       const owned=asphaltAt?.(x,y,undefined,level,profile,true);
@@ -3408,23 +3413,65 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       })():null;
       void finalPlantsJob?.catch(err=>console.info('[3D] Final plants unavailable:',err));
       if (!await later()) return;
-      let walks = await buildSidewalks(visualRuns, walkTerrain, street.map(([x, y]) => [x, y] as [number, number]));
-      await cutPavements(walks.group);
-      if (!alive) { walks.dispose(); return; }
-      stage.addWarm(decor, walks.group);
-      if(hostRef.current){hostRef.current.dataset.pavementsReadyAt=String(Math.round(performance.now()));hostRef.current.dataset.pavementsOnAsphalt=String(!!asphaltAt);}
-      disposables.push(walks);
-      let walksGen=0;
-      relayWalks=async()=>{
-        const generation=++walksGen;
+      let walks:Awaited<ReturnType<typeof buildSidewalks>>|null=null;
+      let walkStop:AbortController|null=null;
+      let waitForDeck:number|undefined;
+      disposables.push({dispose:()=>{
+        window.clearTimeout(waitForDeck);
+        walkStop?.abort();walks?.group.removeFromParent();walks?.dispose();walks=null;
+      }});
+      const rebuildWalks=async()=>{
+        walkStop?.abort();
+        const stop=new AbortController();walkStop=stop;
+        const stale=()=>!alive||stop.signal.aborted;
         street=streetOf();
-        const fresh=await buildSidewalks(visualRuns,walkTerrain,street.map(([x,y])=>[x,y] as [number,number]));
-        await cutPavements(fresh.group);
-        if(!alive||generation!==walksGen){fresh.dispose();return;}
-        decor.remove(walks.group);walks.dispose();walks=fresh;
-        stage.addWarm(decor,walks.group);disposables.push(walks);
-        if(hostRef.current){hostRef.current.dataset.pavementsReadyAt=String(Math.round(performance.now()));hostRef.current.dataset.pavementsOnAsphalt=String(!!asphaltAt);}
+        const pits=street.map(([x,y])=>[x,y] as [number,number]);
+        const grid=groundGeo.userData.grid,deck=asphaltAt?surface?.group.geometry:null;
+        const active=asphaltAt,waterAtStart=waterRevision;
+        let fresh:typeof walks=null;
+        if(textureBudgetEnabled()&&grid&&typeof Worker!=='undefined'){
+          try{
+            const prepared=await preparePavements({roads,runs:visualRuns,pits,footprints:pavementExclusions,
+              terrain:terrain.grid,water:roadWater?.data,sea:roadSea?.data,half:FAR_HALF,
+              ground:groundGeo.getAttribute('position').array as Float32Array,xs:grid.xs,ys:grid.ys,
+              asphalt:deck?{...packWalk(deck),profiles:deck.userData.roadProfiles}:undefined},stop.signal);
+            if(stale())return;
+            fresh=await pavementLayer(prepared);
+            if(!stale()&&hostRef.current)hostRef.current.dataset.pavementsWorkerMs=prepared.ms.toFixed(1);
+          }catch{
+            if(stale())return;
+            if(hostRef.current)hostRef.current.dataset.pavementsFallback='true';
+          }
+        }
+        if(!fresh){
+          fresh=await buildSidewalks(visualRuns,walkTerrain,pits);
+          if(!stale())await cutPavements(fresh.group);
+        }
+        if(stale()){fresh.dispose();return;}
+        const prev=walks;
+        stage.addWarm(decor,fresh.group);walks=fresh;
+        prev?.group.removeFromParent();prev?.dispose();
+        if(hostRef.current){
+          const d=hostRef.current.dataset;
+          d.pavementsReadyAt=String(Math.round(performance.now()));
+          d.pavementsFirstAt??=d.pavementsReadyAt;
+          d.pavementsOnAsphalt=String(!!active);
+        }
+        return active!==asphaltAt||waterAtStart!==waterRevision;
       };
+      const changed=await rebuildWalks();
+      if(!alive)return;
+      relayWalks=async()=>{
+        window.clearTimeout(waitForDeck);
+        if(alive)await rebuildWalks();
+      };
+      // A late water field without a bridge would generate an entire
+      // intermediate layer immediately before asphalt arrives. Fold it
+      // into the deck job. Refit independently if the road job stalls.
+      if(changed){
+        if(asphaltAt||deckAt||!roads.length)void relayWalks();
+        else waitForDeck=window.setTimeout(()=>{void relayWalks?.();},20000);
+      }
       if (!await later()) return;
 
       // Land use (연속지적도 지목) arrives after the first frame: the ground is repainted in
@@ -3477,12 +3524,8 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         // The water parcels came with the land use: bridges now, and the kerbs, street trees and
         // lamps made before them laid again on the decks (the traffic and people follow by themselves).
         if (await placeBridges()) {
-          street = streetOf();
-          const fresh = await buildSidewalks(runs, roadTerrain, street.map(([x, y]) => [x, y] as [number, number]));
-          await cutPavements(fresh.group);
-          if (!alive) { fresh.dispose(); return; }
-          decor.remove(walks.group); walks.dispose();
-          walks = fresh; stage.addWarm(decor, walks.group); disposables.push(walks);
+          await relayWalks();
+          if (!alive) return;
           void layMarks();
           relayLamps();
           if (!await later()) return;
@@ -3640,6 +3683,8 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           d.roadsInitialVertices=String(first.paint.children.reduce((n,o)=>n+(o as THREE.Mesh).geometry.getAttribute('position').count,0));}
       }catch(error){if(alive&&!initialRoadStop.signal.aborted&&hostRef.current)hostRef.current.dataset.roadsInitialError=error instanceof Error?error.message.slice(0,120):'worker unavailable';}
     })();
+    const asphaltStop=new AbortController();
+    disposables.push({dispose:()=>asphaltStop.abort()});
     let roadBvhAbort:AbortController|null=null;
     disposables.push({dispose:()=>roadBvhAbort?.abort()});
     // (one laying at a time: asked again while one runs — the bridges placed, the water in — the
@@ -3701,9 +3746,26 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       // (the ground cut to the roads at grade first: the asphalt is then laid smooth on it, nothing
       // of the relief to lift it onto)
       const atGrade=arms.roads.filter(r=>!['bridge','elevated','tunnel','underpass'].includes(r.structure??''));
-      await cutGroundToRoads(groundGeo,atGrade,(i,x,y)=>roadHeight(atGrade[i],roadTerrain,x,y),roadPace);
+      // Sample the same terrain for the cut and for the fitted road deck.
+      // A revised grid or water field invalidates both results together.
+      let graded:THREE.BufferGeometry|undefined,workerMs='fallback';
+      if(textureBudgetEnabled()&&typeof Worker!=='undefined'&&terrain.grid&&groundGeo.userData.grid){
+        const {xs,ys}=groundGeo.userData.grid;
+        const source=groundGeo.getAttribute('position') as THREE.BufferAttribute;
+        const revision=waterRevision,version=source.version;
+        const deck=await preparePavements({roads,carriageways:fittedCarriageways(arms.roads),
+          terrain:terrain.grid,water:roadWater?.data,sea:roadSea?.data,
+          relief:{ground:source.array as Float32Array,xs,ys}},asphaltStop.signal).catch(()=>null);
+        if(!alive||gen!==marksGen)return;
+        if(deck&&revision===waterRevision&&installRoadGrade(groundGeo,deck,source,version)){
+          graded=unpackAsphalt(deck);workerMs=deck.ms.toFixed(1);
+        }else if(deck)workerMs='regraded';
+      }
+      if(!graded)await cutGroundToRoads(groundGeo,atGrade,(i,x,y)=>roadHeight(atGrade[i],roadTerrain,x,y),roadPace);
       await stage.drone?.syncGround(groundGeo);
-      const f = await buildRoadSurface(arms.roads, roadTerrain);mark();
+      if(!alive||gen!==marksGen){graded?.dispose();return;}
+      if(hostRef.current)hostRef.current.dataset.asphaltWorkerMs=workerMs;
+      const f = await buildRoadSurface(arms.roads, roadTerrain, graded);mark();
       await cutSceneSurface(f.group.geometry,physicalFootprints,roadPace,true);mark();
       const drape = textureBudgetEnabled() ? drapeRoadOffThread : drapeRoadSurface;
       await drape(f.group.geometry, groundGeo, roadPace);mark();
@@ -3850,7 +3912,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           // was painted as lawn, trees on it)
           const farWater = data.center ? await seaAnswerAt(data.center.lat, data.center.lon, Math.round(FAR_HALF * 1.5)) : null;
           if (!alive || ringStop.signal.aborted) return;
-          void farGround(data, terrain, { water: farWater ?? undefined, half: FAR_HALF, size: 1024, lawn, paddy, landscape:textureBudgetEnabled(),nearHalf:T,footprints:[...ring.footprints,...data.buildings.map(b=>b.rings[0]),...data.context.map(b=>b.rings[0])],signal: ringStop.signal, lakes: true }).then(async fg => {
+          void farGround(data, terrain, { water: farWater ?? undefined, half: FAR_HALF, size: 1024, lawn, paddy, landscape:textureBudgetEnabled(),nearHalf:T,footprints:[...ring.footprints,...physicalFootprints],signal: ringStop.signal, lakes: true }).then(async fg => {
             if (!fg) return;
             if (!alive || ringStop.signal.aborted) { fg.bitmap.close(); return; }
             const tex = keep(new THREE.Texture(fg.bitmap as unknown as HTMLImageElement));

@@ -1,3 +1,4 @@
+import {vehicleContactMap} from './vehicleContact';
 import { frameSlice, mapInSlices, filterInSlices } from "./frameSlice";
 import { float32Sliced, flatNormalsSliced } from "./slicedGeometry";
 import {trafficPathSampler} from './trafficPathSample';
@@ -45,7 +46,7 @@ import { coupangTruck, cybertruck, heroSurface, type HeroName, type HeroShape } 
  * road's edge against the paving came out in steps): each road a strip at its surveyed width,
  * each junction filled between its arms' ends; asphalt tiled in world space. On the road's
  * ground (decks too). */
-export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain = FLAT) {
+export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terrain, nativeWorker=false) {
   const pos: number[] = [], uv: number[] = [], levels:number[]=[],profiles:number[]=[],profileIds=roadProfiles(roads);
   const LIFT = surfaceGeometry.surfaceLift, STEP = surfaceGeometry.step, TILE = 4;
   let surfaceRoad:RealEstateRoad|undefined;
@@ -58,11 +59,21 @@ export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain
     const key=x+','+y,had=values.get(key);if(had!==undefined)return had;
     const h=roadHeight(surfaceRoad,terrain,x,y);values.set(key,h);return h;
   };
-  const vtx = (x: number, y: number) => { pos.push(x, heightAt(x,y) + LIFT, -y); uv.push(x / TILE, y / TILE);levels.push(surfaceRoad?roadLevel(surfaceRoad):0);profiles.push(surfaceRoad?profileIds.get(roadProfileKey(surfaceRoad))!:0); };
+  // WebGPU samples asphalt in world space. Its spare UV pair encodes
+  // signed lateral position (fraction of width) and lane layout. A zero
+  // layout leaves junction infill free of directional polishing.
+  let layout=0;
+  const vtx = (x:number,y:number,offset=0) => {
+    pos.push(x,heightAt(x,y)+LIFT,-y);
+    if(nativeWorker)uv.push(layout?offset/surfaceRoad!.width:0,layout);
+    else uv.push(x/TILE,y/TILE);
+    levels.push(surfaceRoad?roadLevel(surfaceRoad):0);
+    profiles.push(surfaceRoad?profileIds.get(roadProfileKey(surfaceRoad))!:0);
+  };
   let slice = performance.now();
   for (const r of roads) {
     surfaceRoad=r;
-    if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
+    if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
     if (r.line.length < 2) continue;
     const pts: [number, number][] = [];
     for (let i = 1; i < r.line.length; i++) {
@@ -72,23 +83,26 @@ export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain
     pts.push(r.line[r.line.length - 1]);
     if (pts.length < 2) continue;
     const h = r.width / 2;
+    const lanes=roadLaneCount(r);
+    layout=r.width>=2.4?(r.oneway||lanes===1?-lanes:lanes):0;
     const nrm = surfaceGeometry.miters(pts);
     for (let i = 1; i < pts.length; i++) {
       // (a long road's thousands of vertices in one slice held a frame 0.25 s)
-      if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
+      if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
       const [ax, ay] = pts[i - 1], [bx, by] = pts[i], [anx, any] = nrm[i - 1], [bnx, bny] = nrm[i];
       // Sample across the carriageway too: one triangle across a wide road
       // bridged over local grade changes and could disappear under the ground.
       const across = Math.max(1, Math.ceil(r.width / STEP));
       for (let lane = 0; lane < across; lane++) {
         // (and across a wide road: its height asked at every vertex, one segment of a boulevard held 20 ms)
-        if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
+        if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
         const left = h - r.width * lane / across, right = h - r.width * (lane + 1) / across;
-        vtx(ax + anx * left, ay + any * left); vtx(ax + anx * right, ay + any * right); vtx(bx + bnx * right, by + bny * right);
-        vtx(ax + anx * left, ay + any * left); vtx(bx + bnx * right, by + bny * right); vtx(bx + bnx * left, by + bny * left);
+        vtx(ax + anx * left, ay + any * left, left); vtx(ax + anx * right, ay + any * right, right); vtx(bx + bnx * right, by + bny * right, right);
+        vtx(ax + anx * left, ay + any * left, left); vtx(bx + bnx * right, by + bny * right, right); vtx(bx + bnx * left, by + bny * left, left);
       }
     }
   }
+  layout=0;
   // Shared with lamp placement, including the filled gaps between offset arms.
   for (const level of [...new Set(roads.map(roadLevel))]) {
    const groupRoads=roads.filter(r=>roadLevel(r)===level);surfaceRoad=groupRoads[0];
@@ -99,13 +113,13 @@ export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain
     // every junction held a frame 0.25 s)
     const near=groupRoads.filter((_,i)=>{const b=groupBoxes[i];return cx>b[0]-60&&cx<b[2]+60&&cy>b[1]-60&&cy<b[3]+60;});
     surfaceRoad=(near.length?near:groupRoads).reduce((a,b)=>nearestRoadPoint(a.line,cx,cy).distance<=nearestRoadPoint(b.line,cx,cy).distance?a:b);
-    if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
+    if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
     // (a fan, sampled along each hull edge so it follows the ground)
     for (let k = 0; k < h.length; k++) {
       const a = h[k], b = h[(k + 1) % h.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP));
       for (let s = 0; s < n; s++) {
         // (a large junction's fan, its every ring asked for the road's height, held a frame 40 ms)
-        if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
+        if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
         const p0 = [a[0] + (b[0] - a[0]) * s / n, a[1] + (b[1] - a[1]) * s / n], p1 = [a[0] + (b[0] - a[0]) * (s + 1) / n, a[1] + (b[1] - a[1]) * (s + 1) / n];
         const rings = Math.max(1, Math.ceil(Math.max(Math.hypot(p0[0]-cx,p0[1]-cy),Math.hypot(p1[0]-cx,p1[1]-cy)) / STEP));
         for (let ring = 1; ring <= rings; ring++) {
@@ -125,18 +139,28 @@ export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain
   // one piece were a frame of 50 ms)
   sampled.clear();
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(await float32Sliced(pos, 4, true), 3));
-  geo.setAttribute("uv", new THREE.BufferAttribute(await float32Sliced(uv, 4, true), 2));
-  geo.setAttribute("roadLevel",new THREE.BufferAttribute(await float32Sliced(levels, 4, true),1));
-  geo.setAttribute("roadProfile",new THREE.BufferAttribute(await float32Sliced(profiles, 4, true),1));geo.userData.roadProfiles=profileIds;
-  await flatNormalsSliced(geo, 4, true);
-  await frameSlice(12, true);
+  const array=async (values:number[])=>nativeWorker?new Float32Array(values):float32Sliced(values,4,true);
+  geo.setAttribute("position", new THREE.BufferAttribute(await array(pos), 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(await array(uv), 2));
+  geo.setAttribute("roadLevel",new THREE.BufferAttribute(await array(levels),1));
+  geo.setAttribute("roadProfile",new THREE.BufferAttribute(await array(profiles),1));geo.userData.roadProfiles=profileIds;
+  if(nativeWorker)geo.computeVertexNormals();
+  else {
+    await flatNormalsSliced(geo, 4, true);
+    await frameSlice(12, true);
+  }
   geo.computeBoundingSphere();
+  return geo;
+}
+
+export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain = FLAT, prepared?:THREE.BufferGeometry) {
+  const geo=prepared??await carriagewayGeometry(roads,terrain);
   const map = await paintedTexture("asphalt", 1024);
   const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mat.userData.asphalt = true;
+  mat.userData.laneWear = !!prepared;
   mesh.name = "road surface";
   // Driving: the asphalt at 2048 px a 4 m tile (2 mm a texel), painted in the worker meanwhile.
   let hi: THREE.Texture | null = null, want = false, dead = false;
@@ -1338,23 +1362,35 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   const whites = deck(0, PLATE_WHITE), yellows = deck(PLATE_WHITE, PLATE_COUNT);
   let wi = 0, yi = 0;
   const plateOf = cars.map(c => commercial[c.type] ? yellows[yi++ % yellows.length] : whites[wi++ % whites.length]);
-  const nearNow = kinds.map(() => new Set<number>());
+  const contactGeo=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(0,.021,0);
+  const contactMap=vehicleContactMap();
+  const contactMat=new THREE.MeshBasicMaterial({color:0x06080e,map:contactMap,transparent:true,depthWrite:false});
+  const contact=instanced(contactGeo,contactMat,cars.length,false);
+  contact.name='vehicle underbody occlusion';contact.count=0;
+  const contactWorld=new THREE.Matrix4(),contactSize=new THREE.Vector3();
   const swapNear = (eye?: THREE.Vector3) => {
     if (!eye) return;
     eyeLocal.copy(eye); group.worldToLocal(eyeLocal);
+    let grounded=0;
     const packed = near.map(() => 0), platesN = kinds.map(() => 0),wheelN=[0,0];
     for (const c of cars) {
       const far = meshes[c.type];
       const pdx = c.x - eyeLocal.x, pdz = -c.y - eyeLocal.z;
-      if (pdx * pdx + pdz * pdz < PLATE_M * PLATE_M) {
-        far.getMatrixAt(c.slot, mm);
+      const distance2=pdx*pdx+pdz*pdz;
+      const isNear=distance2<NEAR_M*NEAR_M,showPlate=distance2<PLATE_M*PLATE_M;
+      if(!isNear&&!showPlate&&distance2>=19600)continue;
+      far.getMatrixAt(c.slot,mm);
+      if(distance2<19600&&mm.elements[5]!==0){
+        const size=kinds[c.type].dims;
+        const fade=Math.min(1,(19600-distance2)/5200);
+        contactSize.set(size[1]*1.62*fade,1,size[0]*1.29*fade);
+        setInstanceMatrix(contact,grounded++,contactWorld.copy(mm).scale(contactSize));
+      }
+      if (showPlate) {
         const k = platesN[c.type]++;
         setInstanceMatrix(plates[c.type],k,mm);
         plates[c.type].setColorAt(k, cc.setRGB((plateOf[c.id] % 256) / 255, Math.floor(plateOf[c.id] / 256) / 255, 0));
       }
-      far.getMatrixAt(c.slot, mm);
-      const was = nearNow[c.type].has(c.slot);
-      const dx = c.x - eyeLocal.x, dz = -c.y - eyeLocal.z, isNear = dx * dx + dz * dz < NEAR_M * NEAR_M;
       const rig=wheelRigs[c.type];
       if(isNear&&rig){
         const which=rig.full?0:1;
@@ -1371,14 +1407,15 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       const im = near[c.type];
       if (!im) continue;
       if (isNear) {
-        if (!was) nearNow[c.type].add(c.slot);
         const k = packed[c.type]++;
         setInstanceMatrix(im,k,mm);
         if (kinds[c.type].livery) im.setColorAt(k, cc.set(kinds[c.type].livery!).lerp(white, 0.3));
         else if (far.instanceColor) { far.getColorAt(c.slot, cc); im.setColorAt(k, cc); }
         setInstanceMatrix(far,c.slot,hidden);
-      } else if (was) nearNow[c.type].delete(c.slot);
+      }
     }
+    contact.count=grounded;
+    flushInstanceAttribute(contact.instanceMatrix,grounded);
     plates.forEach((im, i) => { im.count = platesN[i]; flushInstanceAttribute(im.instanceMatrix,im.count); if (im.instanceColor) flushInstanceAttribute(im.instanceColor,im.count); });
     near.forEach((im, i) => { if (!im) return; im.count = packed[i]; flushInstanceAttribute(im.instanceMatrix,im.count); if (im.instanceColor) flushInstanceAttribute(im.instanceColor,im.count); });
     rolling.forEach((im,i)=>{im.count=wheelN[i];flushInstanceAttribute(im.instanceMatrix,im.count);});
@@ -1749,6 +1786,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       [...meshes, ...lamps].forEach(m => m.dispose());
       rolling.forEach(m=>m.dispose());
       near.forEach(m => m?.dispose()); modelMat?.dispose();
+      contact.dispose();contactGeo.dispose();contactMat.dispose();contactMap.dispose();
       plates.forEach(m => m.dispose()); plateGeos.forEach(g => g.dispose()); plateMat.dispose();
       kinds.forEach(k => { if (k.own) k.geo.dispose(); }); heroWheels.forEach(hw => { hw.im.dispose(); hw.h.wheel.dispose(); });
       lampGeos.forEach(g => g.dispose());

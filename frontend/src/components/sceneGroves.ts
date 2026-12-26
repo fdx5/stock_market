@@ -40,17 +40,17 @@ function tube(out:Buffers,start:THREE.Vector3,end:THREE.Vector3,r0:number,r1:num
  out.index.push(base,base+2,base+1,base+3,base+4,base+5);
 }
 export const TREE_LEAVES=192,TREE_LEAF_TRIANGLES=TREE_LEAVES*4,TREE_TRIANGLES=TREE_LEAF_TRIANGLES+32;
-/** A leaf-shaped, thin closed tetrahedron, with individually shaded faces.
- * Its polygon follows the leaf outline. No rectangular plane, billboard,
- * round shell, alpha mask, camera-facing rotation or animation shader. */
+/** Closed sprays with a raised, off-centre vein. Matching corner UVs are
+ * required by the native four-vertex packing path, including at the folds. */
 function leaf(out:Buffers,center:THREE.Vector3,width:number,length:number,q:THREE.Quaternion,cell:number,tint:number){
- const points=[new THREE.Vector3(0,.06,length*.5),new THREE.Vector3(0,.06,-length*.5),new THREE.Vector3(-width*.5,0,0),new THREE.Vector3(width*.5,0,0)].map(p=>p.applyQuaternion(q).add(center));
+ const fold=width*(.13+.055*Math.sin(center.x*7+center.y)),skew=.12*Math.sin(center.z*11+center.x);
+ const points=[new THREE.Vector3(skew*width,fold*.74,length*.53),new THREE.Vector3(0,fold,-length*.47),new THREE.Vector3(-width*.5,0,length*skew),new THREE.Vector3(width*.5,fold*.22,-length*skew)].map(p=>p.applyQuaternion(q).add(center));
  const uv=[[.5,1],[.5,0],[0,.5],[1,.5]],faces=[[0,1,2],[0,3,1],[0,2,3],[1,3,2]];
  const centroid=points.reduce((a,p)=>a.addScaledVector(p,.25),new THREE.Vector3());
  const u0=cell%8/8+4/1024,u1=(cell%8+1)/8-4/1024,v0=1-(Math.floor(cell/8)+1)/3+4/576,v1=1-Math.floor(cell/8)/3-4/576;
  for(const f of faces){let[a,b,c]=f;const normal=points[b].clone().sub(points[a]).cross(points[c].clone().sub(points[a])),mid=points[a].clone().add(points[b]).add(points[c]).multiplyScalar(1/3).sub(centroid);
   if(normal.dot(mid)<0){[b,c]=[c,b];normal.negate();}normal.normalize();const base=out.position.length/3;
-  for(const k of [a,b,c]){out.position.push(...points[k].toArray());out.normal.push(...normal.toArray());out.color.push(tint,tint,tint);out.uv.push(u0+uv[k][0]*(u1-u0),v0+uv[k][1]*(v1-v0));}
+  for(const k of [a,b,c]){out.position.push(...points[k].toArray());out.normal.push(...normal.toArray());const light=k===0?1.14:k===1?.73:.98;out.color.push(tint*light*(k===0?1.06:1),tint*light,tint*light*.96);out.uv.push(u0+uv[k][0]*(u1-u0),v0+uv[k][1]*(v1-v0));}
   out.index.push(base,base+1,base+2);
  }
 }
@@ -76,7 +76,7 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
    const p=branch.clone().add(new THREE.Vector3(Math.cos(a+j*.9)*(.15+j*.24),(random()-.5)*.60,Math.sin(a+j*.9)*(.15+j*.24)));
    const yaw=a+(j%2?1:-1)*(.50+random()*.5),tilt=(random()-.5)*1.55+(tiered?.41:-level*.26);
    const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,yaw,(random()-.5)*.6)),needle=styleIndex===2||styleIndex===4;
-   leaf(out,p,leafScale*(needle?1.0:1.30)*(1+random()*.25),leafScale*(needle?2.20:1.90)*(1+random()*.25),q,style.cell,exposure*(.89+random()*.22));
+   leaf(out,p,leafScale*(needle?1.10:1.42)*(.86+random()*.52),leafScale*(needle?2.28:2.0)*(.82+random()*.59),q,style.cell+((n+j)&1),exposure*(.89+random()*.22));
   }
  }
  const leafVertices=out.position.length/3;let low=Infinity;for(let i=1;i<out.position.length;i+=3)low=Math.min(low,out.position[i]);
@@ -117,12 +117,23 @@ async function acquireBank(texture:THREE.Texture|null,pause:()=>Promise<void>,bo
   // Far models for the drone's woodland on a phone (dronePlantPool): the tree made with a half, a
   // quarter and an eighth of its sprays, each leaf √2, 2 and 2.8× the size (treeMeshModel) — the
   // crown's cover kept, not thinned.
+  // The existing 48 and 96 spray subsets are nested. Reorder only whole
+  // sprays once so one bound index buffer can serve all three draw counts.
+  if(!bounded&&!flightLod&&hybridSceneEnabled()){
+   const ids=full!.index!.array,source=ids.slice();
+   let offset=0;
+   for(const [start,step] of [[0,4],[2,4],[1,2]])for(let i=start;i<48;i+=step){
+    ids.set(source.subarray(i*48,i*48+48),offset);offset+=48;
+   }
+   full!.userData.crownPrefixes=true;
+  }
   full!.userData.lods=[];
   if(flightLod)for(const part of [2,4,8]){await pause();const model=treeMeshModel(i,1,TREE_LEAVES/part,3),n=model.userData.treeModel.leafVertices,t=model.userData.treeModel.leafTriangles;
    const far=extract(model,0,n,0,t);far.userData.compactDepth=true;far.userData.flatLeaf=true;full!.userData.lods.push(far);model.dispose();}
  }
   bark!.userData.compactDepth=true;
   const crownMat=new THREE.MeshStandardMaterial({map:texture,vertexColors:true,roughness:.9,side:THREE.FrontSide});crownMat.userData.volumeFoliage=true;crownMat.userData.meshLeaves=true;
+  crownMat.userData.sprayMap=texture?.userData?.sprayMap;
   const barkMat=new THREE.MeshStandardMaterial({map:texture,vertexColors:true,roughness:.95,side:THREE.FrontSide});barkMat.userData.bark=true;
   return {key,refs:0,geometries,leaves,bark:bark!,bytes,baseTriangles,exposed,crownMat,barkMat} as TreeBank;
  })();treeBanks.set(key,pending);pending.catch(()=>treeBanks.delete(key));}
@@ -189,13 +200,20 @@ export async function groveForest(patches:NonNullable<Planting['groves']>,terrai
   if(crownBatch){crownBatch.compose(crowns.instanceMatrix.array as Float32Array);crownBatch.dispose();}
   crowns.instanceMatrix.needsUpdate=true;crowns.castShadow=band===0;crowns.receiveShadow=true;crowns.computeBoundingBox();crowns.computeBoundingSphere();
   crowns.userData.instanceRanges=instanceRanges(crowns.geometry,crowns.instanceMatrix.array as Float32Array,crowns.count);
-  if(hybridSceneEnabled()&&band){group.add(...forestCells(crowns,480,1024,bank.leaves[i]));crowns.dispose();ownedMeshes.delete(crowns);}else{group.add(crowns);registerGroveLeaves(crowns);}
+  if(hybridSceneEnabled()&&band){
+   const prefix=crowns.geometry.userData.crownPrefixes;
+   const cells=forestCells(crowns,prefix?1700:480,1024,bank.leaves[i]);
+   for(const mesh of cells)mesh.userData.instanceRanges=instanceRanges(mesh.geometry,mesh.instanceMatrix.array as Float32Array,mesh.count);
+   group.add(...cells);crowns.dispose();ownedMeshes.delete(crowns);}else{group.add(crowns);registerGroveLeaves(crowns);}
   instanceBytes+=crowns.instanceMatrix.array.byteLength+crowns.instanceColor!.array.byteLength;
  }
  if(stemBatch){stemBatch.compose(stems.instanceMatrix.array as Float32Array);stemBatch.dispose();}
  stems.instanceMatrix.needsUpdate=true;stems.receiveShadow=true;stems.computeBoundingBox();stems.computeBoundingSphere();
  stems.userData.instanceRanges=instanceRanges(stems.geometry,stems.instanceMatrix.array as Float32Array,stems.count);
- if(hybridSceneEnabled()){group.add(...forestCells(stems,1024,4096));stems.dispose();ownedMeshes.delete(stems);}else group.add(stems);instanceBytes+=stems.instanceMatrix.array.byteLength;
+ if(hybridSceneEnabled()){
+  const cells=forestCells(stems,1024,4096);
+  for(const mesh of cells)mesh.userData.instanceRanges=instanceRanges(mesh.geometry,mesh.instanceMatrix.array as Float32Array,mesh.count);
+  group.add(...cells);stems.dispose();ownedMeshes.delete(stems);}else group.add(stems);instanceBytes+=stems.instanceMatrix.array.byteLength;
  group.userData.forestBudget={sourceCanopies,clusterCanopies:roots.length,preserveRoots,heightScale,cardClusters:legacy.size,cardTriangleBudget:legacy.size*6,triangles,treeTriangles:TREE_TRIANGLES,leafGroups:TREE_LEAVES/4,meshLeaves:TREE_LEAVES,leafLevels:bounded?[192,96,48]:[192],baseTriangles:bank.baseTriangles,sharedGeometryKey:bank.key,geometryBytes:bank.bytes,instanceBytes,totalBufferBytes:bank.bytes+instanceBytes,cardBufferBytes:legacy.size*600,shadowTrees,mode:'shared leaf-shaped 3D models',toneCounts,speciesCounts,standCounts,minExposedTrunk,minTreeHeight,maxTreeHeight,treeCellM:preserveRoots?null:FOREST_CELL_M,clusterCellM:preserveRoots?null:64,roots:roots.map(r=>[r.x,r.y,r.floor])};
  let disposed=false;return {group,dispose:()=>{if(disposed)return;disposed=true;[...group.children].forEach(o=>{if(o instanceof THREE.InstancedMesh){forgetGroveLeaves(o);o.dispose();}});releaseBank(bank);}};
  }catch(error){for(const o of group.children)if(o instanceof THREE.InstancedMesh)ownedMeshes.add(o);ownedMeshes.forEach(o=>o.dispose());releaseBank(bank);throw error;}
