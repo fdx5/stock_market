@@ -102,3 +102,35 @@ def test_kospi_kosdaq_faq_covers_price_limit_and_circuit_breaker():
     for key in ("kospi", "kosdaq"):
         faqs = LANDINGS[key]["faq"]
         assert any("상한가" in q and "서킷브레이커" in a and "30%" in a for q, a in faqs)
+
+
+def test_domestic_sidecar_thresholds_are_market_specific():
+    kospi = next(a for q, a in index_landing.LANDINGS["kospi"]["faq"] if "상한가" in q)
+    kosdaq = next(a for q, a in index_landing.LANDINGS["kosdaq"]["faq"] if "상한가" in q)
+    assert "코스피200" in kospi and "5% 이상" in kospi
+    assert "코스닥150" in kosdaq and "6% 이상" in kosdaq and "3% 이상" in kosdaq
+    assert "같은 방향" in kosdaq and "동시에 1분간" in kosdaq
+    assert "5% 이상" not in kosdaq
+    for answer in (kospi, kosdaq):
+        assert "기준가격 대비 ±30%" in answer and "1단계 서킷브레이커" in answer
+        assert "해당 방향의 프로그램매매 호가 효력을 5분간 정지" in answer
+
+
+def test_domestic_year_end_faq_scopes_dividends_and_opening_time(monkeypatch):
+    monkeypatch.setattr(index_landing, "payload", fixture_payload)
+    for key in ("kospi", "kosdaq"):
+        faqs = index_landing.LANDINGS[key]["faq"]
+        dividend = next(a for q, a in faqs if "배당락일" in q)
+        year_end = next(a for q, a in faqs if "폐장일" in q)
+        assert "12월 31일을 결산배당 기준일로 정한 상장사" in dividend
+        assert "12월 28일" in dividend and "12월 29일" in dividend
+        assert "기업의 KIND 또는 DART 공시" in dividend
+        assert "자동으로 낮아지는 것은 아닙니다" in dividend
+        assert "12월 30일" in year_end and "1월 4일" in year_end
+        assert "오전 10시" in year_end and "오후 3시 30분" in year_end
+        content = index_landing.render_content(f"/{key}")
+        data = index_landing.structured_data(f"/{key}", "https://kospimap.com")
+        structured = {x["name"]: x["acceptedAnswer"]["text"] for x in data["@graph"][2]["mainEntity"]}
+        assert structured == dict(faqs)
+        for question, answer in faqs:
+            assert question in content and answer in content
