@@ -167,3 +167,23 @@ test('unchanged off-screen scenery checks are staggered while new and deferred u
  f.run(16);assert.equal(f.objects.filter(o=>uploaded.get(o.geometry)===2).length,8);
  f.run(16);assert.equal(f.objects.filter(o=>uploaded.get(o.geometry)===2).length,9);
 });
+
+test('animated instance updates keep stationary uniforms and parent motion invalidates them even in short sync',()=>{
+ const sameMatrix=(a,b)=>a.x===b.x,identityMatrix=m=>m.x===0;
+ const Adapter=vm.runInNewContext('(class Adapter{'+source.slice(begin,end)+'})',{sameMatrix,identityMatrix});
+ const r=new Adapter();r.frameNo=12;
+ const obj={isInstancedMesh:true,count:55,instanceMatrix:{version:12},matrixWorld:{x:0}};
+ const mesh={matrix:{x:0,copy(m){this.x=m.x;}},count:55,castShadow:true,instVersion:11,worldTransformVersion:3,worldInstances:true};
+ r._moved(obj,mesh);
+ assert.equal(mesh.instVersion,12);
+ assert.ok(mesh.moving&&r.castersChanged);
+ assert.equal(mesh.worldTransformVersion,3);
+ assert.ok(!mesh.matrixWorldNeedsUpdate);
+ obj.count=49;r._moved(obj,mesh);
+ assert.equal(mesh.count,49);assert.equal(mesh.worldTransformVersion,3);
+ obj.matrixWorld.x=8;r._moved(obj,mesh);
+ assert.equal(mesh.matrix.x,8);assert.equal(mesh.worldTransformVersion,4);
+ assert.equal(mesh.worldInstances,false);
+ obj.matrixWorld.x=0;r._moved(obj,mesh);
+ assert.equal(mesh.worldInstances,true);assert.equal(mesh.worldTransformVersion,5);
+});

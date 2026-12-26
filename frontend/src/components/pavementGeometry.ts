@@ -5,7 +5,7 @@ import {fieldFrom,gridAt,type FieldData} from './waterCore';
 import {roadApproachTerrain} from './roadApproaches';
 import {nearestRoadPoint,roadHeight,roadLevel,roadProfileKey} from './roadLevels';
 import {cutGroundToRoads,drapeRoadSurface,roadSurfaceHeight} from './roadDrape';
-import {carriagewayGeometry} from './sceneStreet';
+import {buildRoadMarkings,carriagewayGeometry,type ArmLayout,type TrafficArms} from './sceneStreet';
 import {sidewalkGeometry,type Run} from './sceneSidewalk';
 import {excludeSurface} from './surfaceExclusion';
 import {seaOutsideBox} from './coastGeometry';
@@ -55,6 +55,35 @@ function roadGrid(job:Pick<AsphaltJob,'terrain'|'roads'|'water'|'sea'>){
   return roadApproachTerrain(job.roads,{at,grid:job.terrain,base:r=>Math.min(...r.map(q=>at(...q))),
     source:'walk-grid',elevation:null,relief:0,
     waterAt:(x,y)=>sea?.wet(x,y)?sea.level(x,y):river?.wet(x,y)?river.level(x,y):null});
+}
+
+export type MarkingJob=AsphaltJob&{
+  junctions:[ArmLayout|null,ArmLayout|null,boolean][];
+  crossings:TrafficArms['crossings'];
+};
+export type MarkingResult={
+  parts:(WalkWire&{color:number;sphere:[number,number,number,number]})[];
+  profiles:Map<string,number>;coverage:unknown;ms:number;
+};
+
+// The simulator keeps closures on the main thread. Only the two ends,
+// inside-junction flag and actual crossing survey are needed to paint.
+export async function markingGeometry(job:MarkingJob):Promise<MarkingResult>{
+  const start=performance.now();
+  const layer=await buildRoadMarkings(job.carriageways,roadGrid(job),
+    (i,start)=>job.junctions[i][start?0:1],i=>job.junctions[i][2],job.crossings);
+  try{
+    const meshes=layer.group.children as THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>[];
+    return {
+      profiles:meshes[0]?.geometry.userData.roadProfiles??new Map(),
+      coverage:layer.group.userData.roadMarkings,
+      parts:meshes.map(({geometry:g,material})=>{
+        const b=g.boundingSphere!;
+        return {...packWalk(g),color:material.color.getHex(),
+          sphere:[b.center.x,b.center.y,b.center.z,b.radius] as [number,number,number,number]};
+      }),ms:performance.now()-start,
+    };
+  }finally{layer.dispose();}
 }
 
 // The approach grades depend on the original, uncut road network.

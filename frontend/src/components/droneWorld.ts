@@ -94,6 +94,8 @@ type Tile = {
   survey: "none" | "running" | "placed" | "ready" | "unavailable";
   surveyHidden?: Set<string>;
   surveyIds?: string[];
+  surveyEligible?: number[];
+  batchSlot?: number;
   /** A missing/failed model waits with backoff; it never completes the building.
    * Other records can continue instead of twelve failures blocking the tile. */
   surveyDeferred?:Map<string,{at:number;tries:number}>;
@@ -692,12 +694,16 @@ export class DroneWorld {
       }
     }
   }
-  private batchAt = 0;
+  private batchAt = -Infinity;
+  private batchSlot=0;
+  private nextBatchSlot=0;
+  private surveySites?:[number,number,number][];
   private batchTiles(now: number) {
-    if (now - this.batchAt < 250) return;
-    this.batchAt = now;
+    // Distribute batch checks across frames. Keep the existing merge limit.
+    const slot=this.batchSlot;
+    this.batchSlot=(slot+1)%12;
     const on = !NO_BATCH && (this.o.batchable?.() ?? false);
-    let merged = false;
+    let merged = now-this.batchAt<250;
     for (const t of this.tiles.values()) {
       const st = t.batch;
       if (!on) { if (st?.mesh) dissolveBatch(st); continue; }
@@ -707,11 +713,11 @@ export class DroneWorld {
         continue;
       }
       // (one merge a call: the copy is a few MB at most, but several in one frame would show)
-      if (merged && !st?.mesh) continue;
+      if ((t.batchSlot??=this.nextBatchSlot++%12)!==slot || (merged && !st?.mesh)) continue;
       const b = t.batch ??= newBatchState();
       if (!b.dispose) t.dispose.push(b.dispose = () => dissolveBatch(b));
       const step = stepBatch(b, t.zup, [t.buildingGroup, t.surveyGroup], sharedContextMaterial("apt"), now, 1500, o => this.o.drawReady(o), `drone tile ${t.key} batched buildings`);
-      if (step === "made") { merged = true; if (DTRACE) console.info(`[dtile] ${t.key} batch made ${Math.round(now)}`); }
+      if (step === "made") { this.batchAt=now; merged = true; if (DTRACE) console.info(`[dtile] ${t.key} batch made ${Math.round(now)}`); }
     }
   }
     update(x: number, y: number, vx: number, vy: number, alt: number, look?: [number, number]) {
@@ -723,13 +729,14 @@ export class DroneWorld {
     // Streaming decisions do not change at display frequency. Still reconsider
     // immediately after a camera jump; flight and vehicle animation stay 60 Hz.
     const scheduleNow = performance.now();
+    this.places.update(x,y,scheduleNow);
+    this.batchTiles(scheduleNow);
     if (scheduleNow - this.scheduleAt < 80 && Math.hypot(x - this.scheduleX, y - this.scheduleY) < 20) return;
     this.scheduleAt = scheduleNow; this.scheduleX = x; this.scheduleY = y;
     this.adoptViewBuildings();
     this.adoptNearBuildings();
     if (!OFF.includes("sea") && !this.regionBusy && (!this.region || Math.hypot(x - this.region.x, y - this.region.y) > REGION_SEA * 0.5)) void this.regionSea(x, y);
     if (!OFF.includes("landmarks")) this.landmarks.update(x, y, alt);
-    this.places.update(x,y);
     // The bridges' whole links and decks ahead of the tiles that will need them (bridgeChains: kept
     // by cell for the page) — a tile's roads then find them waiting, not asked for in turn.
     if (!OFF.includes("roads") && this.base !== null && scheduleNow - this.chainsAt > 3000) {
@@ -805,7 +812,6 @@ export class DroneWorld {
     surveyWant.sort((a, b) => a[0] - b[0]);
     const detailSlots=Math.max(0,Math.min(freeSlots,surveyWant.length));
     for(let k=0;k<detailSlots;k++)void this.surveyTile(surveyWant[k][1]);
-    this.batchTiles(now);
     // Shadows from the near tiles only (with 80 m of slack: not switched back and forth); the lane
     // paint true to size within ~260 m of the camera (its height counted), broad past it.
     if (this.shadowCheck % 15 === 14) this.plantPool.shadows(x, y, TREE_SHADOW, TILE_M);
@@ -1606,11 +1612,28 @@ export class DroneWorld {
   private async surveyTile(t: Tile) {
     const { data } = this.o, stop = t.stop;
     // (not the towers of a landmark site: its photo-textured models stand there — sceneLandmarks)
-    const inSite = (x: number, y: number) => LANDMARK_SITES.some(st => { const [sx, sy] = this.landmarks.at(st.lat, st.lon); return Math.hypot(x - sx, y - sy) < st.radius; });
-    const all = t.towers!, candidates:number[]=[];
-    const eligible:number[]=[];
-    for(let i=0;i<all.length;i+=TOWER)if(!inSite(all[i],all[i+1])&&!t.surveyHidden?.has(all[i+6]+':'+all[i+4])){
-      eligible.push(i);if(performance.now()>=(t.surveyDeferred?.get(all[i+6]+':'+all[i+4])?.at??0))candidates.push(i);
+    const all=t.towers!,candidates:number[]=[],ids=t.surveyIds??=[];
+    // Site coordinates are constant for a flight and the tower index
+    // belongs to this tile. Reuse it across all twelve-building batches.
+    if(!t.surveyEligible){
+      const sites=this.surveySites??=LANDMARK_SITES.map(st=>{
+        const [sx,sy]=this.landmarks.at(st.lat,st.lon);
+        return [sx,sy,st.radius*st.radius] as [number,number,number];
+      });
+      const inside=(x:number,y:number)=>{
+        for(const site of sites){
+          const dx=site[0]-x,dy=site[1]-y;
+          if(dx*dx+dy*dy<site[2])return true;
+        }
+        return false;
+      };
+      t.surveyEligible=[];
+      for(let i=0;i<all.length;i+=TOWER)if(!inside(all[i],all[i+1]))t.surveyEligible.push(i);
+    }
+    const eligible=t.surveyEligible,now=performance.now();
+    for(const i of eligible){
+      const id=ids[i/TOWER]??=all[i+6]+':'+all[i+4];
+      if(!t.surveyHidden?.has(id)&&now>=(t.surveyDeferred?.get(id)?.at??0))candidates.push(i);
     }
     // A whole dense 340m tile could monopolise both workers for twenty seconds.
     // Apply small near-first batches so visible buildings finish while the rest
@@ -1624,9 +1647,13 @@ export class DroneWorld {
     for(const i of selected)for(let k=0;k<TOWER;k++)keepT.push(all[i+k]);
     const towers = new Float32Array(keepT);
     const nextState=()=>{
-      const remaining=eligible.filter(i=>!t.surveyHidden?.has(all[i+6]+':'+all[i+4]));
-      if(!remaining.length){t.survey='ready';t.surveyRetryAt=undefined;return;}
-      const next=Math.min(...remaining.map(i=>t.surveyDeferred?.get(all[i+6]+':'+all[i+4])?.at??0));
+      let next=Infinity;
+      for(const i of eligible){
+        const id=ids[i/TOWER];
+        if(!t.surveyHidden?.has(id))next=Math.min(next,t.surveyDeferred?.get(id)?.at??0);
+        if(next===0)break;
+      }
+      if(next===Infinity){t.survey='ready';t.surveyRetryAt=undefined;return;}
       t.survey=next<=performance.now()?'none':'unavailable';t.surveyRetryAt=next;
     };
     const defer=(hide:ArrayLike<number>,retry:boolean)=>{
@@ -1891,7 +1918,7 @@ export class DroneWorld {
     for (const f of t.dispose) f();
     t.zup = t.yup = null; t.materials = []; t.dispose = []; t.roofs = null; t.surveyGroup = null; t.styleGeo = {}; t.lanes = t.baseLanes = t.stops = undefined;
     t.survey = "none"; t.colour = undefined; t.towers = null; t.spans = undefined; t.spanRings = undefined;t.appearances=undefined;
-    t.buildingGroup = undefined; t.surveyHidden = undefined; t.surveyIds=undefined; t.surveyPaint = undefined;t.surveyDeferred=undefined;t.surveyGeos=undefined;t.surveyStore=undefined;
+    t.buildingGroup = undefined; t.surveyHidden = undefined; t.surveyIds=undefined; t.surveyEligible=undefined; t.surveyPaint = undefined;t.surveyDeferred=undefined;t.surveyGeos=undefined;t.surveyStore=undefined;
     t.plantWater=undefined;t.riverField=undefined;t.seaBody=undefined;
     t.planting = null; t.local = null; t.marks = undefined; t.fine = undefined; t.walkPaths = undefined;
   }

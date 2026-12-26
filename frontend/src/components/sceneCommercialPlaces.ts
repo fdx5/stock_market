@@ -126,6 +126,8 @@ export class DronePlaces {
   readonly root=new THREE.Group();
   private cells:DronePlaceCells;
   private entries=new Map<string,Entry>();
+  private refresh:Generator<void>|null=null;
+  private projected=new WeakMap<PlaceModel,{ring:[number,number][];cx:number;cy:number}>();
   private materials=new Map<string,THREE.MeshStandardMaterial>();
   private changed=true;
   private at=-Infinity;
@@ -141,23 +143,48 @@ export class DronePlaces {
   private project=(p:[number,number]):[number,number]=>[(p[0]-this.o.lon)*this.kx,(p[1]-this.o.lat)*110540];
   private material(colour:string){let m=this.materials.get(colour);if(!m){m=new THREE.MeshStandardMaterial({color:colour,roughness:.85,side:THREE.DoubleSide});this.materials.set(colour,m);}return m;}
   update(x:number,y:number,now=performance.now()){
-    if(this.disposed||now-this.at<500)return;this.at=now;
+    if(this.disposed)return;
+    if(this.refresh){this.advance();return;}
+    if(now-this.at<500)return;this.at=now;
     this.cells.update(this.o.lat+y/110540,this.o.lon+x/this.kx);
     const moved=Math.hypot(x-this.x,y-this.y)>60;
     if(!this.changed&&!moved&&now%2000>500)return;
     this.changed=false;this.x=x;this.y=y;
-    const rows=this.cells.rows().filter(p=>Math.hypot((p.lon-this.o.lon)*this.kx-x,(p.lat-this.o.lat)*110540-y)<2600)
-      .sort((a,b)=>Math.hypot((a.lon-this.o.lon)*this.kx-x,(a.lat-this.o.lat)*110540-y)-Math.hypot((b.lon-this.o.lon)*this.kx-x,(b.lat-this.o.lat)*110540-y)).slice(0,400);
+    this.refresh=this.reconcile(x,y);
+    this.advance();
+  }
+  private advance(){
+    const until=performance.now()+.7;
+    do{
+      if(this.refresh!.next().done){this.refresh=null;return;}
+    }while(performance.now()<until);
+  }
+  // Preserve the previous labels through a whole update. Each step is
+  // bounded, including footprint tests in crowded shopping districts.
+  private *reconcile(x:number,y:number):Generator<void>{
+    const points=this.cells.rows(),near:{p:typeof points[number];d:number}[]=[];
+    for(const p of points){
+      const dx=(p.lon-this.o.lon)*this.kx-x,dy=(p.lat-this.o.lat)*110540-y,d=dx*dx+dy*dy;
+      if(d<2600*2600)near.push({p,d});
+    }
+    const rows=near.sort((a,b)=>a.d-b.d).slice(0,400).map(a=>a.p);
     const keep=new Set(rows.map(r=>r.id));
     for(const [id,e] of this.entries)if(!keep.has(id)){for(const m of e.models.values()){this.root.remove(m);m.geometry.dispose();}this.entries.delete(id);}
-    let made=0;
+    let made=0,index=0;
     for(const row of rows){
+      if(index++>0)yield;
       const [px,py]=this.project([row.lon,row.lat]);
       let entry=this.entries.get(row.id);
       if(!entry){entry={row,label:{key:'place:'+row.id,name:row.name,kind:row.kind,x:px,y:py,top:0,n:1,info:{bx:px,by:py,place:{category:row.kind==='commercial'?'상업시설':row.kind==='market'?'시장':'특색 거리·지역 명소',address:row.address,brand:row.brand,phone:row.phone,hours:row.hours,website:row.website,checked:row.checked,sourceUrl:'https://www.openstreetmap.org/'+({n:'node',w:'way',r:'relation'}[row.id[0]]??'node')+'/'+row.id.slice(1)}}},models:new Map()};this.entries.set(row.id,entry);}
       let top=Math.max(this.o.groundAt(px,py),this.o.roofAt(px,py));
       for(const model of row.models??[]){
-        const ring=model.rings[0].map(this.project),cx=ring.reduce((s,p)=>s+p[0],0)/ring.length,cy=ring.reduce((s,p)=>s+p[1],0)/ring.length;
+        let cached=this.projected.get(model);
+        if(!cached){
+          const ring=model.rings[0].map(this.project);
+          cached={ring,cx:ring.reduce((s,p)=>s+p[0],0)/ring.length,cy:ring.reduce((s,p)=>s+p[1],0)/ring.length};
+          this.projected.set(model,cached);
+        }
+        const {ring,cx,cy}=cached;
         const ground=this.o.groundAt(cx,cy),d=Math.hypot(cx-x,cy-y);
         top=Math.max(top,ground+model.height);
         const old=entry.models.get(model.id),covered=this.o.covered(ring);
@@ -177,5 +204,5 @@ export class DronePlaces {
     for(const [key,m] of this.materials)if(!used.has(m)){this.o.forget?.(new Set([m]));m.dispose();this.materials.delete(key);}
   }
   roofAt(x:number,y:number){let h=-1e4;for(const e of this.entries.values())for(const model of e.row.models??[]){if(!e.models.has(model.id))continue;const p:[number,number]=[this.o.lon+x/this.kx,this.o.lat+y/110540];if(inPlaceRing(...p,model.rings[0])&&!model.rings.slice(1).some(r=>inPlaceRing(...p,r)))h=Math.max(h,this.o.groundAt(x,y)+model.height);}return h;}
-  dispose(){this.disposed=true;this.cells.dispose();this.o.onLabels?.('named-places',null);for(const e of this.entries.values())for(const m of e.models.values())m.geometry.dispose();this.entries.clear();this.root.clear();this.o.forget?.(new Set(this.materials.values()));for(const m of this.materials.values())m.dispose();this.materials.clear();}
+  dispose(){this.disposed=true;this.refresh=null;this.cells.dispose();this.o.onLabels?.('named-places',null);for(const e of this.entries.values())for(const m of e.models.values())m.geometry.dispose();this.entries.clear();this.root.clear();this.o.forget?.(new Set(this.materials.values()));for(const m of this.materials.values())m.dispose();this.materials.clear();}
 }

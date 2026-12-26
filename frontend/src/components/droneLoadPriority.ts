@@ -14,11 +14,12 @@ export function droneLoadPriority(px:number,py:number,x:number,y:number,aheadX:n
  * first, then detail visible 5+ storey structures by distance. Lower buildings
  * retain their full models and follow in the same bounded workers. */
 export function droneDetailPriority(px:number,py:number,floors:number,x:number,y:number,aheadX:number,aheadY:number,look?:[number,number]){
-  const dx=px-x,dy=py-y,d=Math.hypot(dx,dy);
+  const dx=px-x,dy=py-y,d=Math.sqrt(dx*dx+dy*dy);
   if(d<150)return d-10000;
   const cosine=look?(dx*look[0]+dy*look[1])/Math.max(1,d):1;
   if(floors>=5&&cosine>.6)return d-5000;
-  return droneLoadPriority(px,py,x,y,aheadX,aheadY,look);
+  const ax=px-aheadX,ay=py-aheadY;
+  return Math.min(d,Math.sqrt(ax*ax+ay*ay)+140)*(cosine>.35?.65:1.2);
 }
 
 /** Keep the ground directly beneath the camera first, then visible tiles.

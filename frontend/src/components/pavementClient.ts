@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import {unpackWalk,type AsphaltJob,type AsphaltResult,type PavementJob,type PavementResult} from './pavementGeometry';
+import {roadPaintLayer,type TrafficArms} from './sceneStreet';
+import {unpackWalk,type MarkingJob,type MarkingResult,type AsphaltJob,type AsphaltResult,type PavementJob,type PavementResult} from './pavementGeometry';
 import {paintSidewalks} from './sceneSidewalk';
 
 /** Traffic fitting decorates paths with simulator closures. Never send
@@ -12,14 +13,32 @@ export function fittedCarriageways(roads:AsphaltJob['carriageways']){
   });
 }
 
+export function markingInputs(arms:TrafficArms):Pick<MarkingJob,'junctions'|'carriageways'|'crossings'>{
+  return {
+    carriageways:fittedCarriageways(arms.roads),crossings:arms.crossings,
+    junctions:arms.roads.map((_,i)=>[arms.at(i,true),arms.at(i,false),arms.inside(i)]),
+  };
+}
+
+export function markingLayer(result:MarkingResult){
+  return roadPaintLayer(result.parts.map(part=>{
+    const geometry=unpackWalk(part);
+    const [x,y,z,r]=part.sphere;
+    geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(x,y,z),r);
+    geometry.userData.roadProfiles=result.profiles;
+    return {geometry,color:part.color};
+  }),result.coverage);
+}
+
+export function preparePavements(job:MarkingJob,signal:AbortSignal):Promise<MarkingResult>;
 export function preparePavements(job:PavementJob,signal:AbortSignal):Promise<PavementResult>;
 export function preparePavements(job:AsphaltJob,signal:AbortSignal):Promise<AsphaltResult>;
-export function preparePavements(job:AsphaltJob|PavementJob,signal:AbortSignal):Promise<AsphaltResult|PavementResult>{
+export function preparePavements(job:AsphaltJob|PavementJob|MarkingJob,signal:AbortSignal):Promise<AsphaltResult|PavementResult|MarkingResult>{
   return new Promise((resolve,reject)=>{
     if(signal.aborted){reject(Error('pavement cancelled'));return;}
     const worker=new Worker(new URL('./pavementWorker.ts',import.meta.url),{type:'module'});
     let done=false;
-    const finish=(error?:Error,result?:PavementResult|AsphaltResult)=>{
+    const finish=(error?:Error,result?:PavementResult|AsphaltResult|MarkingResult)=>{
       if(done)return;
       done=true;clearTimeout(timer);signal.removeEventListener('abort',abort);worker.terminate();
       if(error)reject(error);else resolve(result!);

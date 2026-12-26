@@ -22,6 +22,8 @@ struct Frame {cameraPos:vec3f,sunDir:vec3f,night:f32}
 struct Material {emissive:vec3f}
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var<uniform> mat:Material;
+@group(0) @binding(2) var detailMap:texture_2d<f32>;
+@group(0) @binding(3) var smpAnisoRepeat:sampler;
 struct Varying {facade:vec4u}
 struct Input {P:vec3f,N:vec3f,uv:vec2f,color:vec4f,vs:Varying}
 struct Surface {
@@ -43,8 +45,10 @@ MATERIALS = [
 
 def main():
     shaders = {name: PRELUDE + snippet(name) + END for name in MATERIALS}
+    shaders["paved"] = shaders["GROUND_DETAIL"].replace(
+        "// GROUND_SCAN", snippet("GROUND_SCAN").replace("GROUND_METRES", "2.000"))
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio", "--enable-gpu"])
+        browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio", "--disable-speech-api", "--enable-gpu"])
         page = browser.new_page()
         page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<title>WGSL</title>"))
         page.goto("http://127.0.0.1/")

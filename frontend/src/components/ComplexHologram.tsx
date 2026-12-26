@@ -12,7 +12,7 @@ import { OnScreen } from "./mapExport";
 import KakaoIcon from "./KakaoIcon";
 import * as THREE from "three";
 import {packWalk,walkReference} from './pavementGeometry';
-import {preparePavements,pavementLayer,unpackAsphalt,fittedCarriageways,installRoadGrade} from './pavementClient';
+import {preparePavements,markingInputs,markingLayer,pavementLayer,unpackAsphalt,fittedCarriageways,installRoadGrade} from './pavementClient';
 import {prepareInitialRoads,initialRoadLayer} from './initialRoadClient';
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
@@ -1263,6 +1263,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         try {
           const r0 = performance.now();
           const before=native.frameNo;
+          native.simulationMs=r0-nowMs;
           native.render(scene, camera, stage.look, t);
           droneFrame=native.shown&&native.frameNo>before;
           renderMax = Math.max(renderMax, performance.now() - r0); renderSum += performance.now() - r0;
@@ -2227,11 +2228,12 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     // Only typed arrays cross back; abandoned builds own no GPU objects.
     const neighbourJobs = neighbours.map(b => {
       const ground = terrain.base(b.rings[0]);
-      const style = contextStyle(b.use, b.height, rnd());
+      const fallback = contextStyle(b.use, b.height, rnd());
+      const appearance=constructedDrone?appearanceFor(b,fallback):undefined;
+      const style=(appearance?.style??fallback) as ContextStyle;
       const c = new THREE.Color(tints[Math.floor(rnd() * tints.length)]);
       if (style === "office") c.lerp(new THREE.Color("#ffffff"), 0.4);
       if (style === "apt") c.lerp(new THREE.Color("#ffffff"), 0.65);
-      const appearance=constructedDrone?appearanceFor(b,style):undefined;
       return { building: b, ground, style, appearance,floorM: CONTEXT_FLOOR_M[style], color: appearance?.wall??[c.r, c.g, c.b] as [number, number, number] };
     });
     const neighbourJob = sceneWork('neighbours', { jobs: neighbourJobs,hybrid:hybridSceneEnabled() })?.catch(() => null);
@@ -2716,7 +2718,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const shape = surveyedShape(ph, terrain.base(hull) - 0.25, home ? undefined : ALL_FACES, 1.0, undefined, home);
           for (const g of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) g?.translate(dx, dy, 0);
           ph.geometry.dispose();
-          const style = contextStyle(null, height, rnd());
+          const style = contextStyle(home ? 'apartments' : null, height, rnd());
           const c = new THREE.Color(tints[Math.floor(rnd() * tints.length)]);
           if (style === "office") c.lerp(new THREE.Color("#ffffff"), 0.4);
           if (style === "apt") c.lerp(new THREE.Color("#ffffff"), 0.65);
@@ -3737,7 +3739,19 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       // the ground/surface workers and GPU upload run, instead of starting only
       // after the first asphalt draw. A departed view disposes even late results.
       const earlyPaint={cancelled:false,value:null as Awaited<ReturnType<typeof buildRoadMarkings>>|null};
-      const paintJob=buildRoadMarkings(arms.roads,roadTerrain,arms.at,arms.inside,arms.crossings).then(value=>{
+      const localPaint=()=>buildRoadMarkings(arms.roads,roadTerrain,arms.at,arms.inside,arms.crossings);
+      const paintRevision=waterRevision;
+      const preparePaint=textureBudgetEnabled()&&typeof Worker!=='undefined'&&terrain.grid
+        ?preparePavements({...markingInputs(arms),roads,terrain:terrain.grid,
+          water:roadWater?.data,sea:roadSea?.data},asphaltStop.signal).catch(()=>null).then(result=>{
+            if(!alive||earlyPaint.cancelled||gen!==marksGen)return null;
+            if(!result||paintRevision!==waterRevision)return localPaint();
+            if(hostRef.current)hostRef.current.dataset.markingWorkerMs=result.ms.toFixed(1);
+            return markingLayer(result);
+          })
+        :localPaint();
+      const paintJob=preparePaint.then(value=>{
+        if(!value)return null;
         if(earlyPaint.cancelled){value.dispose();return null;}
         earlyPaint.value=value;return value;
       });
@@ -3762,8 +3776,10 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         }else if(deck)workerMs='regraded';
       }
       if(!graded)await cutGroundToRoads(groundGeo,atGrade,(i,x,y)=>roadHeight(atGrade[i],roadTerrain,x,y),roadPace);
+      const syncAt=performance.now();
       await stage.drone?.syncGround(groundGeo);
       if(!alive||gen!==marksGen){graded?.dispose();return;}
+      if(hostRef.current)hostRef.current.dataset.roadGroundMs=(performance.now()-syncAt).toFixed(1);
       if(hostRef.current)hostRef.current.dataset.asphaltWorkerMs=workerMs;
       const f = await buildRoadSurface(arms.roads, roadTerrain, graded);mark();
       await cutSceneSurface(f.group.geometry,physicalFootprints,roadPace,true);mark();

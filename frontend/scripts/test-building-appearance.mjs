@@ -149,3 +149,17 @@ test('the shared vehicle contact mask is soft, symmetric, mipmapped and transpar
  }
  tex.dispose();
 });
+
+test('unclassified close-storey towers share a residential profile in both regions without overriding registered uses',()=>{
+ const b={id:'neutral',height:74,floors:25,style:'office'};
+ for(const use of [undefined,'','00000','yes','02000','apartments']){
+   const p=profile({...b,use});
+   assert.equal(p.style,'apt');assert.equal(p.storey,2.96);assert.equal(p.finish,0);assert.ok(p.inferred);
+ }
+ for(const use of ['14000','office','hotel','commercial','school','09000','숙박시설'])
+   assert.equal(profile({...b,use,title:'캐슬'}).style,'office');
+ assert.equal(profile({...b,title:'오피스텔'}).style,'office');
+ assert.equal(profile({...b,height:100}).style,'office');
+ assert.equal(profile({...b,floors:0}).style,'office');
+ assert.equal(profile({...b,floors:0,title:'주공아파트'}).style,'apt');
+});

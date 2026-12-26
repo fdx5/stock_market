@@ -125,7 +125,7 @@ async function device() {
     void warmCopies();
     GPU.format = navigator.gpu.getPreferredCanvasFormat();
     SceneLighting.set('envSpecular', new ShaderModule({ name: 'complex reflected surroundings', deps: [atmosphere],
-      bindings: { env: { uniform: EnvUniforms }, envCube: { texture: envTexture, viewDimension: 'cube' }, envPrev: { texture: envPrevTexture, viewDimension: 'cube' } }, code: `
+      bindings: { env: { uniform: EnvUniforms }, envCube: { texture: envTexture, viewDimension: 'cube' }, envPrev: { texture: envPrevTexture, viewDimension: 'cube' }, reflectedSky: { texture: skyReflectionTexture } }, code: `
       var<private> envP: vec3f;
       fn reflectedProbeDirection(ray:vec3f, centre:vec4f) -> vec3f {
         let d=envP-centre.xyz;
@@ -138,7 +138,17 @@ async function device() {
         return normalize(offset+ray*t)*vec3f(1.,1.,-1.);
       }
       fn hookEnvSpecular(R: vec3f, roughness: f32) -> vec3f {
-        let sky = mix(skyBase(R), frame.horizonColor, roughness * 0.55) * frame.envIntensity;
+        var sky = mix(skyBase(R), frame.horizonColor, roughness * 0.55) * frame.envIntensity;
+        // The camera and the glass now see the same daylight panorama.
+        // Reuse the live sky texture. Do not evaluate cloud noise in every pane.
+        let skyShare = frame.windSpeed * frame.cameraWaterHeight * (1.-frame.debug.x)
+          * smoothstep(.02,.22,R.y) * smoothstep(.08,.32,frame.sunDir.y)
+          * (1.-smoothstep(.19,.38,roughness));
+        if (skyShare > .001) {
+          let uvSky = panoramaUV(R,asin(clamp(frame.sunDir.y,-1.,1.)));
+          let skyRGB = textureSampleLevel(reflectedSky,smpLinearRepeat,uvSky,0.).rgb;
+          sky=mix(sky,skyRGB*frame.envIntensity,skyShare*.88);
+        }
         // (smooth surfaces only — glass, car paint, wet paving: a painted band or wall keeps the
         // colour measured from the photographs, not a tint of its grey neighbours)
         let w = env.on * (1.0 - smoothstep(0.15, 0.3, roughness));
@@ -153,6 +163,21 @@ async function device() {
         let s = mix(previous, current, env.fade);
         // (leaves are drawn with a partial alpha: any cover counts)
         return mix(sky, s.rgb / max(s.a, 1e-3) * min(s.a, 1.0), w * min(s.a * 8.0, 1.0));
+      }` }));
+    // Project a broken cloud deck along the sun. The broad, soft mask
+    // stays in world metres for every building, vehicle and tree. Keep
+    // the ambient component in shade and leave night lighting unchanged.
+    SceneLighting.set('directModulation', new ShaderModule({name:'complex cloud transmittance', deps:[atmosphere], code:`
+      fn hookDirectModulation(P:vec3f, N:vec3f)->vec3f {
+        let sun=frame.sunDir;
+        let amount=frame.cameraWaterHeight*smoothstep(.06,.32,sun.y)*(1.-frame.debug.x);
+        if(amount<.001){return vec3f(1.);}
+        let uv=(P.xz+sun.xz*((1120.-P.y)/max(sun.y,.14)))*.0033
+           +vec2f(.0022,-.0017)*frame.time;
+        let broad=skyNoise(uv);
+        let wisp=skyNoise(uv*2.7+vec2f(1.52,6.24));
+        let shade=smoothstep(.40,.77,.74*broad+.26*wisp)*amount;
+        return vec3f(1.)-shade*vec3f(.29,.275,.25);
       }` }));
     // Light bounced off the ground (paving, grass, soil: a warm grey, ~20 %) onto what faces
     // sideways or down: the shaded side of a block is filled from below as well as by the
@@ -201,7 +226,19 @@ fn skyNoise(p: vec2f) -> f32 {
   return mix(mix(skyHash(i), skyHash(i + vec2f(1, 0)), u.x), mix(skyHash(i + vec2f(0, 1)), skyHash(i + vec2f(1, 1)), u.x), u.y);
 }
 `;
+const DRONE_SKY_SUN_U = '0.600', DRONE_SKY_SUN_E = '0.855', DRONE_SKY_TURN = '1.0', DRONE_SKY_GAIN = '1.0';
 const atmosphere = new ShaderModule({ name: 'complex daylight atmosphere', code: ATMOSPHERE_NOISE + /* wgsl */`
+fn panoramaUV(ray:vec3f, sunE:f32) -> vec2f {
+  let e = asin(clamp(ray.y, 0.0, 1.0));
+  let eImg = ${DRONE_SKY_SUN_E};
+  let eS = clamp(sunE, 0.1, 1.45);
+  let e2 = select(eImg + (e - eS) * (1.5708 - eImg) / (1.5708 - eS), e * eImg / eS, e < eS);
+  let az = atan2(ray.x, -ray.z);
+  let saz = atan2(frame.sunDir.x, -frame.sunDir.z);
+  let u = fract(${DRONE_SKY_SUN_U} + ${DRONE_SKY_TURN} * (az - saz) / 6.2831853);
+  let v = clamp(1.0 - e2 / 1.5707963, 0.001, 0.999);
+  return vec2f(u,v);
+}
 fn skyFbm(p0: vec2f) -> f32 {
   var p = p0; var a = 0.5; var s = 0.0;
   for (var i = 0; i < 5; i++) { s += a * skyNoise(p); p = mat2x2f(1.6, 1.2, -1.2, 1.6) * p; a *= 0.5; }
@@ -339,7 +376,7 @@ fn complexSky(ray: vec3f, pr: f32) -> vec3f {
 }` });
 // The drone's sky picture (public/3d/drone/sky.jpg, SOURCES.md): where its sun is (u across the
 // picture, elevation in radians), which way its azimuth runs, and its brightness against the sky.
-const DRONE_SKY_SUN_U = '0.600', DRONE_SKY_SUN_E = '0.855', DRONE_SKY_TURN = '1.0', DRONE_SKY_GAIN = '1.0';
+
 const skyCode = /* wgsl */`
 fn fragment(in: FSIn) -> vec4f {
   let p = frame.invProj * vec4f(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0, 0.001, 1.0);
@@ -360,15 +397,7 @@ fn fragment(in: FSIn) -> vec4f {
     // are gone and the sky is clear for the stars.
     let photoK = k * (1.0 - frame.debug.x);
     if (photoK > 0.001) {
-      let e = asin(clamp(ray.y, 0.0, 1.0));
-      let eImg = ${DRONE_SKY_SUN_E};
-      let eS = clamp(sunE, 0.1, 1.45);
-      let e2 = select(eImg + (e - eS) * (1.5708 - eImg) / (1.5708 - eS), e * eImg / eS, e < eS);
-      let az = atan2(ray.x, -ray.z);
-      let saz = atan2(frame.sunDir.x, -frame.sunDir.z);
-      let u = fract(${DRONE_SKY_SUN_U} + ${DRONE_SKY_TURN} * (az - saz) / 6.2831853);
-      let v = clamp(1.0 - e2 / 1.5707963, 0.001, 0.999);
-      let photo = textureSampleLevel(droneSkyTex, smpLinearRepeat, vec2f(u, v), 0.0).rgb * ${DRONE_SKY_GAIN};
+      let photo = textureSampleLevel(droneSkyTex, smpLinearRepeat, panoramaUV(ray,sunE), 0.0).rgb * ${DRONE_SKY_GAIN};
       let hue = frame.sunColor / max(max(frame.sunColor.r, max(frame.sunColor.g, frame.sunColor.b)), 0.001);
       let fade = smoothstep(0.0, 0.1, ray.y);
       let dayW = smoothstep(0.05, 0.32, sunE) * (1.0 - frame.night);
@@ -666,6 +695,10 @@ const EnvUniforms = new UniformBlock('Env', { probe: ['vec4f', [0, 25, 0, 320]],
 let envView = null, envBlank = null;
 const envTexture = () => envView?.env?.tex ?? (envBlank ??= new Texture({ width: 4, height: 4, dimension: 'cube', format: 'rgba16float', usage: ['sample', 'render'], label: 'complex env blank' }));
 // (the capture before the current one: the reflections fade from it — env.fade — not jump)
+let skyReflectionBlank;
+const skyReflectionTexture=()=>envView?.droneSkyTex ?? (skyReflectionBlank??=new Texture({
+  width:1,height:1,format:'rgba8unorm-srgb',usage:['sample','copyDst'],label:'empty sky reflection'
+}));
 const envPrevTexture = () => envView?.env?.back ?? envTexture();
 // Cube faces +x, -x, +y, -y, +z, -z: where each looks and its up. A WebGPU cube's faces are laid
 // out left-handed against the scene's right-handed camera, so no turn of the camera matches them;
@@ -811,9 +844,35 @@ const GROUND_DETAIL = /* wgsl */`{
   var blockTone = 1.0;
   if (fineP * pave * mid > 0.0) { blockTone = mix(0.9, 1.08, skyHash(cellB + 3.1)); }
   alb *= mix(1.0, mix(0.93, 1.04, broad) * mix(1.0, blockTone * (1.0 - 0.32 * jointK), fineP), pave * mid);
+  // The grid of small paving stones becomes subpixel well before the
+  // expansion joints between sections. Filter the latter by pixel area.
+  let slab = pave * mid * smoothstep(.89,.99,abs(in.N.y));
+  if (slab > .005) {
+    let run = vec2f(2.4,1.2);
+    let st = xz / run;
+    let edge = (.5-abs(fract(st)-.5))*run;
+    let jointDist = min(edge.x,edge.y);
+    let gap = (1.-smoothstep(.006,.019+px*.54,jointDist))*min(1.,.039/px);
+    let dust = (1.-smoothstep(.01,.19+px*.4,jointDist))*(.05+.10*broad);
+    let variation = skyHash(floor(st)+19.12);
+    alb *= 1.+slab*((variation-.5)*.145-gap*.46-dust);
+  }
+  // GROUND_SCAN
   s.albedo = alb;
   s.roughness = s.roughness * mix(1.0, mix(0.86, 1.08, grain), fine);
 }`;
+// Same packed scan as the concrete structures. Explicit gradients keep
+// the filtered normal continuous across material and tile boundaries.
+const GROUND_SCAN = /* wgsl */`
+  let gx=dpdx(xz); let gz=dpdy(xz);
+  if (slab > .005) {
+    let sampleScale=1./GROUND_METRES;
+    let stone=textureSampleGrad(detailMap,smpAnisoRepeat,xz*sampleScale,gx*sampleScale,gz*sampleScale);
+    alb *= 1.+slab*.77*(stone.r-.5);
+    s.normal=normalize(s.normal+vec3f(stone.g-.5,0.,stone.b-.5)*slab*.77);
+    s.roughness=mix(s.roughness,stone.a,.46*slab);
+  }
+`;
 // Flat roofs: urethane waterproofing in patches of wear and repair, the seams of its runs.
 const ROOF_DETAIL = /* wgsl */`{
   let xz = in.P.xz;
@@ -975,14 +1034,22 @@ const CAR_MODEL = /* wgsl */`{
     case 0: {
       let flake = clamp(dot(in.N, normalize(frame.cameraPos - in.P)), 0.0, 1.0);
       s.albedo = paint * (0.73 + 0.24 * flake) * (0.9 + 0.1 * in.N.y);
-      s.clearcoat = 1.0; s.clearcoatRoughness = 0.085;
-      s.roughness = 0.25; s.metalness = 0.38;
+      // Dielectric clearcoat over metallic base. Preserve the registered
+      // fleet colours while lifting the pearlescent highlights at grazing angles.
+      let pearl = smoothstep(.45,.91,luminance(paint));
+      let rim = (1.-flake)*(1.-flake);
+      s.albedo += rim*(vec3f(.012,.019,.024)+pearl*vec3f(.026,.027,.028));
+      s.clearcoat = 1.0; s.clearcoatRoughness = .085 + pearl*.018;
+      s.roughness = .22+pearl*.065; s.metalness = .41-pearl*.21;
     }
     case 1: {
       let ray = reflect(normalize(in.P-frame.cameraPos),in.N);
       let skyWeight=smoothstep(-.16,.34,ray.y)*(1.0-frame.night);
-      s.albedo=vec3f(.009,.017,.022)+vec3f(.023,.042,.062)*skyWeight;
-      s.roughness=.08; s.specularIntensity=1.85;
+      let angle=1.-abs(dot(normalize(frame.cameraPos-in.P),in.N));
+      let mirror=angle*angle*angle*angle*angle;
+      s.albedo=vec3f(.007,.015,.018)+vec3f(.024,.048,.065)*skyWeight;
+      s.albedo += frame.horizonColor*.13*mirror*skyWeight;
+      s.roughness=.071; s.specularIntensity=1.72;
     }
     case 2: { s.albedo = vec3f(0.03); s.roughness = 0.55; }
     case 3: { s.albedo = vec3f(0.6, 0.61, 0.63); s.metalness = 1.0; s.roughness = 0.3; }
@@ -1699,7 +1766,14 @@ export class ComplexRenderer {
         }
       }\n`;
     }
-    if (DETAIL_ALLOWED && source.userData.groundDetail) surface += (source.userData.naturalGround ? GROUND_DETAIL.replace('vec3f(0.95, 1.12, 0.62)','vec3f(0.8, 1.2, 0.8)').replace('dry * grass * 0.7 * mid','dry * grass * 0.2 * mid') : GROUND_DETAIL) + '\n';
+    if (DETAIL_ALLOWED && source.userData.groundDetail) {
+      let ground = source.userData.naturalGround ? GROUND_DETAIL.replace('vec3f(0.95, 1.12, 0.62)','vec3f(0.8, 1.2, 0.8)').replace('dry * grass * 0.7 * mid','dry * grass * 0.2 * mid') : GROUND_DETAIL;
+      if (details?.concrete && !source.userData.detail) {
+        textures.detailMap = details.concrete.tex;
+        ground = ground.replace('// GROUND_SCAN', GROUND_SCAN.replace('GROUND_METRES',details.concrete.metres.toFixed(3)));
+      }
+      surface += ground + '\n';
+    }
     if (source.userData.asphalt) surface += STREET_SURFACE;
     if (source.userData.laneWear) surface += LANE_WEAR;
     if (source.userData.civilConcrete) surface += CIVIL_CONCRETE;
@@ -1784,7 +1858,13 @@ export class ComplexRenderer {
         let alpha = smoothstep(.08,.64,spray.a);
         opening = .65*detail+.51*alpha;
         gate = .13+.61*smoothstep(.15,.99,outline);
-        s.albedo *= 1.+(.53*alpha-.13)*resolved;
+        // Retain the original species and season tint. Recover fine vein
+        // contrast and brown stems from the existing linear RGB sample.
+        let vein = clamp(luminance(spray.rgb)*7.4,.42,1.68);
+        let wood = smoothstep(.83,1.19,spray.r/max(.009,spray.g))*alpha;
+        s.albedo = mix(s.albedo,luminance(s.albedo)*vec3f(1.13,.76,.46),wood*resolved*.77);
+        s.albedo *= 1.+(.53*alpha-.13+(vein-1.)*.67*alpha)*resolved;
+        s.roughness = mix(s.roughness,.56+.28*wood,alpha*resolved);
         ` : ''}
         if (opening < resolved*gate) { discard; }
         s.albedo *= mix(1.,.52+.93*detail,resolved);
@@ -1908,14 +1988,24 @@ export class ComplexRenderer {
   }
   /** A source's draw count, instances or place changed since the native mesh last took them: taken. */
   _moved(obj, mesh) {
-    const moved = mesh.count !== (obj.count ?? 1) || mesh.instVersion !== obj.instanceMatrix?.version || !sameMatrix(mesh.matrix, obj.matrixWorld);
+    const transformChanged = !sameMatrix(mesh.matrix, obj.matrixWorld);
+    const moved = mesh.count !== (obj.count ?? 1) || mesh.instVersion !== obj.instanceMatrix?.version || transformChanged;
     if (moved) {
       if (mesh.castShadow && !mesh.moving) this.castersChanged = true;
       mesh.moving = true; mesh.movedAt = this.frameNo;
       mesh.count = obj.count ?? 1;
       mesh.instVersion = obj.instanceMatrix?.version;
-      mesh.matrix.copy(obj.matrixWorld); mesh.matrixWorldNeedsUpdate = true;
-      mesh.worldTransformVersion++;
+      // A wheel, pedestrian or car can move inside a stationary batch.
+      // Its instance buffer is versioned independently. Retain the exact
+      // draw uniforms (including the previous transform) in that case.
+      if (transformChanged) {
+        mesh.matrix.copy(obj.matrixWorld);
+        mesh.matrixWorldNeedsUpdate = true;
+        mesh.worldTransformVersion++;
+        // Also refresh this on the short sync if a parent transform changed.
+        mesh.worldInstances = !!obj.isInstancedMesh && identityMatrix(obj.matrixWorld);
+        mesh.worldAt = mesh.worldTransformVersion;
+      }
     } else if (mesh.moving && this.frameNo - mesh.movedAt > 90) {
       mesh.moving = false;
       if (mesh.castShadow) this.castersChanged = true;
@@ -1941,7 +2031,10 @@ export class ComplexRenderer {
     // live instance buffers and crown draw ranges are still per frame.
     const age = this.frameNo - this.longAt;
     const flightIdle = this.droneSky && !this.halfSync && !this.needsAdmission && !this.forgetSoon?.size;
-    const cruiseFrames = flightIdle && !this.pending && this.ready ? 2 : 1;
+    // An unusually expensive simulation tick (e.g. new survey requests)
+    // can collide with a full static audit. Move that audit by at most one
+    // refresh. Handovers, removals, motion and actual draws are not deferred.
+    const cruiseFrames = flightIdle && !this.pending && this.ready ? (this.simulationMs > 4 ? 3 : 2) : 1;
     if ((this.halfSync || this.droneSky) && this.shown &&
         ((short && age === 1) || (flightIdle && age >= 1 && age <= cruiseFrames))) {
       // (their world matrices too, each on its own: the parents of what moves stand still)
@@ -1950,6 +2043,10 @@ export class ComplexRenderer {
       for (let i = 0; i < movers.length; i += 2) {
         const obj = movers[i], mesh = movers[i + 1];
         if (this.meshes.get(obj) !== mesh || mesh.geometry !== obj.geometry) continue;
+        // Empty wheel, plate and pedestrian batches submit no draw. Keep
+        // the entry in movers so a newly populated batch is synchronized
+        // in this very frame, including any changed parent transform.
+        if (obj.isInstancedMesh && obj.count===0 && mesh.count===0 && !obj.userData.forestLod) continue;
         leanUpdateOne(obj, base, transformPass);
         if (camera && obj.userData.forestLod && !obj.geometry.userData.crownPrefixes) updateForestLod(obj, camera);
         if (obj.isInstancedMesh && (mesh.instanceMatrix !== obj.instanceMatrix || mesh.instanceColor !== obj.instanceColor)) continue;
@@ -2454,7 +2551,12 @@ export class ComplexRenderer {
     }
   }
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
+    // Neither the temporary 1x1 sky nor the loaded panorama belongs to
+    // the material texture map. The scene is their single owner.
+    this.droneSkyTex?.destroy();
+    this.droneSkyTex = null;
     this.health.dispose();
     this.plantItems = this.solidItems = this.active = this.movers = null;
     this.snaps = null;

@@ -338,15 +338,11 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
         // (drawn only by the tile its centroid is in, and not where the view already drew it)
         if (cx < box[0] || cy < box[1] || cx >= box[2] || cy >= box[3] || d <= job.inner) continue;
       }
-      const style = styleOf(String(props.usability ?? ""), height, rnd());
-      // The walls' colour by the register's structure (건축물대장 구조코드): masonry (1x: 벽돌,
-      // 블록, 석조) in brick reds and browns, steel frames (3x) in curtain-wall blue-greys,
-      // concrete (2x) and the rest in the painted whites and beiges.
-      const sc = String(props.strct_cd ?? "").trim().slice(0, 1);
-      const brick = sc === "1", steel = sc === "3" && (style === "office" || style === "shop");
+      const fallback = styleOf(String(props.usability ?? ""), height, rnd());
       const profile=appearanceProfile({id:((lon+cx/kx).toFixed(6))+','+((lat+cy/ky).toFixed(6)),
         title:props.bld_nm,name:props.dong_nm,use:props.usability,structureCode:props.strct_cd,structureName:props.strct_nm,
-        approved:parseInt(String(props.useapr_day??'').slice(0,4))||null,height,floors,style,ring});
+        approved:parseInt(String(props.useapr_day??'').slice(0,4))||null,height,floors,registeredFloors:fReg>0,style:fallback,ring});
+      const style=profile.style as ContextStyle;
       const tint=profile.wall;
       const appearance=[STYLES.indexOf(style)*8+profile.finish,profile.variant+(profile.layout??0)*8+(profile.lightSeed??0)*.99,profile.bay,profile.storey];
       // on its own ground: the lowest point under it, sunk 3 m (no gap on a slope)

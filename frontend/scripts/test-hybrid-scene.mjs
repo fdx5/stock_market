@@ -24,7 +24,8 @@ test('static scenery retains exact world matrices, late children and moving-pare
 test('photo workers release pending analysis and late downloads cannot reopen them',async()=>{
  let release,download,workers=[];
  class FakeWorker{constructor(){workers.push(this);}postMessage(){}terminate(){this.closed=true;}}
- const {photoColours}=load('vworld3d.ts',{onSceneMemoryRelease:fn=>{release=fn;},URL:class{},Worker:FakeWorker,vworldToken:async()=>'',sharedVworldBytes:()=>new Promise(done=>{download=done;})});
+ const {SurveyModelCache}=load('surveyModelCache.ts');
+ const {photoColours}=load('vworld3d.ts',{SurveyModelCache,onSceneMemoryRelease:fn=>{release=fn;},URL:class{},Worker:FakeWorker,vworldToken:async()=>'',sharedVworldBytes:()=>new Promise(done=>{download=done;})});
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0],3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute([0,0],2));geometry.setIndex([0]);
  const ph=()=>({src:{img:'test',x:0,y:0},geometry});
  const first=photoColours('',ph());await new Promise(setImmediate);download(new ArrayBuffer(0));await new Promise(setImmediate);assert.equal(workers.length,1);release();assert.equal(await first,null);assert.ok(workers[0].closed);
@@ -65,4 +66,13 @@ test('quadtree partition retains all transforms/colours and bounds every LOD',()
  for(const c of cells){for(let i=0;i<c.count;i++){c.getMatrixAt(i,m);at.push(m.elements[12]+':'+m.elements[14]);for(const g of levels){g.computeBoundingBox();const box=g.boundingBox.clone().applyMatrix4(m);for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])assert.ok(c.boundingSphere.containsPoint(new THREE.Vector3(x,y,z)));}}}
  assert.equal(new Set(at).size,500);const cam=new THREE.PerspectiveCamera();cam.position.set(2000,0,2000);cam.updateMatrixWorld();updateForestLod(cells[0],cam);assert.equal(cells[0].geometry,levels[2]);cam.position.copy(cells[0].boundingSphere.center);cam.updateMatrixWorld();updateForestLod(cells[0],cam);assert.equal(cells[0].geometry,levels[0]);
  cells.forEach(c=>c.dispose());source.dispose();levels.forEach(g=>g.dispose());source.material.dispose();
+});
+
+test('dirty poses compare the actual view, including offset, signed zero and replacement storage',()=>{
+ const {flushInstanceAttribute}=load('instanceDirty.ts');
+ const storage=new Float32Array(64),a=new THREE.InstancedBufferAttribute(storage.subarray(16,48),16);
+ flushInstanceAttribute(a);const ver=a.version;
+ storage[3]=12;flushInstanceAttribute(a);assert.equal(a.version,ver);
+ storage[21]=-0;flushInstanceAttribute(a);assert.deepEqual(a.updateRanges,[{start:5,count:1}]);
+ a.array=storage.subarray(0,32);flushInstanceAttribute(a);assert.equal(a.version,ver+2);assert.equal(a.updateRanges.length,0);
 });

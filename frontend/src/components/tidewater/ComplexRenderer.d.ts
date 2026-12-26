@@ -21,6 +21,8 @@ export class ComplexRenderer {
   droneSky?: number;
   /** The drone's distance haze: where it starts and where all is haze (m, horizontal). */
   droneFog?: [number, number];
+  /** CPU time already spent advancing the current frame before rendering. */
+  simulationMs?: number;
   stats: { draws: number; triangles: number; pipelines: number };
   /** Smoothed GPU ms per pass and their sum (total); empty without timestamp queries. */
   timer: { enabled: boolean; ms: Record<string, number>; samples: number };

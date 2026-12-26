@@ -8,8 +8,8 @@ import {readFileSync} from 'node:fs';
 globalThis.self??={}; // module-worker execution, without a display/RAF queue
 const dir=new URL('../src/components/',import.meta.url).pathname.replace(/^\/(\w:)/,'$1');
 const plugin={name:'test-assets',setup(b){b.onResolve({filter:/\?(url|worker)$|\.wasm$/},a=>({path:a.path,namespace:'asset'}));b.onLoad({filter:/.*/,namespace:'asset'},a=>({contents:`export default ${JSON.stringify(a.path)}`}));}};
-const output=await build({stdin:{contents:"export {initialRoadGeometry} from './initialRoadGeometry';export {installRoadGrade,fittedCarriageways} from './pavementClient';export {carriagewayGeometry} from './sceneStreet';export {pavementGeometry,asphaltGeometry,unpackWalk} from './pavementGeometry';export {sidewalkRuns} from './sceneSidewalk';",resolveDir:dir,loader:'ts'},bundle:true,write:false,format:'esm',platform:'node',plugins:[plugin],logLevel:'silent',define:{'import.meta.env':'{"DEV":false,"PROD":true}'}});
-const {installRoadGrade,fittedCarriageways,initialRoadGeometry,pavementGeometry,sidewalkRuns,carriagewayGeometry,asphaltGeometry,unpackWalk}=await import('data:text/javascript;base64,'+Buffer.from(output.outputFiles[0].text).toString('base64'));
+const output=await build({stdin:{contents:"export {initialRoadGeometry} from './initialRoadGeometry';export {markingInputs,markingLayer,installRoadGrade,fittedCarriageways} from './pavementClient';export {buildRoadMarkings,carriagewayGeometry} from './sceneStreet';export {markingGeometry,pavementGeometry,asphaltGeometry,unpackWalk} from './pavementGeometry';export {sidewalkRuns} from './sceneSidewalk';",resolveDir:dir,loader:'ts'},bundle:true,write:false,format:'esm',platform:'node',plugins:[plugin],logLevel:'silent',define:{'import.meta.env':'{"DEV":false,"PROD":true}'}});
+const {markingInputs,markingLayer,markingGeometry,buildRoadMarkings,installRoadGrade,fittedCarriageways,initialRoadGeometry,pavementGeometry,sidewalkRuns,carriagewayGeometry,asphaltGeometry,unpackWalk}=await import('data:text/javascript;base64,'+Buffer.from(output.outputFiles[0].text).toString('base64'));
 
 test('the full departure area gets finite, footprint-safe lane geometry without traffic/network/RAF',async()=>{
  const n=19,R=180,cell=20,h=new Float32Array(n*n),ground=new Float32Array(n*n*3),xs=new Float64Array(n),ys=new Float64Array(n);
@@ -139,4 +139,34 @@ test('the grade returns to its original grid only, with unchanged positions over
  assert.ok(live.boundingSphere.radius>16);
  assert.ok(live.attributes.normal.array.every(Number.isFinite));
  assert.equal(installRoadGrade(live,deck,source,0),false);
+});
+
+test('worker paint preserves fitted junctions, stop bars, mid-block zebras, road levels and bounds',async()=>{
+ const roads=[
+   {line:[[-83,0],[0,0],[82,2]],width:14,lanes:4},
+   {line:[[0,-75],[0,-4]],width:9,lanes:2},
+   {line:[[0,-4],[0,0]],width:9,lanes:2},
+   {line:[[-55,-18],[45,-18]],width:11,lanes:3,structure:'bridge',layer:1},
+ ];
+ const arms={roads:roads.map(r=>({...r,sample(){},cum:[0,1],len:1})),
+   at:(i,start)=>i===1&&!start?{crossA:4,crossB:9,stopA:11,stopB:11.5,surveyed:true,zebra:true,stop:true}:null,
+   inside:i=>i===2,crossings:[{line:[[-39,-9],[-39,9]]}]};
+ const wire=structuredClone({...markingInputs(arms),roads,terrain:{n:13,R:120,cell:20,h:new Float32Array(169)}});
+ const paint=await markingGeometry(wire);
+ const moved=structuredClone(paint,{transfer:paint.parts.flatMap(p=>p.attributes.map(a=>a.array.buffer))});
+ const foreground=await buildRoadMarkings(arms.roads,undefined,arms.at,arms.inside,arms.crossings);
+ const result=markingLayer(moved);
+ assert.deepEqual(result.group.userData.roadMarkings,foreground.group.userData.roadMarkings);
+ assert.equal(result.group.children.length,foreground.group.children.length);
+ assert.ok(result.group.children.length);
+ for(const [i,mesh] of result.group.children.entries()){
+   const local=foreground.group.children[i];
+   assert.equal(mesh.material.color.getHex(),local.material.color.getHex());
+   assert.equal(mesh.material.userData.lanePaint,true);
+   assert.deepEqual(mesh.geometry.boundingSphere,local.geometry.boundingSphere);
+   assert.deepEqual(mesh.geometry.userData.roadProfiles,local.geometry.userData.roadProfiles);
+   for(const [name,a] of Object.entries(local.geometry.attributes))
+     assert.deepEqual(mesh.geometry.attributes[name].array,a.array,name);
+ }
+ foreground.dispose();result.dispose();
 });

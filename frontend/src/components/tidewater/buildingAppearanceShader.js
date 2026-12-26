@@ -351,6 +351,19 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     }
     glass *= paneShade;
     glassSpec *= (0.65 + 0.35 * paneShade) * (1.0 + 0.38 * skyFacing * resolved);
+    // The exterior pane reflects even when a blind is down behind it.
+    // Keep the tinted transmission and reflected double-glass response
+    // separate, including the thin, dark gasket around the glazing.
+    if (glazing * resolved > .01) {
+      let coat = select(.48, .91, finish > 3.5 || officeWall);
+      let glassEdge = (vec2f(width,height)-abs(paneUV-centre)-frameWidth)*f.zw;
+      let span = footprint*f.zw;
+      let gasket = (1.-smoothstep(vec2f(.019)-span,vec2f(.019)+span,glassEdge))*min(vec2f(1.),.034/span);
+      let rubber = max(gasket.x,gasket.y)*resolved;
+      glass *= mix(vec3f(1.),vec3f(.72,.82,.87),coat*resolved)*(1.-.76*rubber);
+      glassRough = mix(glassRough,.095+.055*tone,coat*resolved);
+      glassSpec = mix(glassSpec,1.85+.51*sectionTone,coat*resolved)*(1.-.74*rubber);
+    }
     // Vary the finish of rendered walls at damp sill edges. Glazing and
     // factory-coated cladding keep their own BRDF.
     if (finish < 0.5 && resolved>0.0) {

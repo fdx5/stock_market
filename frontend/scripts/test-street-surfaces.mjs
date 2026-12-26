@@ -124,3 +124,39 @@ test('a streamed tile fits its streets in one worker job, its arrays handed over
  const failed=load('tileStreetSurfaces.ts',{sceneWork:()=>Promise.reject(Error('worker failed')),cutTileStreets,streetTransfer});
  assert.equal(await failed.fitTileStreetSurfaces({...roads},[building],go),null,'a failed worker fails the tile (it is tried again)');
 });
+
+test('worker grades irregular clipped triangles without changing indices, UVs or sunk shoreline',async()=>{
+ let post;
+ const self={postMessage:(v,transfer)=>{post=structuredClone(v,{transfer});}};
+ load('coastGeometryWorker.ts',{self,syncGroundRelief});
+ const source=new THREE.PlaneGeometry(4,4,2,2);
+ const xs=new Float64Array([-2,.5,2]),ys=new Float64Array([2,.2,-2]);
+ source.userData.grid={xs,ys};
+ for(let i=0;i<9;i++){
+   source.attributes.position.setXYZ(i,xs[i%3],ys[Math.floor(i/3)],i);
+   source.attributes.normal.setXYZ(i,i/10,1-i/20,i/20);
+ }
+ const visible=new THREE.BufferGeometry();
+ visible.setAttribute('position',new THREE.Float32BufferAttribute([-.75,1.1,10,2,-2,10,.5,.2,10,1.25,-.9,10,-1,1,-3],3));
+ visible.setAttribute('normal',new THREE.Float32BufferAttribute(new Float32Array(15),3));
+ const uv=new THREE.Float32BufferAttribute(new Float32Array(10),2);
+ visible.setAttribute('uv',uv);visible.setIndex([0,1,2]);const index=visible.index;
+ class SceneWorkerPool{async run(job){
+   await self.onmessage({data:structuredClone({...job,id:1})});
+   return post;
+ }}
+ const {CoastGeometryJobs}=load('coastGeometryJobs.ts',{SceneWorkerPool,Float32Array});
+ const jobs=new CoastGeometryJobs(),sig=new AbortController().signal;
+ assert.equal(await jobs.relief(source,visible,sig),true);
+ assert.equal(visible.index,index);assert.equal(visible.attributes.uv,uv);
+ const {position:p,normal:n}=visible.attributes;
+ for(const [i,expected] of [2,8,4,6,-3].entries())assert.ok(Math.abs(p.getZ(i)-expected)<1e-5);
+ assert.ok(Math.abs(n.getX(3)-.6)<1e-5);
+ assert.ok(visible.boundingSphere.radius>0);assert.equal(p.version,1);
+ assert.ok(await jobs.relief(source,visible,sig));assert.equal(p.version,1);
+ const wait=jobs.relief(source,visible,sig);
+ p.setZ(0,-8);p.needsUpdate=true;
+ assert.equal(await wait,false);
+ assert.equal(p.getZ(0),-8);
+ source.dispose();visible.dispose();
+});

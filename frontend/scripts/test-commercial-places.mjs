@@ -69,3 +69,15 @@ test('a mapped place keeps its sign when a registered model takes over; all GPU 
  covered=true;layer.update(0,0,2000);assert.equal(layer.root.children.length,0);assert.equal(labels.length,1);assert.equal(disposed,1);
  layer.dispose();assert.equal(labels,null);assert.equal(layer.root.children.length,0);
 });
+
+test('dense refresh publishes only complete label batches and can cancel between slices',()=>{
+ let labels=null,published=0;
+ const layer=new DronePlaces({lat:37,lon:127,groundAt:()=>0,roofAt:()=>0,covered:()=>false,addWarm(){},
+   onLabels:(_,rows)=>{labels=rows;published++;}});
+ const rows=Array.from({length:440},(_,i)=>({id:'s'+i,name:'P'+i,kind:'commercial',lat:37,lon:127+i*.00001}));
+ layer.cells.dispose();layer.cells={update(){},rows:()=>rows,dispose(){}};
+ layer.update(0,0,1000);
+ for(let i=0;i<401&&!labels;i++)layer.update(0,0,1001);
+ assert.equal(published,1);assert.equal(labels.length,400);assert.equal(labels[399].key,'place:s399');
+ layer.update(200,0,2000);layer.dispose();layer.update(0,0,3000);assert.equal(labels,null);
+});

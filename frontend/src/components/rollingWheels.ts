@@ -58,7 +58,20 @@ export function rollingWheelGeometry(rimOnly=false){
  if(rimOnly&&rim)return rim;if(!rimOnly&&full)return full;
  const pieces:THREE.BufferGeometry[]=[];
  const add=(g:THREE.BufferGeometry,color:string)=>{const c=new THREE.Color(color),a=new Float32Array(g.attributes.position.count*3);for(let i=0;i<a.length;i+=3)a.set([c.r,c.g,c.b],i);g.setAttribute('color',new THREE.BufferAttribute(a,3));g.deleteAttribute('uv');pieces.push(g);};
- if(!rimOnly)add(new THREE.CylinderGeometry(1,1,1,20,1).rotateZ(Math.PI/2),'#17191c');
+ if(!rimOnly){
+  // Revolve a sealed casing about the axle. Shoulders round into the
+  // sidewalls and a recessed circumferential channel catches grazing light.
+  // Unit radius and width are scaled by the measured rig at placement.
+  const section=[[0,-.5],[.78,-.5],[.975,-.39],[1,-.29],[.971,-.225],[1,-.16],[1,.33],[.92,.47],[.77,.5],[.61,.5]];
+  const rubber=new THREE.LatheGeometry(section.map(([r,x])=>new THREE.Vector2(r,x)),16).rotateZ(-Math.PI/2);
+  add(rubber,'#23262a');
+  const colors=rubber.attributes.color;
+  for(let i=0;i<colors.count;i++){
+    const k=i%section.length;
+    const tone=k===4?.37:k===8?.69:k===7?.89:1;
+    colors.setXYZ(i,colors.getX(i)*tone,colors.getY(i)*tone,colors.getZ(i)*tone);
+  }
+ }
  // Closed opaque backing: legacy procedural wheels cannot expose the road
  // through the rotating spoke gaps, even when their source tyre is open.
  if(rimOnly)add(new THREE.CylinderGeometry(.94,.94,.04,20).rotateZ(Math.PI/2).translate(.46,0,0),'#17191c');
@@ -67,10 +80,7 @@ export function rollingWheelGeometry(rimOnly=false){
  add(new THREE.TorusGeometry(.63,.035,4,20).rotateY(Math.PI/2).translate(face+.035,0,0),'#d8dde1');
  add(new THREE.CylinderGeometry(.16,.16,.08,12).rotateZ(Math.PI/2).translate(face+.055,0,0),'#c6ccd1');
  for(let i=0;i<5;i++){const a=i*Math.PI*2/5,g=new THREE.BoxGeometry(.065,.1,.49);g.translate(face+.03,0,.385);g.rotateX(a);add(g,'#d8dde1');}
- if(!rimOnly){
-  add(new THREE.TorusGeometry(.89,.026,3,20).rotateY(Math.PI/2).translate(.51,0,0),'#51565c');
-  for(let i=0;i<12;i++){const g=new THREE.BoxGeometry(.3,.035,.1).translate(.3,0,.973).rotateX(i*Math.PI/6);add(g,i%2?'#252a30':'#3d4349');}
- }
+ if(!rimOnly)add(new THREE.TorusGeometry(.81,.012,3,10).rotateY(Math.PI/2).translate(.495,0,0),'#393c40');
  const flat=pieces.map(g=>g.index?g.toNonIndexed():g);
  const out=mergeGeometries(flat,false)!;flat.forEach((g,i)=>{if(g!==pieces[i])g.dispose();});pieces.forEach(g=>g.dispose());out.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(out.attributes.position.count*2),2));out.computeBoundingSphere();
  if(rimOnly)rim=out;else full=out;return out;

@@ -259,7 +259,14 @@ const WATER_OUTPUT = /* wgsl */`
   // calmer against the banks; the finest ripples only where a pixel can show them
   let calm = mix(mix(0.35, 1.0, smoothstep(0.0, 4.0, shore)), mix(0.85, 1.0, smoothstep(0.0, 12.0, shore)) * mix(0.55, 1.0, expo), sea);
   let near3 = 1.0-smoothstep(0.025,0.09,footprint);
-  let slopeK = mix(mat.slope, 0.082, sea);
+  // Broad wind streaks advect over the shorter ripples. Their envelope
+  // is sampled in world space, so bends in the river never rotate a bank
+  // across the whole patch. Reuse the existing seamless, mipped wave tile.
+  let breeze = textureSample(waterWaves,smpAnisoRepeat,
+    (vec2f(.75*P.x-.66*P.z,.66*P.x+.75*P.z)+vec2f(.43,-.19)*t)/vec2f(225.,106.));
+  let gust = clamp(.69*breeze.x+.31*breeze.y,-1.5,1.5);
+  let fetchWeight = smoothstep(3.,24.,shore)*(1.-sea);
+  let slopeK = mix(mat.slope*(1.+.28*gust*fetchWeight), 0.082, sea);
   let a1 = slopeK * calm; let a2 = slopeK * 0.75 * calm; let a3 = slopeK * 0.6 * calm;
   // back from each layer's turned frame into the channel frame
   let g2 = vec2f(c1 * w2.x + s1 * w2.y, -s1 * w2.x + c1 * w2.y);
@@ -270,7 +277,8 @@ const WATER_OUTPUT = /* wgsl */`
   let stream = (1.0-sea)*calm*(1.0-smoothstep(.16,.86,footprint));
   let riffle = sin(dot(P.xz,flow)*1.7-t*1.55+w1.y*1.75);
   let crossWave = sin(dot(P.xz,side)*3.7+w2.x*1.9+t*.44);
-  let gW = gq.x * flow + gq.y * side + stream*(.012*riffle*flow+.008*crossWave*side);
+  let gW = gq.x * flow + gq.y * side + stream*(.012*riffle*flow+.008*crossWave*side)
+         + .009*fetchWeight*vec2f(.75*breeze.x+.66*breeze.y,-.66*breeze.x+.75*breeze.y);
   // unresolved slope variance (LEAN): what the mips averaged away, and the faded layer
   let v1 = max(w1.zw - w1.xy * w1.xy, vec2f(0.0));
   let v2 = max(w2.zw - w2.xy * w2.xy, vec2f(0.0));
@@ -351,7 +359,12 @@ const WATER_OUTPUT = /* wgsl */`
   let bedSea = mix(shallowSand, deepSand, smoothstep(0.4, 7.0, depth));
   let bed = mix(bedRaw * vec3f(0.62, 0.6, 0.52), bedSea, sea);
   // (clear coastal water: red goes first, then green; a little blue-green scattering)
-  let sigA = mix(mat.absorb, vec3f(0.38, 0.085, 0.055), sea); let sigS = mix(mat.scatter, vec3f(0.012, 0.030, 0.038), sea); let sigT = sigA + sigS;
+  // Mineral scattering is strongest near a shallow bank. It recedes in
+  // deeper water and contributes only to the transmitted radiance.
+  let silt = (1.-sea)*(1.-smoothstep(1.,18.,shore))*clamp(.64+.27*gust,.22,1.);
+  let sigA = mix(mat.absorb, vec3f(0.38, 0.085, 0.055), sea);
+  let sigS = mix(mat.scatter, vec3f(0.012, 0.030, 0.038), sea)+vec3f(.047,.031,.009)*silt;
+  let sigT = sigA + sigS;
   let Tview = exp(-sigT * pathLen);
   // single scattering (sun, Henyey-Greenstein) + ambient, integrated analytically
   let Ls = -refract(-L, vec3f(0.0, 1.0, 0.0), 1.0 / 1.333);
@@ -405,12 +418,16 @@ const WATER_OUTPUT = /* wgsl */`
   col = mix(col, foamLit, foam);
   // haze, as on every other surface
   let fog = 1.0 - exp(-dist * mat.haze);
-  col = mix(col, frame.horizonColor, clamp(fog, 0.0, 0.9));
+
   // the waterline: into the ground within the first metre (no hard polygon edge)
   let ground = textureSampleLevel(waterSceneColor, smpLinearClamp, screenUV, 0.0).rgb;
   // Sea shallows meet damp sand. Sampling lawn-painted terrain here leaked green
   // triangles into the surf, especially when coarse shore distance became zero.
   let edgeBed = mix(ground * 0.8, shallowSand * 0.85, sea);
   col = mix(edgeBed, col, smoothstep(0.0, 0.65, shore));
+  // The light path through air ends at exactly the same distance as
+  // the riverbank, bridges and terrain, including the last wet pixels.
+  let aerial = frame.cameraWaterHeight*smoothstep(frame.windDir.x,frame.windDir.y,length(toCam.xz));
+  col = mix(col,frame.horizonColor,max(clamp(fog,0.,.9),aerial));
   r.color = vec4f(min(col, vec3f(64.0)), 1.0);
 `;

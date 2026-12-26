@@ -30,17 +30,32 @@ export async function syncGroundRelief(source:THREE.BufferGeometry,visible:THREE
  if(!grid||source===visible)return;
  const {xs,ys}=grid,row=xs.length,a=source.getAttribute('position'),p=visible.getAttribute('position');
  const normals=source.getAttribute('normal'),out=visible.getAttribute('normal');let changed=false;
+ // Clipping emits triangles in grid order. Most vertices repeat one of
+ // the preceding cells. Keep the exact interval convention at seams.
+ let i=0,j=0;
  for(let k=0;k<p.count;k++){
   if(k%512===0&&!await pace())return;
-  const x=p.getX(k),y=p.getY(k),i=segment(xs,x,true),j=segment(ys,y,false);
+  const x=p.getX(k),y=p.getY(k);
+  if(x<xs[i]||x>=xs[i+1]){
+    if(i+2<row&&x>=xs[i+1]&&x<xs[i+2])i++;
+    else if(i&&x>=xs[i-1]&&x<xs[i])i--;
+    else i=segment(xs,x,true);
+  }
+  if(y>ys[j]||y<=ys[j+1]){
+    if(j+2<ys.length&&y<=ys[j+1]&&y>ys[j+2])j++;
+    else if(j&&y<=ys[j-1]&&y>ys[j])j--;
+    else j=segment(ys,y,false);
+  }
   const fx=Math.max(0,Math.min(1,(x-xs[i])/(xs[i+1]-xs[i]))),fy=Math.max(0,Math.min(1,(y-ys[j])/(ys[j+1]-ys[j])));
   const tl=j*row+i,bl=tl+row,tr=tl+1,br=bl+1;
   // PlaneGeometry uses tl-bl-tr / bl-br-tr (rows run north to south).
-  const ids=fx+fy<=1?[tl,bl,tr]:[bl,br,tr],w=fx+fy<=1?[1-fx-fy,fy,fx]:[1-fx,fx+fy-1,1-fy];
-  const height=ids.reduce((z,id,n)=>z+a.getZ(id)*w[n],0);
+  const top=fx+fy<=1,id0=top?tl:bl,id1=top?bl:br;
+  const wa=top?1-fx-fy:1-fx,wb=top?fy:fx+fy-1,wc=top?fx:1-fy;
+  const height=a.getZ(id0)*wa+a.getZ(id1)*wb+a.getZ(tr)*wc;
   if(p.getZ(k)<=height+1e-6)continue;
   p.setZ(k,height);changed=true;
-  if(normals&&out)for(let c=0;c<3;c++)out.setComponent(k,c,ids.reduce((v,id,n)=>v+normals.getComponent(id,c)*w[n],0));
+  if(normals&&out)for(let c=0;c<3;c++)out.setComponent(k,c,
+    normals.getComponent(id0,c)*wa+normals.getComponent(id1,c)*wb+normals.getComponent(tr,c)*wc);
  }
  if(changed){p.needsUpdate=true;if(out)out.needsUpdate=true;visible.computeBoundingSphere();}
 }

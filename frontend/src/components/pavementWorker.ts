@@ -1,9 +1,9 @@
 /// <reference lib="webworker" />
-import {asphaltGeometry,type AsphaltJob,pavementGeometry,type PavementJob} from './pavementGeometry';
+import {markingGeometry,type MarkingJob,asphaltGeometry,type AsphaltJob,pavementGeometry,type PavementJob} from './pavementGeometry';
 const scope=self as unknown as DedicatedWorkerGlobalScope;
-scope.onmessage=async({data}:MessageEvent<PavementJob|AsphaltJob>)=>{
+scope.onmessage=async({data}:MessageEvent<PavementJob|AsphaltJob|MarkingJob>)=>{
   try{
-    const result='carriageways' in data?await asphaltGeometry(data):await pavementGeometry(data);
+    const result='junctions' in data?await markingGeometry(data):'carriageways' in data?await asphaltGeometry(data):await pavementGeometry(data);
     const buffers=new Set<ArrayBuffer>();
     for(const p of 'parts' in result?result.parts:[result]){
       for(const a of p.attributes)buffers.add(a.array.buffer as ArrayBuffer);

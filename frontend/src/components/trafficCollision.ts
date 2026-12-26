@@ -52,7 +52,10 @@ export class VehicleHeightCache<T extends TravelState & VehicleBody> {
     }
     if(!e){e={conn:c.conn,road:c.road,forward:c.forward,lane:c.lane,s:c.s,u:c.u,inConn:c.inConn,x:c.x,y:c.y,hx:c.hx,hy:c.hy,length:c.length,width:c.width,revision,heights:[0,0]};this.entries.set(c,e);}
     compute(e.heights);
-    e.base={x:c.x,y:c.y,hx:c.hx,hy:c.hy,h0:e.heights[0],h1:e.heights[1],slope:(e.heights[0]-e.heights[1])/Math.max(.1,c.length*.7)};
+    const base=e.base??={x:0,y:0,hx:0,hy:0,h0:0,h1:0,slope:0};
+    base.x=c.x;base.y=c.y;base.hx=c.hx;base.hy=c.hy;
+    base.h0=e.heights[0];base.h1=e.heights[1];
+    base.slope=(base.h0-base.h1)/Math.max(.1,c.length*.7);
     e.conn=c.conn;e.road=c.road;e.forward=c.forward;e.lane=c.lane;e.s=c.s;e.u=c.u;e.inConn=c.inConn;e.x=c.x;e.y=c.y;e.hx=c.hx;e.hy=c.hy;e.length=c.length;e.revision=revision;
     return e.heights;
   }

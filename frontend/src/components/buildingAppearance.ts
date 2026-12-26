@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type AppearanceInput={id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;style?:string;ring?:number[][]};
+export type AppearanceInput={id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
 export type BuildingAppearance={style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
 
 /** Kept self-contained so the identical rule runs in the JSONP ring worker.
@@ -8,11 +8,19 @@ export type BuildingAppearance={style:string;finish:number;variant:number;layout
  * paint, joints and windows. Structure codes describe the frame, not a surveyed
  * exterior finish: inferred appearances must never be labelled exact façades. */
 export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
-  const use=b.use??'',name=(b.title??'')+' '+(b.name??'');
-  const residential=/^02|공동주택|아파트|apartments|residential/.test(use)||/아파트|위브|래미안|자이|캐슬/.test(name);
+  const use=String(b.use??'').trim(),name=(b.title??'')+' '+(b.name??'');
+  const residential=/^02|공동주택|아파트|apartments|residential/.test(use);
+  // A missing use was previously turned into a curtain wall solely by
+  // height. Restrict inference to unknown uses. A registered business,
+  // hotel, school or shop outranks even a residential-sounding name.
+  const unknown=/^(?:0+|yes|unknown|building|기타|미상)?$/i.test(use);
+  const namedHome=/아파트|위브|래미안|자이|캐슬|힐스테이트|푸르지오|[0-9]{2,4}동(?:\s|$)/.test(name);
+  const closeFloors=b.registeredFloors!==false&&b.height_source!=='estimated'&&b.floors>=10&&b.height>=30&&b.height/b.floors>=2.55&&b.height/b.floors<=3.22;
+  const inferredHome=unknown&&(namedHome||closeFloors)&&!/호텔|업무|상가|오피스|병원|백화점|학교/.test(name);
   const office=/^14|업무|office|commercial/.test(use);
   const shop=/^0[347]|근린|판매|retail|shop/.test(use);
-  const style=b.style??(residential&&b.height>16?'apt':office||b.height>36?'office':shop?'shop':'villa');
+  const style=(residential||inferredHome)&&b.height>16?'apt':
+    b.style??(office||b.height>36?'office':shop?'shop':'villa');
   const structure=b.structureName??'',code=b.structureCode??'';
   const masonry=/벽돌|brick/.test(structure),stone=/석조|stone/.test(structure),metal=/철골|steel|금속/.test(structure);
   let finish=masonry?1:stone?2:metal&&style==='office'?3:0;

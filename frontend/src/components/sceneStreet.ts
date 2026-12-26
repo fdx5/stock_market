@@ -8,6 +8,8 @@ import {streetMotion,signalAt,period as P,type Light,type Link,type Car,type Con
 import {streetDriver} from "./streetDriver";
 import { onSceneMemoryRelease } from "./sceneMemory";
 import * as THREE from "three";
+import {hybridSceneEnabled} from './hybridScene';
+import {sceneDeviceBudget} from './sceneDeviceBudget';
 import {flushInstanceAttribute,setInstanceMatrix} from './instanceDirty';
 import {InstanceBatch,prepareInstanceKernel} from './instanceWasm';
 import {textureBudgetEnabled}from'./textureBudget';
@@ -484,10 +486,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     while(yellowLevels.length<yellow.length/3){yellowLevels.push(roadLevel(r));yellowProfiles.push(profileIds.get(roadProfileKey(r))!);}
     while(whiteLevels.length<white.length/3){whiteLevels.push(roadLevel(r));whiteProfiles.push(profileIds.get(roadProfileKey(r))!);}
   }
-  const group = new THREE.Group();
-  group.name = "road markings";
-  group.userData.roadMarkings=coverage;
-  const mats: THREE.Material[] = [];
+  const parts:{geometry:THREE.BufferGeometry;color:THREE.ColorRepresentation}[]=[];
   for (const [pos, color] of [[yellow, "#f0b40a"], [white, "#f2f2ee"]] as const) {
     if (!pos.length) continue;
     const g = new THREE.BufferGeometry();
@@ -497,6 +496,17 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     await flatNormalsSliced(g, 4, true);
     await frameSlice(12, true);
     g.computeBoundingSphere();
+    parts.push({geometry:g,color});
+  }
+  return roadPaintLayer(parts,coverage);
+}
+
+export function roadPaintLayer(parts:{geometry:THREE.BufferGeometry;color:THREE.ColorRepresentation}[],coverage:unknown){
+  const group = new THREE.Group();
+  group.name = "road markings";
+  group.userData.roadMarkings=coverage;
+  const mats: THREE.Material[] = [];
+  for(const {geometry:g,color} of parts){
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const mesh = new THREE.Mesh(g, m);
     mesh.receiveShadow = true;
@@ -1289,7 +1299,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   });
   const wm = new THREE.Matrix4(), wl = new THREE.Matrix4(), wr = new THREE.Matrix4(), ws = new THREE.Matrix4(), flip = new THREE.Matrix4().makeRotationY(Math.PI);
   const wheelScale=new THREE.Vector3();
-  const turnWheels = () => {
+  const turnWheels = (hybrid=hybridSceneEnabled()) => {
     for (const hw of heroWheels) {
       hw.spin = wheelRotation(hw.c.wheelDistance??0,hw.h.radius);
       meshes[hw.c.type].getMatrixAt(hw.c.slot, wm);
@@ -1302,12 +1312,13 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
         wl.multiply(wr.makeRotationX(wh.side < 0 ? -hw.spin : hw.spin));
         setInstanceMatrix(hw.im,i,wr.multiplyMatrices(wm, wl));
       });
-      flushInstanceAttribute(hw.im.instanceMatrix,hw.im.count);
+      flushInstanceAttribute(hw.im.instanceMatrix,hw.im.count,hybrid);
     }
   };
   // Near the eye (NEAR_M) a car is drawn from its modelled mesh: those instances are packed
   // into a second mesh per kind each frame and hidden in the far one.
-  let NEAR_M = 55;   // (wider while driving: setDetail)
+  const detailedTraffic=textureBudgetEnabled()&&!sceneDeviceBudget().constrained;
+  let NEAR_M = detailedTraffic?88:55;   // driving overrides the radius via setDetail
   const wheelRigs=await mapInSlices(kinds,(k,i)=>{
     if(heroShape.has(i))return null;
     const model=nearGeo.get(k.geo)??(k.model?models?.get(k.model):undefined);
@@ -1333,7 +1344,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0), mm = new THREE.Matrix4(), cc = new THREE.Color(), eyeLocal = new THREE.Vector3();
   // Number plates, front and rear, on the vehicles near enough to read them (PLATE_M):
   // yellow for taxis, delivery vans, trucks and buses, white for the rest.
-  let PLATE_M = 40;
+  let PLATE_M = detailedTraffic?58:40;
   await plateAtlasReady();
   const plateMat = plateMaterial();
   const commercial = kinds.map((k, i) => k.geo === kit("taxi") || k.geo === kit("delivery") || (k.mat === boxMat && !officials.has(k.geo)) || i === heroKind.get("coupang"));
@@ -1368,11 +1379,12 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   const contact=instanced(contactGeo,contactMat,cars.length,false);
   contact.name='vehicle underbody occlusion';contact.count=0;
   const contactWorld=new THREE.Matrix4(),contactSize=new THREE.Vector3();
-  const swapNear = (eye?: THREE.Vector3) => {
+  const packed=new Uint32Array(near.length),platesN=new Uint32Array(kinds.length),wheelN=new Uint32Array(2);
+  const swapNear = (hybrid:boolean,eye?: THREE.Vector3) => {
     if (!eye) return;
     eyeLocal.copy(eye); group.worldToLocal(eyeLocal);
     let grounded=0;
-    const packed = near.map(() => 0), platesN = kinds.map(() => 0),wheelN=[0,0];
+    packed.fill(0);platesN.fill(0);wheelN.fill(0);
     for (const c of cars) {
       const far = meshes[c.type];
       const pdx = c.x - eyeLocal.x, pdz = -c.y - eyeLocal.z;
@@ -1415,10 +1427,10 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       }
     }
     contact.count=grounded;
-    flushInstanceAttribute(contact.instanceMatrix,grounded);
-    plates.forEach((im, i) => { im.count = platesN[i]; flushInstanceAttribute(im.instanceMatrix,im.count); if (im.instanceColor) flushInstanceAttribute(im.instanceColor,im.count); });
-    near.forEach((im, i) => { if (!im) return; im.count = packed[i]; flushInstanceAttribute(im.instanceMatrix,im.count); if (im.instanceColor) flushInstanceAttribute(im.instanceColor,im.count); });
-    rolling.forEach((im,i)=>{im.count=wheelN[i];flushInstanceAttribute(im.instanceMatrix,im.count);});
+    flushInstanceAttribute(contact.instanceMatrix,grounded,hybrid);
+    plates.forEach((im, i) => { im.count = platesN[i]; flushInstanceAttribute(im.instanceMatrix,im.count,hybrid); if (im.instanceColor) flushInstanceAttribute(im.instanceColor,im.count,hybrid); });
+    near.forEach((im, i) => { if (!im) return; im.count = packed[i]; flushInstanceAttribute(im.instanceMatrix,im.count,hybrid); if (im.instanceColor) flushInstanceAttribute(im.instanceColor,im.count,hybrid); });
+    rolling.forEach((im,i)=>{im.count=wheelN[i];flushInstanceAttribute(im.instanceMatrix,im.count,hybrid);});
   };
   await frameSlice(9, true);
   // (the two followed vehicles light their own modelled lamps; the rest a generic pair at each end)
@@ -1691,9 +1703,13 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     batchPlacement=!!instanceBatches;
     try{clock=driver.update(Math.min(.1,dt));}finally{batchPlacement=false;}
     instanceBatches?.forEach((b,i)=>{b.compose(meshes[i].instanceMatrix.array as Float32Array);if(lampsOn)lamps[i].instanceMatrix.array.set(meshes[i].instanceMatrix.array);});
-    turnWheels();swapNear(eye);showSignals();
-    meshes.forEach(m=>{flushInstanceAttribute(m.instanceMatrix,m.count);});
-    if(lampsOn)lamps.forEach(m=>{flushInstanceAttribute(m.instanceMatrix,m.count);});
+    // One option lookup for the fleet, including empty plate/wheel
+    // batches. Reading location.search for every attribute cost a
+    // browser call on the hottest path of each simulation tick.
+    const hybrid=hybridSceneEnabled();
+    turnWheels(hybrid);swapNear(hybrid,eye);showSignals();
+    meshes.forEach(m=>{flushInstanceAttribute(m.instanceMatrix,m.count,hybrid);});
+    if(lampsOn)lamps.forEach(m=>{flushInstanceAttribute(m.instanceMatrix,m.count,hybrid);});
   };
   group.userData.traffic = { parallel:driver.stats,pathCache:motion.stats,signalStateSource:'simulation',signalLocationSource:signalLocations?'OpenStreetMap':'inferred',cars, paths, nodes, nodeOf, trimAt, clusters, clusterEnds, armInfo, signals, heads, lightAt, idle, internal, drawn: roads.length,
     advance:updateTraffic }; // deterministic inspection in dev tools

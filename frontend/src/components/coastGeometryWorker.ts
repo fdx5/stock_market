@@ -3,13 +3,33 @@ import * as THREE from 'three';
 import {seaOutsideBox} from './coastGeometry';
 import {sinkSeaGeometry,waterOutsideCoast} from './seaGroundGeometry';
 import type {CoastData} from './coastField';
-export type CoastGeometryJob = {kind:'cut';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;box:[number,number,number,number];matrix:number[];inside:boolean;coast?:CoastData} | {kind:'sink';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;coast:CoastData;heightOffset:number} | {kind:'normals';position:Float32Array;index:Uint32Array};
+import {syncGroundRelief} from './roadDrape';
+type ReliefJob={kind:'relief';grid:{xs:Float64Array;ys:Float64Array};ground:Float32Array;normals:Float32Array;
+  position:Float32Array;normal:Float32Array};
+export type CoastGeometryJob = ReliefJob | {kind:'cut';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;box:[number,number,number,number];matrix:number[];inside:boolean;coast?:CoastData} | {kind:'sink';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;coast:CoastData;heightOffset:number} | {kind:'normals';position:Float32Array;index:Uint32Array};
 export type CoastGeometryResult = {id:number;attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;sphere:{x:number;y:number;z:number;radius:number};error?:boolean};
 const scope=self as unknown as DedicatedWorkerGlobalScope;
-scope.onmessage=(e:MessageEvent<CoastGeometryJob&{id:number}>)=>{
+scope.onmessage=async(e:MessageEvent<CoastGeometryJob&{id:number}>)=>{
   let source:THREE.BufferGeometry|null=null,result:THREE.BufferGeometry|null=null;
   try{
-    const j=e.data;source=new THREE.BufferGeometry();source.setIndex(new THREE.BufferAttribute(j.index,1));
+    const j=e.data;source=new THREE.BufferGeometry();
+    if(j.kind==='relief'){
+      source.userData.grid=j.grid;
+      source.setAttribute('position',new THREE.BufferAttribute(j.ground,3));
+      source.setAttribute('normal',new THREE.BufferAttribute(j.normals,3));
+      result=new THREE.BufferGeometry();
+      const position=new THREE.BufferAttribute(j.position,3);
+      result.setAttribute('position',position);
+      result.setAttribute('normal',new THREE.BufferAttribute(j.normal,3));
+      await syncGroundRelief(source,result,async()=>true);
+      // The mesh retains its original topology, UVs and all other attributes.
+      const b=result.boundingSphere;
+      scope.postMessage({id:j.id,attributes:{position:{array:j.position,size:3,normalized:false},
+        normal:{array:j.normal,size:3,normalized:false}},index:new Uint32Array(0),
+        sphere:{x:b?.center.x??0,y:b?.center.y??0,z:b?.center.z??0,radius:b?.radius??-1}} satisfies CoastGeometryResult,[j.position.buffer,j.normal.buffer]);
+      return;
+    }
+    source.setIndex(new THREE.BufferAttribute(j.index,1));
     if(j.kind==='cut'||j.kind==='sink'){
       for(const[k,a]of Object.entries(j.attributes))source.setAttribute(k,new THREE.BufferAttribute(a.array,a.size,a.normalized));
       result=j.kind==='sink'?sinkSeaGeometry(source,j.coast,j.heightOffset):seaOutsideBox(source,j.box,new THREE.Matrix4().fromArray(j.matrix),j.inside);

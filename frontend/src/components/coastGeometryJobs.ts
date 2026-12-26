@@ -17,6 +17,33 @@ export class CoastGeometryJobs{
     const res=await this.pool.run({kind:'cut',attributes,index:source.index.array as Uint32Array,box,matrix:Array.from(matrix.elements),inside,coast},signal);
     return this.geometry(res);
   }
+  /** Live arrays are copied into the existing single-worker queue. Never
+   * publish a stale grade over newer river, coast or road adjustments. */
+  async relief(source:THREE.BufferGeometry,visible:THREE.BufferGeometry,signal:AbortSignal){
+    const grid=source.userData.grid;
+    if(!grid||signal.aborted||source===visible)return false;
+    const a=source.attributes.position,b=source.attributes.normal;
+    const p=visible.attributes.position,n=visible.attributes.normal;
+    const attrs=[a,b,p,n];
+    if(!attrs.every(v=>v instanceof THREE.BufferAttribute&&v.itemSize===3&&v.array instanceof Float32Array))
+      return false;
+    const versions=attrs.map(v=>(v as THREE.BufferAttribute).version);
+    const res=await this.pool.run({kind:'relief',grid,ground:a.array as Float32Array,normals:b.array as Float32Array,
+      position:p.array as Float32Array,normal:n.array as Float32Array},signal);
+    if(!res||res.error||signal.aborted||
+       a!==source.attributes.position||b!==source.attributes.normal||
+       p!==visible.attributes.position||n!==visible.attributes.normal||
+       attrs.some((v,i)=>(v as THREE.BufferAttribute).version!==versions[i]))return false;
+    const {x,y,z,radius}=res.sphere;
+    if(radius<0)return true; // no change
+    const pos=res.attributes.position.array,norm=res.attributes.normal.array;
+    if(pos.length!==p.array.length||norm.length!==n.array.length||!Number.isFinite(radius))return false;
+    p.array.set(pos);n.array.set(norm);
+    p.needsUpdate=true;n.needsUpdate=true;
+    visible.boundingSphere=new THREE.Sphere(new THREE.Vector3(x,y,z),radius);
+    visible.boundingBox=null;
+    return true;
+  }
   async normals(position:Float32Array,index:Uint32Array,signal:AbortSignal){
     const res=await this.pool.run({kind:'normals',position,index},signal,[position.buffer,index.buffer]);
     return this.geometry(res);

@@ -197,6 +197,10 @@ export class DroneSession {
     await this.groundCut;
     const mesh=this.p.ground,visible=mesh?.geometry;
     if(this.ended||!visible||this.groundBackup!==source)return;
+    if(visible!==source&&visible.attributes.position.count>=16384){
+      const updated=await this.coastJobs.relief(source,visible,this.cutStop.signal).catch(()=>false);
+      if(updated||this.ended||this.groundBackup!==source||mesh?.geometry!==visible)return;
+    }
     let deadline=performance.now()+2;
     await syncGroundRelief(source,visible,async()=>{
       if(performance.now()>deadline){await frameSlice(6);deadline=performance.now()+2;}
