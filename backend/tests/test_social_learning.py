@@ -45,6 +45,19 @@ def test_facts_name_the_movers_not_the_ranking_words():
     assert sl.facts(HOT) == []
 
 
+def test_averages_in_a_sentence_are_not_names():
+    mcap = ("12/25 17:00 글로벌 시총 TOP100\n세계 100대 기업 81곳 상승, 시총 $4,279억 불어나\n\n"
+            "하루 기준 81곳 상승, 17곳 하락했고 시총가중 평균 등락률은 +0.72%입니다.\n\n"
+            "오늘 많이 오른 기업\n▲ TSMC +3.10%\n\n오늘 많이 내린 기업\n▼ 테슬라 -2.10%")
+    assert sl.facts(mcap) == [("TSMC", 3.1), ("테슬라", -2.1)]
+    for hook in sl.FACTORS["threads"]["hook"]:
+        assert "했고" not in sl.hook_line(mcap, hook) and "평균" not in sl.hook_line(mcap, hook)
+    assert sl.facts("합계 $60조 · 평균 +0.72% · 상승 81 하락 17") == []
+    world = ("대만 가권 +2.06% 급등, 코스피는 +0.44%\n"
+             "권역 평균은 미국 +0.51%로 가장 강했고 아시아 -0.20%로 가장 약했습니다.\n코스피 +0.44%")
+    assert sl.facts(world) == [("대만 가권", 2.06), ("코스피", 0.44)]
+
+
 @pytest.mark.parametrize("hook", sl.FACTORS["threads"]["hook"])
 def test_threads_post_has_no_link_one_topic_and_keeps_its_headline(hook):
     variant = {"hook": hook, "ask": "ask", "topic": "주식"}
