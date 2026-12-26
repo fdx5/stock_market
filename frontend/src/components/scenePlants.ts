@@ -94,7 +94,7 @@ const EVERGREEN = new Set(["pine", "conifer", "boxwood", "spindle"]);
 
 /** The landscape as meshes: park trees in species groups, one street-tree species per road,
  * shrubs (azalea, boxwood, spindle) and flower beds. */
-async function plantForest(planting: Planting, seed: number, terrain: Terrain, forest: Forest) {
+async function plantForest(planting: Planting, seed: number, terrain: Terrain, forest: Forest,hq:boolean) {
   const rnd = rng(seed + 11),compact=textureBudgetEnabled();
   const season = seasonNow();
   const at = (x: number, y: number) => terrain.at(x, y);
@@ -190,8 +190,8 @@ async function plantForest(planting: Planting, seed: number, terrain: Terrain, f
   // together so worker time and the short main-thread slices overlap.
   const builtJob = compact ? forest.buildBudget() : Promise.resolve(forest.build());
   const meadowJob = compact && planting.grass?.length ? meadowGeometry(planting.grass,terrain,seed) : Promise.resolve(undefined);
-  const parkJob = compact ? groveForest([{pattern:0,points:[...planting.trees,...planting.street.map(([x,y])=>[x,y]as[number,number])]}],terrain,seed,forest.textureTwigs,true,.45) : Promise.resolve(undefined);
-  const groveJob = compact && planting.groves?.length ? groveForest(planting.groves,terrain,seed,forest.textureTwigs) : Promise.resolve(undefined);
+  const parkJob = compact ? groveForest([{pattern:0,points:[...planting.trees,...planting.street.map(([x,y])=>[x,y]as[number,number])]}],terrain,seed,forest.textureTwigs,true,.45,undefined,!hq) : Promise.resolve(undefined);
+  const groveJob = compact && planting.groves?.length ? groveForest(planting.groves,terrain,seed,forest.textureTwigs,false,1,undefined,!hq) : Promise.resolve(undefined);
   const jobs = await Promise.allSettled([builtJob,meadowJob,parkJob,groveJob]);
   const failed=jobs.find(j=>j.status==='rejected');
   if(failed?.status==='rejected'){
@@ -221,8 +221,8 @@ export async function buildPlants(planting: Planting, seed: number, terrain: Ter
   // Every plant as a mesh where the kit loads (sceneTrees): no cards at all.
   const treeKit = await loadTreeKit().catch(err => { console.info(textureBudgetEnabled()?"[3D] plant assets unavailable, using procedural meshes:":"[3D] plant meshes unavailable, using cards:", err); return null; });
   // (phones and small tablets: every tree as the distant copy)
-  if (treeKit) return plantForest(planting, seed, terrain, new Forest(treeKit, hq));
-  if(textureBudgetEnabled())return fallbackPlantMeshes(planting,seed,terrain);
+  if (treeKit) return plantForest(planting, seed, terrain, new Forest(treeKit, hq),hq);
+  if(textureBudgetEnabled())return fallbackPlantMeshes(planting,seed,terrain,hq);
   const forest = null as Forest | null;   // (the card fallback: no meshes)
   const { meta, texture } = await loadAtlas();
   const rnd = rng(seed + 11);
@@ -383,12 +383,12 @@ export async function buildPlants(planting: Planting, seed: number, terrain: Ter
 
 /** Asset/network failure must not reintroduce tree billboards. The same shared
  * closed tree models survive with vertex colours if even the atlas is missing. */
-async function fallbackPlantMeshes(planting:Planting,seed:number,terrain:Terrain){
+async function fallbackPlantMeshes(planting:Planting,seed:number,terrain:Terrain,hq:boolean){
  const group=new THREE.Group();group.name='procedural plant fallback';
  const texture=await bitmapTexture('/3d/dense-twigs.webp',true).catch(()=>null);
  if(texture){texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=4;}
- const near=await groveForest([{pattern:0,points:[...planting.trees,...planting.street.map(([x,y])=>[x,y]as[number,number])]}],terrain,seed,texture,true,.45);
- const far=await groveForest(planting.groves??[],terrain,seed,texture);group.add(near.group,far.group);
+ const near=await groveForest([{pattern:0,points:[...planting.trees,...planting.street.map(([x,y])=>[x,y]as[number,number])]}],terrain,seed,texture,true,.45,undefined,!hq);
+ const far=await groveForest(planting.groves??[],terrain,seed,texture,false,1,undefined,!hq);group.add(near.group,far.group);
  const flowers=[...planting.flowers,...(planting.woodlandFlowers??[]).flatMap(b=>b.points)],points=[...planting.shrubs,...flowers];
  const geometry=new THREE.IcosahedronGeometry(1,0),material=new THREE.MeshStandardMaterial({roughness:1,vertexColors:false}),mesh=new THREE.InstancedMesh(geometry,material,points.length);
  const bloom=['#e3bc3c','#b985c9','#efece1','#d485a6','#bd6766','#b4d4ae'],random=rng(seed+31);

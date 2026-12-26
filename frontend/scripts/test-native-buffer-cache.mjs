@@ -18,6 +18,24 @@ function fixture(){
   return {r,o,geometry,material,draw,GPU,layouts:()=>layouts,count:()=>({creates,uploads})};
 }
 
+test('sealed native bounds share transforms across passes but test each camera, version and next frame',()=>{
+ const GPU={frame:12},sphere=new THREE.Sphere(new THREE.Vector3(2,3,4),5);
+ let width=6,checks=0;
+ const _frustum={intersectsSphere(s){checks++;return s.center.x+s.radius>width;}};
+ const r=vm.runInNewContext('({'+between('_inFrustum','\n\t_addItems')+'})',{GPU,_frustum,Sphere:THREE.Sphere});
+ r.stableFrameBounds=true;
+ const o={geometry:{boundingSphere:sphere},matrixWorld:new THREE.Matrix4(),worldTransformVersion:1};
+ assert.equal(r._inFrustum(o),true);
+ width=9;
+ assert.equal(r._inFrustum(o),false,'same bounds against another camera');
+ o.matrixWorld.makeTranslation(4,0,0);o.worldTransformVersion++;
+ assert.equal(r._inFrustum(o),true);
+ o.geometry={boundingSphere:new THREE.Sphere(new THREE.Vector3(),1)};
+ assert.equal(r._inFrustum(o),false,'same-frame replacement uses its own sphere');
+ GPU.frame++;o.geometry.boundingSphere.radius=20;
+ assert.equal(r._inFrustum(o),true);
+ assert.equal(checks,5);
+});
 test('unchanged building vertices and index reuse GPU buffers across many frames',()=>{
   const f=fixture(),first=f.draw();for(let i=0;i<90;i++)assert.equal(f.draw(),first);
   assert.deepEqual(f.count(),{creates:3,uploads:3});

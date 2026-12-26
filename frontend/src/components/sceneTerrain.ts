@@ -55,14 +55,14 @@ export function preconnectTerrain() {
     document.head.appendChild(link);
   }
 }
-const URL = (x: number, y: number) => `${HOST}/elevation-tiles-prod/terrarium/${Z}/${x}/${y}.png`;
+const URL = (x: number, y: number, zoom=Z) => `${HOST}/elevation-tiles-prod/terrarium/${zoom}/${x}/${y}.png`;
 const tiles = new Map<string, Promise<Float32Array | null>>();
 
-function tile(x: number, y: number): Promise<Float32Array | null> {
-  const key = `${x}/${y}`;
+function tile(x: number, y: number, zoom=Z): Promise<Float32Array | null> {
+  const key = `${zoom}/${x}/${y}`;
   let hit = tiles.get(key);
   if (!hit) {
-    hit = fetch(URL(x, y), { mode: "cors" })
+    hit = fetch(URL(x, y, zoom), { mode: "cors", ...(zoom===11?{signal:AbortSignal.timeout(12000)}:{}) })
       .then(r => { if (!r.ok) throw new Error(`terrain ${r.status}`); return r.blob(); })
       // Terrarium encodes metres in the RGB bytes: no colour management may touch them.
       .then(b => createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }))
@@ -231,10 +231,11 @@ export async function loadTerrain(center: { lat: number; lon: number }, radius: 
 }
 
 /** SRTM (surface model) over ±radius metres, roofs taken off. */
-async function loadSrtm(center: { lat: number; lon: number }, radius: number): Promise<Terrain> {
+export async function loadSrtm(center: { lat: number; lon: number }, radius: number, horizon=false): Promise<Terrain> {
   const { lat, lon } = center;
   const kx = Math.cos((lat * Math.PI) / 180) * 111_320, ky = 110_540;
-  const scale = 256 * 2 ** Z;
+  const zoom=horizon?11:Z;
+  const scale = 256 * 2 ** zoom;
   // Global pixel coordinates (Web Mercator) of a footprint-frame point.
   const px = (x: number) => ((lon + x / kx + 180) / 360) * scale;
   const py = (y: number) => {
@@ -246,7 +247,7 @@ async function loadSrtm(center: { lat: number; lon: number }, radius: number): P
   if ((x1 - x0 + 1) * (y1 - y0 + 1) > 16) return FLAT;
   const grid: (Float32Array | null)[][] = [];
   await Promise.all(Array.from({ length: y1 - y0 + 1 }, (_, j) => Promise.all(Array.from({ length: x1 - x0 + 1 }, (_, i) =>
-    tile(x0 + i, y0 + j).then(t => { (grid[j] ??= [])[i] = t; })))));
+    tile(x0 + i, y0 + j,zoom).then(t => { (grid[j] ??= [])[i] = t; })))));
   if (grid.some(row => row.some(t => !t))) return FLAT;
   const raw = (gx: number, gy: number) => {
     const tx = Math.floor(gx / 256), ty = Math.floor(gy / 256);
@@ -258,7 +259,7 @@ async function loadSrtm(center: { lat: number; lon: number }, radius: number): P
     const gx = px(x) - 0.5, gy = py(y) - 0.5, fx = gx - Math.floor(gx), fy = gy - Math.floor(gy), bx = Math.floor(gx), by = Math.floor(gy);
     return (raw(bx, by) * (1 - fx) + raw(bx + 1, by) * fx) * (1 - fy) + (raw(bx, by + 1) * (1 - fx) + raw(bx + 1, by + 1) * fx) * fy;
   };
-  return (await gridTerrain(radius, 8, sample, true, "NASA SRTM (AWS Terrain Tiles)")) ?? FLAT;
+  return (await gridTerrain(radius, horizon?80:8, sample, !horizon, "NASA SRTM (AWS Terrain Tiles)")) ?? FLAT;
 }
 
 /** Resample absolute elevations onto a CELL-metre grid over ±radius (surface models get

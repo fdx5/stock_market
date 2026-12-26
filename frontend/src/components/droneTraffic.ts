@@ -96,7 +96,7 @@ export function signalState(time: number, junction: number, phase: number): 'gre
 // the blocks' size per kind (width, height, length)
 const BLOCK: [number, number, number][] = KINDS.map(([name, , L]) => {
   const spec = CAR_SPECS[name], dims = DIMS[name];
-  return [spec?.width ?? dims?.[1] ?? 2.4, (spec?.height ?? dims?.[2] ?? 2.6) / 1.35, L];
+  return [spec?.width ?? dims?.[1] ?? 2.4, spec?.height ?? dims?.[2] ?? 2.6, L];
 });
 /** An instance's matrix written straight into its array: turned `yaw` about the vertical (cos,
  * sin), pitched along the slope (cos, sin), scaled (sx, sy, sz), at (x, y, z). (Composing it
@@ -116,42 +116,56 @@ function pick<T>(list: [T, number][], r: number): T {
   return list[list.length - 1][0];
 }
 
-/** A car seen from afar: its body and a darker glasshouse on top, about the size of the kind. */
-function blockGeometry() {
-  const body = new THREE.BoxGeometry(1, 0.55, 1).translate(0, 0.45, 0);
-  // Normalised dimensions are scaled per vehicle by writeMatrix. Keep one
-  // shared draw, but slope the windscreen and taper the body and rear glass.
-  const cabin = new THREE.BoxGeometry(0.92, 0.39, 0.69).translate(0, 0.92, -0.045);
-  const roof = new THREE.BoxGeometry(0.755, 0.04, 0.405).translate(0, 1.125, -0.073);
-  const sill = new THREE.BoxGeometry(0.94, 0.18, 0.94).translate(0, 0.11, 0);
-  for (const g of [body, cabin]) {
-    const a = g.getAttribute("position");
-    for (let i = 0; i < a.count; i++) {
-      if (g === cabin && a.getY(i) > 1) {
-        a.setX(i, a.getX(i) * 0.82);
-        a.setZ(i, a.getZ(i) > 0 ? 0.13 : -0.276);
-      } else if (g === body && a.getY(i) < 0.4) {
-        a.setX(i, a.getX(i) * 0.94);
-        a.setZ(i, a.getZ(i) * 0.96);
-      }
+/** One closed, tapered shell shared by the distant fleet. Section sizes
+ * are fractions of each type's full width, height and length. +Z is forward.
+ * The UV carries the part id so glazing and lamps don't inherit body paint. */
+export function blockGeometry() {
+  type Point=[number,number,number];
+  const positions:number[]=[],colors:number[]=[],uv:number[]=[],indices:number[]=[];
+  function face(a:Point,b:Point,c:Point,d:Point,part=0,flip=false) {
+    const start=positions.length/3;
+    const tone=[1,.18,.055,.8,.45,.55][part];
+    for(const p of flip?[a,d,c,b]:[a,b,c,d]){
+      positions.push(...p);colors.push(tone,tone,tone);uv.push(part,0);
     }
-    g.computeVertexNormals();
+    indices.push(start,start+1,start+2,start,start+2,start+3);
   }
-  const paint = (g: THREE.BufferGeometry, c: number) => { const n = g.getAttribute("position").count; g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(n * 3).fill(c), 3)); return g; };
-  const merged = new THREE.BufferGeometry();
-  const parts = [paint(body, 1), paint(cabin, 0.16), paint(roof, 1), paint(sill, 0.075)];
-  const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
-  for (const g of parts) {
-    const base = pos.length / 3;
-    pos.push(...(g.getAttribute("position").array as Float32Array)); nor.push(...(g.getAttribute("normal").array as Float32Array)); col.push(...(g.getAttribute("color").array as Float32Array));
-    idx.push(...Array.from(g.index!.array, i => i + base));
-    g.dispose();
+  // Height, half-width, stern, nose. Sloped shoulders, glass and roof.
+  const sections=[
+    [.115,.43,-.475,.46],[.28,.5,-.5,.5],[.55,.49,-.49,.475],
+    [.64,.46,-.39,.30],[.96,.384,-.255,.106],[1,.33,-.21,.057]
+  ];
+  const at=(i:number,x:number,front:boolean):Point=>{
+    const [height,w,rear,nose]=sections[i];return [w*x,height,front?nose:rear];
+  };
+  for(let i=0;i<sections.length-1;i++){
+    const part=i===3?1:i===0?2:0;
+    for(const side of [-1,1]){
+      face(at(i,side,false),at(i+1,side,false),at(i+1,side,true),at(i,side,true),part,side<0);
+      const f=side>0;
+      face(at(i,-1,f),at(i,1,f),at(i+1,1,f),at(i+1,-1,f),part,!f);
+    }
   }
-  merged.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  merged.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  merged.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  merged.setIndex(idx);
-  return merged;
+  face(at(5,-1,false),at(5,-1,true),at(5,1,true),at(5,1,false));
+  face(at(0,-1,false),at(0,1,false),at(0,1,true),at(0,-1,true),2);
+  for(const side of [-1,1]){
+    for(const z of [-.32,.314]){
+      const x=.502*side;
+      face([x,.005,z-.054],[x,.34,z-.054],[x,.34,z+.054],[x,.005,z+.054],2,side<0);
+      face([x,.005,z-.054],[x,.005,z+.054],[x*.62,.005,z+.054],[x*.62,.005,z-.054],2,side<0);
+    }
+    face([.45*side,.632,-.086],[.39*side,.96,-.09],[.39*side,.96,-.068],[.45*side,.632,-.055],2,side<0);
+    for(const end of [-1,1]){
+      const lo=end>0?.494:-.502,hi=end>0?.48:-.493;
+      face([side*.235,.4,lo],[side*.47,.4,lo],[side*.46,.55,hi],[side*.275,.55,hi],end>0?3:4,side!==end);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(indices);g.computeVertexNormals();g.computeBoundingSphere();
+  return g;
 }
 
 /** One step of the traffic from its worker: the instances to draw and the cars round the camera
@@ -210,6 +224,7 @@ export class DroneTraffic {
     let s = (seed % 2147483646) + 1;
     this.rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
     this.group.name = "drone traffic";
+    this.farMat.userData.distantVehicle=true;
     this.far = new THREE.InstancedMesh(blockGeometry(), this.farMat, this.CAP_FAR);
     this.far.count = 0; this.far.frustumCulled = false; this.far.castShadow = false; this.far.receiveShadow = true;
     this.far.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.CAP_FAR * 3), 3);

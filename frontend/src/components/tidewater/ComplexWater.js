@@ -258,14 +258,19 @@ const WATER_OUTPUT = /* wgsl */`
   let w3 = textureSample(waterWaves, smpAnisoRepeat, (q3 + vec2f(t * 0.26, -t * 0.05)) / 1.9);
   // calmer against the banks; the finest ripples only where a pixel can show them
   let calm = mix(mix(0.35, 1.0, smoothstep(0.0, 4.0, shore)), mix(0.85, 1.0, smoothstep(0.0, 12.0, shore)) * mix(0.55, 1.0, expo), sea);
-  let near3 = smoothstep(0.09, 0.025, footprint);
+  let near3 = 1.0-smoothstep(0.025,0.09,footprint);
   let slopeK = mix(mat.slope, 0.082, sea);
   let a1 = slopeK * calm; let a2 = slopeK * 0.75 * calm; let a3 = slopeK * 0.6 * calm;
   // back from each layer's turned frame into the channel frame
   let g2 = vec2f(c1 * w2.x + s1 * w2.y, -s1 * w2.x + c1 * w2.y);
   let g3 = vec2f(c2 * w3.x + s2 * w3.y, -s2 * w3.x + c2 * w3.y);
   let gq = w1.xy * a1 + g2 * a2 + g3 * (a3 * near3);
-  let gW = gq.x * flow + gq.y * side;
+  // Wind lanes modulate capillary waves; large water bodies retain
+  // their original swell. Drive the standing ripples with channel flow.
+  let stream = (1.0-sea)*calm*(1.0-smoothstep(.16,.86,footprint));
+  let riffle = sin(dot(P.xz,flow)*1.7-t*1.55+w1.y*1.75);
+  let crossWave = sin(dot(P.xz,side)*3.7+w2.x*1.9+t*.44);
+  let gW = gq.x * flow + gq.y * side + stream*(.012*riffle*flow+.008*crossWave*side);
   // unresolved slope variance (LEAN): what the mips averaged away, and the faded layer
   let v1 = max(w1.zw - w1.xy * w1.xy, vec2f(0.0));
   let v2 = max(w2.zw - w2.xy * w2.xy, vec2f(0.0));
@@ -360,7 +365,12 @@ const WATER_OUTPUT = /* wgsl */`
   let inAmb = frame.skyIrradiance * sigS * 0.5 * (1.0 - exp(-kAmb * pathLen)) / kAmb;
   let transmitted = bed * Tview + inSun + inAmb;
 
-  var col = mix(transmitted, refl, F) + glint;
+  // Caustic light is confined to sunlit shallow beds. Broken patterns
+  // follow the same waves as reflection and fade under bridge shadows.
+  let litBed=(1.0-smoothstep(.4,3.7,pathLen))*smoothstep(.08,.5,pathLen);
+  let focusLine=pow(max(0.0,1.0-abs(w1.x+w2.y+riffle*.19)),5.0);
+  let caustic=bed*Tview*sunLight*focusLine*litBed*.13*near3;
+  var col = mix(transmitted+caustic, refl, F) + glint;
   // The sea's surf: crests running in (along the flow, toward the shore) break white near it, torn
   // by the swell; the swash line at the water's edge comes and goes. Only as much as the shore is
   // open to the sea (expo: a beach facing it full, a cove or a harbour hardly), and each stretch of

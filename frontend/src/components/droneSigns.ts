@@ -41,6 +41,39 @@ export class DroneSigns {
   private dirty = false;
   private mergedAt = 0;
   private widths = new Map<string, number>();
+  // Keep a bounded cache of full-DPR labels. 2M RGBA pixels are ~8 MiB.
+  // The moving anchor, hit box, fog and glow still follow each camera frame.
+  private stamps = new Map<string,OffscreenCanvas>();
+  private stampPixels = 0;
+  private stamp(key:string,dpr:number,bw:number,bh:number,font:number,label:string,
+      bg:string,fg:string,edge:string,lw:number):OffscreenCanvas|null {
+    if(typeof OffscreenCanvas==='undefined')return null;
+    const cached=this.stamps.get(key);
+    if(cached){
+      this.stamps.delete(key);this.stamps.set(key,cached);
+      return cached;
+    }
+    const w=Math.ceil((bw+4)*dpr),h=Math.ceil((bh+4)*dpr);
+    if(w>1024||w*h>65536)return null;
+    while(this.stamps.size>=96||this.stampPixels+w*h>2097152){
+      const first=this.stamps.keys().next().value;
+      if(first===undefined)break;
+      const old=this.stamps.get(first)!;
+      this.stampPixels-=old.width*old.height;
+      this.stamps.delete(first);
+      old.width=old.height=0;
+    }
+    const bitmap=new OffscreenCanvas(w,h);
+    const pen=bitmap.getContext('2d');
+    if(!pen)return null;
+    pen.setTransform(dpr,0,0,dpr,2*dpr,2*dpr);
+    pen.fillStyle=bg;pen.strokeStyle=edge;pen.lineWidth=lw;
+    pen.beginPath();pen.roundRect(0,0,bw,bh,bh/2);pen.fill();pen.stroke();
+    pen.font=`700 ${font}px system-ui, sans-serif`;pen.fillStyle=fg;
+    pen.textBaseline='middle';pen.textAlign='center';pen.fillText(label,bw/2,bh/2+.5);
+    this.stamps.set(key,bitmap);this.stampPixels+=w*h;
+    return bitmap;
+  }
   private v = new THREE.Vector3();
   private clip = new THREE.Matrix4();
   canvas: HTMLCanvasElement | null = null;
@@ -174,21 +207,25 @@ export class DroneSigns {
       ctx.strokeStyle = edge; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, y0 + bh); ctx.stroke();
       ctx.fillStyle = edge; ctx.beginPath(); ctx.arc(sx, sy, 2.2, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = st.bg;
-      ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, bh / 2); ctx.fill();
-      if (card && this.fx && s.kind!=='cctv' && s.kind!=='bike' && s.kind!=='parking' && s.kind!=='train' && s.kind!=='service' && s.kind!=='exit') {
+      const glow = card && this.fx && s.kind!=='cctv' && s.kind!=='bike' && s.kind!=='parking' && s.kind!=='train' && s.kind!=='service' && s.kind!=='exit';
+      const lw = glow ? (lit ? 1.8 : 1.2) : 1;
+      if (glow) {
         // (a soft glow in the sign's own colour, breathing slowly — a sign to tap; steady and
         // brighter while its card is open)
         const pulse = lit ? 1 : 0.5 + 0.5 * Math.sin(t * 2.4 + sx * 0.02);
-        ctx.save();
-        ctx.strokeStyle = edge;
-        for (const [lw, al] of [[7, 0.07], [4, 0.14]] as const) {
-          ctx.globalAlpha = (1 - 0.85 * THREE.MathUtils.smoothstep(d, fade[0], fade[1] * 0.92)) * al * (0.45 + 0.75 * pulse);
-          ctx.lineWidth = lw; ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, bh / 2); ctx.stroke();
-        }
-        ctx.restore();
-        ctx.strokeStyle = edge; ctx.lineWidth = lit ? 1.8 : 1.2; ctx.stroke();
-      } else { ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke(); }
+        const alpha=ctx.globalAlpha, intensity=alpha*(0.45+0.75*pulse);
+        ctx.beginPath(); ctx.roundRect(x0, y0, bw, bh, bh / 2);
+        ctx.globalAlpha=intensity*0.07;ctx.lineWidth=7;ctx.stroke();
+        ctx.globalAlpha=intensity*0.14;ctx.lineWidth=4;ctx.stroke();
+        ctx.globalAlpha=alpha;
+      }
+      const stamp=this.stamp(dpr+'|'+s.kind+'|'+edge+'|'+lw+'|'+wkey,dpr,bw,bh,font,label,st.bg,st.fg,edge,lw);
+      if(stamp){
+        ctx.drawImage(stamp,Math.round((x0-2)*dpr)/dpr,Math.round((y0-2)*dpr)/dpr,stamp.width/dpr,stamp.height/dpr);
+        continue;
+      }
+      ctx.fillStyle=st.bg;ctx.lineWidth=lw;
+      ctx.beginPath();ctx.roundRect(x0,y0,bw,bh,bh/2);ctx.fill();ctx.stroke();
       ctx.font = `700 ${font}px system-ui, sans-serif`; ctx.fillStyle = st.fg; ctx.textBaseline = "middle"; ctx.textAlign = "center";
       ctx.fillText(label, sx, y0 + bh / 2 + 0.5);
     }

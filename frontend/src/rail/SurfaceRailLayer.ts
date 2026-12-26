@@ -52,6 +52,9 @@ export class SurfaceRailLayer {
   private pierGeo=new THREE.BoxGeometry(1.15,7.65,1.15);
   private poleGeo:THREE.BufferGeometry;
   constructor(private o:Options){
+    this.pierMat.userData.civilConcrete=true;
+    this.portalMat.userData.civilConcrete=true;
+    this.bedMat.userData.trackBed=true;
     const stem=new THREE.CylinderGeometry(.07,.1,5.7,6).toNonIndexed(),arm=new THREE.BoxGeometry(2.8,.06,.06).translate(-1.35,2.4,0).toNonIndexed();
     this.poleGeo=mergeGeometries([stem,arm])!;stem.dispose();arm.dispose();
     this.group.name='Surface rail · simulated traffic · estimated elevations';

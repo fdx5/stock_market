@@ -9,10 +9,11 @@ import type {RailLine} from './railCore';
 export function trainKit(line:RailLine){
   const length=line.carLength,width=line.width,colour=new THREE.Color(line.colour);
   const material=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.32,roughness:.48});
+  material.userData.railCar=true;
   const make=(cab:boolean,detail:boolean)=>{
     const parts:THREE.BufferGeometry[]=[];
     const add=(g:THREE.BufferGeometry,c:THREE.ColorRepresentation)=>{
-      const b=g.toNonIndexed();g.dispose();const n=b.getAttribute('position').count,rgb=new THREE.Color(c),col=new Float32Array(n*3);
+      const b=g.index?g.toNonIndexed():g;if(b!==g)g.dispose();const n=b.getAttribute('position').count,rgb=new THREE.Color(c),col=new Float32Array(n*3);
       for(let i=0;i<n;i++)col.set([rgb.r,rgb.g,rgb.b],i*3);b.setAttribute('color',new THREE.BufferAttribute(col,3));b.deleteAttribute('uv');parts.push(b);
     };
     const box=(w:number,h:number,d:number,x:number,y:number,z:number,c:THREE.ColorRepresentation)=>add(new THREE.BoxGeometry(w,h,d).translate(x,y,z),c);
@@ -21,6 +22,22 @@ export function trainKit(line:RailLine){
     box(width+.025,.025,length-.66,0,1.49,0,'#939da0');
     box(width*.74,.68,length-1.3,0,.8,0,'#26323a');
     box(width*.8,.14,length-.9,0,3.76,0,'#adb9be');
+    // Aerial view: recessed ventilation wells, fan shrouds and raised
+    // longitudinal cable conduits, merged into the existing body draw.
+    for(const end of [-1,1]){
+      const centre=end*length*.245,span=Math.min(3.1,length*.23);
+      box(width*.62,.21,span,0,3.93,centre,'#859196');
+      box(width*.56,.026,span*.89,0,4.048,centre,'#37444a');
+      if(detail){
+        for(const offset of [-.205,.205]){
+          const radius=Math.min(width*.2,span*.175);
+          add(new THREE.CylinderGeometry(radius,radius,.045,12).translate(0,4.083,centre+span*offset),'#59696e');
+          add(new THREE.CylinderGeometry(radius*.28,radius*.28,.054,8).translate(0,4.107,centre+span*offset),'#abb5b8');
+        }
+        for(let j=-3;j<=3;j++)box(width*.53,.035,.026,0,4.123,centre+j*span*.12,'#a4afb2');
+      }
+    }
+    if(detail)for(const side of [-1,1])box(.075,.065,length-1.7,side*width*.355,3.85,0,'#d7dbda');
     for(const side of [-1,1]){
       if(!detail){box(.02,.84,length-2,side*(width/2+.014),2.76,0,'#243e4c');continue;}
       const doors=line.mode==='emu'?4:3,span=(length-2.5)/doors;

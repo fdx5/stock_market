@@ -789,9 +789,18 @@ function roadWorkerMain() {
           const a0 = [A[0] + na[0] * side * h, A[1] + na[1] * side * h], b0 = [B[0] + nb[0] * side * h, B[1] + nb[1] * side * h];
           const o = side > 0 ? [a0, b0] : [b0, a0], zo = side > 0 ? [za, zb] : [zb, za];
           if (open[side][k]) continue;
+          // The outer fascia follows the banked deck, respecting open ramps.
+          const outer=(k0:number,dz:number,lift:number)=>{
+            const n=side>0?(k0?nb:na):(k0?na:nb);
+            return [o[k0][0]+n[0]*side*lift,o[k0][1]+n[1]*side*lift,zo[k0]+dz];
+          };
+          quad(outer(0,-.32,0),outer(1,-.32,0),outer(1,-.26,.095),outer(0,-.26,.095));
+          quad(outer(0,-.26,.095),outer(1,-.26,.095),outer(1,-.08,.095),outer(0,-.08,.095));
+          quad(outer(0,-.08,.095),outer(1,-.08,.095),outer(1,0,0),outer(0,0,0));
           // slab edge (1.4 m deep) and a 1 m parapet
           quad([o[0][0], o[0][1], zo[0] - 1.4], [o[1][0], o[1][1], zo[1] - 1.4], [o[1][0], o[1][1], zo[1] + 1.0], [o[0][0], o[0][1], zo[0] + 1.0]);
-          quad([o[1][0], o[1][1], zo[1] + 1.0], [o[0][0], o[0][1], zo[0] + 1.0], [o[0][0] - na[0] * side * 0.3, o[0][1] - na[1] * side * 0.3, zo[0] + 1.0], [o[1][0] - nb[0] * side * 0.3, o[1][1] - nb[1] * side * 0.3, zo[1] + 1.0]);
+          quad([o[1][0], o[1][1], zo[1] + 1.0], [o[0][0], o[0][1], zo[0] + 1.0], outer(0,1,-.3), outer(1,1,-.3));
+          quad(outer(0,1,-.3),outer(1,1,-.3),outer(1,0,-.3),outer(0,0,-.3));
         }
         // the slab's underside
         const hw = w / 2 + sw + 0.3;

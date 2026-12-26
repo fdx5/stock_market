@@ -60,13 +60,23 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
  const[height,ry,radius]=shape,cy=height-ry,out:Buffers={position:[],normal:[],uv:[],color:[],index:[]};
  const leafScale=Math.min(maxLeafScale,Math.sqrt(TREE_LEAVES/leafCount));
  for(let n=0;n<leafCount/4;n++){
-  const level=1-2*(n+.5)/(leafCount/4),a=n*2.3999632297,spread=Math.sqrt(1-level*level)*(styleIndex===4?(.75-level*.25):1),rad=radius*spread*(.80+random()*.2);
-  const branch=new THREE.Vector3(Math.cos(a)*rad,cy+level*ry,Math.sin(a)*rad);
+  // Species silhouettes: tiered conifers, spreading pine and offset
+  // broadleaf limbs. Keep four closed leaflets per spray at every LOD.
+  const level=1-2*(n+.5)/(leafCount/4),a=n*2.3999632297+seed*.37;
+  const tiered=styleIndex===4||styleIndex===2;
+  const whorl=.5+.5*Math.cos((level+1)*Math.PI*(styleIndex===4?6:4));
+  const limb=.5+.5*Math.sin(a*3+level*1.8+seed);
+  const edge=styleIndex===4?(.74-level*.34)*(.78+.26*whorl)
+    :styleIndex===2?.88+.17*whorl: .83+.21*limb;
+  const rad=radius*Math.sqrt(1-level*level)*edge*(.74+random()*.31);
+  const rise=tiered?.14*Math.sin(level*19):.36*(limb-.5);
+  const branch=new THREE.Vector3(Math.cos(a)*rad+level*.48,cy+level*ry+rise,Math.sin(a)*rad);
+  const exposure=.71+.31*(level+1)*.5+.115*rad/radius;
   for(let j=0;j<4;j++){
    const p=branch.clone().add(new THREE.Vector3(Math.cos(a+j*.9)*(.15+j*.24),(random()-.5)*.60,Math.sin(a+j*.9)*(.15+j*.24)));
-   const yaw=a+(j%2?1:-1)*(.50+random()*.5),tilt=(random()-.5)*1.9;
+   const yaw=a+(j%2?1:-1)*(.50+random()*.5),tilt=(random()-.5)*1.55+(tiered?.41:-level*.26);
    const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,yaw,(random()-.5)*.6)),needle=styleIndex===2||styleIndex===4;
-   leaf(out,p,leafScale*(needle?1.0:1.30)*(1+random()*.25),leafScale*(needle?2.20:1.90)*(1+random()*.25),q,style.cell,.91+random()*.18);
+   leaf(out,p,leafScale*(needle?1.0:1.30)*(1+random()*.25),leafScale*(needle?2.20:1.90)*(1+random()*.25),q,style.cell,exposure*(.89+random()*.22));
   }
  }
  const leafVertices=out.position.length/3;let low=Infinity;for(let i=1;i<out.position.length;i+=3)low=Math.min(low,out.position[i]);
@@ -78,8 +88,8 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
 
 type TreeBank={key:string;refs:number;geometries:THREE.BufferGeometry[];leaves:THREE.BufferGeometry[][];bark:THREE.BufferGeometry;bytes:number;baseTriangles:number;exposed:number[];crownMat:THREE.MeshStandardMaterial;barkMat:THREE.MeshStandardMaterial};
 const treeBanks=new Map<string,Promise<TreeBank>>();
-async function acquireBank(texture:THREE.Texture|null,pause:()=>Promise<void>,bounded:boolean){
- const key=(texture?.uuid??'procedural-colour')+(bounded?'/bounded':'/full')+(hybridSceneEnabled()?'/spatial':'');let pending=treeBanks.get(key);
+async function acquireBank(texture:THREE.Texture|null,pause:()=>Promise<void>,bounded:boolean,flightLod:boolean){
+ const key=(texture?.uuid??'procedural-colour')+(bounded?'/bounded':'/full')+(hybridSceneEnabled()?'/spatial':'')+(flightLod?'/flight':'');let pending=treeBanks.get(key);
  if(!pending){pending=(async()=>{
  const geometries:THREE.BufferGeometry[]=[],leaves:THREE.BufferGeometry[][]=[];let bark:THREE.BufferGeometry|undefined,bytes=0,baseTriangles=0;const exposed:number[]=[];
  const extract=(g:THREE.BufferGeometry,start:number,end:number,t0:number,t1:number)=>{
@@ -108,7 +118,7 @@ async function acquireBank(texture:THREE.Texture|null,pause:()=>Promise<void>,bo
   // quarter and an eighth of its sprays, each leaf √2, 2 and 2.8× the size (treeMeshModel) — the
   // crown's cover kept, not thinned.
   full!.userData.lods=[];
-  for(const part of [2,4,8]){await pause();const model=treeMeshModel(i,1,TREE_LEAVES/part,3),n=model.userData.treeModel.leafVertices,t=model.userData.treeModel.leafTriangles;
+  if(flightLod)for(const part of [2,4,8]){await pause();const model=treeMeshModel(i,1,TREE_LEAVES/part,3),n=model.userData.treeModel.leafVertices,t=model.userData.treeModel.leafTriangles;
    const far=extract(model,0,n,0,t);far.userData.compactDepth=true;far.userData.flatLeaf=true;full!.userData.lods.push(far);model.dispose();}
  }
   bark!.userData.compactDepth=true;
@@ -123,7 +133,7 @@ function releaseBank(bank:TreeBank){if(--bank.refs===0){bank.geometries.forEach(
 /** Repeated leaf and branch models share one geometry bank across near/far
  * woodland and park trees. Fixed 250m shadow bands avoid distant leaf shadows.
  * Bounded devices use 250/500m detail bands, without camera-driven rebuilding. */
-export async function groveForest(patches:NonNullable<Planting['groves']>,terrain:Terrain,seed:number,texture:THREE.Texture|null,preserveRoots=false,heightScale=1,pause:()=>Promise<void>=()=>frameSlice(12)){
+export async function groveForest(patches:NonNullable<Planting['groves']>,terrain:Terrain,seed:number,texture:THREE.Texture|null,preserveRoots=false,heightScale=1,pause:()=>Promise<void>=()=>frameSlice(12),flightLod=false){
  const bounded=sceneDeviceBudget().constrained;
  let sliceAt=performance.now();const checkpoint=async()=>{if(performance.now()-sliceAt>=3){await pause();sliceAt=performance.now();}};
  const candidates:Root[]=[],legacy=new Set<string>();let sourceCanopies=0;
@@ -141,7 +151,7 @@ export async function groveForest(patches:NonNullable<Planting['groves']>,terrai
  for(const r of roots){const pick=rng(seed+Math.round(r.x*100)*313+Math.round(r.y*100)*977)(),i=preserveRoots?Math.floor(pick*5):woodlandTreeStyle(r.pattern,pick),distance=Math.hypot(r.x,r.y),band=distance<250?0:bounded&&distance>=500?2:1;lists[i][band].push(r);triangles+=(bounded?[800,416,224][band]:TREE_TRIANGLES);if(!band)shadowTrees++;const name=PARK_TREE_STYLES[i].species;speciesCounts[name]=(speciesCounts[name]??0)+1;const stand=preserveRoots?'park':WOODLAND_STANDS[((r.pattern%5)+5)%5].name;standCounts[stand]=(standCounts[stand]??0)+1;const tone=treeFoliageTone(r.x,r.y);toneCounts[tone.name]=(toneCounts[tone.name]??0)+1;}
  const group=new THREE.Group();group.name='woodland leaf meshes';
  if(!roots.length)return{group,dispose:()=>{}};
- await pause();const bank=await acquireBank(texture,pause,bounded);
+ await pause();const bank=await acquireBank(texture,pause,bounded,flightLod);
  const temporaryBatches:InstanceBatch[]=[],ownedMeshes=new Set<THREE.InstancedMesh>();
  try{
  const{crownMat,barkMat}=bank;

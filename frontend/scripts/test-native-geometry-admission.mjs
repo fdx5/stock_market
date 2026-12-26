@@ -55,6 +55,24 @@ test('drone updates dynamic instances on short frames, then discovers new geomet
  assert.equal(f.adapter.meshes.size,2);
 });
 
+test('steady drone revisits static objects on frame three and a requested swap ends cruising early',()=>{
+ const f=fixture(1),o=f.objects[0];
+ f.adapter.droneSky=1;
+ Object.assign(o,{isInstancedMesh:true,instanceMatrix:{version:0,usage:35048}});
+ f.run();f.adapter.ready=true;
+ const mesh=f.adapter.meshes.get(o);
+ for(let i=1;i<=2;i++){
+   o.count++;o.instanceMatrix.version++;
+   f.run();assert.equal(mesh.count,i+1);assert.equal(mesh.instVersion,i);
+   assert.equal(f.adapter.longAt,1);
+ }
+ f.run();assert.equal(f.adapter.longAt,4);
+ f.run();assert.equal(f.adapter.longAt,4);
+ f.adapter.needsAdmission=true;f.adapter.syncShort=false;
+ const replacement={};o.geometry=replacement;
+ f.run();assert.equal(f.adapter.longAt,6);assert.equal(mesh.geometry,replacement);
+ assert.equal(f.adapter.needsAdmission,false);
+});
 test('removing a scene object still reconciles its CPU/GPU ownership immediately',()=>{
  const f=fixture(4);f.run();const removed=f.objects.pop().geometry;f.run();
  assert.equal(f.adapter.meshes.size,3);assert.equal(f.retained.length,1);assert.ok(!f.retained[0].includes(removed));

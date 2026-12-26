@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { RealEstateBuildingsResponse } from "../api/client";
 import type { Terrain } from "./sceneTerrain";
+import {DroneHorizon} from "./droneHorizon";
 import { BIKE_EYE, DroneFlight, EYE, MAX_AGL, MAX_SPEED, MIN_AGL } from "./droneFlight";
 import { Avatar } from "../walkmode/player/avatar";
 import { Bicycles } from "../walkmode/game/Bicycles";
@@ -66,6 +67,7 @@ export class DroneSession {
   /** 1인칭 (the drone's camera) or 3인칭 (behind the drone, the drone in view). */
   view: "fpv" | "chase" = "fpv";
   private model = new DroneModel();
+  private horizon?:DroneHorizon;
   private chaseYaw = 0;
   /** where the walker's body faces: toward the way it goes (a step aside or back turns it), else its last heading */
   private bodyYaw: number | null = null;
@@ -416,6 +418,9 @@ export class DroneSession {
     this.sky = Math.min(1, this.sky + dt);
     const R = w.reach;
     this.p.setSky(this.sky, [R * 0.72, R * 0.98]);
+    if(this.p.hq && this.sky>=1 && this.p.data.center && this.p.batchable?.())
+      this.horizon??=new DroneHorizon(this.p.scene,this.p.data.center,this.p.terrain.elevation);
+    this.horizon?.update(x,y,!!this.p.batchable?.(),t0);
     this.p.camera.updateMatrixWorld();
     const stations=this.p.stationLabels?.();
     if(stations!==this.stationLabels){this.stationLabels=stations;this.signs.set('surface-stations',stations??null);}
@@ -1598,6 +1603,7 @@ export class DroneSession {
     if (this.gameOn) { this.gameOn = false; this.p.setGame?.(false); }
     this.restoreView();
     this.restoreWater();
+    this.horizon?.dispose(this.p.forget);
     this.seaStop.abort();this.coastJobs.dispose();
     this.flight.setAutopilot(false);
     this.flight.setAutoRotate(false);

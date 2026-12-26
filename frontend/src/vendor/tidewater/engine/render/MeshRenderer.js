@@ -536,8 +536,21 @@ export class MeshRenderer {
 	// retained reference before a freed geometry can be drawn again.
 	_frameBuffers( o, geo, material ) {
 
-		const vl = this._cachedLayout( o, geo, material );
 		let m = o.__frameRow;
+		// The last single-material draw can reuse its layout directly.
+		// Include absent attributes, instance replacements and transform
+		// mode. Array/version checks below are still required on every draw.
+		let vl;
+		if ( m && m.owner === this && m.geo === geo && m.material === material &&
+			m.materialVersion === material.version && m.attrsVersion === geo.attributesVersion &&
+			m.instanceMatrix === o.instanceMatrix && m.instanceColor === o.instanceColor &&
+			!! m.vl.worldInstances === !! o.worldInstances && m.vl.sourceNames ) {
+			const names = m.vl.sourceNames, refs = m.vl.sourceRefs;
+			let i = 0;
+			while ( i < names.length && geo.attributes[ names[ i ] ] === refs[ i ] ) i ++;
+			if ( i === names.length ) vl = m.vl;
+		}
+		vl ??= this._cachedLayout( o, geo, material );
 		const state = this.geometries.get( geo );
 		// A measured chunk owns its vertex attributes. Capacity growth replaces
 		// those attributes without replacing the geometry, so release the old
@@ -579,7 +592,14 @@ export class MeshRenderer {
 
 		if ( material.__pkFrame !== GPU.frame ) {
 
-			material.__pk = material.pipelineKey() + '|' + SceneLighting.version;
+			// Keep the same combined key across passes and frames. Recheck
+			// public material fields first, including custom blending.
+			const base = material.pipelineKey();
+			if ( material.__pkBase !== base || material.__pkLighting !== SceneLighting.version ) {
+				material.__pkBase = base;
+				material.__pkLighting = SceneLighting.version;
+				material.__pk = base + '|' + SceneLighting.version;
+			}
 			material.__pkFrame = GPU.frame;
 
 		}
@@ -756,7 +776,8 @@ export class MeshRenderer {
 
 			}
 
-			for ( const c of o.children ) visit( c );
+			const children = o.children;
+			for ( let i = 0; i < children.length; i ++ ) visit( children[ i ] );
 
 		};
 
@@ -838,6 +859,11 @@ export class MeshRenderer {
 
 	_inFrustum( o ) {
 
+		// Only the flat native scene seals its transforms and bounds for
+		// every pass of this frame. The camera frustum itself is per pass.
+		if ( this.stableFrameBounds && o.__boundsFrame === GPU.frame && o.__boundsOwner === this &&
+			o.__boundsGeometry === o.geometry && o.__boundsVersion === o.worldTransformVersion )
+			return _frustum.intersectsSphere( o.__worldSphere.sphere );
 		let s = null;
 		if ( o.isInstancedMesh ) {
 
@@ -866,6 +892,12 @@ export class MeshRenderer {
 			w.version = version; w.x = s.center.x; w.y = s.center.y; w.z = s.center.z; w.radius = s.radius;
 
 		}
+		if ( this.stableFrameBounds && managed ) {
+			o.__boundsOwner = this;
+			o.__boundsFrame = GPU.frame;
+			o.__boundsGeometry = o.geometry;
+			o.__boundsVersion = version;
+		}
 		return _frustum.intersectsSphere( w.sphere );
 
 	}
@@ -875,6 +907,18 @@ export class MeshRenderer {
 		const geo = o.geometry;
 		const mats = Array.isArray( o.material ) ? o.material : null;
 		const z = _v.setFromMatrixPosition( o.matrixWorld ).distanceToSquared( _camPos );
+		// The flat city uses a single material for most meshes. Avoid
+		// allocating a closure for every visible mesh in each cascade.
+		if ( ! mats && pool ) {
+			const material = o.material, range = geo.drawRange;
+			if ( ! material.visible && ! this.precompiling ) return;
+			const item = pool.items[ pool.count ++ ] ??= {};
+			item.object = o; item.geometry = geo; item.material = material;
+			item.start = range ? range.start : 0; item.count = range ? range.count : Infinity;
+			item.z = z; item.renderOrder = o.renderOrder || 0; item.pipeKey = material.id;
+			( material.transparent ? transparent : opaque ).push( item );
+			return;
+		}
 		const push = ( material, start, count ) => {
 
 			if ( ! material || ( ! material.visible && ! this.precompiling ) ) return;

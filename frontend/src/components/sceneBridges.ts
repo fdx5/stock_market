@@ -110,7 +110,13 @@ export function buildBridges(bridges:Bridge[]){
    for(const side of [-1,1]){
     if((side>0?b.openL:b.openR)?.[k-1])continue;
     const o=side*hw,i=side*(hw-.3);
-    quad(pt(k-1,o,-DECK.slab),pt(k,o,-DECK.slab),pt(k,o,DECK.parapet),pt(k-1,o,DECK.parapet));
+    // Recessed fascia with a projecting drip cap below the parapet.
+    const lip=o+side*.095;
+    quad(pt(k-1,o,-DECK.slab),pt(k,o,-DECK.slab),pt(k,o,-.32),pt(k-1,o,-.32));
+    quad(pt(k-1,o,-.32),pt(k,o,-.32),pt(k,lip,-.26),pt(k-1,lip,-.26));
+    quad(pt(k-1,lip,-.26),pt(k,lip,-.26),pt(k,lip,-.08),pt(k-1,lip,-.08));
+    quad(pt(k-1,lip,-.08),pt(k,lip,-.08),pt(k,o,0),pt(k-1,o,0));
+    quad(pt(k-1,o,0),pt(k,o,0),pt(k,o,DECK.parapet),pt(k-1,o,DECK.parapet));
     quad(pt(k-1,o,DECK.parapet),pt(k,o,DECK.parapet),pt(k,i,DECK.parapet),pt(k-1,i,DECK.parapet));
     quad(pt(k-1,i,DECK.parapet),pt(k,i,DECK.parapet),pt(k,i,0),pt(k-1,i,0));
    }
@@ -125,8 +131,10 @@ export function buildBridges(bridges:Bridge[]){
  const group=new THREE.Group();group.name='bridges';group.userData.heightSource='dem-bank-interpolation';
  // (the tiles' concrete, #b9b6ae)
  const mat=new THREE.MeshStandardMaterial({color:'#b9b6ae',roughness:.85,metalness:0,side:THREE.DoubleSide});
+ mat.userData.civilConcrete=true;
  if(st.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(st,3));g.computeVertexNormals();const m=new THREE.Mesh(g,mat);m.name='bridge structure';m.castShadow=true;m.receiveShadow=true;group.add(m);}
  const deckMat=new THREE.MeshStandardMaterial({color:'#4a4b4e',roughness:.95,side:THREE.DoubleSide});
+ deckMat.userData.asphalt=true;
  if(top.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(top,3));g.computeVertexNormals();const m=new THREE.Mesh(g,deckMat);m.name='bridge deck';m.receiveShadow=true;group.add(m);}
  return {group,dispose:()=>{group.traverse(o=>{if((o as THREE.Mesh).isMesh)(o as THREE.Mesh).geometry.dispose();});mat.dispose();deckMat.dispose();}};
 }

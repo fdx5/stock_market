@@ -9,6 +9,7 @@ import { matchSurveyBuildings,surveyCompleteFor,surveyAlignment,type SurveyBlock
 import type {SurveyShapeModel} from './surveyShapeModel';
 import {modelBlocksRoad} from './roadModelConflict';
 import {ringIndex} from './footprintIndex';
+import {surveyLedges} from './surveyLedges';
 import {applyBuildingAppearance,surveyedAppearance,type BuildingAppearance} from './buildingAppearance';
 import {mergeSurveyParts} from './surveyPartMerge';
 import {unpackRings,type PackedRoadGuard} from './nearBuildingTargets';
@@ -138,6 +139,8 @@ async function survey(e: MessageEvent<SurveyJob>) {
       const shape = surveyedShape(ph, bl.g - 0.25, undefined, 1.0, undefined, top < 150||bl.appearance?.style==='apt');
       if(bl.appearance){const body=shape.roofZ===null?top:shape.roofZ-shape.z0;bl.appearance=surveyedAppearance(bl.appearance,body);}
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
+      const trim=bl.appearance?surveyLedges(shape.walls,shape.z0,bl.appearance):null;
+      put(-1,trim,bl.c,bl,2);
       put(bl.style, shape.walls, bl.c, bl); put(-1, shape.roofs, bl.c, bl, 1);
       put(-1, shape.cores, bl.c, bl,2); put(-1, shape.bands, bl.c, bl,2); put(-1, shape.ends, bl.c.clone().multiplyScalar(0.86), bl, 2);
       shape.painted?.dispose();

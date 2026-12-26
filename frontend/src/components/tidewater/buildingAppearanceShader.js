@@ -43,6 +43,33 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     rough = select(0.6, 0.32, finish > 2.5);
     metal = select(0.0, 0.62, finish > 2.5);
   }
+  // Painted concrete and blank service walls share the same mineral
+  // texture. Work in metres so a change of bay spacing cannot stretch it.
+  // Use a world tangent on blank faces with collapsed/unmapped UVs.
+  let wallM = vec2f(dot(in.P.xz,vec2f(-in.N.z,in.N.x)),in.P.y);
+  let wallPixel = max(fwidth(wallM),vec2f(0.0001));
+  let wallDetail = 1.0-smoothstep(0.18,0.86,max(wallPixel.x,wallPixel.y));
+  if (up < 0.5 && finish < 0.5 && wallDetail > 0.0) {
+    let metres = wallM + vec2f(buildingSeed*0.014,0.0);
+    let wash = skyNoise(metres*vec2f(0.64,0.115));
+    let lime = skyNoise(metres*0.23+vec2f(2.3,5.1));
+    let damp = smoothstep(0.42,0.95,wash)*smoothstep(0.25,0.9,lime);
+    let fine = 1.0-smoothstep(0.045,0.23,max(wallPixel.x,wallPixel.y));
+    var pores = 0.0;
+    if (fine>0.0) {
+      pores = (skyNoise(metres*vec2f(4.4,3.7))-0.5)*fine;
+    }
+    // Subtle formwork seams, without implying extra floors or openings.
+    let jointPitch = vec2f(2.4,max(2.4,f.w));
+    let jointUV = vec2f(metres.x,in.uv.y*f.w);
+    let seamM = abs(fract(jointUV/jointPitch+0.5)-0.5)*jointPitch;
+    let seal = (1.0-smoothstep(vec2f(0.008)-wallPixel,vec2f(0.008)+wallPixel,seamM))
+      * min(vec2f(1.0),vec2f(0.017)/wallPixel);
+    let cut = max(seal.x,seal.y);
+    paint *= 1.0 + wallDetail*((lime-0.5)*0.14+(wash-0.5)*0.09 + pores*0.14 - damp*0.12 - cut*0.38);
+    rough = clamp(rough+wallDetail*(pores*0.2-damp*0.13),0.40,0.97);
+    relief += wallDetail*(pores*0.003-cut*0.006);
+  }
   if (up > 0.5) {
     // Roof slabs: waterproofing laid in sheets (6 m, world-aligned: a surveyed roof's uv is flat),
     // each sheet its own shade of weathering, the laps between them darker. Antialiased like the
@@ -55,8 +82,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let lap = 1.0 - smoothstep(0.012 - raa.x, 0.012 + raa.x, redge.x) * smoothstep(0.012 - raa.y, 0.012 + raa.y, redge.y);
     let shade = fract(sin(dot(sheet, vec2f(12.9898, 78.233)) + buildingSeed) * 43758.5453);
     let roofTone = skyNoise(in.P.xz * 0.37 + vec2f(3.4,6.1));
-    rough = 0.74 + roofTone * 0.2;
-    paint *= 0.84 + roofTone * 0.28;
+    let worn = smoothstep(0.52,0.87,roofTone) * (1.0-smoothstep(0.07,0.26,max(raa.x,raa.y)));
+    let roofWear = smoothstep(0.38,0.59,skyNoise(in.P.xz*1.23+buildingSeed*0.003)) * worn;
+    rough = 0.74 + roofTone * 0.2 - 0.16*roofWear;
+    paint *= (0.84 + roofTone * 0.28) * (1.0-0.24*roofWear);
     relief = lap * 0.004 * (1.0-smoothstep(0.03,0.15,max(raa.x,raa.y)));
     paint *= (0.9 + 0.14 * shade) * (1.0 - lap * 0.2 * (1.0 - smoothstep(0.25, 0.8, max(raa.x, raa.y))));
   }
@@ -178,9 +207,9 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let spaced = select(1.0, mix(openings, 0.5, smoothstep(0.3, 0.9, footprint.x)), windowLayout > 3.5);
   let area = clamp(fx, 0.0, 1.0) * clamp(fy, 0.0, 1.0) * 0.91 * spaced;
   let glazing = mix(pane, area, distant) * clamp(1.0 - plain, 0.0, 1.0);
-  let frame = (box - pane) * (1.0 - distant) * clamp(1.0 - plain, 0.0, 1.0);
+  let frameMask = (box - pane) * (1.0 - distant) * clamp(1.0 - plain, 0.0, 1.0);
   let framePaint = select(vec3f(0.54, 0.55, 0.54), vec3f(0.16, 0.18, 0.19), variant % 2.0 > 0.5);
-  let trim = clamp(frame - pocket, 0.0, 1.0);
+  let trim = clamp(frameMask - pocket, 0.0, 1.0);
   paint = mix(paint * (1.0 - pocket * 0.46), framePaint * paneShade, trim);
   rough = mix(rough, 0.36, trim);
   metal = mix(metal, 0.32, trim);
@@ -233,12 +262,18 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // Vary the finish of rendered walls at damp sill edges. Glazing and
     // factory-coated cladding keep their own BRDF.
     if (finish < 0.5 && resolved>0.0) {
-      let wallUV = in.uv * f.zw;
-      let runoff = skyNoise(wallUV*vec2f(1.75,0.36)+buildingSeed*0.01);
-      let mineral = skyNoise(wallUV*0.26);
-      let stain = (runoff-0.5)*(0.075+0.2*underSill*openings) + (mineral-0.5)*0.10;
-      paint *= 1.0 + stain*resolved*(1.0-trim);
-      rough = clamp(rough + (runoff-0.5)*0.18*resolved,0.1,0.97);
+      // A thin projecting drip edge shades the render immediately beneath
+      // it. Direction and length follow the actual sun and wall normal.
+      let sunUp = max(0.0,frame.sunDir.y);
+      let front = dot(in.N,frame.sunDir);
+      let shadowM = clamp(0.085*sunUp/max(front,0.12),0.0,0.38);
+      let below = (sill-q.y)*f.w;
+      let penumbra = footprint.y*f.w+0.012;
+      let ledge = smoothstep(-penumbra,penumbra,below)
+        * (1.0-smoothstep(shadowM-penumbra,shadowM+penumbra,below))
+        * (1.0-smoothstep(width-footprint.x,width+footprint.x,edge.x));
+      let darken = ledge*smoothstep(0.02,0.3,front)*smoothstep(0.02,0.3,sunUp);
+      paint *= 1.0-0.30*darken*openings*resolved*(1.0-trim);
     }
   }
   let bump = perturb * min(1.0,0.32*inverseSqrt(max(dot(perturb,perturb),1e-6)));

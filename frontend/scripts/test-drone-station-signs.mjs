@@ -19,6 +19,33 @@ test('station sign positions follow the rendered rail and cached lists only chan
  assert.equal(first[0].name,'창동역');assert.equal(first[0].kind,'station');assert.equal(first[0].x,11);assert.equal(first[0].y,21);assert.equal(first[0].top,19);
  assert.equal(rail.stationLabels(),first);label.owners.delete('a');rail.placeLabel(label);assert.notEqual(rail.stationLabels(),first);assert.equal(rail.stationLabels()[0].x,12);
 });
+test('cached labels retain screen density, tint, button hit boxes and a bounded pixel count',()=>{
+ const texts=[],draws=[];
+ const ctx={measureText:t=>({width:t.length*8}),drawImage:(...args)=>draws.push(args),fillText:t=>texts.push(t)};
+ for(const name of ['setTransform','clearRect','beginPath','moveTo','lineTo','stroke','arc','fill','roundRect'])ctx[name]=()=>{};
+ scope.OffscreenCanvas=class {constructor(w,h){this.width=w;this.height=h;}getContext(){return {...ctx};}};
+ try {
+   scope.window.devicePixelRatio=2;
+   const signs=new DroneSigns();
+   signs.canvas={getContext:()=>ctx};
+   signs.set('tile',[{name:'빌딩',kind:'major',x:10,y:20,top:18,n:1}]);
+   const camera=new THREE.PerspectiveCamera(65,1.44,.1,3000);
+   camera.position.set(10,60,100);camera.lookAt(10,18,-20);camera.updateMatrixWorld();
+   const draw=()=>signs.draw(camera,1440,1000,[800,1200]);
+   draw();draw();
+   assert.equal(texts.length,1);assert.equal(draws.length,2);
+   assert.equal(draws[0][0].width,draws[0][3]*2);
+   const b=signs.boxes[0];assert.equal(signs.hit(b.x+b.w/2,b.y+b.h/2).name,'빌딩');
+   camera.position.x+=2;camera.updateMatrixWorld();draw();
+   assert.notEqual(signs.boxes[0].x,b.x);assert.equal(texts.length,1);
+   signs.all()[0].tint='#00ff11';draw();assert.equal(texts.length,2);
+   signs.selected=signs.all()[0].key;draw();assert.equal(texts.length,3);
+   scope.window.devicePixelRatio=1;draw();assert.equal(texts.length,4);
+   for(let i=0;i<150;i++)signs.stamp('test'+i,2,380,22,12,'테스트','#333','#fff','#777',1);
+   assert.ok(signs.stampPixels<=2097152);assert.ok(signs.stamps.size<=96);
+   assert.equal([...signs.stamps.values()].reduce((sum,s)=>sum+s.width*s.height,0),signs.stampPixels);
+ } finally {scope.window.devicePixelRatio=1;delete scope.OffscreenCanvas;}
+});
 test('native screen-space signs draw station names, merge shared platforms and remove unloaded routes without opening building cards',()=>{
  const signs=new DroneSigns(),texts=[],ctx={measureText:t=>({width:t.length*8})};
  for(const name of ['setTransform','clearRect','beginPath','moveTo','lineTo','stroke','arc','fill','roundRect','save','restore'])ctx[name]=()=>{};

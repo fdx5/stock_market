@@ -400,6 +400,14 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
           if (el < 1.2) continue;
           const nx = ey / el, ny = -ex / el;
           face(ax, ay, bx, by, top, top + ph, nx, ny, 0, tint);
+          // Close the parapet over its real edge, with a horizontal cap.
+          // Its own surface flag keeps repeated facade windows off the top.
+          const cap=b.p.length/3;
+          for(const [px,py] of [[ax,ay],[bx,by],[bx-nx*ins,by-ny*ins],[ax-nx*ins,ay-ny*ins]]){
+            b.p.push(px,py,top+ph);b.n.push(0,0,1);b.u.push(px/profile.bay,py/profile.storey);
+            b.c.push(tint[0]*.86,tint[1]*.86,tint[2]*.86);b.f.push(...plain);
+          }
+          b.i.push(cap,cap+1,cap+2,cap,cap+2,cap+3);
           // (its inner face, a hand's breadth in, facing the roof)
           face(bx - nx * ins, by - ny * ins, ax - nx * ins, ay - ny * ins, top - 0.05, top + ph, -nx, -ny, 0, tint);
         }

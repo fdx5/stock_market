@@ -381,6 +381,12 @@ fn fragment(in: FSIn) -> vec4f {
       c += sunHue * photoK * (1.0 - frame.night) * smoothstep(-0.03, 0.02, sunE) * (smoothstep(0.99975, 0.9999, sun) * 1.6 + pow(sun, 900.0) * 0.4);
     }
   }
+  // A forward scattering lobe around the sun, strongest through
+  // low-angle haze and suppressed in overcast and at night.
+  let sunFacing=max(0.0,dot(ray,frame.sunDir));
+  let air=pow(sunFacing,18.0)*.11+pow(sunFacing,125.0)*.22;
+  c+=air*frame.sunColor*.14*frame.cameraWaterHeight*(1.0-frame.debug.x)
+      *smoothstep(-.08,.055,frame.sunDir.y)*smoothstep(-.02,.075,ray.y);
   return vec4f(c, 1.0);
 }`;
 
@@ -771,6 +777,11 @@ const GROUND_DETAIL = /* wgsl */`{
   var chip = vec2f(0.0);
   if (fine * (tar + pave * 0.5) > 0.0) { chip = vec2f(skyHash(floor(xz * 30.0) + 1.7), skyHash(floor(xz * 30.0) + 8.3)) - 0.5; }
   s.normal = normalize(s.normal + vec3f(chip.x, 0.0, chip.y) * 0.22 * fine * (tar + pave * 0.5));
+  // Rock and soil become visible on steep terrain. Preserve the land
+  // use colour and leave roads, paved areas and flat lawns untouched.
+  let bank = (1.0-smoothstep(0.65,0.98,abs(in.N.y)))*grass;
+  let earth = mix(vec3f(0.075,0.059,0.045),vec3f(0.22,0.19,0.145),broad);
+  alb=mix(alb,earth*(0.73+0.45*grain),bank*0.68);
   // paving blocks
   let bw = vec2f(0.2, 0.1);
   var q = xz / bw; q.x += 0.5 * step(0.5, fract(q.y * 0.5));
@@ -840,6 +851,14 @@ const STREET_SURFACE = /* wgsl */`{
   let grain = (luminance(s.albedo) - 0.055);
   s.albedo *= (0.78 + 0.36 * patchTone) * (0.89 + 0.18 * wear);
   s.roughness = clamp(0.66 + 0.22 * wear + 0.12 * patchTone + grain, 0.56, 0.97);
+  // A seam follows the boundaries between asphalt repairs. Filter the
+  // millimetre sealant as soon as its projected width becomes sub-pixel.
+  let roadCoord = p*vec2f(0.24,0.183)+vec2f(patchTone,wear)*0.048;
+  let seamDist=abs(fract(roadCoord+0.5)-0.5)*vec2f(4.167,5.46);
+  let join=(1.0-smoothstep(0.017-px,0.017+px,min(seamDist.x,seamDist.y)))
+    *min(1.0,0.04/px)*smoothstep(0.5,0.75,patchTone)*close;
+  s.albedo *= 1.0-0.5*join;
+  s.roughness *= 1.0-0.29*join;
   let n = normalize(in.N);
   let slope = dpdx(grain) * cross(dpdy(in.P),n) + dpdy(grain) * cross(n,dpdx(in.P));
   s.normal = normalize(s.normal - slope * min(0.018 / (px * px), 180.0) * close);
@@ -864,6 +883,44 @@ const CANOPY = /* wgsl */`{
   s.translucency *= warm * (0.52 + 0.78 * high) * (1.0 - 0.22 * lightSide);
   s.roughness = mix(0.91,0.63,high * clumps);
 }`;
+const CIVIL_CONCRETE = /* wgsl */`{
+  let m = vec2f(dot(in.P.xz,vec2f(-in.N.z,in.N.x)),in.P.y);
+  let px = max(fwidth(m),vec2f(0.0001));
+  let fade = (1.0-smoothstep(0.12,0.6,max(px.x,px.y)))*(1.0-abs(in.N.y));
+  let pores = skyNoise(m*vec2f(2.6,0.4));
+  let salt = skyNoise(m*0.33);
+  let form = abs(fract(m/vec2f(2.4,1.2)+.5)-.5)*vec2f(2.4,1.2);
+  let line = (1.0-smoothstep(vec2f(0.012)-px,vec2f(0.012)+px,form))*min(vec2f(1.0),0.03/px);
+  let seam = max(line.x,line.y);
+  let stain = smoothstep(.53,.94,pores)*salt;
+  s.albedo *= (0.93+.14*salt)*(1.0-(.28*stain+.34*seam)*fade);
+  s.roughness = .87-.13*stain*fade;
+}`;
+const RAIL_CAR = /* wgsl */`{
+  let glass = (1.0-smoothstep(.04,.12,luminance(s.albedo)))*smoothstep(.001,.019,s.albedo.b-s.albedo.r);
+  let silver = smoothstep(.18,.55,luminance(s.albedo));
+  let viewDir = normalize(frame.cameraPos-in.P);
+  let horizon = smoothstep(-.18,.33,reflect(-viewDir,in.N).y);
+  s.albedo += vec3f(.024,.045,.071)*horizon*glass;
+  s.metalness = mix(.22+.32*silver,0.0,glass);
+  s.roughness = mix(.45-.17*silver,.115,glass);
+  s.specularIntensity = .83+.95*glass;
+  let lamp = smoothstep(.82,.94,s.albedo.r)*(1.0-smoothstep(.65,.83,s.albedo.b))*smoothstep(.7,.83,s.albedo.g);
+  s.emissive += lamp*vec3f(2.7,2.41,1.88)*(.24+.76*frame.night);
+}`;
+const DISTANT_VEHICLE = /* wgsl */`{
+  let region = i32(round(in.uv.x));
+  s.roughness=.34;s.metalness=.31;
+  if(region==1){
+    let rays=reflect(normalize(in.P-frame.cameraPos),in.N);
+    s.albedo=vec3f(.012,.025,.037)+smoothstep(-.15,.32,rays.y)*vec3f(.025,.046,.069);
+    s.roughness=.12;s.metalness=0.0;s.specularIntensity=1.6;
+  }else if(region==2){s.albedo=vec3f(.012);s.roughness=.83;s.metalness=0.0;}
+  else if(region>=3){
+    let lampColor=select(vec3f(.91,.86,.71),vec3f(.49,.008,.003),region==4);
+    s.albedo=lampColor;s.emissive=lampColor*(.14+1.68*frame.night);s.roughness=.16;
+  }
+}`;
 const CAR_MODEL = /* wgsl */`{
   let part = i32(floor(in.uv.x * 16.0));
   var paint = vec3f(0.8);
@@ -878,11 +935,16 @@ const CAR_MODEL = /* wgsl */`{
       s.clearcoat = 1.0; s.clearcoatRoughness = 0.085;
       s.roughness = 0.25; s.metalness = 0.38;
     }
-    case 1: { s.albedo = vec3f(0.009, 0.017, 0.022); s.roughness = 0.08; s.specularIntensity = 1.85; }
+    case 1: {
+      let ray = reflect(normalize(in.P-frame.cameraPos),in.N);
+      let skyWeight=smoothstep(-.16,.34,ray.y)*(1.0-frame.night);
+      s.albedo=vec3f(.009,.017,.022)+vec3f(.023,.042,.062)*skyWeight;
+      s.roughness=.08; s.specularIntensity=1.85;
+    }
     case 2: { s.albedo = vec3f(0.03); s.roughness = 0.55; }
     case 3: { s.albedo = vec3f(0.6, 0.61, 0.63); s.metalness = 1.0; s.roughness = 0.3; }
     case 4: { s.albedo = vec3f(0.78, 0.79, 0.8); s.metalness = 1.0; s.roughness = 0.16; }
-    case 5: { s.albedo = vec3f(0.85, 0.85, 0.82); s.roughness = 0.12; s.specularIntensity = 2.0; }
+    case 5: { s.emissive=vec3f(3.4,3.25,2.8)*(1.0-smoothstep(-.08,.08,frame.sunDir.y)); s.albedo = vec3f(0.85, 0.85, 0.82); s.roughness = 0.12; s.specularIntensity = 2.0; }
     case 6: { s.albedo = vec3f(0.37, 0.009, 0.006); s.emissive = vec3f(0.55, 0.012, 0.004) * (1.0 - smoothstep(-0.06, 0.12, frame.sunDir.y)); s.roughness = 0.14; s.specularIntensity = 2.0; }
     case 7: { s.albedo = vec3f(0.78, 0.78, 0.75); s.roughness = 0.45; }
     case 8: { s.albedo = vec3f(0.95, 0.6, 0.1); s.roughness = 0.4; }
@@ -986,6 +1048,7 @@ export class ComplexRenderer {
     // This view consumes every collection within its frame; reuse scratch items
     // instead of allocating hundreds of objects for shadows and color each frame.
     this.renderer.reuseDrawLists = true;
+    this.renderer.stableFrameBounds = true;
     // A new complex's pipelines spread over frames (see MeshRenderer._pipeline).
     // (3 a frame, 5 ms apart: at 12 ms apart a new complex's ~35 pipelines came one a frame at
     // the loading view's half rate, and held its first picture back most of a second)
@@ -1592,6 +1655,12 @@ export class ComplexRenderer {
     }
     if (DETAIL_ALLOWED && source.userData.groundDetail) surface += (source.userData.naturalGround ? GROUND_DETAIL.replace('vec3f(0.95, 1.12, 0.62)','vec3f(0.8, 1.2, 0.8)').replace('dry * grass * 0.7 * mid','dry * grass * 0.2 * mid') : GROUND_DETAIL) + '\n';
     if (source.userData.asphalt) surface += STREET_SURFACE;
+    if (source.userData.civilConcrete) surface += CIVIL_CONCRETE;
+    if (source.userData.trackBed) surface += `{
+      let fade=1.0-smoothstep(.024,.23,length(fwidth(in.P.xz)));
+      let gravel=skyNoise(in.P.xz*11.0);
+      s.albedo*=1.0+(gravel-.5)*.86*fade;s.roughness=.94;
+    }`;
     if (source.userData.lanePaint) surface += STRIPE;
     const scan = DETAIL_ALLOWED && details?.[source.userData.detail];
     if (scan) {
@@ -1676,6 +1745,8 @@ export class ComplexRenderer {
       s.clearcoat = ${source.clearcoat ? '0.16' : '0.0'}; s.clearcoatRoughness = 0.22;`;
     if (car) surface += CAR_PAINT;
     if (source.userData.carModel) surface += CAR_MODEL;
+    if (source.userData.railCar) surface += RAIL_CAR;
+    if (source.userData.distantVehicle) surface += DISTANT_VEHICLE;
     const mat = new Material({ name: 'complex ' + source.id, color: source.color, roughness: source.roughness ?? 0.8,
       metalness: source.metalness ?? 0, vertexColors: source.vertexColors,
       side: source.side === 2 ? 'double' : source.side === 1 ? 'back' : 'front',
@@ -1684,7 +1755,23 @@ export class ComplexRenderer {
       // (atmosphere: skyFbm for the puddles and the snow's patchiness)
       modules: [atmosphere], textures, surface,
       attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:{},vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':'',
-      output: source.userData.sky ? '' : `// (never a NaN or an overflow into the half-float target: one such pixel, spread by the
+      output: source.userData.sky ? '' : source.userData.terrainHorizon ? `
+        let distXZ=length(in.P.xz-frame.cameraPos.xz);
+        // Keep the near ground and the streaming city's depth authoritative.
+        if(distXZ < frame.windDir.y || distXZ > 8000.0){ discard; }
+        let appear=smoothstep(frame.windDir.y,frame.windDir.y+480.0,distXZ);
+        let falloff=(1.0-smoothstep(5200.0,8000.0,distXZ))*exp(-.00015*distXZ);
+        let altitude=smoothstep(-14.0,195.0,in.P.y);
+        let visible=appear*falloff*(.18+.68*altitude)*(1.0-.67*frame.debug.x);
+        let valley=skyNoise(in.P.xz*.008+in.P.y*.003);
+        let woodland=skyNoise(in.P.xz*.043+valley);
+        let rock=1.0-smoothstep(.67,.96,in.N.y);
+        let vegetation=mix(vec3f(.33,.53,.53),vec3f(.57,.67,.64),valley);
+        let cover=mix(vegetation,vec3f(.76,.74,.70),rock);
+        let sunSide=clamp(dot(in.N,frame.sunDir),0.0,1.0);
+        let slopes=frame.horizonColor*cover*(.64+.32*sunSide+.21*woodland);
+        let massif=mix(r.color.rgb,slopes,.68);
+        r.color=vec4f(mix(frame.horizonColor,massif,visible),1.0);` : `// (never a NaN or an overflow into the half-float target: one such pixel, spread by the
         // bloom, would flash the whole frame black or white)
         r.color = vec4f(select(min(r.color.rgb, vec3f(30000.0)), vec3f(0.0), r.color.rgb != r.color.rgb), r.color.a);
         let fog = 1.0 - exp(-length(in.P - frame.cameraPos) * mat.haze * mat.hazeScale);
@@ -1732,6 +1819,7 @@ export class ComplexRenderer {
         for(const mat of mesh.material)if(!this.renderer.geometryReady(mesh,mat)||!this.renderer.materialReady(mesh,mat,passes))ready=false;
       }else if(!this.renderer.geometryReady(mesh,mesh.material)||!this.renderer.materialReady(mesh,mesh.material,passes))ready=false;
     });
+    if (!ready) this.needsAdmission = true;
     return ready && !this.failed;
   }
   /** A source's draw count, instances or place changed since the native mesh last took them: taken. */
@@ -1763,7 +1851,14 @@ export class ComplexRenderer {
     const short = this.syncShort ?? ((this.syncFrame = (this.syncFrame ?? 0) + 1) % 2 === 0);
     // The desktop drone has the same moving-object list as the phone.
     // Keep full shadow cascades, render resolution and per-frame motion.
-    if ((this.halfSync || this.droneSky) && this.shown && short && this.longAt === this.frameNo - 1) {
+    // Once the desktop flight has no admissions outstanding, give the
+    // moving list a second frame. A queued upload or a readiness request
+    // restores the two-frame cadence. Camera, shadows, vehicles and forests
+    // still run every frame at the original resolution.
+    const age = this.frameNo - this.longAt;
+    const cruising = this.droneSky && !this.halfSync && !this.pending && this.ready && !this.needsAdmission && !this.forgetSoon?.size;
+    if ((this.halfSync || this.droneSky) && this.shown &&
+        ((short && age === 1) || (cruising && age >= 1 && age <= 2))) {
       // (their world matrices too, each on its own: the parents of what moves stand still)
       const base = Object.getPrototypeOf(source).updateMatrixWorld;
       for (let i = 0; i < movers.length; i += 2) {
@@ -1776,6 +1871,7 @@ export class ComplexRenderer {
       }
       return;
     }
+    this.needsAdmission = false;
     leanUpdateMatrixWorld(source);
     movers.length = 0;
     this.longAt = this.frameNo;

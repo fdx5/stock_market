@@ -274,6 +274,7 @@ export class DroneWorld {
     this.root.matrixAutoUpdate = false;
     // (WebGPU: the same asphalt grain as the view's road surfaces)
     this.asphalt.userData.asphalt = true;
+    this.concrete.userData.civilConcrete = true;
     this.paint.userData.lanePaint = true;
     void paintedTexture('asphalt',1024).then(map=>{if(this.disposed){map.dispose();return;}this.asphaltMap=map;this.asphalt.map=map;this.asphalt.color.set('#ffffff');this.asphalt.needsUpdate=true;});
     this.traffic = makeDroneTraffic(o.seed + 31, !o.hq);

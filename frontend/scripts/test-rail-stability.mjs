@@ -10,7 +10,7 @@ const core=load('railCore.ts'),kit=load('stationKit.ts',core),{SurfaceRailLayer}
 const origin={lat:37,lon:127},kx=111320*Math.cos(37*Math.PI/180),facility={id:'platform',kind:'platform',points:[[-10,-3],[10,-3],[10,3],[-10,3]].map(([x,y])=>[127+x/kx,37+y/110540]),stationName:'검증역',height:null,shelter:true};
 const line={id:'one',name:'one',colour:'#abcdef',mode:'emu',cars:2,carLength:20,width:3.4,gauge:1.435};
 const path=(id='one',h=8)=>({id,line:'one',points:new Float32Array([-15,0,h,0,1,0,0,h,15,1,15,0,h,30,1]),length:30,stops:[]});
-const geometry=()=>({bed:new Float32Array([-10,8,-2,10,8,-2,0,8,2]),steel:new Float32Array([-10,8.065,0,10,8.065,0,0,8.065,1]),wire:new Float32Array(),ties:new Float32Array(),piers:new Float32Array([0,4,0]),poles:new Float32Array([0,11,0,0])});
+const geometry=()=>({bed:new Float32Array([-10,8,-2,10,8,-2,0,8,2]),steel:new Float32Array([-10,8.065,0,10,8.065,0,0,8.065,1]),wire:new Float32Array(),portal:new Float32Array(),portalDark:new Float32Array(),ties:new Float32Array(),piers:new Float32Array([0,4,0]),poles:new Float32Array([0,11,0,0])});
 const layer=()=>new SurfaceRailLayer({origin,heightAt:()=>0});
 test('rail refresh keeps the exact source meshes, materials and group while replacing measured geometry',()=>{
  const r=layer(),source={id:'one',facilities:[]},a=r.makeEntry(source,path(),geometry(),line,{x:0,y:0}),meshes=a.group.children.slice(),geos=a.geometries.slice();r.group.add(a.group);let disposed=0;geos.forEach(g=>g.addEventListener('dispose',()=>disposed++));
