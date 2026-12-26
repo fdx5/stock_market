@@ -58,6 +58,9 @@ _HASHTAG = re.compile(r"(?<!\S)#[^\s#]+")
 _FACT = re.compile(r"([A-Za-z가-힣][A-Za-z0-9가-힣&.\- ]{0,24}?)(?:\s+[\d,]+(?:\.\d+)?)?\s*\(?([+\-−]\d+(?:\.\d+)?)%")
 # Words that rank or count rather than name ("1위 영국 FTSE100", "꼴찌 코스닥", "상승 1위 FTNT").
 _NOT_NAME = re.compile(r"^(?:(?:상승|하락|보합|꼴찌|\d+위|\d+곳|\d+종목|중|곳|이번 ?주|이번 ?달|주간|월간|오늘|올해)\s*)+")
+# Prose around an average, not something one holds ("하락했고 시총가중 평균 등락률은 +0.72%",
+# "권역 평균은 미국 +0.51%로 가장 강했고 아시아 -0.20%").
+_PROSE = re.compile(r"(?:^|\s)평균|시총가중|등락률|했고")
 _DATE_HEAD = re.compile(r"^\d{1,2}/\d{1,2}\b")
 
 
@@ -130,7 +133,8 @@ def facts(text):
             name = re.sub(r"\s+", " ", m.group(1)).strip(" -.")
             name = re.split(r"[.,:]\s*", name)[-1]
             name = _NOT_NAME.sub("", name).strip(" -.")
-            if len(name) < 2 or name in seen or re.fullmatch(r"[\d .,\-]+", name):
+            name = re.sub(r"^(코스피|코스닥)[은는]$", r"\1", name)
+            if len(name) < 2 or _PROSE.search(name) or name in seen or re.fullmatch(r"[\d .,\-]+", name):
                 continue
             seen.add(name)
             out.append((name, _pct(m.group(2))))
