@@ -18,6 +18,41 @@ function fixture(){
   return {r,o,geometry,material,draw,GPU,layouts:()=>layouts,count:()=>({creates,uploads})};
 }
 
+test('city proxy keeps independent caches across ordinary and instanced geometry',async()=>{
+ const {CityMesh}=await import('../src/components/tidewater/CityMesh.js');
+ const geometry=new THREE.BoxGeometry(),material={};
+ const a=new CityMesh(geometry,material),b=new CityMesh(geometry,material);
+ assert.equal(a.geometry,geometry);assert.equal(b.material,material);
+ assert.equal(a.matrixAutoUpdate,false);
+ a.isInstancedMesh=true;a.instanceMatrix={version:3};
+ a.__frameRow={geo:geometry};a.__runs=[0,1];
+ assert.equal(b.isInstancedMesh,false);assert.equal(b.instanceMatrix,undefined);
+ assert.equal(b.__frameRow,null);assert.equal(b.__runs,null);
+ assert.equal(b.worldInstances,undefined);
+ assert.deepEqual(Object.keys(a),Object.keys(b));
+});
+test('flat city collection matches recursive visibility, depth, layer and range rules',()=>{
+ const start=source.indexOf('\tcollect( '),end=source.indexOf('\n\t// (local modification) An instanced mesh',start);
+ const GPU={frame:1};
+ const r=vm.runInNewContext('({'+source.slice(start,end)+'})',{GPU,_vp:new THREE.Matrix4(),_camPos:new THREE.Vector3(),_frustum:{setFromProjectionMatrix(){}}});
+ r._inFrustum=o=>o.id%3!==0;
+ r._addItems=(o,list)=>list.push({pipeKey:o.id%4,renderOrder:0,z:o.id,object:o});
+ const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera();
+ for(let i=0;i<70;i++){
+   const o=i%2===0?new THREE.Mesh():new THREE.InstancedMesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial(),1);
+   o.worldTransformVersion=1;
+   o.frustumCulled=i%5!==0;o.visible=i%6!==0;o.castShadow=i%4!==0;
+   if(i%7===0)o.layers.set(1);
+   if(o.isInstancedMesh&&i%3===1)o.count=0;
+   scene.add(o);
+ }
+ for(const kind of ['depth','color'])for(const subset of [null,scene.children.slice(7,51)]){
+   const pass={camera,kind,filter:o=>o.id%11!==0,layerMask:1,objects:subset};
+   const collect=()=>Array.from(r.collect(scene,pass).opaque,it=>it.object.id);
+   r.flatScene=null;const expected=collect();assert.ok(expected.length);
+   r.flatScene=scene;assert.deepEqual(collect(),expected);
+ }
+});
 test('sealed native bounds share transforms across passes but test each camera, version and next frame',()=>{
  const GPU={frame:12},sphere=new THREE.Sphere(new THREE.Vector3(2,3,4),5);
  let width=6,checks=0;

@@ -505,9 +505,14 @@ export class MeshRenderer {
 	_flatLeafBuffers( o, geo, material ) {
 
 		if ( material.vertex.trim() || Object.keys( material.attributes ).length || material.topology !== 'triangle-list' ) return null;
-		const state = this._geometryGPU( geo ), sources = Object.values( geo.attributes ), index = geo.index;
+		const state = this._geometryGPU( geo ), index = geo.index;
 		let d = state.flatLeaf;
-		const same = d && d.index === index && d.indexArray === index?.array && d.indexVersion === index?.version && sources.length === d.sources.length && sources.every( ( a, i ) => a === d.sources[ i ] && a.array === d.arrays[ i ] && a.version === d.versions[ i ] && a.itemSize === d.sizes[ i ] );
+		// Hundreds of forest cells reference just a few shared geometries.
+		// Validate their source once per sealed frame, independently of
+		// per-cell instance buffers, which can still change every draw.
+		const checked = this.stableFrameBounds && d && d.checked === GPU.frame;
+		const sources = checked ? d.sources : Object.values( geo.attributes );
+		const same = checked || ( d && d.index === index && d.indexArray === index?.array && d.indexVersion === index?.version && sources.length === d.sources.length && sources.every( ( a, i ) => a === d.sources[ i ] && a.array === d.arrays[ i ] && a.version === d.versions[ i ] && a.itemSize === d.sizes[ i ] ) );
 		if ( ! same ) {
 			if ( d ) { for ( const a of d.attributeSet ?? [] ) { state.buffers.get( a )?.buffer.destroy(); state.buffers.delete( a ); } d.indexBuffer?.destroy(); }
 			const flat = compactFlatLeaves( geo );
@@ -519,6 +524,7 @@ export class MeshRenderer {
 				d.indexBinding = { buffer: d.indexBuffer, format: flat.indices instanceof Uint16Array ? 'uint16' : 'uint32' };
 			}
 		}
+		if ( this.stableFrameBounds ) d.checked = GPU.frame;
 		if ( d.failed ) return null;
 		let row = d.rows.get( o );
 		if ( ! row || row.instanceMatrix !== o.instanceMatrix || row.instanceColor !== o.instanceColor || !! row.vl.worldInstances !== !! o.worldInstances ) {
@@ -564,6 +570,18 @@ export class MeshRenderer {
 			}
 		}
 		const reuse = m && m.material === material && m.geo === geo && m.owner === this && m.vl === vl && m.epoch === ( this.geometryEpoch ?? 0 ) && m.gpuState === state && m.bufferEpoch === ( state?.bufferEpoch ?? 0 );
+		// Avoid rewriting the complete cache row on every static draw.
+		// Layout identity above includes missing and replaced attributes.
+		if ( reuse && m.indexSrc === geo.index && m.indexArray === geo.index?.array &&
+			m.indexVersion === ( geo.index?.version ?? 0 ) && m.vbs.length === vl.buffers.length ) {
+			let i = 0;
+			for ( ; i < vl.buffers.length; i ++ ) {
+				const a = vl.buffers[ i ].attr;
+				const src = a.isInterleavedBufferAttribute ? a.data : a;
+				if ( src.gpuBuffer || m.refs[ i ] !== src || m.versions[ i ] !== ( src.version ?? 0 ) || m.arrays[ i ] !== src.array ) break;
+			}
+			if ( i === vl.buffers.length ) { m.frame = GPU.frame; return m; }
+		}
 		if ( ! reuse ) m = { material, geo, owner: this, vl, vbs: [], refs: [], versions: [], arrays: [] };
 		m.vbs.length = vl.buffers.length;
 		for ( let i = 0; i < vl.buffers.length; i ++ ) {
@@ -785,7 +803,21 @@ export class MeshRenderer {
 		if ( scene.__mwFrame !== GPU.frame || this.precompiling ) { scene.updateMatrixWorld(); scene.__mwFrame = GPU.frame; }
 		// An owner with a flat native scene can supply the exact caster subset.
 		// Frustum/layer/material/range tests still run for every selected object.
-		if ( objects ) { for ( const o of objects ) visit( o ); }
+		if ( this.flatScene === scene && ! all && cull && camera && scene.visible ) {
+			// ComplexRenderer owns a flat list of native meshes. A tight
+			// pass avoids recursive visits and per-mesh Object.hasOwn
+			// checks for the common case of nonempty instance batches.
+			const flat = objects || scene.children;
+			for ( let i = 0; i < flat.length; i ++ ) {
+				const o = flat[ i ];
+				if ( ! o.visible || ! o.material || ! o.geometry || !( o.layers.mask & layerMask ) ||
+					( kind === 'depth' && ! o.castShadow ) || ( filter && ! filter( o ) ) ) continue;
+				if ( o.count === 0 && o.isInstancedMesh && ! Object.hasOwn( o, 'onBeforeRender' ) ) continue;
+				if ( o.frustumCulled !== false && ! this._inFrustum( o ) ) continue;
+				if ( o.onBeforeRender ) o.onBeforeRender( null, null, camera, o.geometry, o.material, null );
+				if ( o.visible ) this._addItems( o, opaque, transparent, pool );
+			}
+		} else if ( objects ) { for ( const o of objects ) visit( o ); }
 		else visit( scene );
 		opaque.sort( ( a, b ) => a.renderOrder - b.renderOrder || a.pipeKey - b.pipeKey || a.z - b.z );
 		transparent.sort( ( a, b ) => a.renderOrder - b.renderOrder || b.z - a.z );

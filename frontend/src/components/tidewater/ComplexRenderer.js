@@ -13,7 +13,8 @@ import { FrameUniforms, setFrameCamera, createViewUniforms } from '../../vendor/
 import { ShaderModule } from '../../vendor/tidewater/engine/gpu/Shader.js';
 import { UniformBlock } from '../../vendor/tidewater/engine/gpu/Uniforms.js';
 import { SceneLighting } from '../../vendor/tidewater/engine/render/wgsl/lighting.js';
-import { Scene, Mesh, PerspectiveCamera } from '../../vendor/tidewater/engine/index.js';
+import { Scene, PerspectiveCamera } from '../../vendor/tidewater/engine/index.js';
+import { CityMesh as Mesh } from './CityMesh.js';
 import { waterMaterial, updateWaveTile } from './ComplexWater.js';
 import { GpuFrameHealth } from './GpuFrameHealth.js';
 import { GpuTimer } from './GpuTimer.js';
@@ -29,7 +30,7 @@ import { frameSlice } from '../frameSlice';
 import { retireUnusedMaterials,sourceMaterialsMatch,boundTextures } from './materialLifetime';
 import { prepareCanvasResize,sceneDeviceBudget } from '../sceneDeviceBudget';
 import {updateForestLod} from '../spatialForest';
-import {leanUpdateMatrixWorld, leanUpdateOne} from '../leanMatrixWorld';
+import {leanUpdateMatrixWorld, leanUpdateOne, beginLeanPass} from '../leanMatrixWorld';
 import {BUILDING_APPEARANCE_WGSL} from './buildingAppearanceShader.js';
 
 // Readiness uses the same pipeline descriptors for every building. Reuse the
@@ -763,6 +764,16 @@ const GROUND_DETAIL = /* wgsl */`{
   let meadow = mix(vec3f(0.61,0.66,0.54),vec3f(1.02,0.95,0.77),broad);
   alb *= mix(vec3f(1.0), clump * meadow, grass);
   alb = mix(alb, alb * vec3f(1.35, 1.1, 0.7), dry * grass * 0.7 * mid);
+  // Irregular tufts and exposed soil across the metre-scale gaps
+  // between the land-use map and its very fine detail.
+  if (grass*mid > 0.01) {
+    let tufts = skyNoise(xz*1.37 + 3.9*broad);
+    let debris = skyNoise(xz*4.2 + tufts);
+    let exposed = smoothstep(0.61,0.86,0.45*tufts+0.4*dry+0.15*debris);
+    let blades = mix(tufts, debris, 1.0-smoothstep(0.05,0.24,px));
+    let sod = mix(alb, vec3f(.17,.119,.073),exposed*.56);
+    alb = mix(alb,sod*(.54+.92*blades),grass*mid);
+  }
   // (asphalt is a neutral dark grey, never the blue the painted plan and the sky tint give it)
   alb = mix(alb, vec3f(luminance(alb)) * vec3f(1.02, 1.0, 0.97), tar * 0.7);
   // asphalt: coarse aggregate, worn and patched (repairs a few metres across), the odd stain
@@ -849,7 +860,12 @@ const STREET_SURFACE = /* wgsl */`{
   let patchTone = skyNoise(p * 0.095);
   let wear = skyNoise(p * 0.54 + patchTone);
   let grain = (luminance(s.albedo) - 0.055);
-  s.albedo *= (0.78 + 0.36 * patchTone) * (0.89 + 0.18 * wear);
+  // Weathered asphalt has a diffuse aggregate response, including
+  // areas in the shade. Retain the source tones for markings.
+  let gravel = skyNoise(p*2.87+wear);
+  let pavementPatch = smoothstep(.43,.54,patchTone+.09*wear);
+  s.albedo = mix(s.albedo,vec3f(.084,.081,.077),.32);
+  s.albedo *= (.79+.39*pavementPatch)*(.8+.38*wear)*(1.0+(gravel-.5)*.43*close);
   s.roughness = clamp(0.66 + 0.22 * wear + 0.12 * patchTone + grain, 0.56, 0.97);
   // A seam follows the boundaries between asphalt repairs. Filter the
   // millimetre sealant as soon as its projected width becomes sub-pixel.
@@ -879,7 +895,10 @@ const CANOPY = /* wgsl */`{
   let clumps = skyNoise(in.P.xz * 0.82 - in.P.y * 0.33);
   let shade = mix(vec3f(0.56,0.68,0.69),vec3f(1.08,1.04,0.87),high);
   let warm = vec3f(0.80,0.92,0.94) + tint * vec3f(0.37,0.15,0.01);
-  s.albedo *= shade * warm * (0.80 + 0.37 * clumps);
+  let close = 1.0-smoothstep(.07,.39,length(fwidth(in.P)));
+  let leaves = skyNoise(in.P.xz*4.8 + in.P.y*vec2f(3.1,-4.5));
+  let dapple = mix(1.0, .53+.88*leaves,close);
+  s.albedo *= shade * warm * (0.59 + 0.72 * clumps)*dapple;
   s.translucency *= warm * (0.52 + 0.78 * high) * (1.0 - 0.22 * lightSide);
   s.roughness = mix(0.91,0.63,high * clumps);
 }`;
@@ -1049,6 +1068,7 @@ export class ComplexRenderer {
     // instead of allocating hundreds of objects for shadows and color each frame.
     this.renderer.reuseDrawLists = true;
     this.renderer.stableFrameBounds = true;
+    this.renderer.flatScene = this.scene;
     // A new complex's pipelines spread over frames (see MeshRenderer._pipeline).
     // (3 a frame, 5 ms apart: at 12 ms apart a new complex's ~35 pipelines came one a frame at
     // the loading view's half rate, and held its first picture back most of a second)
@@ -1662,10 +1682,11 @@ export class ComplexRenderer {
       s.albedo*=1.0+(gravel-.5)*.86*fade;s.roughness=.94;
     }`;
     if (source.userData.lanePaint) surface += STRIPE;
-    const scan = DETAIL_ALLOWED && details?.[source.userData.detail];
+    const detailName = source.userData.detail ?? (source.userData.civilConcrete ? 'concrete' : undefined);
+    const scan = DETAIL_ALLOWED && details?.[detailName];
     if (scan) {
       textures.detailMap = scan.tex;
-      const [albedo, relief] = DETAIL_LOOK[source.userData.detail] ?? [0.5, 0.4];
+      const [albedo, relief] = DETAIL_LOOK[detailName] ?? [0.5, 0.4];
       // (not on the clear glass of the windows)
       surface += (interior ? DETAIL_WGSL(scan.metres, albedo, relief, scan.avgRough).replace('let dNear = (', 'let dNear = (1.0 - roomOpen) * (') : DETAIL_WGSL(scan.metres, albedo, relief, scan.avgRough)) + '\n';
     }
@@ -1857,14 +1878,18 @@ export class ComplexRenderer {
     // still run every frame at the original resolution.
     const age = this.frameNo - this.longAt;
     const cruising = this.droneSky && !this.halfSync && !this.pending && this.ready && !this.needsAdmission && !this.forgetSoon?.size;
+    // Never schedule two back-to-back full scans on desktop when a
+    // three-frame cruising cycle falls out of phase with the traffic tick.
+    const alternate = this.droneSky && !this.halfSync && age === 1 && !this.needsAdmission && !this.forgetSoon?.size;
     if ((this.halfSync || this.droneSky) && this.shown &&
-        ((short && age === 1) || (cruising && age >= 1 && age <= 2))) {
+        (alternate || (short && age === 1) || (cruising && age >= 1 && age <= 2))) {
       // (their world matrices too, each on its own: the parents of what moves stand still)
       const base = Object.getPrototypeOf(source).updateMatrixWorld;
+      const transformPass=beginLeanPass();
       for (let i = 0; i < movers.length; i += 2) {
         const obj = movers[i], mesh = movers[i + 1];
         if (this.meshes.get(obj) !== mesh || mesh.geometry !== obj.geometry) continue;
-        leanUpdateOne(obj, base);
+        leanUpdateOne(obj, base, transformPass);
         if (camera && obj.userData.forestLod) updateForestLod(obj, camera);
         if (obj.isInstancedMesh && (mesh.instanceMatrix !== obj.instanceMatrix || mesh.instanceColor !== obj.instanceColor)) continue;
         this._moved(obj, mesh);
@@ -1889,6 +1914,11 @@ export class ComplexRenderer {
     // (behind the loading overlay before the first frame, unseen; later meshes just appear
     // a frame or two on).
     const prepareNow=performance.now();
+    const flight=this.droneSky && this.shown && !this.halfSync;
+    // A frame's geometry validation is authoritative for every pass.
+    // Stagger off-screen audits by epoch rather than wall time, so a
+    // long frame cannot make every stationary mesh expire together.
+    const auditSlot=syncEpoch & 3;
     const until = prepareNow + (this.shown ? 3 : 6);
     // (and by texels: a 2048 px colour map is a BC7 encode of 260k blocks on the GPU, a
     // 30-50 ms task in the browser's GPU process that the whole page's drawing waits behind)
@@ -1926,6 +1956,11 @@ export class ComplexRenderer {
       if (mesh) mesh.syncEpoch = syncEpoch;
       let admitted=false;
       // (a caster turned on or off — the drone's far tiles — joins or leaves the shadows)
+      if (flight && mesh && !obj.isInstancedMesh && !mesh.moving &&
+          mesh.geometry===obj.geometry && mesh.castShadow===obj.castShadow &&
+          mesh.visible!==!!obj.userData.batchedInto && mesh.material.source===obj.material &&
+          mesh.material.srcVersion===obj.material.version && mesh.buffersCheckedAt!==-Infinity &&
+          obj.id!==undefined && (obj.id&3)!==auditSlot && sameMatrix(mesh.matrix,obj.matrixWorld)) return;
       if (mesh && mesh.castShadow !== obj.castShadow) { mesh.castShadow = obj.castShadow; this.castersChanged = true; }
       if (mesh && !sourceMaterialsMatch(mesh.material, obj.material)) {
         if ((made && (performance.now() > until || madeTexels > room)) || !this.imagesReady(obj.material)) {
@@ -2018,9 +2053,12 @@ export class ComplexRenderer {
       // full uploaded-attribute audit at display frequency. Admissions always
       // prepare immediately; dirty deferred work retries next frame. Visible
       // draws and objectsReady still check/upload exact versions every frame.
-      // Per-mesh deadlines stagger naturally as tiles enter, limiting the
-      // additional off-screen wait to 80 ms without changing model quality.
-      if(this.renderer.geometryReady&&(admitted||prepareNow-(mesh.buffersCheckedAt??-Infinity)>=(this.halfSync?250:80))){
+      // Visible draws and GPU handoffs check every time. In flight an
+      // off-screen cohort is checked on each full scene walk.
+      const inspect = flight && obj.id !== undefined
+        ? (obj.id & 3) === auditSlot || mesh.buffersCheckedAt === -Infinity
+        : prepareNow-(mesh.buffersCheckedAt??-Infinity)>=(this.halfSync?250:80);
+      if(this.renderer.geometryReady&&(admitted||inspect)){
         mesh.buffersCheckedAt=prepareNow;
         const mats=mesh.material;
         const dirty=Array.isArray(mats)?mats.some(mat=>!this.renderer.geometryReady(mesh,mat,true)):!this.renderer.geometryReady(mesh,mats,true);

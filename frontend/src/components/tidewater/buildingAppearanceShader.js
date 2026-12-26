@@ -9,7 +9,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let buildingSeed = fract(f.y) * 8192.0;
   let windowLayout = floor(f.y / 8.0);
   let q = fract(in.uv);
-  let footprint = max(fwidth(in.uv), vec2f(0.0001));
+  let uvPixel = fwidth(in.uv);
+  let footprint = max(uvPixel, vec2f(0.0001));
   let distant = smoothstep(0.15, 0.7, max(footprint.x, footprint.y));
   let up = smoothstep(0.5, 0.8, abs(in.N.y));
   let plain = select(1.0, 0.0, f.x < 32.0) + up;
@@ -20,10 +21,11 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   // joint widths and shading fade together once a joint is sub-pixel.
   var relief = 0.0;
   if (up < 0.5 && finish > 0.5 && finish < 1.5) {
-    let brickUV = in.uv * vec2f(f.z / 0.24, f.w / 0.075);
+    let brickScale = vec2f(f.z / 0.24, f.w / 0.075);
+    let brickUV = in.uv * brickScale;
     let row = floor(brickUV.y);
     let brick = fract(brickUV + vec2f((row % 2.0) * 0.5, 0.0));
-    let aa = max(fwidth(brickUV), vec2f(0.001));
+    let aa = max(uvPixel * brickScale, vec2f(0.001));
     let edge = min(brick, 1.0 - brick);
     let joint = 1.0 - smoothstep(0.025 - aa.x, 0.025 + aa.x, edge.x) * smoothstep(0.055 - aa.y, 0.055 + aa.y, edge.y);
     let visibility = 1.0 - smoothstep(0.2, 0.7, max(aa.x, aa.y));
@@ -33,9 +35,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     relief = ((clay-0.5)*0.002 - joint*0.005)*visibility;
     rough = 0.92;
   } else if (up < 0.5 && finish > 1.5 && finish < 3.5) {
-    let panelUV = in.uv * vec2f(f.z / select(1.2, 0.65, finish > 2.5), f.w / 1.0);
+    let panelScale = vec2f(f.z / select(1.2, 0.65, finish > 2.5), f.w);
+    let panelUV = in.uv * panelScale;
     let panel = fract(panelUV);
-    let aa = max(fwidth(panelUV), vec2f(0.001));
+    let aa = max(uvPixel * panelScale, vec2f(0.001));
     let edge = min(panel, 1.0 - panel);
     let joint = 1.0 - smoothstep(0.007 - aa.x, 0.007 + aa.x, edge.x) * smoothstep(0.007 - aa.y, 0.007 + aa.y, edge.y);
     paint *= 1.0 - joint * 0.22 * (1.0 - smoothstep(0.25, 0.8, max(aa.x, aa.y)));
@@ -70,6 +73,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     rough = clamp(rough+wallDetail*(pores*0.2-damp*0.13),0.40,0.97);
     relief += wallDetail*(pores*0.003-cut*0.006);
   }
+  // Evaluate gradients before the normal-dependent roof branch.
+  let roofFootprint = max(fwidth(in.P.xz / 6.0), vec2f(0.001));
   if (up > 0.5) {
     // Roof slabs: waterproofing laid in sheets (6 m, world-aligned: a surveyed roof's uv is flat),
     // each sheet its own shade of weathering, the laps between them darker. Antialiased like the
@@ -77,7 +82,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let ruv = in.P.xz / 6.0;
     let sheet = floor(ruv);
     let rf = fract(ruv);
-    let raa = max(fwidth(ruv), vec2f(0.001));
+    let raa = roofFootprint;
     let redge = min(rf, 1.0 - rf);
     let lap = 1.0 - smoothstep(0.012 - raa.x, 0.012 + raa.x, redge.x) * smoothstep(0.012 - raa.y, 0.012 + raa.y, redge.y);
     let shade = fract(sin(dot(sheet, vec2f(12.9898, 78.233)) + buildingSeed) * 43758.5453);
@@ -113,6 +118,28 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     width = 0.23; height = 0.29; centre.y = 0.54; coverage = 0.5;
     openings = select(1.0, 0.0, fract((floor(in.uv.x) + variant) * 0.5) > 0.25);
   }
+  // Inferred apartment elevations: keep the same structural stacks from
+  // floor to floor. Windowless faces and registered roof rooms are excluded.
+  let housing = kind < 0.5 && plain < 0.5 && windowLayout < 0.5 && finish < 3.5;
+  let stack = floor(fract((floor(in.uv.x)+variant)*0.25)*4.0);
+  let loggia = housing && (stack < 0.5 || stack > 2.5);
+  let utility = housing && stack == 2.0;
+  let stackFade = 1.0-smoothstep(0.26,1.0,footprint.x);
+  if (housing) {
+    let apertureWidth = select(select(0.318,0.215,utility),0.456,loggia);
+    let apertureHeight = select(select(0.285,0.23,utility),0.389,loggia);
+    width = mix(width,apertureWidth,stackFade);
+    height = mix(height,apertureHeight,stackFade);
+    centre.y += select(select(0.025,0.094,utility),0.0,loggia)*stackFade;
+    // Recessed groups of glazed bays, rendered piers and a darker base.
+    let reveal = select(0.0,1.0,loggia)*stackFade;
+    let base = 1.0-smoothstep(1.9-footprint.y,1.97+footprint.y,in.uv.y);
+    let band = select(vec3f(0.52,0.57,0.61),vec3f(0.62,0.56,0.49),variant>3.5);
+    paint *= mix(vec3f(1.0),band,0.86*reveal);
+    paint *= mix(vec3f(1.0),vec3f(0.54,0.56,0.57),base);
+    let lip = 1.0-smoothstep(0.028-footprint.y,0.028+footprint.y,abs(q.y-0.06));
+    paint *= 1.0 + 0.67*lip*reveal*(1.0-distant);
+  }
   // Project the eye and sunlight onto the inset pane in metres. Use the
   // actual UV derivative to keep reversed/corner walls consistent.
   // Recover the signed wall tangent, including reversed UV islands.
@@ -142,13 +169,17 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let V = normalize(vec3f(0.0, 1.0, 1e-8) - in.N * in.N.y);
     let eye = normalize(frame.cameraPos - in.P);
     skyFacing = smoothstep(-0.09,0.32,reflect(-eye,in.N).y);
-    let depth = select(0.135, 0.045, finish > 3.5) * resolved / max(f.zw, vec2f(0.5));
+    let depth = select(select(0.135, 0.26, loggia), 0.045, finish > 3.5) * resolved / max(f.zw, vec2f(0.5));
     paneUV -= vec2f(dot(eye,U), dot(eye,V)) * depth / max(dot(eye,in.N), 0.16);
     let aperture = vec2f(width,height);
     let edgeBack = aperture - abs(paneUV - centre);
     let clear = smoothstep(-footprint, footprint, edgeBack);
     let inside = smoothstep(-footprint, footprint, edgeBack - frameWidth);
-    let bar = smoothstep(0.008 - footprint.x, 0.008 + footprint.x, abs(paneUV.x - splitAt));
+    var bar = smoothstep(0.008 - footprint.x, 0.008 + footprint.x, abs(paneUV.x - splitAt));
+    if (loggia) {
+      let sideBar = abs(abs(paneUV.x - centre.x)-width*0.52);
+      bar = smoothstep(0.013-footprint.x,0.013+footprint.x,sideBar);
+    }
     // A slim casement rail is visible only on tall, framed openings.
     // Unlike the outer opening it moves with the recessed glass plane.
     let railY = centre.y - height * 0.45;
@@ -257,6 +288,25 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // whole tower. Suppress the perturbation before a bay becomes subpixel.
     let bow = (paneUV.x - centre.x) * (0.028 + 0.023 * tone);
     s.normal = normalize(s.normal + vec3f(in.N.z * bow, (life - 0.5) * 0.021, -in.N.x * bow) * glazing * resolved);
+    if (resolved > 0.0 && glazing > 0.0) {
+      // Curtains sit behind the glass. Vary the drawn width and pleat
+      // phase per household, while keeping the mullions in front.
+      let draw = clamp((0.68-life)*1.32,0.0,0.83);
+      let clothX = paneUV.x-centre.x+(tone-0.5)*width*0.26;
+      let gap = width*(1.0-draw);
+      let textile = smoothstep(gap-footprint.x,gap+footprint.x,abs(clothX))
+        * select(0.0,1.0,kind<1.5 && life<0.56) * resolved;
+      let folds = cos(clothX*f.z*39.27+tone*4.0)*(1.0-smoothstep(0.025,0.087,footprint.x*f.z));
+      let linen = mix(vec3f(0.41,0.33,0.25),vec3f(0.43,0.47,0.48),tone);
+      glass = mix(glass,linen*(0.64+0.19*folds)*interiorLight,textile);
+      let viewDir = normalize(frame.cameraPos-in.P);
+      let grazing = 1.0-clamp(dot(viewDir,s.normal),0.0,1.0);
+      let reflected = reflect(-viewDir,s.normal);
+      let skyWeight = smoothstep(-0.22,0.19,reflected.y);
+      let cool = mix(vec3f(.045,.066,.071),vec3f(.22,.36,.48),skyWeight);
+      glass = mix(glass,cool,(0.12+0.46*grazing*grazing)*resolved);
+      glassSpec *= 1.0+0.55*grazing*resolved;
+    }
     glass *= paneShade;
     glassSpec *= (0.65 + 0.35 * paneShade) * (1.0 + 0.38 * skyFacing * resolved);
     // Vary the finish of rendered walls at damp sill edges. Glazing and
@@ -276,12 +326,32 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       paint *= 1.0-0.30*darken*openings*resolved*(1.0-trim);
     }
   }
+  // Exterior safety rails sit in front of the recessed glass. Work
+  // in metres on the outer wall, before the perspective offset into
+  // the room. Integrate thin bars as their spacing falls below a pixel.
+  var railing = 0.0;
+  if (loggia && resolved*box > 0.0) {
+    let u = (q.x-centre.x)*f.z;
+    let y = (q.y-centre.y+height)*f.w;
+    let pixel = footprint*f.zw;
+    let tube = abs(y-0.97);
+    let cap = (1.0-smoothstep(.023-pixel.y,.023+pixel.y,tube))*min(1.0,.05/pixel.y);
+    let metalX = abs(fract(u/.129+.5)-.5)*.129;
+    let bars = (1.0-smoothstep(.007-pixel.x,.007+pixel.x,metalX))*min(1.0,.015/pixel.x);
+    let screen = mix(bars,0.11,smoothstep(.023,.072,pixel.x));
+    let fence = smoothstep(.04-pixel.y,.04+pixel.y,y)*(1.0-smoothstep(.97-pixel.y,.97+pixel.y,y));
+    railing = clamp(max(cap,screen*fence)*box*resolved,0.0,1.0);
+  }
   let bump = perturb * min(1.0,0.32*inverseSqrt(max(dot(perturb,perturb),1e-6)));
   s.normal = normalize(s.normal - bump*(1.0-glazing)*(1.0-trim));
   s.albedo = mix(paint, glass, glazing);
   s.roughness = mix(rough, glassRough, glazing);
   s.metalness = mix(metal, 0.0, glazing);
   s.specularIntensity = mix(0.6, glassSpec, glazing);
+  let railFinish = select(vec3f(0.45,0.47,0.48),vec3f(0.15,0.17,0.18),variant>4.5);
+  s.albedo = mix(s.albedo,railFinish,railing);
+  s.roughness = mix(s.roughness,.34,railing);
+  s.metalness = mix(s.metalness,.53,railing);
   s.alpha = 1.0;
   // Stable per-building, floor and room variation: no frame-dependent flicker,
   // repeated eight-building light map, extra lights, textures or draw calls.
@@ -298,6 +368,6 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let warm = mix(vec3f(1.0, 0.51, 0.22), vec3f(1.0, 0.82, 0.58), smoothstep(0.0, 0.55, temperature));
   let tint = mix(warm, vec3f(0.70, 0.84, 1.0), smoothstep(0.55, 1.0, temperature));
   let brightness = (0.24 + building * 0.60 + office * 0.42) * (0.55 + floorLight * 0.50 + room * 0.38);
-  s.emissive = mat.emissive * tint * glazing * occupied * brightness * interiorLight;
+  s.emissive = mat.emissive * tint * glazing * occupied * brightness * interiorLight * (1.0-railing);
   }
 }`;

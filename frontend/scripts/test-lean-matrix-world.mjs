@@ -5,7 +5,20 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import * as THREE from 'three';
 const out=fileURLToPath(new URL('../node_modules/.cache/test-lean-matrix-world.mjs',import.meta.url));
 buildSync({entryPoints:[fileURLToPath(new URL('../src/components/leanMatrixWorld.ts',import.meta.url))],bundle:true,format:'esm',platform:'node',outfile:out,external:['three'],logLevel:'silent'});
-const {leanUpdateMatrixWorld}=await import(pathToFileURL(out).href);
+const {leanUpdateMatrixWorld,leanUpdateOne,beginLeanPass}=await import(pathToFileURL(out).href);
+test('moving vehicle parts inherit parent changes even when a sibling has cleared the dirty flag',()=>{
+  const scene=new THREE.Scene(),group=new THREE.Group(),parts=[new THREE.Mesh(),new THREE.Mesh()];
+  scene.add(group);group.add(...parts);leanUpdateMatrixWorld(scene);
+  const base=THREE.Object3D.prototype.updateMatrixWorld;
+  for(let i=1;i<8;i++){
+    const pass=beginLeanPass();
+    group.position.x=i*1.25;parts[1].position.y=i;
+    for(const p of parts)leanUpdateOne(p,base,pass);
+    assert.equal(parts[0].matrixWorld.elements[12],group.position.x);
+    assert.equal(parts[1].matrixWorld.elements[12],group.position.x);
+    assert.equal(parts[1].matrixWorld.elements[13],i);
+  }
+});
 // Two identical random scenes; one updated by three, the other by the lean walk, over frames
 // where some objects move, some are set still with a matrix written once, some subtrees move.
 function build(seed){

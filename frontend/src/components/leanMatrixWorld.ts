@@ -9,7 +9,7 @@ import type * as THREE from "three";
  * matrixWorldNeedsUpdate, or a parent recomputed). The resulting matrices are the same; objects
  * whose class has its own updateMatrixWorld (cameras, skinned meshes…) are left to it. */
 
-type Lean = THREE.Object3D & { __trs?: Float64Array; pivot?: THREE.Vector3 | null };
+type Lean = THREE.Object3D & { __trs?: Float64Array; pivot?: THREE.Vector3 | null; __leanPass?: number; __leanForce?: boolean };
 
 export function leanUpdateMatrixWorld(root: THREE.Object3D) {
   const base = Object.getPrototypeOf(root).updateMatrixWorld as THREE.Object3D["updateMatrixWorld"];
@@ -43,12 +43,20 @@ export function leanUpdateMatrixWorld(root: THREE.Object3D) {
  * down, by the same rule as leanUpdateMatrixWorld (composed again where moved, world matrices
  * where a matrix or a parent changed). */
 const chain: Lean[] = [];
-export function leanUpdateOne(o: Lean, base: THREE.Object3D["updateMatrixWorld"]) {
+let passNumber = 0;
+export function beginLeanPass() { return ++passNumber; }
+export function leanUpdateOne(o: Lean, base: THREE.Object3D["updateMatrixWorld"], pass?:number) {
   chain.length = 0;
-  for (let p: Lean | null = o; p; p = p.parent as Lean | null) chain.push(p);
   let force = false;
+  // Sibling vehicle parts share ancestors. A changed ancestor still
+  // forces every sibling, even after its own dirty bit was cleared.
+  for (let p: Lean | null = o; p; p = p.parent as Lean | null) {
+    if (pass !== undefined && p.__leanPass === pass) { force = !!p.__leanForce; break; }
+    chain.push(p);
+  }
   for (let i = chain.length - 1; i >= 0; i--) {
     const n = chain[i];
+    if(pass !== undefined){n.__leanPass=pass;n.__leanForce=true;}
     if (n.updateMatrixWorld !== base) { n.updateWorldMatrix(false, false); force = true; continue; }
     if (n.matrixAutoUpdate) {
       const p = n.position, q = n.quaternion, s = n.scale, k = n.__trs;
@@ -67,5 +75,7 @@ export function leanUpdateOne(o: Lean, base: THREE.Object3D["updateMatrixWorld"]
       n.matrixWorldNeedsUpdate = false;
       force = true;
     }
+    if(pass !== undefined)n.__leanForce=force;
   }
+  chain.length = 0;
 }

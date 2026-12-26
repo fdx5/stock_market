@@ -14,7 +14,7 @@ function fixture(count=17,materialCost=0){
     constructor(geometry,material){this.geometry=geometry;this.material=material;this.matrix={copy(){}};}
   }
   const {sync,_moved}=vm.runInNewContext('(class Adapter{'+source.slice(begin,end)+'}).prototype',{
-    DynamicDrawUsage:35048,leanUpdateOne:()=>{},
+    DynamicDrawUsage:35048,leanUpdateOne:()=>{},beginLeanPass:()=>1,
     Mesh,performance:{now:()=>clock},sourceMaterialsMatch:()=>true,sameMatrix:()=>true,
     leanUpdateMatrixWorld:root=>root.updateMatrixWorld(),identityMatrix:()=>false,
     boundTextures:()=>new Set(),updateForestLod:()=>{},READY_COLOUR_PASSES:[],READY_CASTER_PASSES:[],
@@ -122,6 +122,21 @@ test('large full-detail uploads are spread across frames while every source arra
  const previous=f.objects.map(o=>o.geometry);f.objects.forEach(o=>{o.geometry={attributes:{position:{array:new Float32Array(600000)}}};});
  f.run();assert.equal(f.adapter.meshes.get(f.objects[1]).geometry,previous[1]);
  for(let i=1;i<5;i++)f.run();assert.ok(f.objects.every(o=>f.adapter.meshes.get(o).geometry===o.geometry));
+});
+test('desktop flight audits every static cohort and still admits replacements immediately on the next full walk',()=>{
+ const f=fixture(4),checked=[],r=f.adapter.renderer;
+ f.objects.forEach((o,id)=>o.id=id);
+ r.geometryReady=(o)=>{checked.push(o.geometry);return true;};
+ f.adapter.droneSky=true;
+ f.run();
+ checked.length=0;
+ for(let i=0;i<8;i++)f.run(16);
+ assert.equal(new Set(checked).size,4);
+ const first=f.objects[0],old=first.geometry;
+ first.geometry={};f.adapter.needsAdmission=true;f.adapter.syncShort=false;
+ f.run(16);
+ assert.notEqual(old,f.adapter.meshes.get(first).geometry);
+ assert.ok(checked.includes(first.geometry));
 });
 test('off-screen static buffers prepare within the existing admission cap while dynamic instances use the draw pass',()=>{
  const f=fixture(13),uploaded=new Map(),r=f.adapter.renderer;
