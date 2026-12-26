@@ -100,3 +100,20 @@ test('whole-trajectory rejection preserves exact metre hits through bends, dimen
  const zeroCache=new VehicleTrajectoryCache();const zero=zeroCache.sweep(c,2,pose,()=>Object.assign(pose,{x:0,y:0,hx:0,hy:0}),4,2);
  assert.equal(missesTrajectory(zero,{x:1000,y:1000,hx:1,hy:0,length:4,width:2}),false);
 });
+
+
+test('wheel grid reuses the previous generation and both generations expire on a new deck',()=>{
+ const src=readFileSync(new URL('../src/components/sceneStreet.ts',import.meta.url),'utf8');
+ const code=src.slice(src.indexOf('  type HeightMemo='),src.indexOf('  const heightAhead=',src.indexOf('  type HeightMemo=')));
+ let revision=1,queries=0;
+ const scope={terrain:{heightRevision:()=>revision},roadHeight:(r,t,x,y)=>{queries++;return revision+x+2*y;}};
+ vm.runInNewContext(transformSync(code+';globalThis.at=gridHeight;globalThis.roll=()=>{gridCount=149997;};',{loader:'ts'}).code,scope);
+ const road={};
+ assert.equal(scope.at(road,2.25,4.25),11.75);
+ assert.equal(queries,4);scope.roll();
+ assert.equal(scope.at(road,2.25,4.25),11.75);
+ assert.equal(queries,4);
+ scope.roll();assert.equal(scope.at(road,2.25,4.25),11.75);assert.equal(queries,4);
+ revision++;
+ assert.equal(scope.at(road,2.25,4.25),12.75);assert.equal(queries,8);
+});

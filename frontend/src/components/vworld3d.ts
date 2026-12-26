@@ -341,6 +341,11 @@ export function surveyedShape(ph: PhotoBuilding, z0: number, windows?: Map<strin
   const p = g.getAttribute("position");
   const walls: number[] = [], wallUv: number[] = [], roofs: number[] = [], roofUv: number[] = [], cores_: number[] = [], coreUv: number[] = [];
   const mainRoof = cores ? mainRoofOf(ph.geometry) : Infinity;
+  // A steep pitched roof can have a normal only 20–45 degrees above
+  // horizontal. Exclude it from both the wall-width pass and window pass.
+  if(!g.boundingBox)g.computeBoundingBox();
+  const box=g.boundingBox!;
+  const roofNormal=box.max.z-box.min.z<=21 ? .34 : .7;
   // The walls by plane (direction to 6°, offset to 0.6 m) and each plane's width: the
   // fronts and backs carry the windows and balconies; the end walls (측벽) and the short
   // returns of the plan are blank, as they are on Korean apartment blocks.
@@ -353,7 +358,7 @@ export function surveyedShape(ph: PhotoBuilding, z0: number, windows?: Map<strin
       m.subVectors(r, q).cross(w.subVectors(s, q));
       if (m.length() < 1e-6) continue;
       m.normalize();
-      if (Math.abs(m.z) > 0.7) continue;
+      if (Math.abs(m.z) > roofNormal) continue;
       const h = Math.hypot(m.x, m.y), nx = m.x / h, ny = m.y / h, key = planeKey(nx, ny, (q.x + r.x + s.x) / 3, (q.y + r.y + s.y) / 3);
       const e = extent.get(key) ?? [Infinity, -Infinity];
       for (const v of [q, r, s]) { const u = -ny * v.x + nx * v.y; e[0] = Math.min(e[0], u); e[1] = Math.max(e[1], u); }
@@ -414,7 +419,7 @@ export function surveyedShape(ph: PhotoBuilding, z0: number, windows?: Map<strin
     n.subVectors(b, a).cross(t.subVectors(c, a));
     if (n.lengthSq() < 1e-8) continue;
     n.normalize();
-    if (Math.abs(n.z) > 0.7) {
+    if (Math.abs(n.z) > roofNormal) {
       // (only the faces looking up: the underside of an overhang is dark in any case)
       for (const v of [a, b, c]) { roofs.push(v.x, v.y, v.z + z0); roofUv.push(v.x, v.y); }
       continue;
@@ -512,6 +517,8 @@ export function surveyedShape(ph: PhotoBuilding, z0: number, windows?: Map<strin
     const e = extent.get(k)!, o = offsets.get(k)!;
     facePlanes.push({ off: o[0] / o[1], nx: o[2], ny: o[3], u0: e[0], u1: e[1] });
   }
-  return { walls: make(walls, wallUv), roofs: make(roofs, roofUv), cores: make(cores_, coreUv), ends: make(ends, endUv), bands: make(bands, bandUv), painted: make(painted, paintedUv),
+  const roofGeometry=make(roofs,roofUv);
+  if(roofGeometry)roofGeometry.userData.surveyRoof=true;
+  return { walls: make(walls, wallUv), roofs: roofGeometry, cores: make(cores_, coreUv), ends: make(ends, endUv), bands: make(bands, bandUv), painted: make(painted, paintedUv),
     endPlanes, facePlanes, roofZ: Number.isFinite(mainRoof) ? mainRoof + z0 : null, z0 };
 }

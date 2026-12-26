@@ -844,17 +844,14 @@ export class DroneWorld {
     }
     plantWant.sort((a, b) => a[0] - b[0]);
     for (let k = 0; k < Math.min((this.o.hq ? 4 : 2) - this.planting, plantWant.length); k++) void this.plant(plantWant[k][1]);
-    const i0 = Math.floor((Math.min(x, ax,lx) - R) / TILE_M), i1 = Math.floor((Math.max(x, ax,lx) + R) / TILE_M);
-    const j0 = Math.floor((Math.min(y, ay,ly) - R) / TILE_M), j1 = Math.floor((Math.max(y, ay,ly) + R) / TILE_M);
     const want: [number, Tile][] = [];
-    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      const box: [number, number, number, number] = [i * TILE_M, j * TILE_M, (i + 1) * TILE_M, (j + 1) * TILE_M];
-      const near = Math.min(distToBox(x, y, box), distToBox(ax, ay, box),distToBox(lx,ly,box));
-      if (near > R || !keep.has(key(i, j))) continue;
-      const order=droneTilePriority(box,x,y,look);
-      let t = this.tiles.get(key(i, j));
-      if (!t) { t = this.make(i, j, box); this.tiles.set(t.key, t); }
-      if (t.state === "queued" || (t.state === "failed" && now > t.retryAt)) want.push([order, t]);
+    // Use exactly the selection that protected tiles from eviction. Only
+    // queued work needs a priority calculation, never the active city.
+    for (const [id,{i,j,box}] of keep) {
+      let t = this.tiles.get(id);
+      if (!t) { t = this.make(i, j, box); this.tiles.set(id, t); }
+      if (t.state === "queued" || (t.state === "failed" && now > t.retryAt))
+        want.push([droneTilePriority(box,x,y,look), t]);
     }
     want.sort((a, b) => a[0] - b[0]);
     this.pumpWarm(x, y);
@@ -865,18 +862,27 @@ export class DroneWorld {
     for (let k = 0; k < Math.min(slots, want.length); k++) void this.load(want[k][1]);
   }
 
-  /** The keys of the `cap` places (tiles) nearest the drone or where it is going, within R. */
+  /** Cap the union of the drone, travel and viewing corridors once per update. */
   private nearestPlaces(x: number, y: number, ax: number, ay: number, R: number, cap: number,lx=ax,ly=ay) {
     const i0 = Math.floor((Math.min(x, ax,lx) - R) / TILE_M), i1 = Math.floor((Math.max(x, ax,lx) + R) / TILE_M);
     const j0 = Math.floor((Math.min(y, ay,ly) - R) / TILE_M), j1 = Math.floor((Math.max(y, ay,ly) + R) / TILE_M);
-    const all: [number, string][] = [];
+    type Place = {i:number;j:number;box:Tile["box"];near:number;id:string};
+    const all:Place[]=[];
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-      const box: [number, number, number, number] = [i * TILE_M, j * TILE_M, (i + 1) * TILE_M, (j + 1) * TILE_M];
-      const near = Math.min(distToBox(x, y, box), distToBox(ax, ay, box),distToBox(lx,ly,box));
-      if (near <= R) all.push([near, key(i, j)]);
+      const id=key(i,j);
+      const box:Tile["box"]=this.tiles.get(id)?.box??[i*TILE_M,j*TILE_M,(i+1)*TILE_M,(j+1)*TILE_M];
+      const near=Math.min(distToBox(x,y,box),distToBox(ax,ay,box),distToBox(lx,ly,box));
+      if(near<=R)all.push({i,j,box,near,id});
     }
-    all.sort((a, b) => a[0] - b[0]);
-    return new Set(all.slice(0, cap).map(a => a[1]));
+    if(all.length>cap){
+      all.sort((a,b)=>a.near-b.near);
+      all.length=cap;
+      // Keep the original traversal order for equal priority and warmups.
+      all.sort((a,b)=>a.i-b.i||a.j-b.j);
+    }
+    const keep=new Map<string,Place>();
+    for(const place of all)keep.set(place.id,place);
+    return keep;
   }
   /** The places whose OpenStreetMap answers were asked for already (each once a page). */
   private warmed = new Set<string>();
@@ -1612,7 +1618,7 @@ export class DroneWorld {
   private async surveyTile(t: Tile) {
     const { data } = this.o, stop = t.stop;
     // (not the towers of a landmark site: its photo-textured models stand there — sceneLandmarks)
-    const all=t.towers!,candidates:number[]=[],ids=t.surveyIds??=[];
+    const all=t.towers!,ids=t.surveyIds??=[];
     // Site coordinates are constant for a flight and the tower index
     // belongs to this tile. Reuse it across all twelve-building batches.
     if(!t.surveyEligible){
@@ -1631,21 +1637,23 @@ export class DroneWorld {
       for(let i=0;i<all.length;i+=TOWER)if(!inside(all[i],all[i+1]))t.surveyEligible.push(i);
     }
     const eligible=t.surveyEligible,now=performance.now();
+    // Keep just the twelve nearest eligible records. Stable insertion
+    // preserves input order at ties without sorting a whole dense tile
+    // or retaining a score per tower for the lifetime of the worker job.
+    const selected:number[]=[],scores:number[]=[];
     for(const i of eligible){
       const id=ids[i/TOWER]??=all[i+6]+':'+all[i+4];
-      if(!t.surveyHidden?.has(id)&&now>=(t.surveyDeferred?.get(id)?.at??0))candidates.push(i);
+      if(t.surveyHidden?.has(id)||now<(t.surveyDeferred?.get(id)?.at??0))continue;
+      const score=droneDetailPriority(all[i],all[i+1],t.appearances?.[all[i+7]]?.floors??Math.round(all[i+2]/3),this.scheduleX,this.scheduleY,this.aheadX,this.aheadY,this.scheduleLook);
+      if(scores.length===12&&score>=scores[11])continue;
+      let j=Math.min(scores.length,11);
+      while(j>0&&score<scores[j-1]){
+        scores[j]=scores[j-1];selected[j]=selected[j-1];j--;
+      }
+      scores[j]=score;selected[j]=i;
     }
-    // A whole dense 340m tile could monopolise both workers for twenty seconds.
-    // Apply small near-first batches so visible buildings finish while the rest
-    // continue with the same worker/download limits and full source resolution.
-    const priority=(i:number)=>droneDetailPriority(all[i],all[i+1],t.appearances?.[all[i+7]]?.floors??Math.round(all[i+2]/3),this.scheduleX,this.scheduleY,this.aheadX,this.aheadY,this.scheduleLook);
-    // Compute each distance once, not twice per comparison in a dense tile.
-    const scores=new Float64Array(all.length/TOWER);
-    for(const i of candidates)scores[i/TOWER]=priority(i);
-    candidates.sort((a,b)=>scores[a/TOWER]-scores[b/TOWER]);
-    const selected=candidates.slice(0,12),keepT:number[]=[];
-    for(const i of selected)for(let k=0;k<TOWER;k++)keepT.push(all[i+k]);
-    const towers = new Float32Array(keepT);
+    const towers=new Float32Array(selected.length*TOWER);
+    for(let j=0;j<selected.length;j++)for(let k=0;k<TOWER;k++)towers[j*TOWER+k]=all[selected[j]+k];
     const nextState=()=>{
       let next=Infinity;
       for(const i of eligible){
@@ -1719,10 +1727,20 @@ export class DroneWorld {
       // worker. Only a late/in-progress aerial update needs page-side repaint.
       try{if((t.colourVersion??0)!==colourVersion||(t.colourVersion??0)%2===1)await this.paintSurvey(t, transaction.paints);}catch(error){rollback();throw error;}
       if (this.disposed || stop.signal.aborted || !t.zup) { rollback(); return; }
-      t.zup.add(group);
-      group.updateMatrixWorld(true);
-      staticSceneTransforms(group);
-      if (!t.castB) castShadows(group, false);
+      if(group.parent!==t.zup){
+        t.zup.add(group);
+        group.updateMatrixWorld(true);
+        staticSceneTransforms(group);
+        if(!t.castB)castShadows(group,false);
+      }else for(const mesh of newMeshes){
+        mesh.updateMatrixWorld(true);
+        staticSceneTransforms(mesh);
+        if(!t.castB)mesh.castShadow=false;
+      }
+      // Existing geometry chunks that were not appended have already passed
+      // the upload gate. Only the touched chunks can delay this handoff.
+      const changed = new Set(transaction.touched.map(e=>e.geo));
+      const pending = group.children.filter(m=>changed.has((m as THREE.Mesh).geometry));
       // Keep the preceding meshes until the full replacement is GPU-ready.
       t.surveyGroup=group;t.surveyGeos=store.entries.map(e=>e.geo);t.surveyPaint=store.entries;
       t.survey = "placed";
@@ -1734,7 +1752,7 @@ export class DroneWorld {
       const swap = () => {
         if (!group.parent || stop.signal.aborted || !this.liveTile(t)) return;
         try{
-          if (!this.o.drawReady(group)) {
+          if (pending.length!==changed.size || pending.some(mesh=>!this.o.drawReady(mesh))) {
             if(performance.now()-uploadedAt>=15000){retryUpload();return;}
             requestAnimationFrame(swap); return;
           }

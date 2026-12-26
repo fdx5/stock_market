@@ -18,7 +18,7 @@ import { CityMesh as Mesh } from './CityMesh.js';
 import { waterMaterial, updateWaveTile } from './ComplexWater.js';
 import { GpuFrameHealth } from './GpuFrameHealth.js';
 import { GpuTimer } from './GpuTimer.js';
-import {aoCode, aoBlurCode, taaNeighbourhoodCode} from './PostShaders.js';
+import {aoCode, aoBlurCode, taaNeighbourhoodCode, historyTransform} from './PostShaders.js';
 import { packInto, warmPack } from './texturePack.js';
 import { sharedTexturesFor } from './sharedTextures.js';
 import { canEncodeBC7, encodeBC7 } from './bc7Encode.js';
@@ -607,7 +607,7 @@ const POST_CLEAR = [0, 0, 0, 0];
 // resolved over frames). Each frame is drawn a sub-pixel off (Halton 2,3) and blended into the
 // history, reprojected by depth and last frame's camera; the history is held to the colour range
 // of the pixel's neighbours (no trails behind cars and people) and read with Catmull-Rom (no blur).
-const TaaUniforms = new UniformBlock('Taa', { valid: ['f32', 0], pad0: ['f32', 0], pad1: ['f32', 0], pad2: ['f32', 0] }, { label: 'complex taa' });
+const TaaUniforms = new UniformBlock('Taa', { valid: ['f32', 0], moving: ['f32', 0], reproject: 'mat4x4f' }, { label: 'complex taa' });
 const TAA_CODE = /* wgsl */`
 fn taaY(c: vec3f) -> vec3f { return vec3f(dot(c, vec3f(0.25, 0.5, 0.25)), dot(c, vec3f(0.5, 0.0, -0.5)), dot(c, vec3f(-0.25, 0.5, -0.25))); }
 fn taaRgb(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
@@ -633,20 +633,27 @@ fn fragment(in: FSIn) -> vec4f {
   let p = vec2i(in.pos.xy);
   let cur = textureLoad(src, p, 0).rgb;
   if (taa.valid < 0.5) { return vec4f(cur, 1.0); }
-  // where this pixel was last frame
-  let d = textureLoad(sceneDepth, p, 0).x;
-  let ndc = vec2f(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
-  let wp = frame.invViewProj * vec4f(ndc, d, 1.0);
-  let pc = frame.prevViewProjNoJitter * vec4f(wp.xyz / wp.w, 1.0);
-  let puv = vec2f(pc.x / pc.w * 0.5 + 0.5, 0.5 - pc.y / pc.w * 0.5);
-  if (pc.w <= 0.0 || any(puv < vec2f(0.0)) || any(puv > vec2f(1.0))) { return vec4f(cur, 1.0); }
+  var puv = in.uv;
+  var previous: vec3f;
+  if (taa.moving > .5) {
+    let d = textureLoad(sceneDepth, p, 0).x;
+    let ndc = vec2f(in.uv.x * 2.0 - 1.0, 1.0 - in.uv.y * 2.0);
+    let pc = taa.reproject * vec4f(ndc, d, 1.0);
+    if (pc.w <= 0.0 || any(abs(pc.xy) > vec2f(pc.w))) { return vec4f(cur, 1.0); }
+    puv = pc.xy / pc.w * vec2f(.5,-.5) + .5;
+    previous = taaHistory(puv);
+  } else {
+    // The exact centre tap of the reconstruction kernel. Moving objects
+    // are still clipped against the current neighbourhood below.
+    previous = max(textureLoad(hist, p, 0).rgb,vec3f(0.));
+  }
   let centerY = taaY(taaTm(cur));
   // the neighbours' colour range (mean and spread)
   var m1 = vec3f(0.0); var m2 = vec3f(0.0);
   ${taaNeighbourhoodCode()}
   m1 /= 9.0; m2 /= 9.0;
   let sigma = sqrt(max(m2 - m1 * m1, vec3f(0.0)));
-  let h = clamp(taaY(taaTm(taaHistory(puv))), m1 - sigma * 1.25, m1 + sigma * 1.25);
+  let h = clamp(taaY(taaTm(previous)), m1 - sigma * 1.25, m1 + sigma * 1.25);
   // (more of the new frame while the view moves fast: less to reproject wrongly)
   let moved = length((puv - in.uv) * vec2f(size));
   let k = mix(0.1, 0.3, clamp(moved / 6.0, 0.0, 1.0));
@@ -1339,7 +1346,10 @@ export class ComplexRenderer {
     useShadows(quality);
     // The water's defines change: a new material; its mesh is re-created on the next sync.
     for (const [src, mat] of this.materials) if (src.userData.water) { mat.dispose(); mat.uniformBlock.buffer?.destroy(); this.materials.delete(src); }
-    for (const [obj, mesh] of this.meshes) if (obj.material?.userData?.water) { this.scene.remove(mesh); this.meshes.delete(obj); }
+    for (const [obj, mesh] of this.meshes) if (obj.material?.userData?.water) {
+      if (mesh.castShadow) this.castersChanged = true;
+      this.scene.remove(mesh); this.meshes.delete(obj);
+    }
   }
   /** A large painted canvas goes up to the GPU in strips of rows, a few a frame (its pixels
    * read with getImageData — the canvases are drawn by the CPU — and written in): copied at
@@ -1926,7 +1936,8 @@ export class ComplexRenderer {
         let appear=smoothstep(frame.windDir.y,frame.windDir.y+480.0,distXZ);
         let falloff=(1.0-smoothstep(5200.0,8000.0,distXZ))*exp(-.00015*distXZ);
         let altitude=smoothstep(-14.0,195.0,in.P.y);
-        let visible=appear*falloff*(.18+.68*altitude)*(1.0-.67*frame.debug.x);
+        // Ease out of the same valley haze as the last loaded blocks.
+        let visible=appear*falloff*(.105+.72*altitude)*(1.0-.67*frame.debug.x);
         let valley=skyNoise(in.P.xz*.008+in.P.y*.003);
         let woodland=skyNoise(in.P.xz*.043+valley);
         let rock=1.0-smoothstep(.67,.96,in.N.y);
@@ -1942,7 +1953,11 @@ export class ComplexRenderer {
         // (the drone: everything fades into the horizon's haze toward the edge of the world it has
         // loaded — frame.windDir, unused by this view's water: where the fade starts and ends)
         let wall = frame.cameraWaterHeight * smoothstep(frame.windDir.x, frame.windDir.y, length((in.P - frame.cameraPos).xz));
-        r.color = vec4f(mix(r.color.rgb, frame.horizonColor, max(clamp(fog, 0.0, 0.9), wall)), r.color.a);${source.userData.edgeFade ? `
+        // Fade the distant skyline into the blue-grey of the surrounding
+        // slopes. Keep the shoreline and the close city at their original tint.
+        let ridge = smoothstep(20.,130.,in.P.y)*wall*(1.-frame.debug.x)*(1.-frame.night);
+        let air = frame.horizonColor * (vec3f(1.) - vec3f(.17,.12,.075)*ridge);
+        r.color = vec4f(mix(r.color.rgb, air, max(clamp(fog, 0.0, 0.9), wall)), r.color.a);${source.userData.edgeFade ? `
         // Past the painted (surveyed) ground, uv leaves 0..1: fade into the horizon haze (past the
         // 1 km land use once it is in).
         let pastNear = max(max(-in.uv.x, in.uv.x - 1.0), max(-in.uv.y, in.uv.y - 1.0));${source.userData.farGround ? `
@@ -2010,6 +2025,31 @@ export class ComplexRenderer {
       mesh.moving = false;
       if (mesh.castShadow) this.castersChanged = true;
     }
+  }
+  shadowCasters() {
+    // Visibility, caster and motion transitions are reconciled in sync.
+    // Reuse the lists on ordinary flight frames, including short syncs.
+    const lists = this.casterLists ??= { all: [], moving: [], still: [], survey: [], dirty: true };
+    if (lists.dirty || this.castersChanged) {
+      lists.all.length = lists.moving.length = lists.still.length = lists.survey.length = 0;
+      for (const mesh of this.meshes.values()) {
+        if (!mesh.visible || !mesh.castShadow) continue;
+        lists.all.push(mesh);
+        (mesh.moving ? lists.moving : lists.still).push(mesh);
+        if (mesh.geometry.userData?.surveyMaterial !== undefined) lists.survey.push(mesh);
+      }
+      lists.dirty = false;
+    }
+    // Appended triangles stay outside the draw range during upload. Their
+    // actual handoff may occur after the shadow atlas was already rendered.
+    for (const mesh of lists.survey) {
+      const count = mesh.geometry.drawRange.count;
+      if (mesh.shadowCount !== count) {
+        mesh.shadowCount = count;
+        this.castersChanged = true;
+      }
+    }
+    return lists;
   }
   sync(source, camera) {
     if (this.detailReady === false) { this.pending = true; this.ready = false; return; }
@@ -2107,29 +2147,38 @@ export class ComplexRenderer {
     };
     // Four large merged facades still caused a burst of main-thread buffer
     // copies. Bound bytes too, with one unconditional admission for progress.
-    const geometryRoom = geo => introduced === 0 || (introduced < 4 && introducedBytes + geometryBytes(geo) <= 2 * 1024 * 1024 && performance.now() <= until);
+    let admissionBytes=0;
+    const geometryRoom = geo => {
+      // Do not walk every waiting buffer once this frame is already full.
+      // The first mesh still advances even when it exceeds the byte budget.
+      if(introduced && (introduced>=4 || performance.now()>until))return false;
+      admissionBytes=geometryBytes(geo);
+      return !introduced || introducedBytes+admissionBytes<=2*1024*1024;
+    };
     const syncObject = obj => {
       if(camera && obj.userData.forestLod && !obj.geometry.userData.crownPrefixes)updateForestLod(obj,camera);
       let mesh = this.meshes.get(obj);
       if (mesh) mesh.syncEpoch = syncEpoch;
       let admitted=false;
       // (a caster turned on or off — the drone's far tiles — joins or leaves the shadows)
-      if (flight && mesh && !mesh.moving &&
-          mesh.geometry===obj.geometry && mesh.castShadow===obj.castShadow &&
-          (!obj.isInstancedMesh || (
-            obj.instanceMatrix.usage!==DynamicDrawUsage && mesh.count===obj.count &&
-            mesh.instanceMatrix===obj.instanceMatrix && mesh.instVersion===obj.instanceMatrix.version &&
-            mesh.instanceColor===obj.instanceColor && mesh.boundingSphere===obj.boundingSphere &&
+      const hidden = !!(obj.userData.batchedInto || obj.userData.prepareOnly);
+      if (flight && mesh && mesh.geometry===obj.geometry && mesh.castShadow===obj.castShadow &&
+          mesh.visible!==hidden && mesh.material.source===obj.material &&
+          mesh.material.srcVersion===obj.material.version && mesh.buffersCheckedAt!==-Infinity &&
+          obj.id!==undefined && (!obj.isInstancedMesh || (
+            mesh.instanceMatrix===obj.instanceMatrix && mesh.instanceColor===obj.instanceColor &&
+            mesh.boundingSphere===obj.boundingSphere && (!obj.frustumCulled||obj.boundingSphere) &&
             mesh.frustumCulled===obj.frustumCulled &&
             mesh.instanceRanges===(obj.frustumCulled?obj.userData.instanceRanges:undefined) &&
             mesh.instanceLod===(mesh.instanceRanges?obj.userData.instanceLod:undefined) &&
-            (!obj.userData.forestLod||obj.geometry.userData.crownPrefixes))) &&
-          mesh.visible!==!!obj.userData.batchedInto && mesh.material.source===obj.material &&
-          mesh.material.srcVersion===obj.material.version && mesh.buffersCheckedAt!==-Infinity &&
-          obj.id!==undefined && sameMatrix(mesh.matrix,obj.matrixWorld)){
-        if((obj.id&3)!==auditSlot||!this.renderer.geometryReady)return;
-        if(this.renderer.geometryReady(mesh,mesh.material,true)){
-          mesh.buffersCheckedAt=prepareNow;
+            (!obj.userData.forestLod||obj.geometry.userData.crownPrefixes)))) {
+        // A structurally unchanged mesh only needs its movement and the
+        // current audit cohort. Dynamic instances still update every frame.
+        if ((obj.id&3)!==auditSlot || !this.renderer.geometryReady ||
+            this.renderer.geometryReady(mesh,mesh.material,true)) {
+          if ((obj.id&3)===auditSlot) mesh.buffersCheckedAt=prepareNow;
+          this._moved(obj,mesh);
+          if(mesh.moving || (obj.isInstancedMesh && obj.instanceMatrix.usage===DynamicDrawUsage))movers.push(obj,mesh);
           return;
         }
       }
@@ -2176,7 +2225,7 @@ export class ComplexRenderer {
           mesh.boundingSphere = obj.boundingSphere;
         }
         this.meshes.set(obj, mesh);
-        introducedBytes += geometryBytes(obj.geometry);
+        introducedBytes += admissionBytes;
         introduced++;
         admitted=true;
         this.scene.add(mesh);
@@ -2190,12 +2239,11 @@ export class ComplexRenderer {
       }
       // (a drone tile's building drawn by its merged copy — tileBatch.ts: kept, uploaded and ready,
       // but not drawn and not casting)
-      const batched = !!obj.userData.batchedInto;
-      if (mesh.visible === batched) { mesh.visible = !batched; if (mesh.castShadow) this.castersChanged = true; }
+      if (mesh.visible === hidden) { mesh.visible = !hidden; if (mesh.castShadow) this.castersChanged = true; }
       // Casters that moved lately (walkers, traffic, boats, the balloon) are drawn into the
       if(mesh.geometry!==obj.geometry){
         if(!geometryRoom(obj.geometry))deferred=true;
-        else{released.add(mesh.geometry);introducedBytes+=geometryBytes(obj.geometry);mesh.geometry=obj.geometry;introduced++;admitted=true;swapped=true;if(mesh.castShadow)this.castersChanged=true;}
+        else{released.add(mesh.geometry);introducedBytes+=admissionBytes;mesh.geometry=obj.geometry;introduced++;admitted=true;swapped=true;if(mesh.castShadow)this.castersChanged=true;}
       }
       // shadow maps every frame; the still ones can be kept (SunShadows.render). A change
       // of either set invalidates what is kept.
@@ -2243,7 +2291,7 @@ export class ComplexRenderer {
           // layers when its contents change, just as a replacement mesh did.
           if(mesh.castShadow)this.castersChanged=true;
           if(admitted||geometryRoom(mesh.geometry)){
-            if(!admitted){introducedBytes+=geometryBytes(mesh.geometry);introduced++;}
+            if(!admitted){introducedBytes+=admissionBytes;introduced++;}
             if(Array.isArray(mats))for(const mat of mats)this.renderer._frameBuffers(mesh,mesh.geometry,mat);
             else this.renderer._frameBuffers(mesh,mesh.geometry,mats);
           }else{deferred=true;mesh.buffersCheckedAt=-Infinity;}
@@ -2260,6 +2308,7 @@ export class ComplexRenderer {
     for (const [obj, mesh] of this.meshes) if (mesh.syncEpoch !== syncEpoch) {
       released.add(mesh.geometry);
       this.scene.remove(mesh); this.meshes.delete(obj); removed = true;
+      if (mesh.castShadow && this.casterLists) this.casterLists.dirty = true;
       if (mesh.castShadow && !mesh.moving) this.castersChanged = true;
     }
     // Release what the scene no longer uses — on a change, and every couple of seconds
@@ -2285,7 +2334,11 @@ export class ComplexRenderer {
       else used.add(obj.material);
     }
     // Actual bindings survive an asynchronous source replacement, including arrays.
-    for (const mesh of this.meshes.values()) for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (m.source) used.add(m.source);
+    for (const mesh of this.meshes.values()) {
+      const mat = mesh.material;
+      if (Array.isArray(mat)) { for (const m of mat) if (m.source) used.add(m.source); }
+      else if (mat.source) used.add(mat.source);
+    }
     const unusedAt = this.unusedAt ??= new Map();
     const now = performance.now();
     let dropped = false;
@@ -2385,6 +2438,7 @@ export class ComplexRenderer {
     // Shared shadow atlas must be refreshed for each view (including modal views).
     if (shadowOwner !== this) { shadows.cascades.forEach(x => { x.dirty = true; }); shadows.invalidateCache(); }
     shadowOwner = this;
+    const casterLists = this.shadowCasters();
     if (this.castersChanged) { shadows.invalidateCache(); this.castersChanged = false; }
     this.shadowStats = shadows.stats;
     this.shadowMapSize = shadows.size;
@@ -2400,11 +2454,6 @@ export class ComplexRenderer {
     // (the drone: its view always moving, every caster is drawn again at each refit — the far
     // cascades, whose texels are metres, refit less often; their maps stay put in the world)
     shadows.periods = this.droneSky ? [1, 3, 6] : [1, 2, 4];
-    // Native meshes are flat, with visibility already reconciled by sync. Index
-    // the exact caster sets once instead of traversing non-casters in each layer.
-    const casterLists=this.casterLists??={all:[],moving:[],still:[]};
-    casterLists.all.length=casterLists.moving.length=casterLists.still.length=0;
-    for(const mesh of this.meshes.values())if(mesh.castShadow&&mesh.visible){casterLists.all.push(mesh);(isMoving(mesh)?casterLists.moving:casterLists.still).push(mesh);}
     shadows.render(this.scene, this.renderer, shadows.update(c, f.sunDir.value), i => timer.pass('shadow' + i), this.renderer.precompiling ? null : isMoving,casterLists);
     if (this.env && this.shown) this.captureEnv(look);
     // TAA: the frame a sub-pixel off (8 Halton offsets); a jump (a hop, a resize, the balloon's
@@ -2416,7 +2465,14 @@ export class ComplexRenderer {
     setFrameCamera(c, this.canvas.width, this.canvas.height, this.taaNow
       ? { jitterX: HALTON(k, 2) - 0.5, jitterY: HALTON(k, 3) - 0.5, prevViewProj: this.taaPrevVP ?? null }
       : {});
-    this.taaPrevVP = f.viewProjNoJitter.value.clone();
+    const vp = f.viewProjNoJitter.value;
+    if (this.taaNow) {
+      const reprojection = this.taaMatrix ??= vp.clone();
+      const moving = historyTransform(vp, this.taaPrevVP, reprojection);
+      TaaUniforms.set('moving', moving ? 1 : 0);
+      TaaUniforms.set('reproject', reprojection);
+    }
+    this.taaPrevVP = vp;
     this.taaPrevAt = camAt; this.taaPrevFov = c.fov;
     const pass = { camera: c, kind: 'color', colorViews: [this.target.texture.view()], colorFormats: ['rgba16float'], depthView: this.target.depthTexture.view(), depthFormat: 'depth32float' };
     // One collection per frame. Opaque geometry, then the sky where nothing was drawn;
@@ -2578,7 +2634,7 @@ export class ComplexRenderer {
     this.bloomRT?.forEach(rt => rt.textures.forEach(t => t.destroy()));
     this.taaHist?.forEach(rt => rt.textures.forEach(t => t.destroy()));
     if (this.env) { this.env.tex.destroy(); this.env.back.destroy(); this.env.faceRT.textures.forEach(t => t.destroy()); this.env.depth.depthTexture.destroy(); this.env.block.buffer?.destroy(); if (envView === this) envView = null; }
-    this.renderer.pipelines.clear(); this.materials.clear(); this.textures.clear(); this.meshes.clear();
+    this.renderer.pipelines.clear(); this.materials.clear(); this.textures.clear(); this.meshes.clear(); this.casterLists = null;
     this.casterLists=null;
     this.surfaceCache?.clear();
   }

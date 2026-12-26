@@ -7,7 +7,7 @@ const source=readFileSync(new URL('../src/vendor/tidewater/engine/render/MeshRen
 const between=(a,b)=>source.slice(source.indexOf('\t'+a+'( '),source.indexOf(b,source.indexOf('\t'+a+'( ')));
 function fixture(){
   let creates=0,uploads=0,layouts=0;const GPU={frame:0,queue:{writeBuffer(b,offset,array,start,length){uploads++;const next=new Uint32Array(array,start,length/4);b.data.splice(offset/4,next.length,...next);}},device:{createBuffer(){creates++;return {data:null,destroyed:false,destroy(){this.destroyed=true;}};}}};
-  const methods=vm.runInNewContext('({'+between('_geometryGPU','\n\t// CPU geometry')+','+between('_attributeBuffer','\n\t_indexBuffer')+','+between('_indexBuffer','\n\t// cached _layout')+','+between('_frameBuffers','\n\t// the pipeline of')+','+between('geometryReady','\n\tmaterialReady')+','+between('retainGeometry','\n\treleaseGeometry')+','+between('releaseGeometry','\n\tdispose')+'})',{
+  const methods=vm.runInNewContext('({'+between('_geometryGPU','\n\t// CPU geometry')+','+between('_attributeBuffer','\n\t_indexBuffer')+','+between('_indexBuffer','\n\t// cached _layout')+','+between('_frameBuffers','\n\t// the pipeline of')+','+between('geometryReady','\n\tmaterialReady')+','+between('retainGeometry','\n\treleaseGeometry')+','+between('releaseGeometry','\n\t_clearRetiredRows')+','+between('_clearRetiredRows','\n\tdispose')+'})',{
     GPU,GPUBufferUsage:{VERTEX:1,COPY_DST:2,INDEX:4},Uint16Array,Uint32Array,
     align4:n=>Math.ceil(n/4)*4,convertArray:a=>a.array,writePadded:(b,a)=>{uploads++;b.data=Array.from(a);},
   });
@@ -193,4 +193,17 @@ test('admitting another tile preserves active buffers while retiring one geometr
  assert.equal(f.draw(),first);assert.deepEqual(f.count(),{creates:3,uploads:3});assert.equal(first.vbs[0].destroyed,false);
  f.r.releaseGeometry(f.geometry);assert.equal(first.vbs[0].destroyed,true);assert.equal(f.r._drawRows[0].geo,null);assert.equal(f.r._collectPools[0].items[0].geometry,null);
  const fresh=f.draw();assert.notEqual(fresh.vbs[0],first.vbs[0]);assert.equal(fresh.vbs[0].destroyed,false);assert.equal(f.count().creates,6);
+});
+
+test('a tile departing in one batch visits pooled rows once and preserves live geometry',()=>{
+ const {r,geometry,draw}=fixture();draw();
+ const live=geometry.clone(),retired=[geometry,...Array.from({length:20},()=>geometry.clone())];
+ for(const geo of [...retired,live])r._geometryGPU(geo);
+ let walks=0;
+ const items=[...retired,live].map(geometry=>({geometry,object:{},material:{}}));
+ r._collectPools=[{get items(){walks++;return items;}}];
+ r.retainGeometry([{geometry:live}]);
+ assert.equal(walks,1);assert.equal(r.geometries.size,1);
+ assert.ok(items.slice(0,-1).every(r=>!r.geometry&&!r.object&&!r.material));
+ assert.equal(items.at(-1).geometry,live);
 });

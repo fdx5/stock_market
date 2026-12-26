@@ -56,3 +56,24 @@ test('missing upper roof evidence leaves tower windows intact instead of blankin
 test('roof selection is identical for indexed and expanded survey triangles',()=>{
  const g=model(),flat=g.toNonIndexed();assert.equal(analysis.mainRoofOf(g),analysis.mainRoofOf(flat));g.dispose();flat.dispose();
 });
+
+test('steep residential slopes use continuous metric roof courses on both triangles and no windows',()=>{
+ const {buildingAppearanceProfile,applyBuildingAppearance}=load(read('buildingAppearance.ts'));
+ const p=buildingAppearanceProfile({id:'sloped',use:'01000',floors:2,height:7});
+ const g=new THREE.BufferGeometry();
+ const a=[250,-555,4],b=[258,-555,4],c=[258,-553,7],d=[250,-553,7];
+ g.setAttribute('position',new THREE.Float32BufferAttribute([...a,...b,...c,...c,...d,...a],3));
+ const shape=survey.surveyedShape({geometry:g},17);
+ assert.equal(shape.walls,null);
+ assert.equal(area(shape.roofs),area(g));
+ const roof=applyBuildingAppearance(shape.roofs,p,17,true);
+ const {uv,facade,color}=roof.attributes;
+ for(let i=0;i<6;i++){
+  assert.ok(facade.getX(i)>=128);
+  assert.ok(Math.abs(color.getX(i)-p.roof[0])<1e-6);
+ }
+ assert.equal(uv.getX(2),uv.getX(3));assert.equal(uv.getY(2),uv.getY(3));
+ assert.equal(Math.abs(uv.getX(1)-uv.getX(0)),8);
+ assert.ok(Math.abs(uv.getY(2)-uv.getY(1)-Math.sqrt(13))<1e-6);
+ roof.dispose();g.dispose();
+});

@@ -130,7 +130,11 @@ test('coarse triangles remain until detail is GPU-ready; retries skip already re
   const part={material:0,position:new Float32Array([0,0,0,1,0,0,0,1,0]),normal:new Float32Array([0,0,1,0,0,1,0,0,1]),uv:new Float32Array(6),color:new Float32Array(9),index:new Uint32Array([0,1,2]),box:[0,0,0,1,1,0],sphere:[0,0,0,2],paintSpans:new Uint32Array([0,0,0,3,0])};
   w.surveyWork=async job=>{submitted=job;return{parts:[part],hide:new Float32Array([0,0,3]),retry:true,models:1,matched:1};};
   await w.surveyTile(t);assert.equal(t.survey,'placed');assert.deepEqual([...t.styleGeo.apt.index.array],[0,1,2]);
-  raf.shift()();assert.equal(t.survey,'placed');w.o.drawReady=()=>true;raf.shift()();
+  const detail=t.surveyGroup.children[0].geometry;
+  assert.equal(detail.drawRange.count,0);
+  raf.shift()();assert.equal(t.survey,'placed');assert.equal(detail.drawRange.count,0);
+  w.o.drawReady=()=>true;raf.shift()();
+  assert.equal(detail.drawRange.count,3);
   assert.deepEqual([...t.styleGeo.apt.index.array],[0,0,0]);assert.equal(t.survey,'ready');
   assert.equal(t.surveyHidden.size,1);await w.surveyTile(t);assert.equal(t.survey,'ready');assert.equal(submitted.towers.length,9);
 });
@@ -250,4 +254,54 @@ test('initial neighbourhood targets use the same tile queue and restore coarse g
   t.surveyUndo=[{geo,start:0,indices:new Uint32Array([0,1,2])}];geo.index.array.fill(0,0,3);w.clear(t);
   assert.deepEqual([...geo.index.array],[0,1,2,3,4,5]);assert.equal(t.surveyUndo,undefined);
   assert.equal(w.surveyRoofs.has(t.key),false);assert.equal(w.surveySigs.has(t.key),false);
+});
+
+test('an independent five-storey job cannot borrow the measured neighbour across a narrow alley',()=>{
+ const left={x:12,y:10,h:19,floors:5,outline:rect(8,6,8,8)};
+ const right={...left,x:22,outline:rect(18,6,8,8)};
+ const model={cx:22,cy:10,height:19,hull:right.outline};
+ assert.equal(matchSurveyBuildings([left],[model]).size,0);
+ assert.equal(matchSurveyBuildings([{...left,h:14,floors:undefined}],[{...model,height:14}]).size,0);
+ assert.deepEqual([...matchSurveyBuildings([right],[model])],[[0,[0]]]);
+ assert.deepEqual([...matchSurveyBuildings([{...left,outline:[]}],[model])],[[0,[0]]]);
+ assert.deepEqual([...matchSurveyBuildings([{...left,h:45,floors:15}],[{...model,height:46}])],[[0,[0]]]);
+});
+
+test('one-pass tile selection preserves nearest footprints, caps and stable admission order',()=>{
+ const TILE_M=340,key=(i,j)=>i+','+j;
+ const distToBox=(x,y,b)=>Math.hypot(Math.max(b[0]-x,0,x-b[2]),Math.max(b[1]-y,0,y-b[3]));
+ const scope={TILE_M,key,distToBox};
+ vm.runInNewContext(transformSync('class W {'+method('nearestPlaces')+'};globalThis.W=W;',{loader:'ts'}).code,scope);
+ const world=new scope.W();world.tiles=new Map();
+ for(let n=0;n<25;n++){
+  const x=n%2?0:n*133-1450,y=680-n*124,ax=x+500*Math.cos(n),ay=y-500*Math.sin(n),lx=x-715,ly=y+200;
+  const R=n%3?1520:540,cap=n%2?45:90,expected=[];
+  for(let i=-18;i<18;i++)for(let j=-18;j<18;j++){
+   const box=[i*TILE_M,j*TILE_M,(i+1)*TILE_M,(j+1)*TILE_M];
+   const d=Math.min(distToBox(x,y,box),distToBox(ax,ay,box),distToBox(lx,ly,box));
+   if(d<=R)expected.push({i,j,d});
+  }
+  const first=expected.sort((a,b)=>a.d-b.d).slice(0,cap).sort((a,b)=>a.i-b.i||a.j-b.j);
+  const places=world.nearestPlaces(x,y,ax,ay,R,cap,lx,ly);
+  assert.deepEqual([...places.keys()],first.map(p=>key(p.i,p.j)));
+  for(const [id,p]of places)if(world.tiles.has(id))assert.equal(p.box,world.tiles.get(id).box);
+  world.tiles=places;
+ }
+});
+
+
+test('bounded survey selection matches the stable full ranking across equal scores and retries',async()=>{
+ const {w,t}=harness();
+ const records=Array.from({length:500},(_,i)=>[i%8*33-65,i%13*51-127,(1+i%12)*3,0,i*3,3,0,i,400]);
+ t.towers=new Float32Array(records.flat());t.surveyHidden=new Set(['0:0','0:3']);
+ t.surveyDeferred=new Map([['0:6',{tries:1,at:Infinity}]]);
+ w.scheduleLook=[1,0];w.aheadX=300;w.aheadY=-80;
+ const rank=a=>droneDetailPriority(a[0],a[1],a[2]/3,0,0,300,-80,[1,0]);
+ const expected=records.slice(3).sort((a,b)=>rank(a)-rank(b)).slice(0,12).map(a=>a[7]);
+ let selected;
+ w.surveyWork=async job=>{
+  selected=Array.from(job.towers).filter((_,i)=>i%9===7);
+  return {parts:[],retry:false,models:0,matched:0};
+ };
+ await w.surveyTile(t);assert.deepEqual(selected,expected);
 });

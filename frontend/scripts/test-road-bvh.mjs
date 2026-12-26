@@ -120,3 +120,20 @@ test('dense asphalt sub-bins retain exact barycentric results at tiny triangle s
  }
  g.dispose();
 });
+
+
+test('road cell FIFO wraps twice without losing live cells or retaining an earlier surface',()=>{
+ const g=geometry([0,2,0, 1,2,0, 0,2,-1]);
+ let queries=0;
+ const at=roadSurfaceHeight(g,{query(){queries++;return [0];}});
+ assert.equal(at(.2,.2),2);
+ for(let i=1;i<33000;i++)assert.equal(at(i*2+.1,.2),undefined);
+ assert.equal(queries,33000);
+ assert.equal(at(32999*2+.1,.2),undefined);
+ assert.equal(queries,33000);
+ assert.equal(at(.2,.2),2);assert.equal(queries,33001);
+ for(let i=0;i<3;i++)g.attributes.position.setY(i,7);
+ g.attributes.position.needsUpdate=true;
+ assert.ok(Math.abs(at(.2,.2)-7)<1e-6);assert.equal(queries,33002);
+ g.dispose();
+});

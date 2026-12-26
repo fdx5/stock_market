@@ -87,7 +87,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
   const T = 9;
   const blocks = Array.from({ length: towers.length / T }, (_, i) => ({
     x: towers[i * T], y: towers[i * T + 1], h: towers[i * T + 2], g: towers[i * T + 3], s: towers[i * T + 4], n: towers[i * T + 5], style: towers[i * T + 6],
-    c: new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]), sourceTints:surfaceTints?.subarray(i*6,i*6+6), scale: facadeScale?.[i] ?? 1, source: towers[i * T + 7], outline: outlines[i] ?? [],appearance:appearances?.[i],
+    c: new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]), sourceTints:surfaceTints?.subarray(i*6,i*6+6), scale: facadeScale?.[i] ?? 1, source: towers[i * T + 7], outline: outlines[i] ?? [],appearance:appearances?.[i],floors:appearances?.[i]?.floors,
   }));
   // (a large complex's whole outline is looked over, not just round its centre)
   const probes: { x: number; y: number }[] = [...blocks];
@@ -95,19 +95,20 @@ async function survey(e: MessageEvent<SurveyJob>) {
   const failures:SurveyFailure[]=[];
   try { photos = await photoBuildingsNear(key, lat0, lon0, probes, { onFailure: f=>failures.push(f), deadlineMs: 8000,outlines }); } catch { failures.push({kind:'unknown'}); }
   photos.forEach(ph=>ph.geometry.computeBoundingBox());
-  const [ox,oy]=surveyAlignment(blocks,photos.map(ph=>({...ph,height:ph.geometry.boundingBox!.max.z})));
+  const measured=photos.map(({cx,cy,hull,geometry})=>({cx,cy,hull,height:geometry.boundingBox!.max.z}));
+  const [ox,oy]=surveyAlignment(blocks,measured);
   const diagnostics=e.data.debug?photos.map(ph=>({key:ph.key,x:ph.cx+ox,y:ph.cy+oy,height:ph.geometry.boundingBox!.max.z,hull:ph.hull.map(([x,y])=>[x+ox,y+oy] as [number,number])})):[];
   const roadRejected=new Set<string>();
   const roadConflicts=new Map<string,[number,number,number]>();
   const complete=surveyCompleteFor(blocks,failures);
   // Only models that can replace one of this batch's registered buildings need
   // the expensive annex/road check. Neighbour models are never displayed.
-  const preliminary=matchSurveyBuildings(blocks,photos.map(ph=>({...ph,height:ph.geometry.boundingBox!.max.z})),ox,oy,complete);
+  const preliminary=matchSurveyBuildings(blocks,measured,ox,oy,complete);
   const wanted=new Set([...preliminary.values()].flat());
   const guard=e.data.roadGuard;
   if(guard){let context=roadContexts.get(guard.key);
     if(!context){context={roads:ringIndex(unpackRings(guard.roads)),buildings:ringIndex(unpackRings(guard.buildings),.75)};roadContexts.set(guard.key,context);if(roadContexts.size>2)roadContexts.delete(roadContexts.keys().next().value!);}
-    photos=photos.filter((ph,i)=>{if(!wanted.has(i))return true;const rejected=modelBlocksRoad(ph.geometry.attributes.position.array as Float32Array,new Uint32Array(ph.geometry.index!.array),ox,oy,context!.roads,context!.buildings,e.data.debug?p=>roadConflicts.set(ph.key,p):undefined);if(rejected){roadRejected.add(ph.key);ph.geometry.dispose();}return !rejected;});
+    photos=photos.filter((ph,i)=>{if(!wanted.has(i))return true;const rejected=modelBlocksRoad(ph.geometry.attributes.position.array as Float32Array,ph.geometry.index?.array??null,ox,oy,context!.roads,context!.buildings,e.data.debug?p=>roadConflicts.set(ph.key,p):undefined);if(rejected){roadRejected.add(ph.key);ph.geometry.dispose();}return !rejected;});
   }
   type Piece = { g: THREE.BufferGeometry; style: number; source: number; surface: number };
   const byMat = new Map<number, Piece[]>();
@@ -123,10 +124,15 @@ async function survey(e: MessageEvent<SurveyJob>) {
       byMat.set(m,list);
       return;
     }
-    const n = g.getAttribute("position").count, col = new Float32Array(n * 3);
-    for (let j = 0; j < n; j++) { col[j * 3] = c.r; col[j * 3 + 1] = c.g; col[j * 3 + 2] = c.b; }
-    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    if(bl.appearance){applyBuildingAppearance(g,bl.appearance,bl.g-.25,surface!==0,serviceRoof);m=bl.style;}
+    const n = g.getAttribute("position").count;
+    if(bl.appearance){
+      applyBuildingAppearance(g,bl.appearance,bl.g-.25,surface!==0,serviceRoof);
+      m=bl.style;
+    }else{
+      const col = new Float32Array(n * 3);
+      for (let j = 0; j < n; j++) { col[j * 3] = c.r; col[j * 3 + 1] = c.g; col[j * 3 + 2] = c.b; }
+      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    }
     const uv = g.getAttribute('uv');
     if (!bl.appearance&&m >= 0 && surface === 0 && uv && bl.scale !== 1) for (let j = 0; j < uv.count; j++) uv.setY(j,uv.getY(j)*bl.scale);
     // (one attribute set per material: merged geometries must agree)
@@ -141,7 +147,8 @@ async function survey(e: MessageEvent<SurveyJob>) {
   };
   const hide: number[] = [];
   let matched = 0;
-  const groups = matchSurveyBuildings(blocks, photos.map(ph => ({ ...ph, height: ph.geometry.boundingBox!.max.z })), ox, oy, complete);
+  // Only rejected models invalidate the indices and multipart coverage.
+  const groups = !roadRejected.size ? preliminary : matchSurveyBuildings(blocks, photos.map(ph => ({ ...ph, height: ph.geometry.boundingBox!.max.z })), ox, oy, complete);
   const misses=e.data.debug?blocks.flatMap((bl,i)=>groups.has(i)?[]:[{source:bl.source,x:bl.x,y:bl.y,complete:complete[i],nearest:diagnostics.map(ph=>({x:ph.x,y:ph.y,height:ph.height,hull:ph.hull,distance:Math.hypot(bl.x-ph.x,bl.y-ph.y),roadRejected:roadRejected.has(ph.key),conflict:roadConflicts.get(ph.key)})).sort((a,b)=>a.distance-b.distance).slice(0,3)}]):undefined;
   for (const [bi, models] of groups) {
     const bl = blocks[bi];
@@ -152,7 +159,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
       const trim=bl.appearance?surveyLedges(shape.walls,shape.z0,bl.appearance):null;
       put(-1,trim,bl.c,bl,2);
-      if(bl.appearance)put(bl.style,surveyRoofEdges(shape.roofs,shape.z0,bl.appearance),bl.c,bl,3);
+      if(bl.appearance)put(bl.style,surveyRoofEdges(shape.roofs,shape.z0,bl.appearance,[shape.walls,shape.ends,shape.bands,shape.cores]),bl.c,bl,3);
       put(bl.style, shape.walls, bl.c, bl); put(-1, shape.roofs, bl.c, bl, 1);
       put(-1, shape.cores, bl.c, bl,2,shape.roofZ??undefined); put(-1, shape.bands, bl.c, bl,2); put(-1, shape.ends, bl.c.clone().multiplyScalar(0.86), bl, 2);
       shape.painted?.dispose();

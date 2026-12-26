@@ -9,6 +9,8 @@ export type BuildingAppearance={style:string;finish:number;variant:number;layout
  * exterior finish: inferred appearances must never be labelled exact façades. */
 export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   const use=String(b.use??'').trim(),name=(b.title??'')+' '+(b.name??'');
+  // Keep small registered homes out of a fallback commercial lobby.
+  const house=/^01(?:\d{3})?$|^(?:(?:단독|다가구|다세대|연립)\s*)?주택$|^(house|detached|semidetached_house)$/i.test(use);
   const residential=/^02|공동주택|아파트|apartments|residential/.test(use);
   // A missing use was previously turned into a curtain wall solely by
   // height. Restrict inference to unknown uses. A registered business,
@@ -20,9 +22,9 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   const office=/^14|업무|office|commercial/.test(use);
   const shop=/^0[347]|근린|판매|retail|shop/.test(use);
   const style=(residential||inferredHome)&&b.height>16?'apt':
-    b.style??(office||b.height>36?'office':shop?'shop':'villa');
+    house||residential?'villa':b.style??(office||b.height>36?'office':shop?'shop':'villa');
   const structure=b.structureName??'',code=b.structureCode??'';
-  const masonry=/벽돌|brick/.test(structure),stone=/석조|stone/.test(structure),metal=/철골|steel|금속/.test(structure);
+  const masonry=/벽돌|연와조|brick/i.test(structure),stone=/석조|stone/i.test(structure),metal=/철골|steel|금속/i.test(structure);
   let finish=masonry?1:stone?2:metal&&style==='office'?3:0;
   if(style==='office'&&b.height>=24&&!masonry&&!stone)finish=4;
   if(style==='apt'&&b.height>=180&&!masonry&&!stone)finish=4;
@@ -45,6 +47,13 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     else if(/힐스테이트/.test(name))paint=[.86,.79,.69];
     else if(/자이/.test(name))paint=[.83,.84,.83];
     else if(/푸르지오/.test(name))paint=[.87,.87,.78];
+  }
+  // Vary mineral pigment independently of the eight window patterns.
+  if(style==='villa'&&finish<3){
+    const warmth=((hash>>>18)&15)/15-.5;
+    const value=.92+((hash>>>22)&31)*.005;
+    const base=finish===2?[.73,.71,.67]:paint;
+    paint=base.map((v,i)=>Math.max(.04,Math.min(.96,v*value+warmth*[.065,.008,-.055][i])));
   }
   const linear=(v:number)=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
   const wall=paint.map(linear) as [number,number,number];
@@ -85,11 +94,44 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
   const pos=geometry.getAttribute('position'),normal=geometry.getAttribute('normal'),oldUV=geometry.getAttribute('uv');
   const uv=new Float32Array(pos.count*2),color=new Float32Array(pos.count*3),facade=new Float32Array(pos.count*4);
   const style=['apt','villa','shop','office'].indexOf(p.style),kind=Math.max(0,style)*8+p.finish+(serviceRoof!==undefined?96:plain?32:0);
+  const deck=geometry.userData.surveyRoof===true;
+  const params=[kind,p.variant+(p.layout??0)*8+(p.lightSeed??0)*.99,p.bay,p.storey];
+  // Surveyed roofs are flat-shaded triangle lists. Anchor sloped
+  // courses at the model, so a distant world origin cannot amplify
+  // a small difference between consecutive triangle normals.
+  if(deck&&!geometry.boundingBox)geometry.computeBoundingBox();
+  const base=geometry.boundingBox?.min;
+  const slopes:number[]=[];
+  let tx=0,ty=0,rise=0,vertical=0;
   for(let i=0;i<pos.count;i++){
-    const roof=normal&&Math.abs(normal.getZ(i))>.7;
+    const roof=deck||normal&&Math.abs(normal.getZ(i))>.7;
     const along=oldUV?.getX(i)??pos.getX(i);
     uv[i*2]=along/p.bay;uv[i*2+1]=(pos.getZ(i)-(serviceRoof??ground))/p.storey;
-    color.set(roof?p.roof:p.wall,i*3);facade.set([kind,p.variant+(p.layout??0)*8+(p.lightSeed??0)*.99,p.bay,p.storey],i*4);
+    if(deck&&base&&normal){
+      if(i%3===0){
+        const sign=normal.getZ(i)<0?-1:1;
+        let x=normal.getX(i)*sign,y=normal.getY(i)*sign,z=normal.getZ(i)*sign;
+        if(x*x+y*y>.12*.12){
+          // Adjacent triangles in a surveyed pitch are rarely coplanar.
+          // Reuse one orthonormal basis for parallel faces (within 5°).
+          let j=0;
+          for(;j<slopes.length;j+=3){
+            if(x*slopes[j]+y*slopes[j+1]+z*slopes[j+2]<.9962)continue;
+            x=slopes[j];y=slopes[j+1];z=slopes[j+2];break;
+          }
+          if(j===slopes.length&&j<96)slopes.push(x,y,z);
+          rise=Math.hypot(x,y);
+          tx=-y/rise;ty=x/rise;vertical=z;
+          params[0]=128+kind%32;
+        }else {rise=0;params[0]=kind;}
+      }
+      if(rise>0){
+        const dx=pos.getX(i)-base.x,dy=pos.getY(i)-base.y;
+        uv[i*2]=dx*tx+dy*ty;
+        uv[i*2+1]=(dy*tx-dx*ty)*vertical+(pos.getZ(i)-base.z)*rise;
+      }
+    }
+    color.set(roof?p.roof:p.wall,i*3);facade.set(params,i*4);
   }
   geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   geometry.setAttribute('color',new THREE.BufferAttribute(color,3));

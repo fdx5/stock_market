@@ -39,3 +39,24 @@ test('an in-flight rollback after departure cannot revive or dispose the ended s
  s.dispose();tx.rollback();s.dispose();assert.equal(s.entries.length,0);assert.equal(disposed,2);
  assert.throws(()=>s.append([part()]),/disposed/);
 });
+
+test('uploading new or extended geometry cannot draw on top of its coarse predecessor',()=>{
+ const s=new SurveyGeometryStore();
+ const first=s.append([part(0,12)]);
+ const e=s.entries[0];
+ assert.equal(e.geo.drawRange.count,0);
+ first.commit();assert.equal(e.geo.drawRange.count,12);
+ for(const n of [3,21]){
+   const prior=e.indices;
+   const tx=s.append([part(8,n),part(18,3,1)]);
+   assert.equal(e.geo.drawRange.count,prior);
+   assert.equal(tx.newEntries[0].geo.drawRange.count,0);
+   assert.ok(e.geo.index.count>=prior+n);
+   tx.rollback();tx.commit();
+   assert.equal(e.geo.drawRange.count,prior);
+   assert.equal(s.entries.length,1);
+ }
+ const tx=s.append([part(9,21),part(19,3,1)]);
+ tx.commit();tx.rollback();
+ assert.deepEqual(s.entries.map(e=>e.geo.drawRange.count),[33,3]);
+});

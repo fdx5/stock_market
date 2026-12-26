@@ -76,3 +76,16 @@ export const taaNeighbourhoodCode = () => [-1, 0, 1].flatMap(dy => [-1, 0, 1].ma
   let q = ${dx === 0 && dy === 0 ? 'centerY' : `taaY(taaTm(textureLoad(src, clamp(p + vec2i(${dx}, ${dy}), vec2i(0), size - 1), 0).rgb))`};
   m1 += q; m2 += q * q;
 }`)).join('\n');
+
+
+// Compose in JS double precision once per frame. Working directly between
+// clip spaces avoids subtracting large world coordinates in every pixel.
+// History is resolved at pixel centres, so neither matrix includes jitter.
+export function historyTransform(current, previous, out) {
+  if (!previous || current.equals(previous)) {
+    out.identity();
+    return false;
+  }
+  out.copy(current).invert().premultiply(previous);
+  return true;
+}

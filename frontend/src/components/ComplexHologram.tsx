@@ -1024,7 +1024,19 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       bridgeSigns: new DroneSigns(),
       ground: null, model: null, pickables: [], intro: null, fly: null,
       now: 0, top: 50, dist: 300, center: new THREE.Vector3(), floor: 0, nearMax: 0.5, hq, disposeModel: () => {}, resume: () => {}, stopExtras: () => {}, current: null, unshown: false, busy: 0, building: false, onShown: [], attach: () => {}, frame: () => {}, snap: null, balloon: null, balloonView: null, signs: null, traffic: null, crowds: [], viewH: 600, drone: null, viewTrees: { near: [], far: [] },
-      addWarm: (parent, obj) => { if (native || nativePending) parent.add(obj); else void glCompile(obj).then(() => { if (!obj.userData.sceneDiscarded) parent.add(obj); }); },
+      addWarm: (parent, obj) => {
+        if (native || nativePending) parent.add(obj);
+        else void glCompile(obj).then(() => {
+          if (obj.userData.sceneDiscarded) return;
+          // WebGL may finish compiling each part in a different frame.
+          // Keep the whole replacement hidden until every part is attached.
+          if (obj.userData.prepareOnly && obj.visible) {
+            obj.userData.showAfterWarm = true;
+            obj.visible = false;
+          }
+          parent.add(obj);
+        });
+      },
       drawReady: obj => native ? native.objectsReady(obj) : !nativePending && !!obj.parent,
       batchable: () => !!native,
     };
@@ -2160,7 +2172,11 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       const [caps, sides] = splitGroups(geo);
       add(roof, caps);
       if (isTower) add(walls[i % 2], sides);
-      else if (sides) ctxGeos.shop.push(own(constructedDrone?applyBuildingAppearance(sides,appearanceFor(b,'shop'),g):tinted(sides, lowTint)));
+      else if (sides) {
+        const profile=appearanceFor(b);
+        const style=constructedDrone ? profile.style as ContextStyle : 'shop';
+        ctxGeos[style].push(own(constructedDrone?applyBuildingAppearance(sides,profile,g):tinted(sides,lowTint)));
+      }
       // Picking only: never rendered, shares the group's transform.
       geo.clearGroups();
       const pick = new THREE.Mesh(keep(geo));
@@ -2323,7 +2339,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         if (!await pace()) return null;
         const list = ctxGeos[style].filter(kept);
         if (!list.length) continue;
-        // (the complex's own low sides join the shop facade unindexed: indexed as they are, to merge)
+        // (the complex's own low sides join their matching facade unindexed: indexed as they are, to merge)
         for (const g of list) if (!g.index) g.setIndex(Array.from({ length: g.getAttribute("position").count }, (_, i) => i));
         const merged = keep(mergeGeometries(list, false)!);
         // Apartment neighbours get the apartment facade (neutral colours, one variant, no
@@ -2452,11 +2468,11 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       if (!alive||nearPassStop.signal.aborted) { drop();releasePieces();return; }
       const centre = (r: [number, number][]) => [r.reduce((t, q) => t + q[0], 0) / r.length, r.reduce((t, q) => t + q[1], 0) / r.length] as const;
       const feet = [
-        ...data.buildings.map((b, i) => ({ owner: "b" + i, ring: b.rings[0], height: b.height, estimated: b.height_source === "estimated" })),
-        ...neighbours.map((b, j) => ({ owner: "c" + j, ring: b.rings[0], height: b.height, estimated: b.height_source === "estimated" })),
+        ...data.buildings.map((b, i) => ({ owner: "b" + i, ring: b.rings[0], height: b.height, floors: b.floors, estimated: b.height_source === "estimated" })),
+        ...neighbours.map((b, j) => ({ owner: "c" + j, ring: b.rings[0], height: b.height, floors: b.floors, estimated: b.height_source === "estimated" })),
       ].map(f => ({ ...f, c: centre(f.ring) }));
       photos.forEach(ph=>ph.geometry.computeBoundingBox());
-      const [dx,dy]=surveyAlignment(feet.map(f=>({x:f.c[0],y:f.c[1],h:f.height,outline:f.ring})),photos.map(ph=>({...ph,height:ph.geometry.boundingBox!.max.z})));
+      const [dx,dy]=surveyAlignment(feet.map(f=>({x:f.c[0],y:f.c[1],h:f.height,floors:f.floors,outline:f.ring})),photos.map(ph=>({...ph,height:ph.geometry.boundingBox!.max.z})));
       const surveyRoadRings=roadFootprints(splitRoadJunctions(stitchedRoads(data.roads??[]).filter(r=>roadLevel(r)===0),true));
       const surveyBuildingRings=[...data.road_building_footprints??[],...[...data.buildings,...data.context].map(b=>b.rings[0])];
       let roadRejected=0;
@@ -2481,7 +2497,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         return feet.some(f=>(inRing([f.c[0],f.c[1]],hull)||Math.hypot(f.c[0]-cx,f.c[1]-cy)<6)&&(inArea(ph)||f.estimated||f.height<=0||Math.abs(height-f.height)/f.height<.35))?i:-1;
       }).filter(i=>i>=0);
       const facadePass=realDroneAppearance?sceneWorkerOnce<FacadeResult>(()=>new Worker(new URL('./droneSurveyWorker.ts',import.meta.url),{type:'module'}),
-        {kind:'facades',id:1,key:data.vworld_key!,models:photos.map(ph=>surveyShapeModel(ph,dx,dy,terrain.base(ph.hull.map(([x,y])=>[x+dx,y+dy]))-.25)),blocks:feet.map(f=>({x:f.c[0],y:f.c[1],h:f.height,outline:f.ring})),extra:photos.map((ph,i)=>extra.has(ph)?i:-1).filter(i=>i>=0),want:legacyTargets,roads:surveyRoadRings,buildingRings:surveyBuildingRings},roadModelStop.signal,30000):Promise.resolve(null);
+        {kind:'facades',id:1,key:data.vworld_key!,models:photos.map(ph=>surveyShapeModel(ph,dx,dy,terrain.base(ph.hull.map(([x,y])=>[x+dx,y+dy]))-.25)),blocks:feet.map(f=>({x:f.c[0],y:f.c[1],h:f.height,floors:f.floors,outline:f.ring})),extra:photos.map((ph,i)=>extra.has(ph)?i:-1).filter(i=>i>=0),want:legacyTargets,roads:surveyRoadRings,buildingRings:surveyBuildingRings},roadModelStop.signal,30000):Promise.resolve(null);
       // The real colours: the complex's own buildings' photographs read (not drawn) —
       // the paint of the walls, the band under the roof edge, the roof — and the facade
       // painted again in them. Brand colours stay where the photographs say little.
@@ -2727,7 +2743,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
             const profile=buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style});
             const trim=surveyLedges(shape.walls,shape.z0,profile);
             if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
-            put(m,surveyRoofEdges(shape.roofs,shape.z0,profile));
+            put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
             for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.bands,true],[shape.ends,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(hull)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
             pickSurveyed(shape,cx,cy,height,hull);surveyedNear.push(cx,cy);matched++;continue;
           }
@@ -2778,7 +2794,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const profile=surveyedAppearance(appearanceFor(b),body),m=sharedContextMaterial(profile.style as ContextStyle);
           const trim=surveyLedges(shape.walls,shape.z0,profile);
           if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
-          put(m,surveyRoofEdges(shape.roofs,shape.z0,profile));
+          put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
           for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.ends,true],[shape.bands,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(f.ring)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
           shape.painted?.dispose();
         } else if (main) {
@@ -3033,11 +3049,27 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       const out = await assemble(skip, false);
       if (!out || !alive||nearPassStop.signal.aborted) { releasePieces(); return; }
       if(hostRef.current)hostRef.current.dataset.realFacadePhase=`upload:${used.length}`;
-      for(const object of [...out,...used])stage.addWarm(group,object);
-      while(alive&&[...out,...used].some(object=>!stage.drawReady(object))){
-        if(nearPassStop.signal.aborted){group.remove(...out,...used);releasePieces();return;}await frameSlice();
+      const replacements=[...out,...used];
+      for(const object of replacements){
+        object.userData.prepareOnly=true;
+        stage.addWarm(group,object);
       }
-      if(!alive){releasePieces();return;}
+      const deadline=performance.now()+15000;
+      while(alive&&!nearPassStop.signal.aborted&&performance.now()<deadline&&
+        replacements.some(object=>!stage.drawReady(object)))await frameSlice();
+      if(!alive||nearPassStop.signal.aborted||performance.now()>=deadline){
+        for(const object of replacements)object.userData.sceneDiscarded=true;
+        group.remove(...replacements);
+        releasePieces();
+        return;
+      }
+      for(const object of replacements){
+        object.userData.prepareOnly=false;
+        if(object.userData.showAfterWarm){
+          object.visible=true;
+          delete object.userData.showAfterWarm;
+        }
+      }
       group.remove(...assembled);
       assembled = out;
       releasePieces();

@@ -240,11 +240,16 @@ export class MeshRenderer {
 				if ( o.instanceColor ) attrs.add( o.instanceColor );
 			}
 		}
+		let retired;
 		for ( const geometry of changed ?? this.geometries.keys() ) {
 			const g = this.geometries.get( geometry );
 			if ( ! g ) continue;
 			const attrs = used.get( geometry );
-			if ( ! attrs ) { this.releaseGeometry( geometry ); continue; }
+			if ( ! attrs ) {
+				( retired ??= new Set() ).add( geometry );
+				this.releaseGeometry( geometry, false );
+				continue;
+			}
 			for ( const [ src, b ] of g.buffers ) if ( ! attrs.has( src ) && src !== g.compactDepth?.position && ! g.flatLeaf?.attributeSet?.has( src ) ) {
 				b.buffer.destroy();
 				g.buffers.delete( src );
@@ -252,9 +257,13 @@ export class MeshRenderer {
 			}
 		}
 
+		// A turn can retire a whole tile. Visit the scratch lists once for
+		// that tile, even when dozens of different buffers left together.
+		if ( retired ) this._clearRetiredRows( retired );
+
 	}
 
-	releaseGeometry( geometry ) {
+	releaseGeometry( geometry, clearRows = true ) {
 
 		const g = this.geometries.get( geometry );
 		if ( ! g ) return;
@@ -264,10 +273,14 @@ export class MeshRenderer {
 		g.compactDepth?.indexBuffer?.destroy();
 		g.flatLeaf?.indexBuffer?.destroy();
 		this.geometries.delete( geometry );
+		if ( clearRows ) this._clearRetiredRows( new Set( [ geometry ] ) );
+	}
+
+	_clearRetiredRows( retired ) {
 		// Clear only retired references. Admitting one new tile must not discard
 		// all static buffer caches and pooled draw items across the active city.
-		for ( const r of this._drawRows ?? [] ) if ( r.geo === geometry ) { r.it = r.o = r.geo = r.pipeline = r.group = r.vbs = r.index = null; }
-		for ( const p of this._collectPools ?? [] ) for ( const r of p.items ) if ( r.geometry === geometry ) { r.object = r.geometry = r.material = null; }
+		for ( const r of this._drawRows ?? [] ) if ( retired.has( r.geo ) ) { r.it = r.o = r.geo = r.pipeline = r.group = r.vbs = r.index = null; }
+		for ( const p of this._collectPools ?? [] ) for ( const r of p.items ) if ( retired.has( r.geometry ) ) { r.object = r.geometry = r.material = null; }
 
 	}
 
@@ -279,7 +292,7 @@ export class MeshRenderer {
 		this._objectDrawState = null;
 		this._bundles?.clear();
 
-		for ( const geometry of this.geometries.keys() ) this.releaseGeometry( geometry );
+		for ( const geometry of this.geometries.keys() ) this.releaseGeometry( geometry, false );
 		this.drawBuffer?.destroy();
 		this.drawBuffer = null;
 		this.drawData = null;
@@ -846,7 +859,10 @@ export class MeshRenderer {
 		}
 		const list = ranges.list, half = ranges.halfExtents?.length === list.length / 2 ? ranges.halfExtents : null, runs = o.__runs ??= [];
 		runs.length = 0;
-		const m = o.matrixWorld, scale = m.getMaxScaleOnAxis();
+		// The adapter certifies an identity world matrix for world instances.
+		// Their centres and axis-aligned half extents are already in this frame.
+		const m = o.matrixWorld, world = o.worldInstances === true;
+		const scale = world ? 1 : m.getMaxScaleOnAxis();
 		// (local modification) `instanceLod` { min, max } (m): of the blocks in sight, only those whose
 		// centre lies that far from the view's eye (lodCamera) — one model of a tree for the near
 		// blocks, a lighter one sharing the same instances for the far. Other passes (shadows,
@@ -864,7 +880,8 @@ export class MeshRenderer {
 		const minSq = eye ? lod.min * lod.min : 0, maxSq = eye ? lod.max * lod.max : Infinity;
 		for ( let i = 0; i < list.length; i += 6 ) {
 
-			_runSphere.center.set( list[ i + 2 ], list[ i + 3 ], list[ i + 4 ] ).applyMatrix4( m );
+			_runSphere.center.set( list[ i + 2 ], list[ i + 3 ], list[ i + 4 ] );
+			if ( ! world ) _runSphere.center.applyMatrix4( m );
 			if ( eye ) {
 
 				const c = _runSphere.center, dx = c.x - eye[ 12 ], dy = c.y - eye[ 13 ], dz = c.z - eye[ 14 ];
@@ -880,9 +897,9 @@ export class MeshRenderer {
 				if ( ! f.intersectsSphere( _runSphere ) ) continue;
 			} else {
 				const j = i / 2, x = half[ j ], y = half[ j + 1 ], z = half[ j + 2 ], e = m.elements;
-				const hx = Math.abs( e[ 0 ] ) * x + Math.abs( e[ 4 ] ) * y + Math.abs( e[ 8 ] ) * z + 1;
-				const hy = Math.abs( e[ 1 ] ) * x + Math.abs( e[ 5 ] ) * y + Math.abs( e[ 9 ] ) * z + 1;
-				const hz = Math.abs( e[ 2 ] ) * x + Math.abs( e[ 6 ] ) * y + Math.abs( e[ 10 ] ) * z + 1;
+				const hx = world ? x + 1 : Math.abs( e[ 0 ] ) * x + Math.abs( e[ 4 ] ) * y + Math.abs( e[ 8 ] ) * z + 1;
+				const hy = world ? y + 1 : Math.abs( e[ 1 ] ) * x + Math.abs( e[ 5 ] ) * y + Math.abs( e[ 9 ] ) * z + 1;
+				const hz = world ? z + 1 : Math.abs( e[ 2 ] ) * x + Math.abs( e[ 6 ] ) * y + Math.abs( e[ 10 ] ) * z + 1;
 				let outside = false;
 				for ( let plane = 0; plane < f.planes.length; plane ++ ) {
 					const p = f.planes[ plane ], n = p.normal, distance = p.distanceToPoint( _runSphere.center );
@@ -1119,6 +1136,25 @@ export class MeshRenderer {
 	drawItems( rp, items, pass, role = '' ) {
 
 		if ( ! this.bundles || this.precompiling || ! pass.group0 ) return this._drawDirect( rp, items, pass );
+		if ( this._bundleFrame !== GPU.frame ) { this._bundleFrame = GPU.frame; ( this._bundleCalls ??= new Map() ).clear(); }
+		const site = `${ pass.label || '' }|${ pass.passKey }|${ role }`;
+		const nth = this._bundleCalls.get( site ) ?? 0;
+		this._bundleCalls.set( site, nth + 1 );
+		this._bundles ??= new Map();
+		const chunked = this.bundleChunking;
+		const atomic = chunked && this.bundleChunkSize === 1;
+		const callKey = site + '|' + nth + ( chunked ? atomic ? '|objects' : '|chunks' : '' );
+		let cache = this._bundles.get( callKey );
+		if ( ! cache ) this._bundles.set( callKey, cache = chunked ? new Map() : [] );
+		// Per-object bundles consume the draw immediately. Use a single
+		// scratch row, including for the changing runs of a woodland mesh.
+		// Only the cached bundle owns a snapshot of its runs and bindings.
+		const pending = atomic ? ( this._objectBundles ??= [] ) : null;
+		const direct = atomic ? ( this._objectDrawState ??= {} ) : null;
+		if ( atomic ) {
+			pending.length = 0;
+			direct.pipeline = direct.group = null;
+		}
 		const token = ++ _listToken;
 		const rows = this._drawRows ??= [];
 		let rowCount = 0;
@@ -1154,24 +1190,33 @@ export class MeshRenderer {
 			const row = rows[ rowCount ] ??= {};
 			row.it = it; row.o = o; row.geo = geo; row.pipeline = pipeline; row.group = group;
 			row.offset = offset; row.vbs = vbs; row.instances = instances; row.index = index; row.steady = steady;
+			if ( atomic ) {
+				row.runs = runs;
+				this._replayObject( rp, row, pass, cache, pending, direct );
+				continue;
+			}
 			// (the runs of a split draw: a copy, the mesh's own list is rewritten by the next pass)
 			if ( runs ) { const rr = row.runs ??= []; rr.length = runs.length; for ( let i = 0; i < runs.length; i ++ ) rr[ i ] = runs[ i ]; } else row.runs = null;
 			rowCount ++;
 
 		}
 
+		if ( atomic ) {
+			if ( pending.length ) {
+				rp.executeBundles( pending );
+				pending.length = 0;
+				rp.setBindGroup( 0, pass.group0 );
+			}
+			direct.pipeline = direct.group = null;
+			const row = rows[ 0 ];
+			if ( row ) row.it = row.o = row.geo = row.pipeline = row.group = row.vbs = row.index = row.runs = null;
+			// _beginFrame already sweeps all caches, including inactive passes.
+			if ( this.frame !== GPU.frame && GPU.frame % 120 === 0 ) {
+				for ( const [ key, c ] of cache ) if ( GPU.frame - c.at > 240 ) cache.delete( key );
+			}
+			return;
+		}
 		rows.length = rowCount;
-		if ( this._bundleFrame !== GPU.frame ) { this._bundleFrame = GPU.frame; ( this._bundleCalls ??= new Map() ).clear(); }
-		const site = `${ pass.label || '' }|${ pass.passKey }|${ role }`;
-		const nth = this._bundleCalls.get( site ) ?? 0;
-		this._bundleCalls.set( site, nth + 1 );
-		this._bundles ??= new Map();
-		const chunked = this.bundleChunking;
-		const atomic = chunked && this.bundleChunkSize === 1;
-		const callKey = site + '|' + nth + ( chunked ? atomic ? '|objects' : '|chunks' : '' );
-		let cache = this._bundles.get( callKey );
-		if ( ! cache ) this._bundles.set( callKey, cache = chunked ? new Map() : [] );
-		if ( atomic ) return this._replayObjects( rp, rows, pass, cache );
 		const state = { pipeline: null, group: null };
 		let segment = [], segments = 0, replayed = false;
 		const pendingBundles = [];
@@ -1281,43 +1326,35 @@ export class MeshRenderer {
 	// The native city uses one bundle per object. Replay this hot path without
 	// constructing a segment/signature or invoking two closures for every draw.
 	// Every GPU binding and range is still compared before a bundle is reused.
-	_replayObjects( rp, rows, pass, cache ) {
-		const pending = this._objectBundles ??= [];
-		pending.length = 0;
-		const state = this._objectDrawState ??= { pipeline: null, group: null };
-		state.pipeline = state.group = null;
-		for ( const r of rows ) {
-			if ( ! r.steady ) {
-				if ( pending.length ) {
-					rp.executeBundles( pending ); pending.length = 0;
-					rp.setBindGroup( 0, pass.group0 ); state.pipeline = state.group = null;
-				}
-				this._drawRow( rp, r, state );
-				continue;
+	_replayObject( rp, r, pass, cache, pending, state ) {
+		if ( ! r.steady ) {
+			if ( pending.length ) {
+				rp.executeBundles( pending ); pending.length = 0;
+				rp.setBindGroup( 0, pass.group0 ); state.pipeline = state.group = null;
 			}
-			const total = r.index ? r.geo.index.count : r.geo.attributes.position?.count ?? r.geo.vertexCount;
-			let c = cache.get( r.o );
-			let same = !! c && c.group0 === pass.group0 && c.drawGroup === this.drawBindGroup && c.pipeline === r.pipeline && c.group === r.group && c.offset === r.offset && c.instances === r.instances && c.start === r.it.start && c.count === r.it.count && c.total === total && c.indexBuffer === ( r.index?.buffer ?? null ) && c.indexFormat === r.index?.format && c.vbs.length === r.vbs.length;
-			if ( same ) for ( let i = 0; i < r.vbs.length; i ++ ) if ( c.vbs[ i ] !== r.vbs[ i ] ) { same = false; break; }
-			if ( same && ( c.runs?.length ?? - 1 ) !== ( r.runs?.length ?? - 1 ) ) same = false;
-			if ( same && r.runs ) for ( let i = 0; i < r.runs.length; i ++ ) if ( c.runs[ i ] !== r.runs[ i ] ) { same = false; break; }
-			if ( ! same ) {
-				const be = GPU.device.createRenderBundleEncoder( {
-					label: ( pass.label || pass.kind ) + ' bundle', colorFormats: pass.colorFormats,
-					depthStencilFormat: pass.depthFormat || undefined, sampleCount: pass.sampleCount || 1,
-				} );
-				be.setBindGroup( 0, pass.group0 );
-				this._drawRow( be, r, { pipeline: null, group: null } );
-				c = { bundle: be.finish(), at: GPU.frame, group0: pass.group0, drawGroup: this.drawBindGroup, pipeline: r.pipeline, group: r.group, offset: r.offset, instances: r.instances, start: r.it.start, count: r.it.count, total, indexBuffer: r.index?.buffer ?? null, indexFormat: r.index?.format, vbs: r.vbs.slice(), runs: r.runs ? r.runs.slice() : null };
-				cache.set( r.o, c ); this.stats.bundleBuilds++; this.stats.bundleEncodedDraws++;
-			} else {
-				this.stats.draws++;
-				this.stats.triangles += Math.max( 0, Math.min( r.it.count, total - r.it.start ) ) / 3 * _drawnInstances( r );
-			}
-			c.at = GPU.frame; pending.push( c.bundle );
+			this._drawRow( rp, r, state );
+			return;
 		}
-		if ( pending.length ) { rp.executeBundles( pending ); pending.length = 0; rp.setBindGroup( 0, pass.group0 ); }
-		if ( GPU.frame % 120 === 0 ) for ( const [ key, c ] of cache ) if ( GPU.frame - c.at > 240 ) cache.delete( key );
+		const total = r.index ? r.geo.index.count : r.geo.attributes.position?.count ?? r.geo.vertexCount;
+		let c = cache.get( r.o );
+		let same = !! c && c.group0 === pass.group0 && c.drawGroup === this.drawBindGroup && c.pipeline === r.pipeline && c.group === r.group && c.offset === r.offset && c.instances === r.instances && c.start === r.it.start && c.count === r.it.count && c.total === total && c.indexBuffer === ( r.index?.buffer ?? null ) && c.indexFormat === r.index?.format && c.vbs.length === r.vbs.length;
+		if ( same ) for ( let i = 0; i < r.vbs.length; i ++ ) if ( c.vbs[ i ] !== r.vbs[ i ] ) { same = false; break; }
+		if ( same && ( c.runs?.length ?? - 1 ) !== ( r.runs?.length ?? - 1 ) ) same = false;
+		if ( same && r.runs ) for ( let i = 0; i < r.runs.length; i ++ ) if ( c.runs[ i ] !== r.runs[ i ] ) { same = false; break; }
+		if ( ! same ) {
+			const be = GPU.device.createRenderBundleEncoder( {
+				label: ( pass.label || pass.kind ) + ' bundle', colorFormats: pass.colorFormats,
+				depthStencilFormat: pass.depthFormat || undefined, sampleCount: pass.sampleCount || 1,
+			} );
+			be.setBindGroup( 0, pass.group0 );
+			this._drawRow( be, r, { pipeline: null, group: null } );
+			c = { bundle: be.finish(), at: GPU.frame, group0: pass.group0, drawGroup: this.drawBindGroup, pipeline: r.pipeline, group: r.group, offset: r.offset, instances: r.instances, start: r.it.start, count: r.it.count, total, indexBuffer: r.index?.buffer ?? null, indexFormat: r.index?.format, vbs: r.vbs.slice(), runs: r.runs ? r.runs.slice() : null };
+			cache.set( r.o, c ); this.stats.bundleBuilds++; this.stats.bundleEncodedDraws++;
+		} else {
+			this.stats.draws++;
+			this.stats.triangles += Math.max( 0, Math.min( r.it.count, total - r.it.start ) ) / 3 * _drawnInstances( r );
+		}
+		c.at = GPU.frame; pending.push( c.bundle );
 	}
 
 	// one draw (the direct path's body): pipeline and material group when they change, the draw's

@@ -163,3 +163,19 @@ test('unclassified close-storey towers share a residential profile in both regio
  assert.equal(profile({...b,floors:0}).style,'office');
  assert.equal(profile({...b,floors:0,title:'주공아파트'}).style,'apt');
 });
+
+test('registered houses retain residential materials across fallback styles and survey handoff',()=>{
+ const worker=vm.runInNewContext('('+profile.toString()+')');
+ for(const use of ['01','01000','01001','주택','다세대 주택','단독주택','다가구주택','다세대주택','연립주택','house','02000']){
+  for(let floors=1;floors<=5;floors++){
+   const input={id:use+floors,use,height:3*floors,floors,style:'shop',structureName:'연와조'};
+   const p=profile(input);
+   assert.equal(p.style,'villa');assert.equal(p.finish,1);
+   assert.equal(JSON.stringify(p),JSON.stringify(worker(input)));
+   assert.deepEqual(surveyedAppearance(p,input.height).wall,p.wall);
+   assert.ok(p.wall.every(c=>c>0&&c<1));
+  }
+ }
+ assert.equal(profile({use:'03000',style:'shop',height:6,floors:2}).style,'shop');
+ assert.equal(profile({use:'02000',style:'shop',height:30,floors:10}).style,'apt');
+});

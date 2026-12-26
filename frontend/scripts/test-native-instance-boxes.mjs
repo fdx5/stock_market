@@ -65,3 +65,17 @@ test('prefix draw count and render statistics preserve instance offsets and part
  assert.equal(fn(pass,geo,384,960,[4,3,2]),1152);
  assert.deepEqual(draws.at(-1),[384,3,960,0,4]);
 });
+
+test('world-space grove culling returns identical draw ranges to an identity transform',()=>{
+ const r=renderer(),camera=new PerspectiveCamera(61,1.6,.1,600);
+ camera.position.set(44,53,-31);camera.lookAt(new Vector3());camera.updateMatrixWorld();
+ const list=[],half=[];
+ for(let i=0;i<384;i++){list.push(i,1,i%27*6-90,i%16-6,Math.floor(i/27)*7-55,9);half.push(4,6,5);}
+ const o={matrixWorld:new Matrix4(),count:384,instanceRanges:{total:384,list:Float64Array.from(list),halfExtents:Float64Array.from(half)}};
+ for(const box of [true,false]){
+  if(!box)delete o.instanceRanges.halfExtents;
+  o.worldInstances=false;const original=Array.from(r._instanceRuns(o,{camera}));
+  o.worldInstances=true;assert.deepEqual(Array.from(r._instanceRuns(o,{camera})),original);
+  assert.ok(original.length>2);
+ }
+});

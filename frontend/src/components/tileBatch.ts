@@ -13,7 +13,7 @@ import * as THREE from "three";
  * and are only left out of drawing (userData.batchedInto, honoured by ComplexRenderer.sync).
  * Any change to an original (an index range hidden by a survey swap, repainted colours, a
  * new batch, a mesh shown or hidden) dissolves the copy; it is made again once the tile has
- * been still for a while. The copy is shown first and the originals hidden only once it is
+ * been still for a while. The copy is uploaded off-screen and takes over only once it is
  * ready to draw, so no frame lacks the buildings. */
 
 const ATTRS: [string, number][] = [["position", 3], ["normal", 3], ["uv", 2], ["color", 3], ["facade", 4]];
@@ -35,12 +35,22 @@ const meshSig = (m: THREE.Mesh): number[] => {
   out.push(g.index?.version ?? -1);
   return out;
 };
-const sameSig = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+// Validate a settled batch without allocating a signature for each mesh.
+function sameSig(m: THREE.Mesh, sig: number[]) {
+  const g = m.geometry;
+  if (g.id !== sig[0] || g.drawRange.start !== sig[1] || g.drawRange.count !== sig[2] ||
+      +m.visible !== sig[3] || (m.material as unknown as { id: number }).id !== sig[4]) return false;
+  for (let i = 0; i < ATTRS.length; i++) {
+    const attr = g.getAttribute(ATTRS[i][0]) as THREE.BufferAttribute | undefined;
+    if ((attr?.version ?? -1) !== sig[5 + i]) return false;
+  }
+  return (g.index?.version ?? -1) === sig[5 + ATTRS.length];
+}
 
 /** Can this mesh be drawn by the shared constructed-facade shader from a merged copy? */
 function eligible(m: THREE.Object3D): m is THREE.Mesh {
   const mesh = m as THREE.Mesh;
-  if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || !mesh.visible || Array.isArray(mesh.material)) return false;
+  if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || !mesh.visible || mesh.userData.prepareOnly || Array.isArray(mesh.material)) return false;
   const mat = mesh.material as THREE.Material;
   if (!mat?.userData?.constructedBuilding) return false;
   const g = mesh.geometry;
@@ -134,11 +144,14 @@ export function stepBatch(st: TileBatchState, parent: THREE.Object3D, groups: (T
   if (st.mesh) {
     const list = batchCandidates(groups);
     let ok = list.length === st.members.length;
-    if (ok) for (let i = 0; i < list.length; i++) if (list[i] !== st.members[i].mesh || !sameSig(meshSig(list[i]), st.members[i].sig)) { ok = false; break; }
+    if (ok) for (let i = 0; i < list.length; i++) if (list[i] !== st.members[i].mesh || !sameSig(list[i], st.members[i].sig)) { ok = false; break; }
     // (its caster state follows the tile's: castShadows walks the whole tile group)
     if (!ok || !st.mesh.parent) { dissolveBatch(st); st.sig = ""; st.since = now; return "dissolved"; }
     if (!st.live) {
       if (!ready(st.mesh)) return "none";
+      // One native sync exposes the copy and suppresses every original.
+      // This prevents coincident roofs competing in the depth buffer.
+      st.mesh.userData.prepareOnly = false;
       for (const m of st.members) m.mesh.userData.batchedInto = st.mesh;
       st.live = true;
       return "live";
@@ -154,6 +167,7 @@ export function stepBatch(st: TileBatchState, parent: THREE.Object3D, groups: (T
   if (!geo) return "none";
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = name;
+  mesh.userData.prepareOnly = true;
   mesh.castShadow = list.some(m => m.castShadow);
   mesh.receiveShadow = true;
   // (the originals answer rays: picking, collisions and walking stay theirs)

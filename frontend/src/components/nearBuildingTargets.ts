@@ -63,9 +63,9 @@ export function nearBuildingSource(entries:NearBuildingEntry[],objects:THREE.Obj
     const outline=entry.outline,x=outline.reduce((s,p)=>s+p[0],0)/outline.length,y=outline.reduce((s,p)=>s+p[1],0)/outline.length;
     targets.push({...entry,x,y,hide(){
       if(saved.length)return;
-      for(const row of rows){if(row.geo?.index){const a=row.geo.index.array; saved.push({row,index:new Uint32Array(a.slice(row.first,row.first+row.count))});a.fill(0,row.first,row.first+row.count);row.geo.index.needsUpdate=true;}
+      for(const row of rows){if(row.geo?.index){const a=row.geo.index.array; saved.push({row,index:new Uint32Array(a.subarray(row.first,row.first+row.count))});a.fill(0,row.first,row.first+row.count);row.geo.index.addUpdateRange(row.first,row.count);row.geo.index.needsUpdate=true;}
         else if(row.mesh){const matrix=new THREE.Matrix4();row.mesh.getMatrixAt(row.first,matrix);saved.push({row,matrix});row.mesh.setMatrixAt(row.first,new THREE.Matrix4().makeScale(0,0,0));row.mesh.instanceMatrix.needsUpdate=true;}}
-    },restore(){for(const {row,index,matrix} of saved){if(index&&row.geo?.index){row.geo.index.array.set(index,row.first);row.geo.index.needsUpdate=true;}else if(matrix&&row.mesh){row.mesh.setMatrixAt(row.first,matrix);row.mesh.instanceMatrix.needsUpdate=true;}}saved.length=0;}});
+    },restore(){for(const {row,index,matrix} of saved){if(index&&row.geo?.index){row.geo.index.array.set(index,row.first);row.geo.index.addUpdateRange(row.first,row.count);row.geo.index.needsUpdate=true;}else if(matrix&&row.mesh){row.mesh.setMatrixAt(row.first,matrix);row.mesh.instanceMatrix.needsUpdate=true;}}saved.length=0;}});
   }
   return{objects,targets};
 }

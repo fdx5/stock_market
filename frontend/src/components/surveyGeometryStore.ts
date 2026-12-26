@@ -43,13 +43,20 @@ export class SurveyGeometryStore{
    const index=e.geo.index!;for(let k=0;k<ni;k++)index.array[i+k]=p.index[k]+v;index.addUpdateRange(i,ni);index.needsUpdate=true;
    const added=p.paintSpans.slice();for(let k=2;k<added.length;k+=5)added[k]+=v;
    const spans=new Uint32Array(e.spans.length+added.length);spans.set(e.spans);spans.set(added,e.spans.length);e.spans=spans;
-   e.vertices=totalV;e.indices=totalI;e.geo.setDrawRange(0,totalI);
+   // GPU preparation reads the full buffers. Keep the previous visible range
+   // until the caller hides the matching coarse owners in the same turn.
+   if(!i)e.geo.setDrawRange(0,0);
+   e.vertices=totalV;e.indices=totalI;
    const box=new THREE.Box3(new THREE.Vector3(...p.box.slice(0,3) as [number,number,number]),new THREE.Vector3(...p.box.slice(3) as [number,number,number]));
    if(e.geo.boundingBox)e.geo.boundingBox.union(box);else e.geo.boundingBox=box;
    e.geo.boundingSphere=e.geo.boundingBox.getBoundingSphere(new THREE.Sphere());touched.add(e);paints.push({geo:e.geo,spans:added});
   }
   let settled=false;
-  return{newEntries,touched:[...touched],paints,commit:()=>{settled=true;},rollback:()=>{
+  return{newEntries,touched:[...touched],paints,commit:()=>{
+   if(settled||this.disposed)return;
+   for(const e of touched)e.geo.setDrawRange(0,e.indices);
+   settled=true;
+  },rollback:()=>{
    if(settled||this.disposed)return;settled=true;
    for(const [e,s]of saved){e.vertices=s.vertices;e.indices=s.indices;e.spans=s.spans;e.geo.setDrawRange(0,s.indices);e.geo.boundingBox=s.box;e.geo.boundingSphere=s.sphere;}
    for(const e of newEntries)e.geo.dispose();this.entries.length=length;this.active=active;

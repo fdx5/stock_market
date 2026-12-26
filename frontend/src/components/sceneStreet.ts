@@ -1468,15 +1468,24 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   // its nearest point and the asphalt's lookups, most of the traffic's step: asked instead at the
   // corners of the half-metre grid round it, kept — per road, until the surface's heights change —
   // and shared by every car after it, and blended)
-  let gridRevision:unknown=null,gridMemo=new WeakMap<RealEstateRoad,Map<number,number>>(),gridCount=0;
+  type HeightMemo=WeakMap<RealEstateRoad,Map<number,number>>;
+  let gridRevision:unknown=null,gridMemo:HeightMemo=new WeakMap(),previousGrid:HeightMemo|undefined,gridCount=0;
   const corner=(r:RealEstateRoad,memo:Map<number,number>,gx:number,gy:number)=>{
-    const k=(gx+1e6)*4e6+(gy+1e6);let h=memo.get(k);
-    if(h===undefined){h=roadHeight(r,terrain,gx/2,gy/2);memo.set(k,h);gridCount++;}
+    const k=(gx+1e6)*4e6+(gy+1e6);
+    const hit=memo.get(k);
+    if(hit!==undefined)return hit;
+    const h=previousGrid?.get(r)?.get(k)??roadHeight(r,terrain,gx/2,gy/2);
+    memo.set(k,h);gridCount++;
     return h;
   };
   const gridHeight=(r:RealEstateRoad,x:number,y:number)=>{
     const rev=terrain.heightRevision?.()??null;
-    if(rev!==gridRevision||gridCount>300000){gridRevision=rev;gridMemo=new WeakMap();gridCount=0;}
+    // Keep the preceding half until the active wheel paths have migrated.
+    // At most 150k corners per generation, both invalidated on a deck swap.
+    if(rev!==gridRevision||gridCount>149996){
+      previousGrid=rev===gridRevision?gridMemo:undefined;
+      gridRevision=rev;gridMemo=new WeakMap();gridCount=0;
+    }
     let memo=gridMemo.get(r);if(!memo)gridMemo.set(r,memo=new Map());
     const gx=Math.floor(x*2),gy=Math.floor(y*2),fx=x*2-gx,fy=y*2-gy;
     const a=corner(r,memo,gx,gy),b=corner(r,memo,gx+1,gy),c=corner(r,memo,gx,gy+1),d=corner(r,memo,gx+1,gy+1);

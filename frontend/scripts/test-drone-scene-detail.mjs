@@ -101,3 +101,100 @@ test('street furniture allocation covers independent blocks and preserves total 
  for(const x of [0,150,300,450])assert.equal(selected.filter(p=>p[0]===x).length,100);
  assert.equal(streetSelection(items,1200,p=>p,2),items);
 });
+
+test('coping follows the wall at an incomplete roof seam, never an unsupported diagonal',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const roof=new THREE.BufferGeometry(),wall=new THREE.BufferGeometry();
+ roof.setAttribute('position',new THREE.Float32BufferAttribute([0,0,7, 9,0,7, 9,6,7],3));
+ wall.setAttribute('position',new THREE.Float32BufferAttribute([0,0,7, 6,0,7, 0,0,0],3));
+ const p={variant:1,finish:0};
+ const trim=surveyRoofEdges(roof,0,p,[null,wall]);
+ assert.equal(trim.attributes.position.count,12);
+ assert.equal(surveyRoofEdges(roof,0,p,[null]),null);
+ roof.dispose();wall.dispose();trim.dispose();
+});
+
+
+test('a tile batch and its original buildings never share a colour or shadow pass',()=>{
+ const {newBatchState,stepBatch,batchCandidates}=load('components/tileBatch');
+ const parent=new THREE.Group(),group=new THREE.Group(),mat=new THREE.MeshStandardMaterial();
+ parent.add(group);mat.userData.constructedBuilding=true;
+ for(let k=0;k<2;k++){
+  const g=new THREE.BoxGeometry(3,3,3).translate(k*4,0,0),n=g.attributes.position.count;
+  g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*3),3));
+  g.setAttribute('facade',new THREE.BufferAttribute(new Float32Array(n*4),4));
+  const mesh=new THREE.Mesh(g,mat);mesh.castShadow=true;group.add(mesh);
+ }
+ const st=newBatchState(),step=(t,ready)=>stepBatch(st,parent,[group],mat,t,10,()=>ready,'test');
+ const visible=()=>[...group.children,...(st.mesh?[st.mesh]:[])].filter(m=>!m.userData.batchedInto&&!m.userData.prepareOnly);
+ assert.equal(step(1,false),'none');
+ assert.equal(step(20,false),'made');assert.equal(st.mesh.castShadow,true);
+ assert.equal(step(21,false),'none');assert.deepEqual(visible(),group.children);
+ assert.equal(step(24,true),'live');assert.deepEqual(visible(),[st.mesh]);
+ assert.equal(step(30,true),'none');
+ group.children[1].geometry.attributes.color.needsUpdate=true;
+ assert.equal(step(31,true),'dissolved');assert.deepEqual(visible(),group.children);
+ assert.equal(step(32,false),'none');assert.equal(step(48,false),'made');
+ group.children[0].geometry.index.needsUpdate=true;
+ assert.equal(step(49,true),'dissolved');assert.deepEqual(visible(),group.children);
+ group.children[1].userData.prepareOnly=true;
+ assert.equal(batchCandidates([group]).length,1);
+ group.children.forEach(m=>m.geometry.dispose());mat.dispose();
+});
+
+test('history is stationary at every jitter phase and stays subpixel-accurate far from the origin',async()=>{
+ const {historyTransform}=await import('../src/components/tidewater/PostShaders.js');
+ const {Matrix4,Vector3}=await import('../src/vendor/tidewater/engine/math/index.js');
+ const {PerspectiveCamera}=await import('../src/vendor/tidewater/engine/scene/Camera.js');
+ const camera=new PerspectiveCamera(65,1.5,.1,7000),reproject=new Matrix4();
+ const vp=()=>{camera.updateMatrixWorld();return new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorld.clone().invert());};
+ for(const x of [0,-18000,42000]){
+  camera.position.set(x,45,-x);const prev=vp(),copy=prev.clone();
+  assert.equal(historyTransform(prev,copy,reproject),false);assert.ok(reproject.equals(new Matrix4()));
+  camera.position.x+=.37;camera.position.z-=.12;
+  const current=vp();
+  assert.equal(historyTransform(current,prev,reproject),true);
+  const gpu=reproject.clone();gpu.elements=gpu.elements.map(Math.fround);
+  for(const d of [1,15,200,2200]){
+   const point=new Vector3(x+d*.18,45-d*.12,-x-d);
+   const target=point.clone().applyMatrix4(prev);
+   const actual=point.clone().applyMatrix4(current).applyMatrix4(gpu);
+   assert.ok(Math.abs(target.x-actual.x)*1200<.001);
+   assert.ok(Math.abs(target.y-actual.y)*800<.001);
+  }
+  assert.ok(prev.equals(copy));assert.ok(current.equals(vp()));
+ }
+});
+
+
+test('a ridge only joins opposing planes and a valley never gets a cap',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const spec={floors:2,variant:4,finish:1},g=new THREE.BufferGeometry();
+ const a=[0,0,8],b=[6,0,8];
+ for(const [z,ridge]of [[6,true],[10,false]]){
+  g.setAttribute('position',new THREE.Float32BufferAttribute([...a,...b,0,3,z, ...b,...a,6,-3,z],3));
+  const edge=surveyRoofEdges(g,0,spec,[]);
+  if(!ridge){assert.equal(edge,null);continue;}
+  assert.equal(edge.attributes.position.count,18);
+  for(let i=0;i<18;i++){
+   assert.equal(edge.attributes.facade.getX(i),65);
+   assert.ok(Math.abs(edge.attributes.position.getZ(i)-8)<.12);
+  }
+  assert.equal(surveyRoofEdges(g,0,{...spec,floors:6},[]),null);
+  edge.dispose();
+ }
+ g.dispose();
+});
+
+test('two slightly different triangle normals keep a single eave coordinate at shared vertices',()=>{
+ const {applyBuildingAppearance,buildingAppearanceProfile}=load('components/buildingAppearance');
+ const g=new THREE.BufferGeometry(),p=buildingAppearanceProfile({floors:2,height:8,id:'seams'});
+ const a=[12003,-4210,6],b=[12010,-4210,6],c=[12010,-4206,8],d=[12003,-4206,8.08];
+ g.setAttribute('position',new THREE.Float32BufferAttribute([...a,...b,...c,...c,...d,...a],3));
+ g.computeVertexNormals();g.userData.surveyRoof=true;
+ const {uv}=applyBuildingAppearance(g,p,0,true).attributes;
+ for(const [i,j] of [[0,5],[2,3]]){
+  assert.equal(uv.getX(i),uv.getX(j));assert.equal(uv.getY(i),uv.getY(j));
+ }
+ g.dispose();
+});

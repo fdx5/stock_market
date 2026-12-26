@@ -1,7 +1,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 
 type Point = [number, number];
-export type SurveyBlock = { x: number; y: number; h: number; outline: Point[] };
+export type SurveyBlock = { x: number; y: number; h: number; floors?: number; outline: Point[] };
 export type SurveyModel = { cx: number; cy: number; hull: Point[]; height: number };
 const area = (ring: Point[]) => Math.abs(ring.reduce((s, p, i) => {
   const q = ring[(i + 1) % ring.length]; return s + p[0] * q[1] - q[0] * p[1];
@@ -68,7 +68,11 @@ export function matchSurveyBuildings(blocks: SurveyBlock[], models: SurveyModel[
       // Retain the existing strict centre/height match as a fallback for survey
       // outlines drawn around a podium rather than its separately modelled tower.
       // A proven footprint match always wins over this fallback.
-      if (!value && d < 12 && model.height >= b.h*.65 && model.height <= b.h*1.35) value = 1-d/12;
+      // Separate jobs can contain two small houses less than 12 m apart.
+      // With usable outlines, a low-rise neighbour needs actual overlap.
+      const lowRise=b.floors && b.floors>0 ? b.floors<=5 : b.h<=18;
+      const allowCentre=!lowRise || ma<=1 || b.area<=1 || shared>=.35*Math.min(ma,b.area);
+      if (!value && allowCentre && d < 12 && model.height >= b.h*.65 && model.height <= b.h*1.35) value = 1-d/12;
       if (value > score) { best = i; score = value; overlap = shared; }
     }
     if (best >= 0) { let list = groups.get(best); if (!list) groups.set(best, list = []); list.push(mi); coverage.set(best, (coverage.get(best) ?? 0) + overlap); }

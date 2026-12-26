@@ -13,7 +13,7 @@ function fixture(count=17,materialCost=0){
   class Mesh{
     constructor(geometry,material){this.geometry=geometry;this.material=material;this.matrix={copy(){}};}
   }
-  const {sync,_moved}=vm.runInNewContext('(class Adapter{'+source.slice(begin,end)+'}).prototype',{
+  const {sync,_moved,shadowCasters}=vm.runInNewContext('(class Adapter{'+source.slice(begin,end)+'}).prototype',{
     DynamicDrawUsage:35048,leanUpdateOne:()=>{},beginLeanPass:()=>1,
     Mesh,performance:{now:()=>clock},sourceMaterialsMatch:()=>true,sameMatrix:()=>true,
     leanUpdateMatrixWorld:root=>root.updateMatrixWorld(),identityMatrix:()=>false,
@@ -22,7 +22,7 @@ function fixture(count=17,materialCost=0){
   const material={userData:{}},nativeMaterial={source:material};
   const objects=Array.from({length:count},()=>({isMesh:true,material,geometry:{},matrixWorld:{},count:1,castShadow:false,userData:{}}));
   const retained=[];
-  const adapter={_moved,shown:true,frameNo:1,meshes:new Map(),materials:new Map([[material,nativeMaterial]]),textures:new Map(),
+  const adapter={_moved,shadowCasters,shown:true,frameNo:1,meshes:new Map(),materials:new Map([[material,nativeMaterial]]),textures:new Map(),
     renderer:{retainGeometry(meshes){retained.push([...meshes].map(m=>m.geometry));},pipelines:new Map()},
     scene:{add(){},remove(){}},imagesReady:()=>true,material(){clock+=materialCost;return nativeMaterial;}};
   const root={updateMatrixWorld(){},traverseVisible(f){objects.forEach(f);}};
@@ -186,4 +186,25 @@ test('animated instance updates keep stationary uniforms and parent motion inval
  assert.equal(mesh.worldInstances,false);
  obj.matrixWorld.x=0;r._moved(obj,mesh);
  assert.equal(mesh.worldInstances,true);assert.equal(mesh.worldTransformVersion,5);
+});
+
+
+test('shadow membership survives short sync, drops moving removals, and refreshes on survey commit',()=>{
+ const f=fixture(2),r=f.adapter;
+ for(const o of f.objects){o.castShadow=true;o.geometry={userData:{surveyMaterial:1},drawRange:{count:0}};}
+ f.run();
+ const [a,b]=[...r.meshes.values()];
+ a.visible=b.visible=true;b.moving=true;b.movedAt=r.frameNo;
+ const first=r.shadowCasters();
+ assert.equal(first.all.length,2);assert.equal(first.still[0],a);assert.equal(first.moving[0],b);
+ r.castersChanged=false;
+ assert.equal(r.shadowCasters(),first);assert.equal(r.castersChanged,false);
+ a.geometry.drawRange.count=12;r.shadowCasters();
+ assert.equal(r.castersChanged,true);
+ r.castersChanged=false;
+ f.objects.pop();f.run();
+ assert.equal(r.shadowCasters().moving.length,0);
+ assert.equal(first.all.length,1);
+ f.objects[0].userData.prepareOnly=true;f.run();assert.equal(r.shadowCasters().all.length,0);
+ f.objects[0].userData.prepareOnly=false;f.run();assert.equal(r.shadowCasters().all[0],a);
 });
