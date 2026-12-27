@@ -314,7 +314,7 @@ function blockyGeometries(): ReturnType<typeof partGeometries> {
 /** A line people walk along (footprint frame): points, running length, whether it
  * closes on itself, how high above the ground it is (a raised sidewalk) and how far to
  * the right of the line each keeps (two-way foot traffic). */
-export interface WalkPath { xs: Float32Array; ys: Float32Array; cum: Float32Array; closed: boolean; lift: number; lateral: number }
+export interface WalkPath { xs: Float32Array; ys: Float32Array; cum: Float32Array; closed: boolean; lift: number; lateral: number; demand?: number }
 
 const toPath = (pts: [number, number][], closed: boolean, lift: number, lateral: number): WalkPath => {
   const n = pts.length + (closed ? 1 : 0), xs = new Float32Array(n), ys = new Float32Array(n), cum = new Float32Array(n);
@@ -331,7 +331,7 @@ export function sidewalkPaths(runs: Run[]): WalkPath[] {
   return runs.filter(r => r.cum[r.cum.length - 1] > 14).map(r => {
     const pts: [number, number][] = [];
     for (let i = 0; i < r.cum.length; i++) pts.push(runPt(r, i, r.half + r.width * 0.64));
-    return toPath(pts, false, KERB_H, r.width * 0.15);
+    return {...toPath(pts, false, KERB_H, r.width * 0.15), demand:r.width>=4 ? 3.6 : r.width>=3 ? 1.65 : 1};
   });
 }
 
@@ -377,7 +377,7 @@ export function cutPaths(paths: WalkPath[], blocked: (x: number, y: number) => b
   for (const p of paths) {
     const n = p.xs.length;
     let cur: [number, number][] = [], cut = false;
-    const flush = () => { if (cur.length > 2) { const q = toPath(cur, false, p.lift, p.lateral); if (q.cum[q.cum.length - 1] >= minLen) out.push(q); } cur = []; };
+    const flush = () => { if (cur.length > 2) { const q = toPath(cur, false, p.lift, p.lateral); q.demand=p.demand; if (q.cum[q.cum.length - 1] >= minLen) out.push(q); } cur = []; };
     for (let i = 0; i < n; i++) {
       const j = Math.min(n - 1, i + 1), k = Math.max(0, i - 1);
       const dx = p.xs[j] - p.xs[k], dy = p.ys[j] - p.ys[k], l = Math.hypot(dx, dy) || 1, ox = (dy / l) * p.lateral, oy = (-dx / l) * p.lateral;
@@ -456,6 +456,11 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
 
   const total = usable.reduce((s, r) => s + r.cum[r.cum.length - 1], 0);
   const count = Math.min(cap, Math.round(total / spacing));
+  // Stratified samples keep short shop-front paths populated even when
+  // other parts of the district have kilometres of quiet residential walks.
+  const weights=usable.map(p=>p.cum[p.cum.length-1]*(p.demand??1));
+  const step=weights.reduce((a,b)=>a+b,0)/Math.max(1,count);
+  let walkIndex=0, edge=weights[0];
   const pool = extras ? [...KINDS, ...EXTRA_KINDS] : KINDS;
   const totalW = pool.reduce((s, k) => s + k.weight, 0);
   const pickKind = () => { let r = rnd() * totalW; for (const k of pool) { r -= k.weight; if (r <= 0) return k; } return pool[0]; };
@@ -477,9 +482,9 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
   let slice = performance.now();
   for (let n = 0; n < count; n++) {
     if (performance.now() - slice > 6) { await frameSlice(); slice = performance.now(); }
-    // Longer runs get proportionally more people.
-    let r = rnd() * total, path = usable[0];
-    for (const u of usable) { r -= u.cum[u.cum.length - 1]; if (r <= 0) { path = u; break; } }
+    const target=(n+rnd())*step;
+    while(target>=edge && walkIndex+1<usable.length)edge+=weights[++walkIndex];
+    const path=usable[walkIndex];
     const kind0 = pickKind(), dir = rnd() < 0.5 ? 1 : -1;
     // (a child walked by the hand comes with its parent: the parent first, the child at its right)
     const make = (kind: Kind, pair: { s: number; speed: number } | null) => {
@@ -550,7 +555,7 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
   const held = meshes.map(m => new Int32Array(m.instanceMatrix.count).fill(-1));
   const farHeld = new Int32Array(walkers.length).fill(-1);
   const cursor = new Int32Array(meshes.length), colorFrom = new Int32Array(meshes.length), colorTo = new Int32Array(meshes.length);
-  const NEAR = 90;
+  const NEAR = BLOCKY ? 90 : 138;
 
   // Pose: per walker a base matrix, then joints down each limb.
   const base = new THREE.Matrix4(), joint = new THREE.Matrix4(), tmp = new THREE.Matrix4(), tmp2 = new THREE.Matrix4();

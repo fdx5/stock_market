@@ -549,7 +549,8 @@ export async function buildLamps(lamps: Lamp[], terrain: Terrain = FLAT) {
   const pole = new THREE.CylinderGeometry(0.08, 0.13, 9, 6).toNonIndexed(); pole.translate(0, 4.5, 0);
   const arm = new THREE.BoxGeometry(0.1, 0.1, 1.9).toNonIndexed(); arm.translate(0, 8.9, 0.9);
   const head = new THREE.BoxGeometry(0.34, 0.14, 0.7).toNonIndexed(); head.translate(0, 8.82, 1.85);
-  const halo = new THREE.SphereGeometry(0.9, 10, 6).toNonIndexed(); halo.translate(0, 8.55, 1.85);
+  const halo = new THREE.SphereGeometry(.32, 8, 5).toNonIndexed(); halo.scale(1,.52,1.25); halo.translate(0, 8.77, 1.85);
+  const pools:{centre:number[];d2:number}[]=[];
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   let at0 = performance.now();
   for (const l of lamps) {
@@ -560,6 +561,8 @@ export async function buildLamps(lamps: Lamp[], terrain: Terrain = FLAT) {
     m.compose(new THREE.Vector3(l.x, (l.road?roadHeight(l.road,terrain,l.x,l.y):terrain.at(l.x,l.y)) + KERB_H, -l.y), q, one);
     posts.push(pole.clone().applyMatrix4(m), arm.clone().applyMatrix4(m));
     heads.push(head.clone().applyMatrix4(m));
+    // Keep the projection tied to the pole, reaching slightly past its arm.
+    pools.push({centre:[l.x+l.dx*3.1,m.elements[13],-l.y-l.dy*3.1,1],d2:0});
     halos.push(halo.clone().applyMatrix4(m));
   }
   [pole, arm, head, halo].forEach(g => g.dispose());
@@ -567,6 +570,7 @@ export async function buildLamps(lamps: Lamp[], terrain: Terrain = FLAT) {
   const postMat = new THREE.MeshStandardMaterial({ color: "#5b6168", roughness: 0.5, metalness: 0.6 });
   group.name='street lamps';group.userData.streetLamps=lamps;
   const headMat = new THREE.MeshStandardMaterial({ color: "#e9e4da", emissive: "#ffd29a", emissiveIntensity: 0, roughness: 0.35 });
+  headMat.userData.streetPools=pools;
   // A soft glow around each head, shown only while the lamps are on.
   const haloMat = new THREE.MeshStandardMaterial({ color: "#000000", emissive: "#ffcf93", emissiveIntensity: 0, transparent: true, opacity: 0.28, depthWrite: false, roughness: 1 });
   const disposables: { dispose(): void }[] = [postMat, headMat, haloMat];
@@ -592,7 +596,7 @@ export async function buildLamps(lamps: Lamp[], terrain: Terrain = FLAT) {
       haloMat.emissiveIntensity = level * 2.2;
       if (haloMesh) haloMesh.visible = level > 0.25;
     },
-    dispose: () => disposables.forEach(d => d.dispose()),
+    dispose: () => {pools.length=0;disposables.forEach(d => d.dispose());},
   };
 }
 
@@ -1171,6 +1175,10 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     // (a slice a kind or two: some take several ms the first time — 45 kinds now)
     if (performance.now() - slice > 4) { await frameSlice(9, true); slice = performance.now(); }
     const k = make();
+    // Reserve the bulk of the urban mix for passenger vehicles. Service
+    // and construction fleets still use the same lane/clearance checks.
+    if(k.mat===boxMat && !k.paint && k.model!=='bus' && k.model!=='cargo')
+      k.weight*=k.dims[0]>7?.17:.42;
     if (k.geo) kinds.push(k);
   }
   // The two vehicles a reader can follow: one of each, never dealt out at random (weight 0).
@@ -1254,16 +1262,35 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   /** Where a road's own start leaves off (travel coordinates): past its start intersection. */
   const startOf = (road: number, forward: boolean) => trim(road, forward);
 
-  // About one vehicle per 55 m of lane, capped; spaced so none overlap.
+  // Select by drivable lane-metres instead of feature count. A boulevard
+  // should not lose its traffic when an adjacent alley is split into links.
+  const demand = new Float64Array(paths.length);
+  let volume = 0;
+  paths.forEach((p,i) => {
+    if (!idle[i]) {
+      const flow = p.width >= 20 ? 2.15 : p.width >= 12 ? 1.35 : p.width < 6 ? .48 : 1;
+      volume += Math.max(0,p.len-8) * lanesOf(i) * (p.oneway ? 1 : 2) * flow;
+    }
+    demand[i]=volume;
+  });
+  const chooseRoad = () => {
+    if(!volume)return Math.floor(rnd()*paths.length);
+    const target=rnd()*volume;
+    let lo=0,hi=demand.length-1;
+    while(lo<hi){const m=(lo+hi)>>>1;if(demand[m]>target)hi=m;else lo=m+1;}
+    return lo;
+  };
   const laneMetres = paths.reduce((s, p) => s + p.len * Math.max(2, p.lanes), 0);
   // (the network now spans the 600 m neighbourhood: more vehicles, the same spacing)
-  const count = Math.min(hq ? 460 : 170, Math.round(laneMetres / 55));
+  const count = Math.min(hq ? 590 : 190, Math.round(laneMetres / 49));
   const cars: Car[] = [];
   const perKind = kinds.map(() => 0);
   for (let tries = 0; cars.length < count && tries < count * 10; tries++) {
-    const road = Math.floor(rnd() * paths.length), forward = paths[road].oneway||rnd() < 0.5, lane = Math.floor(rnd() * lanesOf(road));
+    if (tries%32===0 && performance.now()-slice>4) {await frameSlice(9,true);slice=performance.now();}
+    const road = chooseRoad(), forward = paths[road].oneway||rnd() < 0.5, lane = Math.floor(rnd() * lanesOf(road));
     if (idle[road]) continue;
     const type = pickKind(), length = kinds[type].dims[0];
+    if(length>7 && paths[road].width<7)continue;
     const conn = connector(road, forward, lane, choose(road, forward, lane));
     const s0 = startOf(road, forward), span = conn.endS - s0 - length - 2;
     if (span < 2) continue;
@@ -1345,7 +1372,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   // Near the eye (NEAR_M) a car is drawn from its modelled mesh: those instances are packed
   // into a second mesh per kind each frame and hidden in the far one.
   const detailedTraffic=textureBudgetEnabled()&&!sceneDeviceBudget().constrained;
-  let NEAR_M = detailedTraffic?88:55;   // driving overrides the radius via setDetail
+  let NEAR_M = detailedTraffic?154:78;   // driving overrides the radius via setDetail
   const wheelRigs=await mapInSlices(kinds,(k,i)=>{
     if(heroShape.has(i))return null;
     const model=nearGeo.get(k.geo)??(k.model?models?.get(k.model):undefined);

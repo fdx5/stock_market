@@ -74,9 +74,12 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
   const exposure=.71+.31*(level+1)*.5+.115*rad/radius;
   for(let j=0;j<4;j++){
    const p=branch.clone().add(new THREE.Vector3(Math.cos(a+j*.9)*(.15+j*.24),(random()-.5)*.60,Math.sin(a+j*.9)*(.15+j*.24)));
-   const yaw=a+(j%2?1:-1)*(.50+random()*.5),tilt=(random()-.5)*1.55+(tiered?.41:-level*.26);
+   // Give the outer twigs a rising branch and the inner pair a droop.
+   // A horizontal fan became edge-on at street height.
+   const yaw=a+(j%2?1:-1)*(.50+random()*.5);
+   const tilt=(j%2===0?1:-1)*(.42+random()*.89)+(tiered?.31:-level*.18);
    const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,yaw,(random()-.5)*.6)),needle=styleIndex===2||styleIndex===4;
-   leaf(out,p,leafScale*(needle?1.10:1.42)*(.86+random()*.52),leafScale*(needle?2.28:2.0)*(.82+random()*.59),q,style.cell+((n+j)&1),exposure*(.89+random()*.22));
+   leaf(out,p,leafScale*(needle?1.42:1.87)*(.86+random()*.52),leafScale*(needle?2.61:2.38)*(.82+random()*.59),q,style.cell+((n+j)&1),exposure*(.89+random()*.22));
   }
  }
  const leafVertices=out.position.length/3;let low=Infinity;for(let i=1;i<out.position.length;i+=3)low=Math.min(low,out.position[i]);

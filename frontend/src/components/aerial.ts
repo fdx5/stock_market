@@ -13,7 +13,7 @@ const Z = 19, TILE = 256;
 
 export interface AerialColours { roof: [number, number, number]; rim: [number, number, number] | null; facade: [number, number, number] | null; pitched: boolean }
 
-const tileUrl = (key: string, z: number, row: number, col: number) => `https://api.vworld.kr/req/wmts/1.0.0/${encodeURIComponent(key)}/Satellite/${z}/${row}/${col}.jpeg`;
+export const aerialTileUrl = (key: string, z: number, row: number, col: number) => `https://api.vworld.kr/req/wmts/1.0.0/${encodeURIComponent(key)}/Satellite/${z}/${row}/${col}.jpeg`;
 
 export async function aerialColours(key: string, lat0: number, lon0: number, rings: [number, number][][], signal?: AbortSignal, zoom = Z, strict = false): Promise<(AerialColours | null)[]> {
   const Z = zoom;
@@ -39,7 +39,7 @@ export async function aerialColours(key: string, lat0: number, lon0: number, rin
   const jobs: (() => Promise<void>)[] = []; let failed = false;
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) jobs.push(async () => {
     try {
-    const res = await fetch(tileUrl(key, Z, r, c), { signal, mode: "cors" });
+    const res = await fetch(aerialTileUrl(key, Z, r, c), { signal, mode: "cors" });
     if (!res.ok) { failed = true; return; }
     const blob = await res.blob();
     if (!blob.type.startsWith("image")) { failed = true; return; }

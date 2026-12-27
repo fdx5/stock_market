@@ -327,7 +327,7 @@ export class DroneWorld {
       groundAt:(x,y)=>this.groundAt(x,y),roofAt:(x,y)=>this.registeredRoofAt(x,y),
       covered:r=>this.placeFootprints.covered(r),addWarm:o.addWarm,forget:o.forget,onLabels:o.onLabels});
     this.root.add(this.places.root);
-    this.businessSigns=new DroneBusinessSigns(o.data.center!,this.root,o.addWarm,o.forget);
+    this.businessSigns=new DroneBusinessSigns(o.data.center!,this.root,o.addWarm,o.drawReady,o.forget);
   }
 
   /** One millisecond continuations admitted after drawing, with a bounded
@@ -770,11 +770,11 @@ export class DroneWorld {
     const scheduleNow = performance.now();
     this.places.update(x,y,scheduleNow);
     this.batchTiles(scheduleNow);
+    this.businessSigns.tick();
     if (scheduleNow - this.scheduleAt < 80 && Math.hypot(x - this.scheduleX, y - this.scheduleY) < 20) return;
     this.scheduleAt = scheduleNow; this.scheduleX = x; this.scheduleY = y;
     this.adoptViewBuildings();
     this.adoptNearBuildings();
-    this.businessSigns.update(x,y,alt,scheduleNow,this.tiles.values(),this.viewTiles.values());
     if (!OFF.includes("sea") && !this.regionBusy && (!this.region || Math.hypot(x - this.region.x, y - this.region.y) > REGION_SEA * 0.5)) void this.regionSea(x, y);
     if (!OFF.includes("landmarks")) this.landmarks.update(x, y, alt);
     // The bridges' whole links and decks ahead of the tiles that will need them (bridgeChains: kept
@@ -795,6 +795,7 @@ export class DroneWorld {
     const sp = Math.hypot(vx, vy), fx = sp > 1 ? vx / sp : look?.[0] ?? 0, fy = sp > 1 ? vy / sp : look?.[1] ?? 0;
     const R = this.radius, lead = 10, ax = x + vx * lead + fx * 240, ay = y + vy * lead + fy * 240;
     const viewLead=Math.min(900,300+sp*8),lx=x+(look?.[0]??fx)*viewLead,ly=y+(look?.[1]??fy)*viewLead;
+    this.businessSigns.update(x,y,scheduleNow,this.tiles.values(),this.viewTiles.values(),R,ax,ay,lx,ly,look);
     this.aheadX=ax;this.aheadY=ay;this.viewAheadX=lx;this.viewAheadY=ly;this.scheduleLook=look;
     const now = performance.now(), plantR = this.o.hq ? PLANT_R.hq : PLANT_R.lite;
     if (this.region?.field && this.regionWater && now - this.seaCoverageAt > 500) {

@@ -1,5 +1,14 @@
 import type {RealEstateRoad} from '../api/client';
 type Pt=[number,number];
+/** Some urban widths include the whole right of way. Reserve the excess
+ * for the two pavements on unusually wide, surveyed surface boulevards.
+ * Leave the source, centreline, lane count, decks and normal streets intact. */
+export function cityCarriageway(road:RealEstateRoad):RealEstateRoad {
+ const n=road.lanes;
+ if(n<4 || road.width<24 || road.width<=n*4.1 || road.oneway || road.layer ||
+    (road.structure && road.structure!=='ground' && road.structure!=='unknown'))return road;
+ return {...road,width:Math.max(road.width-12,n*3.5+1)};
+}
 /** Self-contained rules also serialized into the streamed-road worker. */
 export function roadCorridorRules(){
 function inside(p:Pt,r:Pt[]){let hit=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])hit=!hit;}return hit;}

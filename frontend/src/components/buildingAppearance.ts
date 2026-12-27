@@ -40,11 +40,22 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   const identity=b.id||name.trim()||JSON.stringify(b.ring??[]);
   let hash=2166136261;for(let i=0;i<identity.length;i++){hash^=identity.charCodeAt(i);hash=Math.imul(hash,16777619)>>>0;}
   const variant=hash%8;
+  // Structural codes are not cladding measurements. For older offices
+  // without explicit cladding, avoid an all-glass skyline. Estimate the
+  // opaque spandrel from the register era and building's own identifier.
+  const era=b.approved&&b.approved>=1900&&b.approved<=2026?b.approved:0;
+  const olderOffice=!surface&&style==='office'&&finish===4&&!!era
+    && (era<1989||(era<1997&&((hash>>>10)&3)!==0)||(era<2007&&((hash>>>10)&3)===1));
+  if(olderOffice)finish=metal?3:era<1984&&variant%2===0?0:2;
   // Restrained, compatible paints. Do not bleach every apartment toward white.
   const paints=[[.91,.90,.87],[.78,.77,.73],[.86,.81,.72],[.69,.71,.72],[.84,.84,.81],[.66,.61,.54],[.74,.77,.78],[.91,.86,.78]];
   const bricks=[[.57,.31,.23],[.68,.44,.32],[.49,.30,.24],[.72,.58,.44],[.53,.43,.34],[.65,.50,.39],[.45,.38,.32],[.74,.63,.53]];
   const panels=[[.68,.72,.75],[.46,.52,.57],[.75,.76,.74],[.62,.66,.69],[.52,.59,.63],[.76,.73,.66],[.42,.47,.51],[.66,.68,.69]];
   let paint=(finish===1?bricks:finish>=3?panels:paints)[variant].slice();
+  if(olderOffice){
+    const mineral=[[.36,.355,.345],[.69,.68,.63],[.47,.50,.51],[.76,.732,.672],[.33,.35,.38],[.79,.78,.748],[.59,.477,.394],[.70,.71,.69]];
+    paint=mineral[variant].slice();
+  }
   if(style==='apt'&&finish===0&&b.approved&&b.approved<2000)paint=paints[[0,1,2,4][hash%4]].slice();
   // Known complex names retain their established muted palette; this is a
   // representation rule, not an assertion about an individual repaint date.
@@ -81,7 +92,7 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   // User rule: below FIVE STOREYS, not five metres. Half the stable identities
   // retain the current openings; the rest use punched, paired, ribbon or spaced
   // windows. This is a compatible inferred facade, not a surveyed window plan.
-  const layout=floors<5&&((hash>>>16)&1)?1+(hash>>>21)%4:0;
+  const layout=olderOffice&&floors>=5?((hash>>>22)%3===0?0:3):floors<5&&((hash>>>16)&1)?1+(hash>>>21)%4:0;
   // Identity belongs to this outline. Never promote a dong number,
   // parking annex or a generic usage label to a trading name.
   const title=String(b.title??'').trim().replace(/\s+/g,' ');

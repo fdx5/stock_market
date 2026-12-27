@@ -77,7 +77,26 @@ function useShadows({ shadow: size, pcss: wanted }) {
 let terrainScans = null;
 let facadeKit = null;
 const emptyPanel = [0,0,0,0];
-const panelHues = [[1,.68,.31],[1,.18,.055],[.075,1,.66],[.1,.54,1]];
+// Shade the asphalt itself so light follows its relief and cannot float
+// above the pavement. Elevation separates bridges from the road below.
+const STREET_POOLS = /* wgsl */`{
+  if(mat.street0.w>0. && in.N.y>.48){
+    let lights=array<vec4f,16>(
+      mat.street0,mat.street1,mat.street2,mat.street3,mat.street4,mat.street5,mat.street6,mat.street7,
+      mat.street8,mat.street9,mat.street10,mat.street11,mat.street12,mat.street13,mat.street14,mat.street15);
+    var pooled=0.;
+    for(var i=0;i<16;i++){
+      let light=lights[i];
+      if(light.w<=0.){break;}
+      let delta=in.P-light.xyz;
+      let d2=dot(delta.xz,delta.xz);
+      if(d2>324. || abs(delta.y)>3.5){continue;}
+      let k=81./(81.+d2);
+      pooled+=light.w*k*k*(1.-smoothstep(166.,324.,d2))*(1.-smoothstep(1.1,3.5,abs(delta.y)));
+    }
+    s.emissive+=s.albedo*vec3f(1.,.749,.484)*pooled*(1.17+.43*frame.debug.y);
+  }
+}`;
 // Finite rectangular source approximation on nearby wall and canopy
 // receivers. No additive planes, shadow maps or new draw calls.
 const PANEL_SPILL = /* wgsl */`{
@@ -106,9 +125,12 @@ const PANEL_SPILL = /* wgsl */`{
 }`;
 const PANEL_FACE = /* wgsl */`{
   let ink=smoothstep(.29,.81,max(s.albedo.r,max(s.albedo.g,s.albedo.b)));
-  let hue=mat.panelHue.rgb;
-  let tube=1.-smoothstep(.005,.033,abs(abs(in.uv.y-.5)-.405));
-  let accent=select(0.,tube,abs(in.uv.x-.5)<.465);
+  let hue=clamp((in.color.rgb-.75)*4.,vec3f(0.),vec3f(1.));
+  let cell=(fract(in.uv*mat.panelHue.xy)-.5)*mat.panelHue.zw;
+  let span=fwidth(in.uv)*mat.panelHue.xy*mat.panelHue.zw;
+  let line=abs(abs(cell.y)-.405);
+  let tube=(1.-smoothstep(.012-span.y,.027+span.y,line))*min(1.,.04/max(.001,span.y));
+  let accent=select(0.,tube,abs(cell.x)<.465);
   let face=smoothstep(.04,.24,ink);
   s.emissive=s.albedo*(ink*.065+mat.panelPower*.05)
     +mat.panelPower*(mix(hue,vec3f(1.),.29)*ink*1.31+hue*(.49*accent+.07*face));
@@ -338,15 +360,16 @@ fn valleyAir(p:vec3f, haze:vec3f, daylight:f32)->vec3f {
   return haze*mix(vec3f(1.),tint*(.88+.24*canopy),daylight);
 }
 fn ridgeVisibility(metres:f32, seam:f32)->f32 {
-  return exp(-.00037*max(0.,metres-seam))*(1.-smoothstep(3950.,8000.,metres));
+  return exp(-.000215*max(0.,metres-seam))*(1.-smoothstep(5300.,8000.,metres));
 }
 `;
 const REGIONAL_RELIEF = /* wgsl */`
   let distXZ=length(in.P.xz-frame.cameraPos.xz);
-  if(distXZ < frame.windDir.y || distXZ > 8000.){ discard; }
+  if(distXZ > 8000.){ discard; }
   let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
   let air=valleyAir(in.P,frame.horizonColor,daylight);
-  let appear=smoothstep(frame.windDir.y,frame.windDir.y+395.,distXZ);
+  let appear=max(1.-smoothstep(frame.windDir.x,frame.windDir.y,distXZ),
+    smoothstep(frame.windDir.y,frame.windDir.y+395.,distXZ));
   let visibility=ridgeVisibility(distXZ,frame.windDir.y);
   let valley=terrainNoise(in.P.xz*.006+in.P.y*.002);
   let canopy=terrainNoise(in.P.xz*.042+valley);
@@ -354,12 +377,22 @@ const REGIONAL_RELIEF = /* wgsl */`
   let altitude=smoothstep(-30.,175.,in.P.y);
   let rock=1.-smoothstep(.67,.955,in.N.y);
   let woods=mix(vec3f(.136,.225,.17),vec3f(.33,.418,.26),valley);
-  let cover=mix(woods,vec3f(.54,.51,.457),rock);
+  // Elevation and normals stay independent of the land-cover estimates.
+  let valid=smoothstep(.0,.09,in.color.b);
+  let canopyMask=mix(.64+.36*altitude,in.color.r,valid);
+  let shade=mix(.45,clamp((in.color.b-.1)/.9,0.,1.),valid);
+  let water=valid*in.color.g*smoothstep(.968,.999,in.N.y);
+  let urban=mix(vec3f(.135,.147,.165),vec3f(.68,.652,.58),shade);
+  let rockBed=mix(woods,vec3f(.54,.51,.457),rock);
+  let dry=mix(urban,rockBed,max(canopyMask,rock));
+  let cover=mix(dry,vec3f(.118,.218,.285),water);
   let sunSide=clamp(dot(in.N,frame.sunDir),0.,1.);
-  let slopes=frame.horizonColor*cover*(.49+.59*sunSide+.19*canopy+.12*small);
-  let massif=mix(r.color.rgb,slopes,.8);
-  let strength=appear*daylight*(.46+.31*altitude);
-  let peak=mix(air,massif,strength);
+  let grain=mix(.61,1.26,canopy*.43+small*.57);
+  let slopes=frame.horizonColor*cover*(.32+.96*sunSide)*grain;
+  let strength=appear*daylight*(.77+.19*altitude);
+  let glow=vec3f(.049,.03,.016)*valid*(1.-water)*(1.-canopyMask)*shade*
+    frame.night*appear*(.47+small);
+  let peak=mix(air,slopes,strength)+glow;
   r.color=vec4f(mix(frame.horizonColor,peak,visibility),1.);
 `;
 const atmosphere = new ShaderModule({ name: 'complex daylight atmosphere', code: ATMOSPHERE_NOISE + VALLEY_AIR + /* wgsl */`
@@ -467,7 +500,7 @@ fn starLayer(d: vec3f, scale: f32, density: f32, pr: f32, bright: f32, halo: f32
   return col * b * tw * core;
 }
 fn starField(ray: vec3f, pr: f32) -> vec3f {
-  let vis = frame.debug.w;
+  let vis = frame.debug.w * mix(1.,.016+.16*smoothstep(.25,.98,ray.y),frame.cameraWaterHeight);
   if (vis < 0.002 || ray.y < -0.02) { return vec3f(0.0); }
   let k = vec3f(0.0, 0.6088, -0.7934);
   let cs = cos(-frame.pad0); let sn = sin(-frame.pad0);
@@ -497,6 +530,7 @@ fn starField(ray: vec3f, pr: f32) -> vec3f {
 fn complexSky(ray: vec3f, pr: f32) -> vec3f {
   let day = 1.0 - frame.night;
   var sky = skyBase(ray) + starField(ray, pr);
+  sky+=vec3f(.043,.025,.018)*frame.night*frame.cameraWaterHeight*exp(-5.5*max(0.,ray.y));
   // (the drawn clouds, except under the drone's photographed sky by day: the two together showed
   // coarse painted clouds beside the photograph's)
   if (frame.cameraWaterHeight * frame.windSpeed < 0.5) { sky = skyCloudsOver(ray, sky); }
@@ -534,7 +568,7 @@ fn fragment(in: FSIn) -> vec4f {
     if (photoK > 0.001) {
       let photo = textureSampleLevel(droneSkyTex, smpLinearRepeat, panoramaUV(ray,sunE), 0.0).rgb * ${DRONE_SKY_GAIN};
       let hue = frame.sunColor / max(max(frame.sunColor.r, max(frame.sunColor.g, frame.sunColor.b)), 0.001);
-      let fade = smoothstep(0.0, 0.1, ray.y);
+      let fade = smoothstep(-0.015, 0.155, ray.y);
       let dayW = smoothstep(0.05, 0.32, sunE) * (1.0 - frame.night);
       let duskW = (1.0 - smoothstep(0.05, 0.32, sunE)) * smoothstep(-0.16, -0.01, sunE);
       // (the clouds in the photograph: its white, bright parts)
@@ -983,7 +1017,7 @@ const GROUND_DETAIL = /* wgsl */`{
   // grass
   // (lawns read olive rather than paint-green; clumps and worn patches break them up)
   alb = mix(alb, vec3f(luminance(alb)) * vec3f(0.95, 1.12, 0.62) + alb * 0.25, grass * 0.45);
-  let clump = mix(0.7, 1.15, broad) * mix(1.0, mix(0.74, 1.2, grain), fine);
+  let clump = mix(0.57, 1.26, broad) * mix(1.0, mix(0.74, 1.2, grain), fine);
   var dry = 0.0;
   if (grass * mid > 0.0) { dry = smoothstep(0.55, 0.8, terrainNoise(xz * 0.045 + 9.1)); }
   let meadow = mix(vec3f(0.61,0.66,0.54),vec3f(1.02,0.95,0.77),broad);
@@ -1016,6 +1050,11 @@ const GROUND_DETAIL = /* wgsl */`{
   // Rock and soil become visible on steep terrain. Preserve the land
   // use colour and leave roads, paved areas and flat lawns untouched.
   let bank = max(escarpment,(1.0-smoothstep(.69,.994,incline))*grass);
+  // Hillside vegetation follows slope exposure at aerial distances.
+  let stand=terrainNoise(xz*.031+vec2f(.72,-1.4)*broad);
+  let wetSlope=clamp(.48+.73*in.N.z+.38*in.N.x+.35*(stand-.5),0.,1.);
+  let crown=mix(vec3f(1.18,1.03,.79),vec3f(.57,.84,.78),wetSlope);
+  alb*=mix(vec3f(1.),crown*(.72+.53*stand),grass*.81);
   let earth = mix(vec3f(0.075,0.059,0.045),vec3f(0.22,0.19,0.145),broad);
   alb=mix(alb,earth*(0.73+0.45*grain),bank*0.68);
   // The cadastral woodland fill has a cooler, darker green than park
@@ -1350,8 +1389,10 @@ const STREET_SURFACE = /* wgsl */`{
   let pavementPatch = smoothstep(.36,.69,patchTone+.09*wear);
   // A dry mineral binder scatters some light even under a tree
   // canopy. Keep the pavement texture, but soften its large cloudy patches.
-  s.albedo = mix(s.albedo,vec3f(.109,.102,.092),.41);
-  s.albedo *= (.861+.27*pavementPatch)*(.88+.24*wear)*(1.0+(gravel-.5)*.39*close);
+  s.albedo = mix(s.albedo,vec3f(.141,.135,.126),.64+.19*(1.-close));
+  s.albedo *= (.94+.12*pavementPatch)*(.95+.10*wear)*(1.0+(gravel-.5)*.18*close);
+  let skyOpen=smoothstep(.02,.31,frame.sunDir.y)*(1.-frame.night);
+  s.emissive+=s.albedo*(vec3f(.19,.181,.165)*skyOpen+vec3f(.055,.046,.034)*frame.night);
   s.roughness = clamp(0.66 + 0.22 * wear + 0.12 * patchTone + grain, 0.56, 0.97);
   // A seam follows the boundaries between asphalt repairs. Filter the
   // millimetre sealant as soon as its projected width becomes sub-pixel.
@@ -1508,8 +1549,8 @@ const LANE_WEAR = /* wgsl */`{
         relief -= .006*seam;
       } else {
         // Worn local surfacing, scattered bedding aggregate, dark utility cuts.
-        let binder = mix(vec3f(.094,.089,.081),vec3f(.163,.146,.127),glazed);
-        s.albedo = mix(s.albedo,binder*(.74+.44*streak+.31*grit*fine),.55);
+        let binder = mix(vec3f(.103,.101,.098),vec3f(.139,.133,.125),glazed);
+        s.albedo = mix(s.albedo,binder*(.90+.2*streak+.31*grit*fine),.65);
         let trench = abs(edge-.53+(variation-.5)*.087);
         let cut = (1.-smoothstep(.153-aa,.168+aa,trench))*smoothstep(.49,.58,variation)*mid;
         s.albedo *= 1.-cut*.26;
@@ -1549,6 +1590,12 @@ const LANE_WEAR = /* wgsl */`{
     // At high altitude adjacent carriageways overlap in projection.
     // Integrate lane-scale contrast before a row of dark bars can form.
     let coverage=1.-smoothstep(.028,.135,m);
+    // Coherent swaths left by the paver. Lane boundaries and wheel tracks
+    // follow the supplied road coordinates through curves and junction cuts.
+    let laneId=floor(lane);
+    let edgeBand=smoothstep(.005+px,.16+px,min(fract(lane),1.-fract(lane)));
+    let surfaceTone=terrainHash(vec2f(laneId,sign(in.uv.x)*17.));
+    s.albedo*=1.+(.21*surfaceTone-.095)*edgeBand*coverage;
     let weather=smoothstep(.29,.75,variation);
     let stable=coverage*(.21+.79*weather)*(1.-smoothstep(.09,.25,px));
     let roll=abs(fract(lane+.5)-.5);
@@ -1645,7 +1692,7 @@ const STRIPE = /* wgsl */`{
   let visibility = 1.0 - smoothstep(0.025,0.16,length(fwidth(in.P.xz)));
   let weathering = terrainNoise(in.P.xz * 0.92);
   let bead = terrainHash(floor(in.P.xz * 38.0));
-  s.albedo *= (0.79 + weathering * 0.21) * (1.0 - visibility * smoothstep(0.72,0.98,bead) * 0.34);
+  s.albedo *= (0.87 + weathering * 0.18) * (1.0 - visibility * smoothstep(0.72,0.98,bead) * 0.34);
   s.roughness = 0.57 + 0.22 * weathering;
   s.specularIntensity = 0.85 + 0.35 * visibility * bead;
 }`;
@@ -1673,8 +1720,8 @@ const TWIG_SPRAY = /* wgsl */`{
     // Keep the coarser atlas coverage at distance. At arm's length
     // cut through the centre too, so neighbouring sprigs separate.
     let closeSpray=1.-smoothstep(.009,.047,pixel);
-    let gate=mix((.08+.23*fringe)*resolved-.20*(1.-fringe),
-      .172+.16*fringe,closeSpray);
+    let gate=mix((.045+.27*fringe)*resolved-.12*(1.-fringe),
+      .091+.19*fringe,closeSpray);
     if (spray.a < gate) { discard; }
     let wood = luminance(s.albedo)*vec3f(1.13,.76,.46);
     s.albedo = mix(s.albedo,wood,stem*resolved*.75);
@@ -2696,8 +2743,12 @@ export class ComplexRenderer {
       s.clearcoat = ${source.clearcoat ? '0.16' : '0.0'}; s.clearcoatRoughness = 0.22;`;
     if(constructed || source.userData.registeredBoard)extra.panelPower=['f32',0];
     if(constructed)surface+=PANEL_SPILL;
+    if(source.userData.asphalt){
+      for(let i=0;i<16;i++)extra['street'+i]=['vec4f',emptyPanel];
+      surface+=STREET_POOLS;
+    }
     if(source.userData.registeredBoard){
-      extra.panelHue=['vec4f',[...panelHues[source.userData.boardLight?.face[3]??0],1]];
+      extra.panelHue=['vec4f',source.userData.sheet??[1,1,1,1]];
       surface+=PANEL_FACE;
     }
     if (car) surface += CAR_PAINT;
@@ -2711,7 +2762,13 @@ export class ComplexRenderer {
       // Sky objects (the moon) sit beyond the haze.
       // (atmosphere: skyFbm for the puddles and the snow's patchiness)
       modules: [atmosphere], textures, surface,
-      attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:{},vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':'',
+      attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:{},vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':source.userData.terrainHorizon?`
+        let p=(v.model*vec4f(v.position,1.)).xyz;
+        let radius=length(p.xz-frame.cameraPos.xz);
+        // SRTM includes rooftops. Lower the overlapping part of the
+        // backdrop below the eye to prevent it from obscuring the sky.
+        v.worldOffset.y=-(1.-smoothstep(frame.windDir.x,frame.windDir.y+125.,radius))
+          *max(32.,p.y-frame.cameraPos.y+54.);`:'',
       output: source.userData.sky ? '' : source.userData.terrainHorizon ? REGIONAL_RELIEF : `// (never a NaN or an overflow into the half-float target: one such pixel, spread by the
         // bloom, would flash the whole frame black or white)
         r.color = vec4f(select(min(r.color.rgb, vec3f(30000.0)), vec3f(0.0), r.color.rgb != r.color.rgb), r.color.a);
@@ -2736,7 +2793,7 @@ export class ComplexRenderer {
         let past = select(pastNear, (max(fq.x, fq.y) - 1.0) * 0.5, mat.farT.y > 0.5);` : `
         let past = pastNear;`}
         r.color = vec4f(mix(r.color.rgb, mix(frame.horizonColor * 0.92,air,wall), smoothstep(${source.userData.naturalGround?'1.0, 3.0':'-0.05, 0.9'}, past)), r.color.a);` : ''}`,
-      uniforms: { haze: ['f32', 0.0005], hazeScale: ['f32', source.userData.hazeScale ?? 1], ...extra }, defines: { CLEARCOAT: source.clearcoat || car || source.userData.carModel ? 1 : 0, FOLIAGE: source.userData.leafCluster ? 2 : source.userData.foliage ? 1 : 0 },
+      uniforms: { haze: ['f32', 0.0005], hazeScale: ['f32', source.userData.hazeScale ?? 1], ...extra }, defines: { BACKGROUND_RELIEF: source.userData.terrainHorizon ? 1 : 0, CLEARCOAT: source.clearcoat || car || source.userData.carModel ? 1 : 0, FOLIAGE: source.userData.leafCluster ? 2 : source.userData.foliage ? 1 : 0 },
       userData: { scans, foliage: !!(source.userData.foliage || source.userData.leafCluster || source.userData.volumeFoliage) },
     });
     this.materials.set(source, mat);
@@ -3262,6 +3319,11 @@ export class ComplexRenderer {
     f.sunDir.value.set(Math.cos(elev) * Math.sin(az), Math.sin(elev), Math.cos(elev) * Math.cos(az));
     f.sunColor.value.copy(look.key).multiplyScalar(look.keyI);
     f.skyIrradiance.value.copy(look.hemiSky).multiplyScalar(Math.max(0.18, look.hemiI));
+    // Diffuse fill from pale paving and surrounding facades in a street canyon.
+    const fill=(this.droneSky??0)*Math.max(0,Math.min(1,Math.sin(elev)*3))*(1-(look.overcast??0)*.56);
+    f.skyIrradiance.value.r*=1+.69*fill;
+    f.skyIrradiance.value.g*=1+.46*fill;
+    f.skyIrradiance.value.b*=1+.22*fill;
     f.horizonColor.value.copy(look.fog); f.exposure.value = look.exposure * 1.15;
     f.time.value = time; f.night.value = look.stars; f.envIntensity.value = Math.max(0.9, look.env);
     f.debug.value.set(look.overcast ?? 0, look.rain ?? 0, look.snow ?? 0, (look.stars ?? 0) * (1 - (look.overcast ?? 0)));
@@ -3281,19 +3343,38 @@ export class ComplexRenderer {
     const power = Math.min(1,Math.max(0,((look.lamps??look.stars)-.09)/1.18));
     const panels=this.panels??=[];
     panels.length=0;
+    const street=this.streetPools??=[];
+    street.length=0;
     if(power>.001){
       for(const src of this.materials.keys()){
-        const light=src.userData?.boardLight;
-        if(!light)continue;
-        const p=light.centre;
-        light.d2=(p[0]-c.position.x)**2+(p[1]-c.position.y)**2+(p[2]-c.position.z)**2;
-        if(light.d2<70*70)panels.push(light);
+        if(src.userData?.streetPools && this.droneSky){
+          for(const light of src.userData.streetPools){
+            const p=light.centre;
+            light.d2=(p[0]-c.position.x)**2+(p[2]-c.position.z)**2;
+            if(light.d2<175*175)street.push(light);
+          }
+        }
+        if(!src.userData?.activePanel)continue;
+        const b=src.userData.panelBox;
+        if(c.position.x<b[0]-110||c.position.x>b[2]+110||-c.position.z<b[1]-110||-c.position.z>b[3]+110)continue;
+        for(const light of src.userData.boardLights){
+          const p=light.centre;
+          light.d2=(p[0]-c.position.x)**2+(p[1]-c.position.y)**2+(p[2]-c.position.z)**2;
+          if(light.d2<70*70)panels.push(light);
+        }
       }
       panels.sort((a,b)=>a.d2-b.d2);
+      street.sort((a,b)=>a.d2-b.d2);
+      const reach=Math.max(1,street[16]?.d2??175*175);
+      for(let i=0;i<Math.min(16,street.length);i++)
+        street[i].centre[3]=power*Math.min(1,4*(1-street[i].d2/reach));
     }
     const haze = (source.fog?.density ?? 0.0005) * 0.5;
     for (const mat of this.materials.values()) {
       const src = mat.source;
+      if(src.userData.asphalt){
+        for(let i=0;i<Math.min(16,street.length+1);i++)mat.set('street'+i,street[i]?.centre??emptyPanel);
+      }
       if(src.userData.constructedBuilding || src.userData.registeredBoard)
         mat.set('panelPower',power);
       if(src.userData.constructedBuilding && power>.001){

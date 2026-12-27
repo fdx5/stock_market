@@ -411,3 +411,54 @@ test('a batch skips zeroed shells without changing draw ranges, facade data or r
  meshes[0].geometry.index.setX(12,3);
  assert.equal(mergeMembers(meshes),null);
 });
+
+test('wide road reserves pedestrian space without moving lanes or changing source geometry',()=>{
+ const {cityCarriageway}=load('components/roadCorridors');
+ const road=Object.freeze({lanes:10,width:57.9,points:[[0,0],[100,0]]});
+ const result=cityCarriageway(road);
+ assert.equal(result.width,45.9);
+ assert.equal(result.points,road.points);
+ assert.equal(result.lanes,10);
+ assert.equal(road.width,57.9);
+ for(const edit of [{structure:'bridge'},{layer:-1},{oneway:true},{width:37},{lanes:2}]){
+   const r={...road,...edit};
+   assert.equal(cityCarriageway(r),r);
+ }
+});
+test('dense horizon indexes the last vertex and keeps land cover separate from elevation',async()=>{
+ const {reliefMesh}=load('components/droneHorizon');
+ const {coverWeights}=load('components/regionalCover');
+ const vegetation=coverWeights(55,100,47),water=coverWeights(30,80,90);
+ assert.ok(vegetation[0]>.9&&vegetation[1]===0);
+ assert.ok(water[1]>.9&&water[0]<.1);
+ const n=257;
+ const mesh=await reliefMesh({n,h:new Float32Array(n*n),R:5120},23,(x,y)=>x<0?null:y>0?vegetation:water);
+ assert.equal(mesh.index.array.BYTES_PER_ELEMENT,4);
+ assert.equal(mesh.index.array.at(-1),n*n-1);
+ const {color,position}=mesh.attributes;
+ assert.equal(color.getZ(0),0);
+ assert.ok(color.getX(n-1)>.9&&color.getY(n*n-1)>.9);
+ assert.equal(position.getY(n*n-1),23);
+});
+test('rooftop units fit within measured flat slabs and skip pitched or obstructed slabs',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const slab=[0,0,20,24,0,20,24,18,20,0,0,20,24,18,20,0,18,20];
+ function units(points){
+   const roof=new THREE.BufferGeometry();
+   roof.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+   const trim=surveyRoofEdges(roof,0,{style:'office',variant:2,floors:6},[]);
+   if(!trim)return 0;
+   const {facade,position}=trim.attributes;
+   let count=0;
+   for(let k=0;k<facade.count;k++)if(facade.getX(k)===72){
+     assert.ok(position.getX(k)>0&&position.getX(k)<24);
+     assert.ok(position.getY(k)>0&&position.getY(k)<18);
+     assert.ok(position.getZ(k)>20);
+     count++;
+   }
+   return count;
+ }
+ assert.ok(units(slab)>0);
+ assert.equal(units(slab.map((v,i)=>i%3===2?v+slab[i-1]/10:v)),0);
+ assert.equal(units([...slab,...slab.map((v,i)=>i%3===2?v+2:v)]),0);
+});

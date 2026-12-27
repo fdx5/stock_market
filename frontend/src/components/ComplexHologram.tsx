@@ -96,7 +96,7 @@ import { cutGroundToRoads,drapeRoadSurface,raiseRoadPaint,roadSurfaceHeight } fr
 import { drapeRoadOffThread } from './roadDrapeClient';
 import {buildRoadBvh,roadBvhEnabled} from './roadBvhClient';
 import {roadBvhIndex} from './roadBvh';
-import {constrainRoadCorridors}from'./roadCorridors';
+import {constrainRoadCorridors,cityCarriageway}from'./roadCorridors';
 import {RoadModelChecks} from './roadModelChecks';
 import {sceneDeviceBudget,capSceneRatio,prepareCanvasResize,fixedSceneResolution} from './sceneDeviceBudget';
 import {roadFootprints}from'./roadJunctions';
@@ -2017,7 +2017,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     for(const b of data.buildings)if(!(b.height_source==='estimated'&&footArea(b.rings[0])<300))groundTop=Math.max(groundTop,b.height+terrain.base(b.rings[0]));
     const groundDist=Math.max(Math.max(maxX-minX,maxY-minY,60),groundTop*1.4)*1.1+40;
     const groundGridJob = sceneWork('terrainGround', {T, G: groundDist * 12, join:textureBudgetEnabled()&&terrain.grid?FAR_HALF:0, segs: terrain.source === null ? 64 : stage.hq ? 320 : 200, grid: terrain.grid ?? null})?.catch(() => null);
-    const roads=stitchedRoads(data.roads??[]);
+    const roads=stitchedRoads((data.roads??[]).map(cityCarriageway));
     const physicalFootprints=[...data.road_building_footprints??[],...[...data.buildings,...data.context].map(b=>b.rings[0])];
     const initialRoadStop=new AbortController();
     disposables.push({dispose:()=>initialRoadStop.abort()});
@@ -2135,7 +2135,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         canvas.getContext('2d')!.fillRect(0,0,4,4);
         const tex=keep(new THREE.CanvasTexture(canvas));
         const sign=keep(boardMaterial(tex));
-        const mesh=new THREE.Mesh(plainTri,sign);
+        const mesh=new THREE.Mesh(tintedTri,sign);
         mesh.frustumCulled=false;
         stage.addWarm(warmBox,mesh);
         stage.onShown.push(()=>stage.forgetMaterials?.(new Set([sign])));
@@ -3431,7 +3431,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       const plantingJob=landUse().catch(err=>{console.info('[3D] Land use unavailable:',err);return plan.planting;});
       if(!textureBudgetEnabled())await lakesReady;
       if (!await later()) return;
-      const footprints = [...data.buildings, ...neighbours].map(b => b.rings[0]);
+      const footprints = [...data.buildings, ...data.context].map(b => b.rings[0]);
       const runsJob=sceneWork("sidewalks", {roads, footprints})?.catch(() => null);
       const visualRunsJob=sceneWork('sidewalks',{roads,footprints,visual:true})?.catch(()=>null);
       if(textureBudgetEnabled())await plantingJob;
@@ -3565,7 +3565,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
             }
           }
         }
-        const walkers = await buildWalkers(open, roadTerrain, seed + salt, spacing, cap);
+        const walkers = await buildWalkers(open, roadTerrain, seed + salt, spacing, cap, autoDrone && salt === 0);
         if (!walkers) return;
         if (!alive) { walkers.dispose(); return; }
         stage.addWarm(decor, walkers.group);
@@ -3579,7 +3579,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         disposables.push({ dispose: () => { stage.crowds = stage.crowds.filter(c => c !== walkers); } });
       };
       const walkersReady = crowd([...sidewalkPaths(runs), ...ringPaths(data.site, 2.4, blocked, 0.5), ...ringPaths(data.buildings.filter(b => b.floors >= 5).map(b => b.rings[0]), -3.2, blocked, 0.45)],
-        0, 6, stage.hq ? 650 : 200);
+        0, 6, stage.hq ? 820 : 240);
       void walkersReady.catch(err=>console.info('[3D] Walkers unavailable:',err));
       void walkersReady.then(()=>{if(alive&&hostRef.current)hostRef.current.dataset.walkersReadyAt=String(Math.round(performance.now()));},()=>{});
       // Land use (연속지적도 지목) arrives after the first frame: the ground is repainted in
@@ -3955,7 +3955,10 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       // (round a landmark the surveyed pass draws more than this view's data: the ring waits for it)
       void (landmarksNear.length ? surveyPass : Promise.resolve()).then(() => {
       if (!alive || ringStop.signal.aborted) return;
-      const near = new Float32Array([...data.buildings, ...data.context].flatMap(b => {
+      // Only the subset inside reach was actually extruded. The context
+      // query also includes the outer neighbourhood for road clearance.
+      // Excluding it here left a vacant annulus up to the first streamed tile.
+      const near = new Float32Array([...data.buildings, ...neighbours].flatMap(b => {
         const r = b.rings[0]; let x = 0, y = 0;
         for (const [px, py] of r) { x += px; y += py; }
         return [x / r.length, y / r.length];

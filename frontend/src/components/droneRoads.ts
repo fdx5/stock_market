@@ -23,7 +23,7 @@ import {terrainSurfaceClearance} from './terrainSurfaceClearance';
 import {linkFallbackRoads} from './roadLinkFallback';
 import {chainDeckRoads} from './bridgeDecks';
 import {groundRoadGrade} from './roadGroundGrade';
-import {roadCorridorRules} from './roadCorridors';
+import {cityCarriageway,roadCorridorRules} from './roadCorridors';
 import {tunnelPortal, portalNormals, tunnelPortal as tunnelPortalShape, portalNormals as portalNormalsOf} from './tunnelPortal';
 import type {RealEstateRoad} from '../api/client';
 type Arr = { uv?:Float32Array; position: Float32Array; normal: Float32Array; index: Uint32Array;level?:Float32Array };
@@ -515,8 +515,10 @@ function roadWorkerMain() {
     if(e.data.footprints?.length){
       const constrain=(self as unknown as {__corridors:ReturnType<typeof roadCorridorRules>}).__corridors;
       const fitted:Piece[]=[];
+      const carriageway=(self as unknown as {__cityCarriageway?:typeof cityCarriageway}).__cityCarriageway;
       for(const r of pieces){
         if(r.kind.some(k=>k!==0)){fitted.push(r);continue;}
+        if(carriageway)r.width=carriageway({line:r.line as [number,number][],width:r.width,lanes:r.lanes,oneway:r.oneway}).width;
         for(const fixed of constrain([{line:r.line as [number,number][],width:r.width,lanes:r.lanes,pvqt:r.pvqt,rddv:r.rddv,oneway:r.oneway}],e.data.footprints)){
           if(fixed.line===r.line){fitted.push({...r,width:fixed.width});continue;}
           const heights:number[]=[];
@@ -1248,7 +1250,7 @@ export function roadTile(lat: number, lon: number, key: string, domain: string |
     key, domain: domain ?? "https://kospimap.com", data: layer, geomFilter: q,
     size: "1000", page: String(i + 1), format: "json", callback: cb,
   }));
-  roadUrl ??= URL.createObjectURL(new Blob([`self.__crossingMatcher=(${crossingMatcher.toString()});self.__corridors=(${roadCorridorRules.toString()})();self.__roadRules=(${surfaceGeometryRules.toString()})();self.__groundGrade=(${groundRoadGrade.toString()})();self.__approachHeight=(${roadApproachHeight.toString()});self.__terrainClearance=(${terrainSurfaceClearance.toString()})();self.__linkFallback=(${linkFallbackRoads.toString()});self.__chainDecks=(${chainDeckRoads.toString()});self.__tunnelPortal=(${tunnelPortal.toString()});self.__portalNormals=(${portalNormals.toString()});(${roadWorkerMain.toString()})()`], { type: "text/javascript" }));
+  roadUrl ??= URL.createObjectURL(new Blob([`self.__crossingMatcher=(${crossingMatcher.toString()});self.__cityCarriageway=(${cityCarriageway.toString()});self.__corridors=(${roadCorridorRules.toString()})();self.__roadRules=(${surfaceGeometryRules.toString()})();self.__groundGrade=(${groundRoadGrade.toString()})();self.__approachHeight=(${roadApproachHeight.toString()});self.__terrainClearance=(${terrainSurfaceClearance.toString()})();self.__linkFallback=(${linkFallbackRoads.toString()});self.__chainDecks=(${chainDeckRoads.toString()});self.__tunnelPortal=(${tunnelPortal.toString()});self.__portalNormals=(${portalNormals.toString()});(${roadWorkerMain.toString()})()`], { type: "text/javascript" }));
     // (the crossings asked about the tile's rounded centre, as the view asks: the server's cache)
     const crossings = tile && typeof location !== "undefined" ? (() => {
       const la = +tile.lat.toFixed(4), lo = +tile.lon.toFixed(4);

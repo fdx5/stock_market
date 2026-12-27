@@ -82,6 +82,8 @@ export class DroneSession {
    * again when the drone has gone 350 m, only while it is low enough to see them. */
   private crowd: { c: NonNullable<Awaited<ReturnType<typeof buildWalkers>>>; x: number; y: number } | null = null;
   private crowdBusy = false;
+  private crowdCheck=0;
+  private crowdPacks:Float32Array[]=[];
   private groundBackup: THREE.BufferGeometry | null = null;
   private trafficFilters = new Map<Record<string, any>, any>();
   /** the view's own street traffic (its cars: x, y, hx, hy, length, width — view frame) */
@@ -439,7 +441,7 @@ export class DroneSession {
     const R = w.reach;
     this.p.setSky(this.sky, [R * 0.72, R * 0.98]);
     if(this.p.hq && this.sky>=1 && this.p.data.center && this.p.batchable?.())
-      this.horizon??=new DroneHorizon(this.p.scene,this.p.data.center,this.p.terrain.elevation);
+      this.horizon??=new DroneHorizon(this.p.scene,this.p.data.center,this.p.terrain.elevation,this.p.data.vworld_key);
     this.horizon?.update(x,y,!!this.p.batchable?.(),t0);
     this.p.camera.updateMatrixWorld();
     const stations=this.p.stationLabels?.();
@@ -469,9 +471,15 @@ export class DroneSession {
 
   private people(x: number, y: number) {
     if (location.search.includes("droneoff=") && /droneoff=[^&]*people/.test(location.search)) return;
-    if (this.crowdBusy || this.flight.agl > 200 || (this.crowd && Math.hypot(this.crowd.x - x, this.crowd.y - y) < 350)) return;
-    const packs = this.world.walkPathsNear(x, y, 550);
+    if (this.crowdBusy || this.flight.agl > 240 || performance.now()<this.crowdCheck) return;
+    this.crowdCheck=performance.now()+1400;
+    const packs = this.world.walkPathsNear(x, y, 420);
     if (!packs.length) return;
+    if(this.crowd && Math.hypot(this.crowd.x-x,this.crowd.y-y)<230){
+      // Revisit incomplete routes when the tiles at the camera arrive late.
+      const arrived=this.world.walkPathsNear(x,y,135).some(pk=>!this.crowdPacks.includes(pk));
+      if(!arrived)return;
+    }
     this.crowdBusy = true;
     const w = this.world;
     const terrain = { at: (px: number, py: number) => w.groundAt(px, py), base: (r: [number, number][]) => Math.min(...r.map(([px, py]) => w.groundAt(px, py))), relief: 0, elevation: null, source: "drone" } as Terrain;
@@ -485,7 +493,7 @@ export class DroneSession {
         const n = pk[o++], xs = new Float32Array(n), ys = new Float32Array(n), cum = new Float32Array(n);
         for (let k = 0; k < n; k++) { xs[k] = pk[o + k * 2]; ys[k] = pk[o + k * 2 + 1]; if (k) cum[k] = cum[k - 1] + Math.hypot(xs[k] - xs[k - 1], ys[k] - ys[k - 1]); }
         o += n * 2;
-        if (cum[n - 1] > 12) paths.push({ xs, ys, cum, closed: false, lift: 0.5, lateral: 0.6 });
+        if (cum[n - 1] > 12) paths.push({ xs, ys, cum, closed: false, lift: 0.5, lateral: 0.6, demand:Math.hypot(xs[n>>1]-x,ys[n>>1]-y)<180?3:1 });
       }
       return paths;
     };
@@ -494,6 +502,7 @@ export class DroneSession {
       if (!c) return;
       if (this.ended) { c.dispose(); return; }
       const old = this.crowd;
+      this.crowdPacks=packs;
       this.crowd = { c, x, y };
       this.p.addWarm(this.world.root, c.group);
       if (old) this.dropCrowd(old.c);
@@ -1628,7 +1637,7 @@ export class DroneSession {
     this.seaStop.abort();this.coastJobs.dispose();
     this.flight.setAutopilot(false);
     this.flight.setAutoRotate(false);
-    if (this.crowd) { this.dropCrowd(this.crowd.c); this.crowd = null; }
+    if (this.crowd) { this.dropCrowd(this.crowd.c); this.crowd = null; this.crowdPacks=[]; }
     this.audio.stop();
     this.fx?.stopBicycle(); this.fx?.close(); this.fx = null;
     this.lines?.remove(); this.lines = null;

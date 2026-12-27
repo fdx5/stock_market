@@ -257,6 +257,14 @@ ${ fetch }#if !HAS_POSITION
 	o.uv = v.uv;
 	o.color = v.color;
 	o.clip = frame.viewProj * vec4f( wp, 1.0 );
+#if BACKGROUND_RELIEF
+    // A regional backdrop fills only uncovered pixels. Preserve world
+    // coordinates for shading, and avoid masking surveyed foreground.
+    // Keep a reciprocal depth gradient within the background range.
+    // A constant depth lets distant slopes paint over closer ridges.
+    let reliefDepth = 0.0005 + o.clip.w * 0.0000001;
+    o.clip.z = select(o.clip.w - reliefDepth, reliefDepth, frame.reversedDepth>.5);
+#endif
 #if PASS_MAIN
 	o.curClip = frame.viewProjNoJitter * vec4f( wp, 1.0 );
 	o.prevClip = frame.prevViewProjNoJitter * vec4f( pwp, 1.0 );

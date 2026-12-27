@@ -401,8 +401,8 @@ export class DroneTraffic {
     this.networkRevision++;
     this.invalidateJunctions(list);
     for (const lane of list) {
-      // (the city's density: a car every ~30–55 m on a boulevard, 45–85 m on a street, sparse on lanes)
-      const gap = lane.width >= 15 ? [30, 25] : lane.width >= 8 ? [45, 40] : [80, 60];
+      // (the city's density: a car every ~22–40 m on a boulevard, 40–74 m on a street, sparse on lanes)
+      const gap = lane.width >= 15 ? [22, 18] : lane.width >= 8 ? [40, 34] : [80, 60];
       for (let s = 5 + this.rnd() * gap[0]; s < lane.len - 6; s += gap[0] + this.rnd() * gap[1]) {
         if (this.cars.length >= this.CAP_FAR) return;
         this.spawn(lane, s);

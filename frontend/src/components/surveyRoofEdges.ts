@@ -107,6 +107,7 @@ export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:B
   if(frontage && sides && xyz.length<36*92) {
     addDownpipe(frontage,pos,sides,p,ground,xyz,uv,col,facade);
   }
+  if(sides)roofPlant(pos,edges.values(),ground,p,xyz,uv,col,facade);
   if(!xyz.length)return null;
   const g=new THREE.BufferGeometry();
   for(const [key,values,n]of [['position',xyz,3],['uv',uv,2],['color',col,3],['facade',facade,4]] as const)
@@ -186,5 +187,95 @@ function addDownpipe(edge:{a:number;tx:number;ty:number;len:number;eave:boolean}
       }
     }
     return;
+  }
+}
+
+// Keep the service bank in the measured trim batch. A flat roof supports
+// it only when its whole perimeter clears the bank and the centre is over
+// solid slab. A second surface above the slab excludes penthouses and steps.
+function roofPlant(pos:THREE.BufferAttribute|THREE.InterleavedBufferAttribute,
+    edges:Iterable<{a:number;b:number;count:number;grade:number}>,
+    ground:number,p:BuildingAppearance,xyz:number[],uv:number[],col:number[],facade:number[]){
+  if(!(p.floors>=4)||pos.count>1536||p.style==='villa'&&p.floors<5)return;
+  const slabs=new Map<number,number>();
+  const zKey=(k:number)=>Math.round(pos.getZ(k)*20);
+  for(let i=0;i<pos.count;i+=3){
+    const z=zKey(i);
+    if(z/20-ground<8||z!==zKey(i+1)||z!==zKey(i+2))continue;
+    const area=Math.abs((pos.getX(i+1)-pos.getX(i))*(pos.getY(i+2)-pos.getY(i))
+      -(pos.getY(i+1)-pos.getY(i))*(pos.getX(i+2)-pos.getX(i)))*.5;
+    slabs.set(z,(slabs.get(z)??0)+area);
+  }
+  const deck=[...slabs].sort((a,b)=>b[1]-a[1])[0];
+  if(!deck||deck[1]<138)return;
+  const [z,area]=deck;
+  const outer=[...edges].filter(e=>e.count===1&&e.grade===0&&zKey(e.a)===z&&zKey(e.b)===z)
+    .map(({a,b})=>{
+      const x=pos.getX(a),y=pos.getY(a),dx=pos.getX(b)-x,dy=pos.getY(b)-y,len=Math.hypot(dx,dy);
+      return {x,y,dx,dy,len};
+    }).sort((a,b)=>b.len-a.len);
+  if(!outer.length||outer.length>100)return;
+  const count=Math.min(p.style==='office'?6:4,Math.max(2,Math.floor(Math.sqrt(area)*.19)));
+  const rows=area>580&&p.variant%3!==0?2:1;
+  const length=1.6*count;
+  const hw=length*.5+.55,hd=rows===1?1.52:2.37;
+  for(const e of outer.slice(0,7)){
+    if(e.len<2*hw)break;
+    const tx=e.dx/e.len,ty=e.dy/e.len;
+    for(const mid of [.5,.28,.72]){
+      const x=e.x+mid*e.dx-ty*(hd+1.1),y=e.y+mid*e.dy+tx*(hd+1.1);
+      const u=(px:number,py:number)=>(px-x)*tx+(py-y)*ty;
+      const v=(px:number,py:number)=>(py-y)*tx-(px-x)*ty;
+      // Reject boundary crossings on all four sides, including a courtyard
+      // wholly inside the rectangle. Edges are oriented with slab on left.
+      if(outer.some(o=>{
+        const a=u(o.x,o.y),b=v(o.x,o.y),c=u(o.x+o.dx,o.y+o.dy),d=v(o.x+o.dx,o.y+o.dy);
+        if(Math.min(a,c)>hw||Math.max(a,c)<-hw||Math.min(b,d)>hd||Math.max(b,d)<-hd)return false;
+        return Math.abs(a*d-b*c)<=hw*Math.abs(d-b)+hd*Math.abs(c-a);
+      }))continue;
+      let solid=false,blocked=false;
+      for(let i=0;i<pos.count;i+=3){
+        const maxZ=Math.max(zKey(i),zKey(i+1),zKey(i+2));
+        if(maxZ<z)continue;
+        const a=u(pos.getX(i),pos.getY(i)),b=v(pos.getX(i),pos.getY(i));
+        const c=u(pos.getX(i+1),pos.getY(i+1)),d=v(pos.getX(i+1),pos.getY(i+1));
+        const f=u(pos.getX(i+2),pos.getY(i+2)),g=v(pos.getX(i+2),pos.getY(i+2));
+        if(maxZ>z){
+          if(Math.min(a,c,f)<hw&&Math.max(a,c,f)>-hw&&Math.min(b,d,g)<hd&&Math.max(b,d,g)>-hd){blocked=true;break;}
+        }else if(zKey(i)===z&&zKey(i+1)===z&&zKey(i+2)===z){
+          const ab=a*d-b*c,bc=c*g-d*f,ca=f*b-g*a;
+          if(Math.abs(ab+bc+ca)>.001&&(Math.min(ab,bc,ca)>=0||Math.max(ab,bc,ca)<=0))solid=true;
+        }
+      }
+      if(!solid||blocked)continue;
+      const box=(cx:number,cy:number,w:number,d:number,bottom:number,h:number,code:number,tone:number)=>{
+        const points=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]];
+        const vertex=(k:number,high:boolean,s:number,t:number,sx:number,sy:number)=>{
+          const a=cx+points[k][0],b=cy+points[k][1];
+          xyz.push(x+tx*a-ty*b,y+ty*a+tx*b,z/20+bottom+(high?h:0));
+          uv.push(s,t);facade.push(code,p.variant,sx,sy);
+          const shade=high?tone:tone*.48;
+          col.push(shade,shade*1.018,shade*1.04);
+        };
+        for(let k=0;k<4;k++){
+          const l=k%2?d:w;
+          for(const j of [0,1,2,0,2,3]){
+            const right=j===1||j===2;
+            vertex(right?(k+1)%4:k,j>1,right?l/2:-l/2,j>1?h:0,l,h);
+          }
+        }
+        for(const j of [0,1,2,0,2,3])vertex(j,true,points[j][0],points[j][1],w,d);
+      };
+      box(0,0,length,2*hd-.9,-.04,.22,64,.235);
+      box(0,0,length-.16,.38,.18,.35,64,.4);
+      for(let row=0;row<rows;row++){
+        const y0=rows===1?-.46:row?1.03:-1.03;
+        for(let k=0;k<count;k++){
+          box((k-(count-1)*.5)*1.6,y0,1.32,.93,.18,1.12+(p.variant%3)*.17,72,.73);
+        }
+      }
+      if(rows===1)box(0,.68,length-.36,.47,.18,.51,64,.425);
+      return;
+    }
   }
 }
