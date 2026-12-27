@@ -29,6 +29,8 @@ struct Material {emissive:vec3f,scanA:f32,scanB:f32,soilLevel:f32}
 @group(0) @binding(4) var scanMapA:texture_2d<f32>;
 @group(0) @binding(5) var scanMapB:texture_2d<f32>;
 @group(0) @binding(6) var soilMap:texture_2d<f32>;
+@group(0) @binding(7) var sprayMap:texture_2d<f32>;
+@group(0) @binding(8) var smpLinearClamp:sampler;
 struct Varying {facade:vec4u}
 struct Input {P:vec3f,N:vec3f,uv:vec2f,color:vec4f,vs:Varying}
 struct Surface {
@@ -44,7 +46,7 @@ struct Surface {
 END = "return vec4f(s.albedo+s.emissive,s.alpha);}"
 MATERIALS = [
     "BUILDING_APPEARANCE_WGSL", "GROUND_DETAIL", "STREET_SURFACE", "LANE_WEAR",
-    "CANOPY", "BARK", "CIVIL_CONCRETE", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
+    "TWIG_SPRAY", "TWIG_FALLBACK", "CANOPY", "BARK", "CIVIL_CONCRETE", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
 ]
 
 

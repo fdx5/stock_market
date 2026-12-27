@@ -433,8 +433,8 @@ const WATER_OUTPUT = /* wgsl */`
   if(aerial>.0001){
     let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
     let landAir=valleyAir(P,frame.horizonColor,daylight);
-    let falloff=exp(-.00037*max(0.,rangeXZ-frame.windDir.y));
-    air=mix(air,landAir,aerial*falloff);
+    let falloff=ridgeVisibility(rangeXZ,frame.windDir.y);
+    air=mix(air,landAir,sqrt(aerial)*falloff);
   }
   col=mix(col,air,max(clamp(fog,0.,.9),aerial));
   r.color = vec4f(min(col, vec3f(64.0)), 1.0);

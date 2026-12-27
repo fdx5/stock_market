@@ -254,10 +254,16 @@ const DRONE_SKY_SUN_U = '0.600', DRONE_SKY_SUN_E = '0.855', DRONE_SKY_TURN = '1.
 // metres so that moving the centre of the regional mesh never slides the hills.
 const VALLEY_AIR = /* wgsl */`
 fn valleyAir(p:vec3f, haze:vec3f, daylight:f32)->vec3f {
+  // The last city tiles can be in front of, behind or intersecting
+  // the regional DEM. Share a muted ridge colour at their interface.
   let valley=terrainNoise(p.xz*.0057);
-  let high=smoothstep(-35.,125.,p.y);
-  let tint=mix(vec3f(.55,.645,.71),vec3f(.341,.473,.518),.18+.55*high+.25*valley);
-  return haze*mix(vec3f(1.),tint,daylight);
+  let high=smoothstep(-35.,170.,p.y);
+  let canopy=terrainNoise(p.xz*.042+valley);
+  let tint=mix(vec3f(.443,.49,.503),vec3f(.239,.353,.328),.15+.52*high+.28*valley);
+  return haze*mix(vec3f(1.),tint*(.88+.24*canopy),daylight);
+}
+fn ridgeVisibility(metres:f32, seam:f32)->f32 {
+  return exp(-.00037*max(0.,metres-seam))*(1.-smoothstep(3950.,8000.,metres));
 }
 `;
 const REGIONAL_RELIEF = /* wgsl */`
@@ -266,7 +272,7 @@ const REGIONAL_RELIEF = /* wgsl */`
   let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
   let air=valleyAir(in.P,frame.horizonColor,daylight);
   let appear=smoothstep(frame.windDir.y,frame.windDir.y+395.,distXZ);
-  let falloff=1.-smoothstep(3950.,8000.,distXZ);
+  let visibility=ridgeVisibility(distXZ,frame.windDir.y);
   let valley=terrainNoise(in.P.xz*.006+in.P.y*.002);
   let canopy=terrainNoise(in.P.xz*.042+valley);
   let small=terrainNoise(in.P.xz*.158+vec2f(canopy,valley)*.68);
@@ -278,9 +284,8 @@ const REGIONAL_RELIEF = /* wgsl */`
   let slopes=frame.horizonColor*cover*(.49+.59*sunSide+.19*canopy+.12*small);
   let massif=mix(r.color.rgb,slopes,.8);
   let strength=appear*daylight*(.46+.31*altitude);
-  let haze=1.-exp(-.00037*max(0.,distXZ-frame.windDir.y));
   let peak=mix(air,massif,strength);
-  r.color=vec4f(mix(frame.horizonColor,peak,(1.-haze)*falloff),1.);
+  r.color=vec4f(mix(frame.horizonColor,peak,visibility),1.);
 `;
 const atmosphere = new ShaderModule({ name: 'complex daylight atmosphere', code: ATMOSPHERE_NOISE + VALLEY_AIR + /* wgsl */`
 fn panoramaUV(ray:vec3f, sunE:f32) -> vec2f {
@@ -1267,6 +1272,55 @@ const STRIPE = /* wgsl */`{
   s.roughness = 0.57 + 0.22 * weathering;
   s.specularIntensity = 0.85 + 0.35 * visibility * bead;
 }`;
+// Four sloping faces per spray. Both atlases share the 8 x 3 layout.
+// Use the silhouette from the photographed twig on the outside of each
+// spray and retain cover along its central vein. Gradients come from
+// continuous UVs, never fract(uv), so a cell boundary cannot spike the mip.
+const TWIG_SPRAY = /* wgsl */`{
+  let uv = in.uv;
+  let gx = dpdx(uv);
+  let gy = dpdy(uv);
+  let tile = vec2f(8.,3.);
+  let span = (abs(gx)+abs(gy))*tile;
+  let pixel = max(span.x,span.y);
+  let resolved = 1.-smoothstep(.055,.191,pixel);
+  if (resolved > 0.) {
+    let twig = (fract(uv*tile)-.5)*vec2f(2.13333,2.08696);
+    let spray = textureSampleGrad(sprayMap,smpLinearClamp,uv,gx,gy);
+    let fringe = smoothstep(.32,.98,abs(twig.x)+abs(twig.y)*.83);
+    let open = smoothstep(.018,.61,spray.a);
+    let vein = clamp(luminance(spray.rgb)*7.4,.45,1.68);
+    let stem = smoothstep(.87,1.19,spray.r/max(.009,spray.g))*open;
+    // Let the coarse mips keep coverage. A fixed alpha threshold would
+    // erase fine pine needles and pop entire branches on yaw.
+    let gate = (.08+.23*fringe)*resolved - .20*(1.-fringe);
+    if (spray.a < gate) { discard; }
+    let wood = luminance(s.albedo)*vec3f(1.13,.76,.46);
+    s.albedo = mix(s.albedo,wood,stem*resolved*.75);
+    let filtered = .59 + open*(.47+.47*(vein-1.));
+    s.albedo *= mix(1.,filtered,resolved);
+    s.normal = normalize(s.normal + vec3f(twig.x*.37,.28+open*.43,twig.y*.4)*resolved);
+  }
+  s.translucency = s.albedo*vec3f(.28,.37,.15);
+}`;
+const TWIG_FALLBACK = /* wgsl */`    {
+      let twig = (fract(in.uv * vec2f(8.,3.)) - .5) * vec2f(2.13333,2.08696);
+      let span = fwidth(twig);
+      let resolved = 1.-smoothstep(.027,.22,max(span.x,span.y));
+      let outline = abs(twig.x)+abs(twig.y);
+      if (resolved > .0) {
+        let flecks = skyNoise(twig*vec2f(12.,19.));
+        let lobes = skyNoise(twig*vec2f(4.6,7.3)+2.8);
+        let detail = .65*flecks+.35*lobes;
+        var opening = detail + min(.18,s.albedo.g*.55);
+        var gate = smoothstep(.16,1.,outline)*.61 + .12;
+        if (opening < resolved*gate) { discard; }
+        s.albedo *= mix(1.,.52+.93*detail,resolved);
+        s.normal = normalize(s.normal + vec3f(twig.x*.37,.34+detail*.35,twig.y*.4)*resolved);
+      }
+      s.translucency = s.albedo*vec3f(.28,.37,.15);
+    }
+`;
 const CANOPY = /* wgsl */`{
   // Stable world-space variation shared by near clusters and distant crowns.
   let lightSide = clamp(dot(s.normal, frame.sunDir), -1.0, 1.0);
@@ -2173,46 +2227,9 @@ export class ComplexRenderer {
     const twigDetail = source.userData.sprayMap && this.texture(source.userData.sprayMap);
     if (twigDetail) textures.sprayMap = twigDetail;
     if (source.userData.bark) surface += '\n#if !PASS_DEPTH\n' + BARK + '\n#endif\n';
-    if (source.userData.meshLeaves) surface += `
-#if !PASS_DEPTH
-    {
-      // A spray has four sloped faces. Split its perimeter along the
-      // photographed leaf groups, in atlas space so the notches stay on
-      // the branch as the drone turns. Fade before they become subpixel.
-      let twig = (fract(in.uv * vec2f(8.,3.)) - .5) * vec2f(2.13333,2.08696);
-      let span = fwidth(twig);
-      let resolved = 1.-smoothstep(.027,.22,max(span.x,span.y));
-      let outline = abs(twig.x)+abs(twig.y);
-      let ddx = dpdx(in.uv); let ddy = dpdy(in.uv);
-      if (resolved > .0) {
-        let flecks = skyNoise(twig*vec2f(12.,19.));
-        let lobes = skyNoise(twig*vec2f(4.6,7.3)+2.8);
-        let detail = .65*flecks+.35*lobes;
-        var opening = detail + min(.18,s.albedo.g*.55);
-        var gate = smoothstep(.16,1.,outline)*.61 + .12;
-        ${twigDetail ? `
-        // Both atlases are 8x3 with matching species and variants. Read
-        // the true branch silhouette only when its notches can resolve.
-        let spray = textureSampleGrad(sprayMap,smpLinearClamp,in.uv,ddx,ddy);
-        let alpha = smoothstep(.08,.64,spray.a);
-        opening = .65*detail+.51*alpha;
-        gate = .13+.61*smoothstep(.15,.99,outline);
-        // Retain the original species and season tint. Recover fine vein
-        // contrast and brown stems from the existing linear RGB sample.
-        let vein = clamp(luminance(spray.rgb)*7.4,.42,1.68);
-        let wood = smoothstep(.83,1.19,spray.r/max(.009,spray.g))*alpha;
-        s.albedo = mix(s.albedo,luminance(s.albedo)*vec3f(1.13,.76,.46),wood*resolved*.77);
-        s.albedo *= 1.+(.53*alpha-.13+(vein-1.)*.67*alpha)*resolved;
-        s.roughness = mix(s.roughness,.56+.28*wood,alpha*resolved);
-        ` : ''}
-        if (opening < resolved*gate) { discard; }
-        s.albedo *= mix(1.,.52+.93*detail,resolved);
-        s.normal = normalize(s.normal + vec3f(twig.x*.37,.34+detail*.35,twig.y*.4)*resolved);
-      }
-      s.translucency = s.albedo*vec3f(.28,.37,.15);
+    if (source.userData.meshLeaves) {
+      surface += '\n#if !PASS_DEPTH\n' + (twigDetail ? TWIG_SPRAY : TWIG_FALLBACK) + '\n#endif\n';
     }
-#endif
-`;
     if (source.userData.leafCluster) surface += `s.translucency = s.albedo * 0.4;
       { let ng = normalize(cross(dpdx(in.P), dpdy(in.P))); let v = normalize(frame.cameraPos - in.P);
         s.alpha *= smoothstep(0.08, 0.3, abs(dot(ng, v)));
@@ -2264,13 +2281,15 @@ export class ComplexRenderer {
         let fog = 1.0 - exp(-length(in.P - frame.cameraPos) * mat.haze * mat.hazeScale);
         // (the drone: everything fades into the horizon's haze toward the edge of the world it has
         // loaded — frame.windDir, unused by this view's water: where the fade starts and ends)
-        let wall = frame.cameraWaterHeight * smoothstep(frame.windDir.x, frame.windDir.y, length((in.P - frame.cameraPos).xz));
+        let distanceXZ=length(in.P.xz-frame.cameraPos.xz);
+        let wall = frame.cameraWaterHeight * smoothstep(frame.windDir.x, frame.windDir.y, distanceXZ);
         // Fade the distant skyline into the blue-grey of the surrounding
         // slopes. Keep the shoreline and the close city at their original tint.
         var air=frame.horizonColor;
         if (wall>.0001) {
           let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
-          air=mix(air,valleyAir(in.P,frame.horizonColor,daylight),wall);
+          let visibility=ridgeVisibility(distanceXZ,frame.windDir.y);
+          air=mix(air,valleyAir(in.P,frame.horizonColor,daylight),sqrt(wall)*visibility);
         }
         r.color = vec4f(mix(r.color.rgb, air, max(clamp(fog, 0.0, 0.9), wall)), r.color.a);${source.userData.edgeFade ? `
         // Past the painted (surveyed) ground, uv leaves 0..1: fade into the horizon haze (past the
@@ -2279,7 +2298,7 @@ export class ComplexRenderer {
         let fq = abs(vec2f(in.P.x, in.P.z)) / mat.farT.x;
         let past = select(pastNear, (max(fq.x, fq.y) - 1.0) * 0.5, mat.farT.y > 0.5);` : `
         let past = pastNear;`}
-        r.color = vec4f(mix(r.color.rgb, frame.horizonColor * 0.92, smoothstep(${source.userData.naturalGround?'1.0, 3.0':'-0.05, 0.9'}, past)), r.color.a);` : ''}`,
+        r.color = vec4f(mix(r.color.rgb, mix(frame.horizonColor * 0.92,air,wall), smoothstep(${source.userData.naturalGround?'1.0, 3.0':'-0.05, 0.9'}, past)), r.color.a);` : ''}`,
       uniforms: { haze: ['f32', 0.0005], hazeScale: ['f32', source.userData.hazeScale ?? 1], ...extra }, defines: { CLEARCOAT: source.clearcoat || car || source.userData.carModel ? 1 : 0, FOLIAGE: source.userData.leafCluster ? 2 : source.userData.foliage ? 1 : 0 },
       userData: { scans, foliage: !!(source.userData.foliage || source.userData.leafCluster || source.userData.volumeFoliage) },
     });
