@@ -866,7 +866,19 @@ def render_content(data: dict, archive: bool = False) -> str:
             parts.append(f'<article><h3><a href="/stock/{esc(s["code"])}">{esc(s["name"])}</a> {verb} 이유 ({s["change_pct"]:+.2f}%{" · " + esc(s["limit"]) if s.get("limit") else ""})</h3>'
                          f'<p>{esc(s.get("reason", ""))}</p><p>{esc(s["market"])} · 가격 {esc(price)} · 거래대금 {esc(turnover)} · 테마 {esc(s.get("theme", ""))}</p>'
                          + (f"<p>관련 뉴스: {news}</p>" if news else "") + "</article>")
+    if not us and not archive:
+        parts.append("<h2>자주 묻는 질문</h2>" + "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in KR_FAQ))
     return "".join(parts)
+
+
+KR_FAQ = [
+    ("오늘 급등주는 왜 올랐는지 어디서 확인하나요?",
+     "이 페이지가 평일 09:20·12:30·16:00에 코스피·코스닥 급등주와 급락주의 움직인 이유를 관련 뉴스 근거와 함께 정리합니다. 종목명을 누르면 차트와 과거 급등 이유를 볼 수 있습니다."),
+    ("특징주와 상한가는 무엇인가요?",
+     "특징주는 공시·뉴스·수급 등으로 주가나 거래량이 눈에 띄게 움직인 종목을 뜻하는 시장 용어입니다. 상한가는 하루 가격제한폭(기준가격 대비 +30%)까지 오른 가격으로, 해당 종목에는 상한가 표시가 붙습니다."),
+    ("급등 이유는 어떤 기준으로 정리하나요?",
+     "등락률과 거래대금이 큰 종목을 고른 뒤 같은 시간대의 뉴스·공시를 근거로 요약합니다. 투자 권유가 아니며 최종 판단과 책임은 투자자 본인에게 있습니다."),
+]
 
 
 def structured_data(site: str, data: dict, archive: bool = False) -> dict:
@@ -890,4 +902,7 @@ def structured_data(site: str, data: dict, archive: bool = False) -> dict:
         graph.append({"@type": "ItemList", "name": f"{data.get('edition', '')} {data.get('slot_name', '')} 급등·급락 종목".strip(),
                       "itemListElement": [{"@type": "ListItem", "position": i, "name": f"{s['name']} {float(s.get('change_pct') or 0):+.2f}%",
                                            "url": f"{site}/stock/{s['code']}"} for i, s in enumerate(data["stocks"][:20], 1)]})
+    if data.get("stocks") and market != "us" and not archive:
+        graph.append({"@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in KR_FAQ]})
     return {"@context": "https://schema.org", "@graph": graph}
