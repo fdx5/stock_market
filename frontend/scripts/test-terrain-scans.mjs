@@ -47,6 +47,14 @@ test('scans use a single set of textures, close staging and fade new bindings to
   assert.equal(mat.scanA,.5);assert.equal(mat.scanB,0);
   fadeScans(mat,1275);
   assert.equal(mat.scanB,1);assert.equal(mat.soilLevel,1);assert.equal(mat.userData.scans,null);
+  assert.equal(pool.roads[2],pool.land[0]);
+  const street={userData:{scans:pool.roads},set(k,v){this[k]=v}};
+  pool.roads[0].readyAt=0;
+  fadeScans(street,425);
+  assert.equal(street.soilLevel,.5);
+  fadeScans(street,1275);
+  assert.equal(street.soilLevel,1);
+  assert.equal(street.userData.scans,null);
   pool.dispose();
   assert.deepEqual(counts,{created:12,released:12,submitted:4,opened:12,closed:12,destroyed:4,mip:4});
 });

@@ -330,8 +330,7 @@ export class MeshRenderer {
 			const range = src.updateRanges && src.updateRanges.length && b.version >= 0 && b.array === src.array ? src.updateRanges : null;
 			if ( range && conv === src.array ) {
 
-				const bpe = src.array.BYTES_PER_ELEMENT;
-				for ( const r of range ) GPU.queue.writeBuffer( b.buffer, r.start * bpe, src.array.buffer, src.array.byteOffset + r.start * bpe, align4( r.count * bpe ) );
+				writeRanges( b.buffer, src.array, range );
 				if ( src.clearUpdateRanges ) src.clearUpdateRanges();
 				else src.updateRanges.length = 0;
 
@@ -367,9 +366,9 @@ export class MeshRenderer {
 			g.indexVersion = index.version ?? 0;
 
 		} else if ( g.indexVersion !== ( index.version ?? 0 ) || g.indexSrc !== index.array ) {
-			const ranges = g.indexVersion >= 0 && g.indexSrc === index.array && arr instanceof Uint32Array ? index.updateRanges : null;
+			const ranges = g.indexVersion >= 0 && g.indexSrc === index.array && arr === index.array ? index.updateRanges : null;
 			if ( ranges?.length ) {
-				for ( const r of ranges ) GPU.queue.writeBuffer( g.index.buffer, r.start * 4, arr.buffer, arr.byteOffset + r.start * 4, r.count * 4 );
+				writeRanges( g.index.buffer, arr, ranges );
 			} else writePadded( g.index.buffer, arr );
 			index.clearUpdateRanges?.();
 			g.indexVersion = index.version ?? 0;
@@ -1562,6 +1561,47 @@ function _drawnInstances( r ) {
 function align4( n ) {
 
 	return Math.ceil( n / 4 ) * 4;
+
+}
+
+// Adjacent survey appends and shell handoffs often touch the same span.
+// Write the final CPU values once, without uploading untouched gaps. The
+// range list belongs to this attribute and is cleared by the caller.
+function writeRanges( buffer, array, ranges ) {
+
+	const stride = array.BYTES_PER_ELEMENT;
+	if ( ranges.length === 1 && stride === 4 ) {
+		const r = ranges[ 0 ];
+		if ( r.count ) GPU.queue.writeBuffer( buffer, 4 * r.start, array.buffer, array.byteOffset + 4 * r.start, 4 * r.count );
+		return;
+	}
+	for ( let i = 1; i < ranges.length; i ++ ) {
+		if ( ranges[ i ].start >= ranges[ i - 1 ].start ) continue;
+		ranges.sort( ( a, b ) => a.start - b.start );
+		break;
+	}
+	let begin = 0, end = 0;
+	for ( let i = 0; i < ranges.length; i ++ ) {
+		const r = ranges[ i ];
+		if ( ! r.count ) continue;
+		const lo = Math.floor( r.start * stride / 4 ) * 4;
+		const hi = align4( ( r.start + r.count ) * stride );
+		if ( lo > end ) {
+			if ( end > begin ) GPU.queue.writeBuffer( buffer, begin, array.buffer, array.byteOffset + begin, end - begin );
+			begin = lo;
+		}
+		end = Math.max( end, hi );
+	}
+	if ( end <= begin ) return;
+	if ( end <= array.byteLength ) {
+		GPU.queue.writeBuffer( buffer, begin, array.buffer, array.byteOffset + begin, end - begin );
+	} else {
+		// The last 16-bit index may end halfway through a word. Never
+		// read beyond a view into a neighbouring typed array.
+		const tail = new Uint8Array( end - begin );
+		tail.set( new Uint8Array( array.buffer, array.byteOffset + begin, array.byteLength - begin ) );
+		GPU.queue.writeBuffer( buffer, begin, tail.buffer, 0, tail.byteLength );
+	}
 
 }
 

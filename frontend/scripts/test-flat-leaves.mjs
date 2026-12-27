@@ -38,7 +38,7 @@ test('smooth normals, custom attributes and incomplete leaves retain the origina
 });
 test('flat leaf GPU buffers refresh changed sources and instance attributes and are freed with their original geometry',()=>{
  const s=readFileSync(new URL('../src/vendor/tidewater/engine/render/MeshRenderer.js',import.meta.url),'utf8'),between=(a,b)=>s.slice(s.indexOf('\t'+a+'( '),s.indexOf(b,s.indexOf('\t'+a+'( ')));
- const methods=vm.runInNewContext('({'+between('_flatLeafBuffers','\n\t// ------------------------------------------------------------------------------ pipelines')+','+between('retainGeometry','\n\treleaseGeometry')+','+between('releaseGeometry','\n\tdispose')+'})',{
+ const methods=vm.runInNewContext('({'+between('_flatLeafBuffers','\n\t// ------------------------------------------------------------------------------ pipelines')+','+between('retainGeometry','\n\treleaseGeometry')+','+between('releaseGeometry','\n\t_clearRetiredRows')+','+between('_clearRetiredRows','\n\tdispose')+'})',{
   compactFlatLeaves,Uint16Array,GPUBufferUsage:{INDEX:1,COPY_DST:2},GPU:{device:{createBuffer(){return{destroyed:false,destroy(){this.destroyed=true;}};}}},align4:n=>Math.ceil(n/4)*4,writePadded:(b,a)=>b.data=Array.from(a),
  });
  const g=leaves(0),state={buffers:new Map()},r={...methods,geometries:new Map([[g,state]]),_geometryGPU:()=>state,_layout(o,g){return{buffers:[...Object.values(g.attributes),o.instanceMatrix,o.instanceColor].map(attr=>({attr})),worldInstances:o.worldInstances};},_attributeBuffer(g,a){let b=state.buffers.get(a);if(!b){b={buffer:{destroyed:false,destroy(){this.destroyed=true;}}};state.buffers.set(a,b);}b.version=a.version;return b.buffer;}};

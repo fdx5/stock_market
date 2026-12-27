@@ -42,7 +42,9 @@ export class TerrainScans {
   constructor() {
     this.device = GPU.device;
     this.maps = names.map(slot);
-    this.roads = this.maps.slice(0, 2);
+    // Share the grass scan with the unpaved shoulder. No extra image
+    // fetch, texture allocation, or independent fade clock at the seam.
+    this.roads = [this.maps[0],this.maps[1],this.maps[2]];
     this.land = [this.maps[2],this.maps[3],this.maps[1]]; // same soil as unpaved roads
     this.status = {ready: [], failed: [], attempts: 0};
     this.done = this.load().catch(() => {

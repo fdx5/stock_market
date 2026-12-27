@@ -9,11 +9,12 @@ function fixture(){
   let creates=0,uploads=0,layouts=0;const GPU={frame:0,queue:{writeBuffer(b,offset,array,start,length){uploads++;const next=new Uint32Array(array,start,length/4);b.data.splice(offset/4,next.length,...next);}},device:{createBuffer(){creates++;return {data:null,destroyed:false,destroy(){this.destroyed=true;}};}}};
   const usage={VERTEX:1,COPY_DST:2,INDEX:4};
   const writePadded=(b,a)=>{uploads++;b.data=Array.from(a);};
+  const writeRanges=vm.runInNewContext('('+source.slice(source.indexOf('function writeRanges('),source.indexOf('function createGeometryBuffer('))+')',{GPU,align4:n=>Math.ceil(n/4)*4});
   const createGeometryBuffer=vm.runInNewContext('('+source.slice(source.indexOf('function createGeometryBuffer('),source.indexOf('function writePadded('))+')',{
     GPU,GPUBufferUsage:usage,writePadded,RangeError,align4:n=>Math.ceil(n/4)*4,
   });
   const methods=vm.runInNewContext('({'+between('_geometryGPU','\n\t// CPU geometry')+','+between('_attributeBuffer','\n\t_indexBuffer')+','+between('_indexBuffer','\n\t// cached _layout')+','+between('_frameBuffers','\n\t// the pipeline of')+','+between('geometryReady','\n\tmaterialReady')+','+between('retainGeometry','\n\treleaseGeometry')+','+between('releaseGeometry','\n\t_clearRetiredRows')+','+between('_clearRetiredRows','\n\tdispose')+'})',{
-    GPU,GPUBufferUsage:usage,createGeometryBuffer,Uint16Array,Uint32Array,
+    GPU,GPUBufferUsage:usage,createGeometryBuffer,writeRanges,Uint16Array,Uint32Array,
     align4:n=>Math.ceil(n/4)*4,convertArray:a=>a.array,writePadded,
   });
   const r={...methods,geometryEpoch:0,geometries:new Map(),
@@ -285,4 +286,34 @@ test('a parked proxy stops retaining buffers only when the last visible user lea
  assert.equal(buffer.destroyed,true);
  f.o.parkedBatch=null;
  assert.equal(f.draw().vbs[0].destroyed,false);
+});
+
+test('survey patches merge adjacent and overlapping updates but preserve clean gaps',()=>{
+ const {r,geometry,GPU}=fixture();
+ const a=new THREE.BufferAttribute(new Uint32Array(256),1);
+ geometry.setIndex(a);r._indexBuffer(geometry);
+ const writes=[];
+ GPU.queue.writeBuffer=(_,offset,src,from,size)=>writes.push([offset,from,size]);
+ for(let i=30;i>=0;i--)a.addUpdateRange(i*3,3);
+ a.addUpdateRange(2,1);a.addUpdateRange(160,6);a.addUpdateRange(162,6);
+ a.needsUpdate=true;r._indexBuffer(geometry);
+ assert.deepEqual(writes,[[0,0,372],[640,640,32]]);
+ assert.equal(a.updateRanges.length,0);
+ const c=new THREE.BufferAttribute(new Float32Array(66).subarray(3),3);
+ r._attributeBuffer(geometry,c);
+ c.addUpdateRange(3,24);c.addUpdateRange(27,6);c.needsUpdate=true;
+ r._attributeBuffer(geometry,c);
+ assert.deepEqual(writes[2],[12,24,120]);
+});
+test('16-bit partial index updates preserve the adjacent half word and pad a short final word',()=>{
+ const {r,geometry,GPU}=fixture();
+ const src=new Uint16Array([88,11,22,33,44,55,66,77,99]);
+ const a=new THREE.BufferAttribute(src.subarray(1,8),1);
+ geometry.setIndex(a);r._indexBuffer(geometry);
+ const writes=[];
+ GPU.queue.writeBuffer=(_,offset,bytes,from,size)=>writes.push([offset,...new Uint16Array(bytes,from,size/2)]);
+ a.array[1]=4;a.array[6]=9;
+ a.addUpdateRange(1,1);a.addUpdateRange(6,1);a.needsUpdate=true;
+ r._indexBuffer(geometry);
+ assert.deepEqual(writes,[[0,11,4],[12,9,0]]);
 });

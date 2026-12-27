@@ -1094,6 +1094,31 @@ const GROUND_DETAIL = /* wgsl */`{
       alb=mix(alb*(1.-lawn*.29*shade),tip*(.91+u),blade*lawn*.86);
       s.normal=normalize(s.normal+vec3f(side.x,.06,side.y)*sign(v)*blade*lawn*.44*parcelWeight);
     }
+    // Leaf litter gathers in pockets beside the building and under
+    // woodland. Only shade unpaved land, with a filtered central vein.
+    let litter=nearGrain*max(grass,earthShare)*(1.-pave)*smoothstep(.34,.75,broad+.21*wooded);
+    if(litter>.02){
+      let cell=floor(xz*4.2);
+      let h=terrainHash(cell+81.);
+      // Sparse near clearings, dense where wind piles litter.
+      let pocket=terrainNoise(xz*1.36+vec2f(broad));
+      let scatter=smoothstep(.31,.74,pocket*.66+fract(h*7.33)*.55);
+      let seed=fract(h*23.71);
+      let axis=normalize(vec2f(h-.462,seed-.53)+vec2f(.001));
+      let side=vec2f(-axis.y,axis.x);
+      let p=(fract(xz*4.2)-.5-(fract(h*vec2f(18.33,51.07))-.5)*.52)/4.2;
+      let u=dot(p,axis);
+      let v=dot(p,side)+2.16*u*u;
+      let extent=.024+.034*seed;
+      let body=abs(v)+.43*abs(u)+4.1*u*u;
+      let size=extent*.44;
+      let mask=(1.-smoothstep(size-px*.61,size+px*.61,body))*litter*scatter*min(1.,.024/px);
+      let shadow=1.-smoothstep(.012,.036+px,abs(v-.009)+.51*abs(u+.005));
+      let vein=(1.-smoothstep(.001,.0027+px,abs(v)))*min(1.,.004/px);
+      let leaf=mix(vec3f(.159,.078,.023),vec3f(.371,.231,.068),seed);
+      alb=mix(alb*(1.-.38*shadow*litter*scatter),leaf*(.88+4.5*u+.46*vein),mask);
+      s.normal=normalize(s.normal+vec3f(side.x,0.,side.y)*mask*sign(v)*.31*parcelWeight);
+    }
     let sky=smoothstep(.01,.29,frame.sunDir.y)*(1.-frame.night);
     let bounce=max(max(grass,loam),max(stone,earthShare));
     alb=mix(parcelBase,alb,parcelWeight);
@@ -1160,7 +1185,8 @@ const GREEN_SCAN = /* wgsl */`
 const STREET_SCAN = /* wgsl */`
   let unpaved=material==2.;
   let pavement=select(1.,smoothstep(.14,.31,edge),material==1.);
-  let strength=select(mat.scanA*pavement,mat.scanB,unpaved)*(1.-smoothstep(.04,.28,m));
+  let nearScan=1.-smoothstep(.04,.28,m);
+  let strength=select(mat.scanA*pavement,mat.scanB*(1.-shoulderGrass),unpaved)*nearScan;
   if (material<=2. && strength>.002) {
     var scanned:vec4f;
     if (unpaved) {
@@ -1176,6 +1202,17 @@ const STREET_SCAN = /* wgsl */`
     s.albedo*=clamp(1.+scanned.b*strength,.42,1.72);
     s.normal=normalize(s.normal+vec3f(scanned.x,0.,-scanned.y)*1.65*strength);
     s.roughness=mix(s.roughness,scanned.a,.43*strength);
+  }
+  // Same metric projection and normal basis as the parcel grass. Use
+  // explicit gradients so the scan stays stable on a draped, clipped road.
+  let lawn=shoulderGrass*nearScan*mat.soilLevel;
+  if (lawn>.003){
+    let blade=textureSampleGrad(soilMap,smpAnisoRepeat,p*.4,xAxis*.4,yAxis*.4);
+    let variation=clamp(1.+(blade.b-.35)*4.1,.35,1.88);
+    s.albedo*=mix(1.,variation,lawn);
+    let t=vec3f(blade.r-.5,0.,.5-blade.g);
+    s.normal=normalize(s.normal+(t-in.N*dot(in.N,t))*1.43*lawn);
+    s.roughness=mix(s.roughness,blade.a,.58*lawn);
   }
 `;
 // Flat roofs: urethane waterproofing in patches of wear and repair, the seams of its runs.
@@ -1286,6 +1323,7 @@ const LANE_WEAR = /* wgsl */`{
   let uvGrad=vec2f(dpdx(in.uv.x),dpdy(in.uv.x));
   let detXZ=xAxis.x*yAxis.y-xAxis.y*yAxis.x;
   var relief = 0.;
+  var shoulderGrass = 0.;
   if (material==2.) {
     // Soil and crushed mineral over the existing road mesh. Wider tracks
     // carry tyres; a footpath has a single worn centre and no car ruts.
@@ -1319,15 +1357,26 @@ const LANE_WEAR = /* wgsl */`{
     s.albedo += vec3f(.114,.091,.067)*chips*(1.-.68*rut);
     // A ragged fringe grows from the shoulder inwards. Keep the
     // geometry and ray surface continuous along the surveyed path.
-    if(edge<.8 && width>1. && mid>.01){
+    if(edge<.88 && width>1. && mid>.01){
+      // Keep the full road underneath. Break the transition with
+      // erosion tongues and isolated patches in physical coordinates.
       let vergePatch=terrainNoise(p*4.83+vec2f(n,silt)*.94);
-      let border=(1.-smoothstep(.035-aa,.187+aa,edge-.327*(vergePatch-.42)-.095*(clod-.5)))*mid;
-      let shade=mix(vec3f(.095,.073,.042),vec3f(.061,.119,.028),smoothstep(.21,.74,vergePatch+.18*variation));
-      s.albedo=mix(s.albedo,shade*(.86+.63*silt+.29*grit*fine),border*.86);
+      let coarse=terrainNoise(p*.89+vec2f(variation,silt)*.41);
+      let ragged=.51*(coarse-.4)+.32*(vergePatch-.45)+.17*(clod-.5)*fine;
+      let widthM=min(.361,.136*width);
+      let start=widthM*.39+ragged;
+      let border=(1.-smoothstep(start-.105-aa,start+.084+aa,edge))*mid;
+      let roots=smoothstep(.27,.68,.51*vergePatch+.27*variation+.32*coarse);
+      let skirt=(1.-smoothstep(.0,.106+aa,edge))*mid*(.27+.64*roots);
+      shoulderGrass=clamp(max(skirt*.92,border)*(.45+.53*roots)*(1.-.8*rut),0.,1.);
+      let grass=mix(vec3f(.049,.091,.025),vec3f(.101,.152,.052),coarse);
+      let shade=mix(soil*.79,grass,roots);
+      s.albedo=mix(s.albedo,shade*(.71+.54*n+.51*(silt-.5)+.28*grit*fine),max(skirt*.94,border*.92));
+      relief+=.016*shoulderGrass*(silt-.38);
     }
     s.roughness = clamp(.92+.08*aggregate-.19*rut*moisture,.68,1.);
     s.specularIntensity *= .56;
-    relief = .012*aggregate+.007*chips-.021*rut+.014*n*mid+.0015*grit*fine+.027*crown;
+    relief += .012*aggregate+.007*chips-.021*rut+.014*n*mid+.0015*grit*fine+.027*crown;
     if (fine>.001) {
       // Offset and rotate each pebble within a fixed patch of soil.
       let cell=floor(p*8.);

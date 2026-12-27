@@ -50,6 +50,20 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     paint = mix(kiln,grout,mortar)*(1.-.24*recess);
     relief = fired*.0045 - recess*.006;
     rough = clamp(.83+.12*mortar+.15*fired,.64,.98);
+    // Pressed clay edges weather before the core. A recessed bed joint
+    // shades the course below it, with mineral deposits in damp areas.
+    let closeClay=detail.y*wallDetail;
+    if(closeClay>.002){
+      let tooth=terrainNoise(wallM*vec2f(44.,67.)+vec2f(buildingSeed*.013,variant));
+      let worn=smoothstep(.52,.81,tooth)*recess;
+      let lower=smoothstep(.23,.41,fract(laid.y))*bevel.y;
+      let salts=smoothstep(.15,.39,patina)*smoothstep(.28,.81,tooth);
+      let flake=clamp(.62*salts+.34*worn,0.,.74)*closeClay;
+      paint=mix(paint,vec3f(.374,.308,.237),flake*(1.-.57*mortar));
+      paint*=1.+closeClay*(.18*lower-.21*(bevel.y-lower)-.38*worn+.26*(tooth-.5));
+      relief-=closeClay*(.0023*worn+.0012*(1.-tooth));
+      rough=mix(rough,.953,flake);
+    }
   } else if (!coping && up < 0.5 && finish > 1.5 && finish < 3.5) {
     // Stone cladding and folded sheet use actual joint widths. Filter the
     // bevel separately from the inset seal so it holds up in raking light.
@@ -585,7 +599,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let d=abs(fract((wallM.x+variant)*.96)-.5)/.96;
         let bed=1.-smoothstep(.003-px.x,.009+px.x,d);
         let cove=1.-smoothstep(.011-px.y,.022+px.y,abs(heightM-plinth+.038));
+        let block=skyHash(vec2f(floor((wallM.x+variant)*.96+.5),variant));
+        let mineral=skyNoise(wallM*vec2f(8.2,18.6)+block*6.);
+        let edge=(1.-smoothstep(.006-px.y,.011+px.y,abs(heightM-plinth+.011)))*min(1.,.017/px.y);
+        let stoneDetail=toe*wallDetail*(1.-smoothstep(.036,.143,max(px.x,px.y)));
+        let grain=(mineral-.5)*.44+(block-.5)*.32;
+        paint*=1.+(grain+.46*edge)*stoneDetail;
         paint*=1.-(.46*bed*min(1.,.013/px.x)+.36*cove*min(1.,.032/px.y))*toe*wallDetail;
+        rough=mix(rough,.64-.17*grain,stoneDetail);
       }
     }
     let box = (1.0 - smoothstep(width - footprint.x, width + footprint.x, edge.x)) * (1.0 - smoothstep(height - footprint.y, height + footprint.y, edge.y)) * openings;
@@ -1067,7 +1088,22 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
          abs(fract((innerP.y+.18)*3.8)-.5)/3.8);
       let longGrain=terrainNoise(innerP*vec2f(7.1,27.6)+variant);
       let fibre=terrainNoise(innerP*vec2f(4.7,77.4)+longGrain*.53);
-      let stain=(.22*(longGrain-.5)+.23*(fibre-.5))*select(.21,1.,variant<3.)*micro;
+      // Cut grain curves around knots in individual timber boards.
+      // Filter the annual rings before they become narrower than a pixel.
+      let timber=1.-smoothstep(.0035,.013,max(span.y,span.x*.36));
+      var rings=0.;
+      if(variant<3. && timber>.001 && deep*opening>.001){
+        let plank=(innerP.y+.18)*3.8;
+        let joint=skyHash(vec2f(floor(plank+.5),buildingSeed));
+        let knot=vec2f((innerP.x-(joint-.5)*1.76)*.32,
+                       (fract(plank+.5)-.5)/3.8+(joint-.5)*.115);
+        let r=length(knot);
+        let swirl=(1.-smoothstep(.012,.079,r))*.018;
+        let phase=innerP.y+swirl+longGrain*.019+.003*fibre;
+        rings=(.132*cos(phase*336.+joint*14.)+.073*cos(phase*195.)
+             -.31*(1.-smoothstep(.006,.023,r)))*timber;
+      }
+      let stain=(rings+.22*(longGrain-.5)+.23*(fibre-.5))*select(.21,1.,variant<3.)*micro;
       let enamel=finishTint*(.89+.13*variant/7.+stain-.34*strip*min(1.,.022/span.y));
       let transom=smoothstep(.72-span.y,.72+span.y,innerP.y);
       let slot=abs(innerP-vec2f(-.295,.133))-vec2f(.116,.47);
@@ -1082,7 +1118,13 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let reflected=reflect(-view,in.N);
       let skyBand=smoothstep(-.32,.26,reflected.y);
       let glassLight=mix(vec3f(.043,.069,.075),vec3f(.197,.248,.279),skyBand);
-      let glazingTint=glassLight*(1.+detail*(.18*(fibre-.5)+.14*innerP.y));
+      // Fluted glazing with a bevel inside the gasket. Its bright side
+      // changes with the view while the grooves stay fixed to the pane.
+      let reed=cos(innerP.x*317.+fibre*.73)*(1.-smoothstep(.004,.014,span.x));
+      let bevelGlass=1.-smoothstep(.002,.013+max(span.x,span.y),abs(max(slot.x,slot.y)+.009));
+      let glancing=pow(1.-clamp(dot(view,in.N),0.,1.),3.);
+      let glazingTint=glassLight*(1.+detail*(.18*(fibre-.5)+.14*innerP.y+.165*reed+
+            bevelGlass*(.46+.24*sign(innerP.x+.295)))+.93*glancing);
       let rail=1.-smoothstep(.028-span.y,.028+span.y,abs(innerP.y-.722));
       let handle=abs(innerP-vec2f(.404,-.067))-vec2f(.024,.218);
       let grip=1.-smoothstep(-span,span,handle);
@@ -1101,7 +1143,9 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let handleShade=1.-smoothstep(-span-.012,span+.012,castOffset);
       let trimLeaf=mix(enamel,vec3f(.025,.025,.026),lock*.89)*(1.-.37*handleShade.x*handleShade.y);
       let sheen=1.-smoothstep(.003,.017+span.x,abs(innerP.x-.414));
-      let brushed=vec3f(.34,.353,.346)+vec3f(.33,.31,.26)*sheen*latch;
+      let cylinder=clamp((innerP.x-.404)/.024,-1.,1.);
+      let brushed=vec3f(.34,.353,.346)*(1.-.61*latch*cylinder*cylinder*detail)
+        +vec3f(.41,.403,.38)*sheen*latch;
       let framed=mix(trimLeaf,framePaint*.55,max(mullion,gasket));
       let contact=smoothstep(0.,.085,min(inset.x,inset.y));
       let door=mix(mix(framed,glazingTint,frost),brushed,steel)*(.62+.38*contact);
@@ -1140,7 +1184,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let jambOcclusion=(1.-smoothstep(.042,.162+span.x,abs(abs(u)-.649)))
         *smoothstep(.12,.28,h)*(1.-smoothstep(2.42,2.52,h));
       s.albedo*=1.-(.28*underHood+.274*jambOcclusion)*wallDetail;
-      s.roughness=mix(s.roughness,.51-.31*frost-.08*steel,mask);
+      s.roughness=mix(s.roughness,.51-.31*frost-.08*steel-.29*rings*leaf,mask);
       s.metalness=mix(s.metalness,.16+.43*max(jamb,steel),mask);
       s.specularIntensity=mix(s.specularIntensity,.73+.48*frost,mask);
       s.emissive+=mat.emissive*vec3f(.066,.041,.021)*frost*mask*deep*(1.-jamb)*(1.-steel);
