@@ -2310,14 +2310,18 @@ export class ComplexRenderer {
         bindings: { src: { texture: () => this.target.texture }, hist: { texture: () => this.taaHist[this.taaIdx ^ 1].texture }, sceneDepth: depthBinding, taa: { uniform: TaaUniforms } } });
     }
     this.resolved = () => (this.taaNow ? this.taaHist[this.taaIdx] : this.target);
+    // Keep both probe cubes fixed for the renderer lifetime. A high
+    // quality capture resolves finer facade detail with no per-frame copy.
+    const probeSize = quality.name === 'high' ? 384 : ENV_SIZE;
     if (ENV_ALLOWED) this.env = {
+      size: probeSize,
       // (two cubes: the faces of a new capture go into the back one, one face every few frames,
       // and the two swap once all six are in. With one cube the reflections changed face by
       // face as a capture went on — the windows flickered whenever the sun or the scene moved on)
-      tex: new Texture({ width: ENV_SIZE, height: ENV_SIZE, dimension: 'cube', format: 'rgba16float', usage: ['sample', 'copyDst'], label: 'complex env' }),
-      back: new Texture({ width: ENV_SIZE, height: ENV_SIZE, dimension: 'cube', format: 'rgba16float', usage: ['sample', 'copyDst'], label: 'complex env back' }),
-      faceRT: new RenderTarget(ENV_SIZE, ENV_SIZE, { colors: ['rgba16float'], label: 'complex env face', usage: ['render', 'copySrc'] }),
-      depth: new RenderTarget(ENV_SIZE, ENV_SIZE, { colors: [], depth: 'depth32float', label: 'complex env depth' }),
+      tex: new Texture({ width: probeSize, height: probeSize, dimension: 'cube', format: 'rgba16float', usage: ['sample', 'copyDst'], label: 'complex env' }),
+      back: new Texture({ width: probeSize, height: probeSize, dimension: 'cube', format: 'rgba16float', usage: ['sample', 'copyDst'], label: 'complex env back' }),
+      faceRT: new RenderTarget(probeSize, probeSize, { colors: ['rgba16float'], label: 'complex env face', usage: ['render', 'copySrc'] }),
+      depth: new RenderTarget(probeSize, probeSize, { colors: [], depth: 'depth32float', label: 'complex env depth' }),
       block: createViewUniforms('complex env view'), cam: new PerspectiveCamera(90, 1, 0.5, 4000),
       face: -1, dirtyAt: performance.now(), key: '', meshes: 0, on: false,
       centre: [0,25,0,320], previous: [0,25,0,320], target: null, capturedAt: -Infinity,
@@ -2998,7 +3002,7 @@ export class ComplexRenderer {
       }
     }`;
     // Contact darkening and physical glass response (no procedural grain: it aliases).
-    surface += `s.roughness = clamp(s.roughness, 0.12, 1.0);
+    surface += `s.roughness = clamp(s.roughness, ${constructed ? '0.072' : '0.12'}, 1.0);
       s.clearcoat = ${source.clearcoat ? '0.16' : '0.0'}; s.clearcoatRoughness = 0.22;`;
     if(constructed || source.userData.registeredBoard)extra.panelPower=['f32',0];
     if(constructed)surface+=PANEL_SPILL;
@@ -3821,13 +3825,13 @@ export class ComplexRenderer {
     cam.up.set(ux, uy, uz);
     cam.lookAt(probe[0] + dx, probe[1] + dy, probe[2] + dz);
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-    setFrameCamera(cam, ENV_SIZE, ENV_SIZE, { block: e.block });
+    setFrameCamera(cam, e.size, e.size, { block: e.block });
     this.renderer.render(this.scene, {
       label: 'complex env ' + e.face, camera: cam, kind: 'color', frameBlock: e.block, timestampWrites: this.timer.pass('env'),
       colorViews: [e.faceRT.texture.view()], colorFormats: ['rgba16float'],
       depthView: e.depth.depthTexture.view(), depthFormat: 'depth32float', clearColors: [[0, 0, 0, 0]], clearDepth: 0,
     });
-    GPU.getEncoder().copyTextureToTexture({ texture: e.faceRT.texture.getGPU() }, { texture: e.back.getGPU(), origin: [0, 0, e.face] }, [ENV_SIZE, ENV_SIZE, 1]);
+    GPU.getEncoder().copyTextureToTexture({ texture: e.faceRT.texture.getGPU() }, { texture: e.back.getGPU(), origin: [0, 0, e.face] }, [e.size, e.size, 1]);
     if (++e.face === 6) {
       e.previous=e.centre;e.centre=e.target;e.target=null;
       e.face=-1;e.on=true;[e.tex,e.back]=[e.back,e.tex];e.fadeAt=performance.now();

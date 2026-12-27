@@ -1046,12 +1046,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       roomBounce*=1.-.91*blind;
       officeLight*=1.-.95*blind;
       transmission*=mix(1.,.28*fold,blind);
-      glassRough = mix(glassRough, 0.55, blind * 0.6);
-      glassSpec = mix(glassSpec, 0.9, blind * 0.6);
+      // Blinds modify the transmitted room, never the exterior coating.
       // Slightly bowed panes break the perfectly mirrored reflection of a
       // whole tower. Suppress the perturbation before a bay becomes subpixel.
-      let bow = (paneUV.x - centre.x) * (0.028 + 0.023 * tone);
-      s.normal = normalize(s.normal + vec3f(in.N.z * bow, (life - 0.5) * 0.021, -in.N.x * bow) * glazing * resolved);
+      // The displacement slope vanishes towards each clamped corner.
+      // Curtain walls already have a separate flex term below.
+      let uvGlass=clamp((paneUV-centre)/max(vec2f(width,height),vec2f(.01)),vec2f(-1.),vec2f(1.));
+      let sag=uvGlass*(1.-uvGlass.yx*uvGlass.yx)*select(.003+.004*tone,0.,tower);
+      let slope=sag+vec2f(tone-.5,life-.5)*.005;
+      s.normal=normalize(s.normal+vec3f(-in.N.z*slope.x,slope.y,in.N.x*slope.x)*glazing*resolved);
       if (resolved > 0.0 && glazing > 0.0 && !tower) {
         // Curtains sit behind the glass. Vary the drawn width and pleat
         // phase per household, while keeping the mullions in front.
@@ -1099,8 +1102,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let gasket = (1.-smoothstep(vec2f(.019)-span,vec2f(.019)+span,glassEdge))*min(vec2f(1.),.034/span);
         let rubber = max(gasket.x,gasket.y)*resolved;
         glass *= mix(vec3f(1.),vec3f(.72,.82,.87),coat*resolved)*(1.-.76*rubber);
-        glassRough = mix(glassRough,.095+.055*tone,coat*resolved);
-        glassSpec = mix(glassSpec,1.85+.51*sectionTone,coat*resolved)*(1.-.74*rubber);
+        // Keep the glass polished behind a resolved, matte rubber seal.
+        let polish=select(.097,.074,officeWall)+.021*tone;
+        glassRough=mix(glassRough,mix(polish,.36,rubber),resolved);
+        glassSpec=mix(glassSpec,select(1.95,2.83,officeWall)+.43*sectionTone,resolved)*(1.-.83*rubber);
       }
       // Vary the finish of rendered walls at damp sill edges. Glazing and
       // factory-coated cladding keep their own BRDF.
@@ -1141,7 +1146,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // normals perturb the live probe and specular light together.
       let anch=(q-centre)/vec2f(max(width,.01),max(height,.01));
       let strain=clamp(1.-anch*anch,vec2f(0.),vec2f(1.));
-      let flex=vec2f(anch.x*strain.y,anch.y*strain.x)*(.009+.013*sectionTone);
+      let flex=vec2f(anch.x*strain.y,anch.y*strain.x)*(.003+.005*sectionTone);
       let tangent=vec3f(-in.N.z,0.,in.N.x);
       s.normal=normalize(s.normal+(tangent*flex.x+vec3f(0.,flex.y,0.))*coat*closeBlock);
       let edgeShade=smoothstep(.69,.99,max(abs(anch.x),abs(anch.y)));
@@ -1207,6 +1212,19 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       glass*=1.-.38*shade*resolved;
     }
     s.normal = normalize(s.normal - bump*(1.0-glazing)*(1.0-trim));
+    // Keep the room visible head-on. At grazing angles more energy
+    // leaves via the reflected probe and less through the interior.
+    let nv=clamp(abs(dot(normalize(frame.cameraPos-in.P),s.normal)),0.,1.);
+    let grazingGlass=pow(1.-nv,5.);
+    let outside=glazing*resolved*(1.-pier)*(1.-railing);
+    let transmittance=1.-outside*(.095+.81*grazingGlass);
+    glass*=transmittance;
+    // The shared lighting scales both F0 and F90 with intensity.
+    // Limit the combined environment gain towards grazing incidence.
+    let gain=max(1.,glassSpec*s.envIntensity);
+    let fr=.04+.96*grazingGlass;
+    let capped=min(1.,.96/(gain*fr));
+    glassSpec*=mix(1.,capped,outside);
     s.albedo = mix(paint, glass, glazing);
     s.roughness = mix(rough, glassRough, glazing);
     s.metalness = mix(metal, 0.0, glazing);
@@ -1463,7 +1481,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     }
     s.emissive += light;
     }
-    s.emissive*=1.-latch;
+    s.emissive*=(1.-latch)*transmittance;
     // Vertical rain wets glass and leaves trails in porous cladding.
     // Coordinates are fixed to the building and band-limited in metres.
     if(frame.debug.y>.001 && resolved>.001){
