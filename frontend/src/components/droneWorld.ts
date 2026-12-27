@@ -1731,7 +1731,7 @@ export class DroneWorld {
       if(this.disposed || stop.signal.aborted || !t.zup || !this.liveTile(t))return;
       (t as unknown as { surveyInfo: unknown }).surveyInfo = { models: res.models, matched: res.matched, expected: n, retry: res.retry, tall: res.tall,misses:res.misses };
       if (!res.parts.length) {defer([],res.retry);nextState();return;}
-      if(!t.surveyStore){t.surveyStore=new SurveyGeometryStore();const store=t.surveyStore;t.dispose.push(()=>store.dispose());}
+      if(!t.surveyStore){t.surveyStore=new SurveyGeometryStore(this);const store=t.surveyStore;t.dispose.push(()=>store.dispose());}
       const store=t.surveyStore,transaction=store.append(res.parts);
       const group=t.surveyGroup??new THREE.Group(),newMeshes:THREE.Mesh[]=[];
       group.name = `drone tile ${t.key} surveyed`;

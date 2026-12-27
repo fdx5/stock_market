@@ -6,7 +6,68 @@ import type {SurveyPart} from './droneSurveyWorker';
  * larger source model is retained intact in its own exact-sized chunk. */
 const CHUNK_BYTES=4*1024*1024;
 export type SurveyGeometryEntry={geo:THREE.BufferGeometry;spans:Uint32Array;material:number;vertices:number;indices:number;vertexCapacity:number;indexCapacity:number};
+type Section={geo:THREE.BufferGeometry;start:number;count:number;backup?:Uint32Array};
+type Shell={error:number;sections:Section[]};
+
+// Independent footprint searches can return the same surveyed shell with
+// different base elevations. Its vertical faces still occupy the same plane.
+// Use the provider's exact model identity, never proximity to a neighbour.
+const flights=new WeakMap<object, Map<string,Shell[]>>();
+function setShellVisible(shell:Shell,show:boolean){
+ for(const section of shell.sections){
+  // The store can grow its buffers while another tile owns this shell.
+  const index=section.geo.index!,array=index.array as Uint32Array;
+  const {start,count}=section;
+  if(show){
+   if(!section.backup)continue;
+   array.set(section.backup,start);
+   section.backup=undefined;
+  }else{
+   if(section.backup)continue;
+   section.backup=array.slice(start,start+count);
+   array.fill(0,start,start+count);
+  }
+  index.addUpdateRange(start,count);
+  index.needsUpdate=true;
+ }
+}
+
 export class SurveyGeometryStore{
+ private readonly owners:Map<string,Shell[]>;
+ private readonly claims=new Map<string,Shell[]>();
+ constructor(flight?:object){
+  this.owners=(flight && flights.get(flight))??new Map();
+  if(flight)flights.set(flight,this.owners);
+ }
+ private claim(key:string,shell:Shell){
+  const list=this.owners.get(key)??[];
+  const local=this.claims.get(key)??[];
+  // Change ownership only on a GPU-ready commit. Closest registered
+  // height wins, with the existing shell retained in the event of a tie.
+  if(list.length && shell.error>=list[0].error){
+   setShellVisible(shell,false);
+   list.push(shell);
+  }else{
+   if(list.length)setShellVisible(list[0],false);
+   list.unshift(shell);
+  }
+  local.push(shell);
+  this.claims.set(key,local);
+  this.owners.set(key,list);
+ }
+ private releaseClaims(){
+  for(const [key,local] of this.claims){
+   const list=this.owners.get(key)!;
+   const remaining=list.filter(shell=>!local.includes(shell));
+   if(!remaining.length){this.owners.delete(key);continue;}
+   if(remaining[0]!==list[0]){
+    remaining.sort((a,b)=>a.error-b.error);
+    setShellVisible(remaining[0],true);
+   }
+   this.owners.set(key,remaining);
+  }
+  this.claims.clear();
+ }
  readonly entries:SurveyGeometryEntry[]=[];
  private active=new Map<string,SurveyGeometryEntry>();
  private disposed=false;
@@ -14,6 +75,7 @@ export class SurveyGeometryStore{
   if(this.disposed)throw new Error('Survey geometry store is disposed');
   const active=new Map(this.active),length=this.entries.length,newEntries:SurveyGeometryEntry[]=[],touched=new Set<SurveyGeometryEntry>();
   const saved=new Map<SurveyGeometryEntry,{vertices:number;indices:number;spans:Uint32Array;box:THREE.Box3;sphere:THREE.Sphere}>();
+  const claims=new Map<string,Shell>();
   const paints:{geo:THREE.BufferGeometry;spans:Uint32Array}[]=[];
   for(const p of parts){
    const key=p.material+':'+!!p.uv+':'+!!p.facade,nv=p.position.length/3,ni=p.index.length;
@@ -41,6 +103,11 @@ export class SurveyGeometryStore{
     if(!src)continue;const a=e.geo.getAttribute(name) as THREE.BufferAttribute;(a.array as Float32Array).set(src,v*size);a.addUpdateRange(v*size,src.length);a.needsUpdate=true;
    }
    const index=e.geo.index!;for(let k=0;k<ni;k++)index.array[i+k]=p.index[k]+v;index.addUpdateRange(i,ni);index.needsUpdate=true;
+   if(p.models)for(const range of p.models){
+    const shell=claims.get(range.key)??{error:range.error,sections:[] as Section[]};
+    shell.sections.push({geo:e.geo,start:i+range.start,count:range.count});
+    claims.set(range.key,shell);
+   }
    const added=p.paintSpans.slice();for(let k=2;k<added.length;k+=5)added[k]+=v;
    const spans=new Uint32Array(e.spans.length+added.length);spans.set(e.spans);spans.set(added,e.spans.length);e.spans=spans;
    // GPU preparation reads the full buffers. Keep the previous visible range
@@ -54,6 +121,7 @@ export class SurveyGeometryStore{
   let settled=false;
   return{newEntries,touched:[...touched],paints,commit:()=>{
    if(settled||this.disposed)return;
+   for(const [key,shell] of claims)this.claim(key,shell);
    for(const e of touched)e.geo.setDrawRange(0,e.indices);
    settled=true;
   },rollback:()=>{
@@ -62,5 +130,5 @@ export class SurveyGeometryStore{
    for(const e of newEntries)e.geo.dispose();this.entries.length=length;this.active=active;
   }};
  }
- dispose(){if(this.disposed)return;this.disposed=true;for(const e of this.entries)e.geo.dispose();this.entries.length=0;this.active.clear();}
+ dispose(){if(this.disposed)return;this.disposed=true;this.releaseClaims();for(const e of this.entries)e.geo.dispose();this.entries.length=0;this.active.clear();}
 }

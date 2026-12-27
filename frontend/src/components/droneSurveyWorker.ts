@@ -39,6 +39,8 @@ export type SurveyJob = {
   debug?:boolean;
 };
 export type SurveyPart = { material: number; position: Float32Array; normal: Float32Array; uv: Float32Array | null; color: Float32Array; facade?:Float32Array|null; index: Uint32Array;
+  /** Index ranges refer to one source model even when materials differ. */
+  models?:{key:string;start:number;count:number;error:number}[];
   /** style, source outline, first vertex, vertex count, surface (0 wall, 1 roof, 2 end) */
   paintSpans: Uint32Array; sphere: [number, number, number, number]; box: [number, number, number, number, number, number] };
 /** material: the block's style index (SURVEY_STYLES: its facade), or -1 the plain one */
@@ -110,7 +112,8 @@ async function survey(e: MessageEvent<SurveyJob>) {
     if(!context){context={roads:ringIndex(unpackRings(guard.roads)),buildings:ringIndex(unpackRings(guard.buildings),.75)};roadContexts.set(guard.key,context);if(roadContexts.size>2)roadContexts.delete(roadContexts.keys().next().value!);}
     photos=photos.filter((ph,i)=>{if(!wanted.has(i))return true;const rejected=modelBlocksRoad(ph.geometry.attributes.position.array as Float32Array,ph.geometry.index?.array??null,ox,oy,context!.roads,context!.buildings,e.data.debug?p=>roadConflicts.set(ph.key,p):undefined);if(rejected){roadRejected.add(ph.key);ph.geometry.dispose();}return !rejected;});
   }
-  type Piece = { g: THREE.BufferGeometry; style: number; source: number; surface: number };
+  type Piece = { g: THREE.BufferGeometry; style: number; source: number; surface: number; key:string; error:number };
+  let modelKey='',heightError=0;
   const byMat = new Map<number, Piece[]>();
   const put = (m: number, g: THREE.BufferGeometry | null, c: THREE.Color, bl: (typeof blocks)[number], surface = 0, serviceRoof?:number) => {
     if (!g) return;
@@ -120,7 +123,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
       const shared=fastMergeVertices(g);
       if(shared!==g)g.dispose();
       const list=byMat.get(m)??[];
-      list.push({g:shared,style:bl.style,source:bl.source,surface});
+      list.push({g:shared,style:bl.style,source:bl.source,surface,key:modelKey,error:heightError});
       byMat.set(m,list);
       return;
     }
@@ -143,7 +146,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
     if (shared !== g) g.dispose();
     paintSurveySourceColour(shared.getAttribute('color').array as Float32Array,surface,bl.sourceTints);
     let list = byMat.get(m); if (!list) byMat.set(m, list = []);
-    list.push({ g: shared, style: bl.style, source: bl.source, surface });
+    list.push({ g: shared, style: bl.style, source: bl.source, surface, key:modelKey, error:heightError });
   };
   const hide: number[] = [];
   let matched = 0;
@@ -154,6 +157,8 @@ async function survey(e: MessageEvent<SurveyJob>) {
     const bl = blocks[bi];
     for (const mi of models) {
       const ph = photos[mi], top = ph.geometry.boundingBox!.max.z;
+      modelKey=ph.key;
+      heightError=Math.abs(bl.h-top);
       const shape = surveyedShape(ph, bl.g - 0.25, undefined, 1.0, undefined, top < 150||bl.appearance?.style==='apt');
       if(bl.appearance){const body=shape.roofZ===null?top:shape.roofZ-shape.z0;bl.appearance=surveyedAppearance(bl.appearance,body);}
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
@@ -177,12 +182,19 @@ async function survey(e: MessageEvent<SurveyJob>) {
       if (!merged) continue;
       const a = (n: string) => (merged.getAttribute(n)?.array as Float32Array | undefined) ?? null;
       const index = merged.index ? new Uint32Array(merged.index.array) : new Uint32Array(Array.from({ length: merged.getAttribute("position").count }, (_, i) => i));
+      const ranges:NonNullable<SurveyPart['models']>=[];
+      let start=0;
+      for(const p of group){
+        const count=p.g.index?.count??p.g.getAttribute('position').count;
+        if(p.key && count)ranges.push({key:p.key,start,count,error:p.error});
+        start+=count;
+      }
       const spans: number[] = []; let first = 0;
       for (const p of group) { const n = p.g.getAttribute('position').count; if(p.surface!==3)spans.push(p.style, p.source, first, n, p.surface); first += n; p.g.dispose(); }
       merged.computeBoundingBox(); merged.computeBoundingSphere();
       const s = merged.boundingSphere!;
       const b = merged.boundingBox!;
-      const part: SurveyPart = { material, position: a("position")!, normal: a("normal")!, uv: a("uv"), color: a("color")!,facade:a('facade'), index, paintSpans: new Uint32Array(spans), sphere: [s.center.x,s.center.y,s.center.z,s.radius], box: [b.min.x,b.min.y,b.min.z,b.max.x,b.max.y,b.max.z] };
+      const part: SurveyPart = { material, models:ranges, position: a("position")!, normal: a("normal")!, uv: a("uv"), color: a("color")!,facade:a('facade'), index, paintSpans: new Uint32Array(spans), sphere: [s.center.x,s.center.y,s.center.z,s.radius], box: [b.min.x,b.min.y,b.min.z,b.max.x,b.max.y,b.max.z] };
       parts.push(part);
       merged.dispose();
     }

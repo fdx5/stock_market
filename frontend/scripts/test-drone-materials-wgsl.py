@@ -37,13 +37,13 @@ struct Varying {facade:vec4u}
 struct Input {P:vec3f,N:vec3f,uv:vec2f,color:vec4f,vs:Varying}
 struct Surface {
     albedo:vec3f,normal:vec3f,emissive:vec3f,translucency:vec3f,
-    roughness:f32,metalness:f32,specularIntensity:f32,alpha:f32
+    roughness:f32,metalness:f32,specularIntensity:f32,alpha:f32,envIntensity:f32
 }
 @fragment fn main(@builtin(position) pos:vec4f,
     @location(0) @interpolate(flat) face:vec4u)->@location(0) vec4f {
     let in=Input(pos.xyz,vec3f(0,0,1),pos.xy/128.0,vec4f(.5),Varying(face));
     var s:Surface;
-    s.normal=in.N;s.albedo=in.color.rgb;
+    s.normal=in.N;s.albedo=in.color.rgb;s.envIntensity=1.;
 """
 END = "return vec4f(s.albedo+s.emissive,s.alpha);}"
 MATERIALS = [

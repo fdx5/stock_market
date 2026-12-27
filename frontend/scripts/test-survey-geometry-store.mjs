@@ -60,3 +60,48 @@ test('uploading new or extended geometry cannot draw on top of its coarse predec
  tx.commit();tx.rollback();
  assert.deepEqual(s.entries.map(e=>e.geo.drawRange.count),[33,3]);
 });
+
+const surveyed=(key,error,material=0)=>({...part(0,3,material),models:[{key,error,start:0,count:3}]});
+const indices=(s,i=0)=>Array.from(s.entries[i].geo.index.array.subarray(0,s.entries[i].indices));
+
+test('one model with two registered elevations draws once after GPU handoff and restores on eviction',()=>{
+ const world={},a=new SurveyGeometryStore(world),b=new SurveyGeometryStore(world);
+ a.append([surveyed('tower',9),surveyed('tower',9,1),surveyed('annex',1)]).commit();
+ const next=b.append([surveyed('tower',1)]);
+ assert.deepEqual(indices(a),[0,1,2,3,4,5]);
+ assert.equal(b.entries[0].geo.drawRange.count,0);
+ next.commit();
+ assert.deepEqual(indices(a),[0,0,0,3,4,5]);
+ assert.deepEqual(indices(a,1),[0,0,0]);
+ assert.deepEqual(indices(b),[0,1,2]);
+ a.append([part(0,120)]).commit();
+ const version=a.entries[0].geo.index.version;
+ b.dispose();
+ assert.deepEqual(indices(a).slice(0,6),[0,1,2,3,4,5]);
+ assert.deepEqual(indices(a,1),[0,1,2]);
+ assert.ok(a.entries[0].geo.index.version>version);
+ a.dispose();
+});
+
+test('a timeout, a second flight and an equal fit cannot displace a ready model',()=>{
+ const world={},a=new SurveyGeometryStore(world),b=new SurveyGeometryStore(world),c=new SurveyGeometryStore({});
+ a.append([surveyed('block',2)]).commit();
+ b.append([surveyed('block',0)]).rollback();
+ c.append([surveyed('block',0)]).commit();
+ b.append([surveyed('block',2)]).commit();
+ assert.deepEqual(indices(a),[0,1,2]);
+ assert.deepEqual(indices(c),[0,1,2]);
+ assert.deepEqual(indices(b),[0,0,0]);
+ a.dispose();
+ assert.deepEqual(indices(b),[0,1,2]);
+ b.dispose();c.dispose();
+});
+
+test('only the matching subrange is suppressed in a merged chunk across successive searches',()=>{
+ const a=new SurveyGeometryStore(),b=part(0,6);
+ b.models=[{key:'left',error:1,start:0,count:3},{key:'right',error:2,start:3,count:3}];
+ a.append([b]).commit();
+ a.append([surveyed('right',1)]).commit();
+ assert.deepEqual(indices(a),[0,1,2,0,0,0,6,7,8]);
+ a.dispose();
+});

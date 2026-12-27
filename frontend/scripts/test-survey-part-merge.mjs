@@ -27,3 +27,14 @@ test('different attribute layouts stay in separate compatible meshes',()=>{
  const a=part(0,1),b=part(1,1,false),c=part(2,1);c.facade=null;
  const out=mergeSurveyParts([a,b,c]);assert.equal(out.length,3);assert.equal(out[0],a);assert.equal(out[1],b);assert.equal(out[2],c);
 });
+
+test('source model ranges track index offsets when the material batches are joined',()=>{
+ const a=part(1,0),b=part(2,0);
+ a.index=new Uint32Array([0,1,2,2,1,0]);
+ a.models=[{key:'a',error:1,start:0,count:6}];
+ b.models=[{key:'b',error:2,start:0,count:3}];
+ const [out]=mergeSurveyParts([a,b]);
+ assert.deepEqual(Array.from(out.models,r=>r.start),[0,6]);
+ assert.deepEqual(Array.from(out.models,r=>r.key),['a','b']);
+ assert.equal(b.models[0].start,0);
+});

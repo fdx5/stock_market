@@ -261,6 +261,9 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let officeWall = kind > 2.5;
     let business = (shop || officeWall) && plain < .5;
     let lobby = business && in.uv.y >= 0. && in.uv.y < 1.;
+    // Only inferred glazed elevations. Preserve surveyed openings, ground
+    // floors, the opaque roof enclosures and small-building window layouts.
+    let tower = officeWall && finish > 3.5 && windowLayout < .5 && in.uv.y >= 1.;
     let bayNumber = floor(in.uv.x);
     let bayGroup = floor((bayNumber+variant)/3.);
     let sectionTone = fract(sin(bayGroup*73.15+buildingSeed)*4827.4);
@@ -283,6 +286,47 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         paint=mix(paint,vec3f(.59,.57,.515),metalStrip*closeBlock);
         rough=mix(.51,.32,fascia);metal=.27*fascia;
       }
+    }
+    // Unitised curtain walls. Tie the module to the measured storey and the
+    // same bay rhythm on every floor. The primary grid spans several panes.
+    var pier = 0.;
+    var metalFinish = vec3f(0.);
+    var cassette = 0.;
+    if (tower) {
+      let bayPeriod = 3.+variant%3.;
+      let groupU = fract((in.uv.x+variant)/bayPeriod);
+      let edgeM = min(groupU,1.-groupU)*bayPeriod*f.z;
+      let span = footprint*f.zw;
+      let vertical = variant==1. || variant==4. || variant==6.;
+      let bronze = variant==2. || variant==5.;
+      let graphite = variant==0. || variant==7.;
+      let fin = select(select(.058,.104,bronze),.165,vertical);
+      let lip = edgeM-fin;
+      pier = (1.-smoothstep(-span.x,span.x,lip))*min(1.,2.*fin/span.x)*closeBlock;
+      metalFinish = select(vec3f(.36,.39,.405),vec3f(.083,.107,.119),graphite);
+      metalFinish = select(metalFinish,vec3f(.34,.234,.148),bronze);
+      // The back-painted spandrel masks the slab edge. Keep the sill and
+      // header asymmetrical and filter seams in metres, even on oblique walls.
+      let sillM = select(select(.38,.65,bronze),.235,vertical);
+      let headM = select(.37,.24,graphite);
+      width=.481;
+      centre.y=.5+.5*(sillM-headM)/f.w;
+      height=.5-.5*(sillM+headM)/f.w;
+      let h = q.y*f.w;
+      let seamDist = min(h,f.w-h);
+      let cap = (1.-smoothstep(.045-span.y,.045+span.y,seamDist))*min(1.,.09/span.y);
+      let seal = (1.-smoothstep(.012-span.y,.012+span.y,seamDist))*min(1.,.024/span.y);
+      let steps = min(abs(h-sillM),abs(h-f.w+headM));
+      let flange = (1.-smoothstep(.061-span.y,.061+span.y,steps))*min(1.,.122/span.y);
+      let column = min(q.x,1.-q.x)*f.z;
+      let joint = (1.-smoothstep(.034-span.x,.034+span.x,column))*min(1.,.068/span.x);
+      let skin = select(vec3f(.075,.128,.153),vec3f(.22,.216,.197),bronze);
+      let backing = mix(skin,in.color.rgb,select(.24,.54,vertical))*(.83+.27*sectionTone);
+      let rail = max(max(cap,flange),joint);
+      paint = mix(backing,metalFinish,rail*closeBlock)*(1.-.78*seal*closeBlock);
+      rough = mix(.225,.35,rail);
+      metal = .14+.46*rail;
+      cassette = (1.-rail)*closeBlock;
     }
     // Inferred apartment elevations: keep the same structural stacks from
     // floor to floor. Windowless faces and registered roof rooms are excluded.
@@ -362,6 +406,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     var paneUV = q;
     var interiorLight = vec3f(1.0);
     var skyFacing = 0.0;
+    var officeLight = 0.;
     let solidWall = clamp(1.0 - plain, 0.0, 1.0);
     let resolved = (1.0 - smoothstep(0.055, 0.23, max(footprint.x, footprint.y))) * solidWall;
     if (resolved * box > 0.0) {
@@ -376,6 +421,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let clear = smoothstep(-footprint, footprint, edgeBack);
       let inside = smoothstep(-footprint, footprint, edgeBack - frameWidth);
       var bar = 1.-(1.-smoothstep(.008-footprint.x,.008+footprint.x,abs(paneUV.x-splitAt)))*min(1.,.016/footprint.x);
+      if (tower) {
+        // Fixed panes alternate with a top-hung vent. The vent follows the
+        // glass plane rather than floating at the front of the reveal.
+        let ventBay = fract((bayNumber+variant)/3.)<.25;
+        let distM = abs((paneUV.y-centre.y-height)*f.w+.48);
+        let px = footprint.y*f.w;
+        let vent = (1.-smoothstep(.027-px,.027+px,distM))*min(1.,.054/px);
+        bar = select(1.,1.-vent,ventBay);
+      }
       if (house && windowLayout < 1.5) {
         // A narrow transom behind the outer masonry reveal.
         let crossbar = abs((paneUV.y-centre.y-height*.54)*f.w);
@@ -427,11 +481,20 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       if (pane * resolved > 0.01) {
         let local = (paneUV - centre) * f.zw;
         let rayIn = -vec2f(dot(eye,U),dot(eye,V)) / max(dot(eye,in.N),0.12);
-        let extent = max(aperture*f.zw + vec2f(0.35,0.44), vec2f(0.6));
-        let sideT = (extent - sign(rayIn)*local) / max(abs(rayIn),vec2f(0.001));
-        let roomDepth = clamp(f.z*1.1,2.1,4.5);
+        var extent = max(aperture*f.zw + vec2f(0.35,0.44), vec2f(0.6));
+        var origin = local;
+        if (tower || (officeWall && lobby)) {
+          // The office spans three bays, with partitions only at the ends.
+          // Place the lowered ceiling and the floor relative to the slab.
+          let column = fract((bayNumber+variant+.5)/3.)*3.-1.5;
+          origin = vec2f(local.x+column*f.z,(paneUV.y-.46)*f.w);
+          extent = vec2f(1.5*f.z,.425*f.w);
+        }
+        let sideT = (extent - sign(rayIn)*origin) / max(abs(rayIn),vec2f(0.001));
+        let roomDepth = select(clamp(f.z*1.1,2.1,4.5),4.8,tower || (officeWall && lobby));
         let travel = min(roomDepth,min(sideT.x,sideT.y));
-        let corner = abs(local + travel*rayIn)/extent;
+        let hit = origin + travel*rayIn;
+        let corner = abs(hit)/extent;
         let soft = 0.05 + 1.5*max(footprint.x,footprint.y);
         let edges = smoothstep(vec2f(1.0-soft),vec2f(1.0+soft),corner);
         let hitsSide = 1.0-smoothstep(roomDepth-soft,roomDepth+soft,min(sideT.x,sideT.y));
@@ -439,6 +502,20 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let walls = mix(vec3f(0.81,0.85,0.89),horizontal,smoothstep(-soft,soft,sideT.x-sideT.y));
         let ambient = mix(vec3f(0.52,0.57,0.62),walls,hitsSide) * (1.0 - 0.37 * edges.x*edges.y);
         interiorLight = mix(vec3f(1.0),ambient,resolved);
+        if (tower || (officeWall && lobby)) {
+          // Light trays sit on the ceiling. Desks and partitions occupy
+          // the back wall. Filter with the ray footprint at the hit depth.
+          let blur = min(.6,max(footprint.x*f.z,footprint.y*f.w)*(1.+.42*travel));
+          let sharp = (1.-smoothstep(.15,.6,blur))*resolved;
+          let ceiling = hitsSide*smoothstep(-soft,soft,sideT.x-sideT.y)*step(.0,rayIn.y);
+          let grid = abs(fract(vec2f(hit.x,travel)/vec2f(2.4,1.8)+vec2f(.5,.04))-.5)*vec2f(2.4,1.8);
+          let tray = 1.-smoothstep(vec2f(.62,.15)-blur,vec2f(.62,.15)+blur,grid);
+          let desk = 1.-smoothstep(-.79-blur,-.79+blur,hit.y);
+          let divide = 1.-smoothstep(.052-blur,.052+blur,abs(abs(hit.x)-.82));
+          let partitionMask = (1.-hitsSide)*max(desk,divide);
+          officeLight = tray.x*tray.y*ceiling*sharp;
+          interiorLight *= 1.+.37*ceiling*sharp-.53*partitionMask*sharp;
+        }
       }
     }
     // Far off, each axis box-filtered over the pixel's footprint (the exact share of the pixel the
@@ -467,7 +544,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     }
     let glazing = mix(pane, area, distant) * clamp(1.0 - plain, 0.0, 1.0);
     let frameMask = (box - pane) * (1.0 - distant) * clamp(1.0 - plain, 0.0, 1.0);
-    let framePaint = select(vec3f(0.54, 0.55, 0.54), vec3f(0.16, 0.18, 0.19), variant % 2.0 > 0.5);
+    var framePaint = select(vec3f(0.54, 0.55, 0.54), vec3f(0.16, 0.18, 0.19), variant % 2.0 > 0.5);
+    if (tower) { framePaint=metalFinish*.84; }
     let trim = clamp(frameMask - pocket, 0.0, 1.0);
     paint = mix(paint * mix(1.,revealLight,pocket), framePaint * paneShade, trim);
     s.normal = normalize(mix(s.normal,revealNormal,pocket));
@@ -477,6 +555,11 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     if (business) {
       let tint = select(vec3f(.068,.143,.158),vec3f(.104,.146,.192),variant>3.);
       glass=mix(glass,tint,select(.72,.43,lobby));
+    }
+    if (tower) {
+      // Neutral silver, blue-green and warm low-emissivity coatings.
+      let tint = select(vec3f(.053,.102,.137),vec3f(.055,.133,.133),variant==1. || variant==6.);
+      glass = select(tint,vec3f(.139,.122,.104),variant==2. || variant==5.);
     }
     var glassRough = 0.16;
     var glassSpec = 1.35;
@@ -521,7 +604,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // whole tower. Suppress the perturbation before a bay becomes subpixel.
       let bow = (paneUV.x - centre.x) * (0.028 + 0.023 * tone);
       s.normal = normalize(s.normal + vec3f(in.N.z * bow, (life - 0.5) * 0.021, -in.N.x * bow) * glazing * resolved);
-      if (resolved > 0.0 && glazing > 0.0) {
+      if (resolved > 0.0 && glazing > 0.0 && !tower) {
         // Curtains sit behind the glass. Vary the drawn width and pleat
         // phase per household, while keeping the mullions in front.
         let draw = clamp((0.68-life)*1.32,0.0,0.83);
@@ -572,6 +655,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         paint *= 1.0-0.30*darken*openings*resolved*(1.0-trim);
       }
     }
+    if (tower) {
+      // Use the live environment probe already bound to the material.
+      // Modulate the indirect term only, keeping direct highlights stable.
+      let coat = glazing*(1.-pier);
+      s.envIntensity *= 1.+(1.-frame.night)*(.96*coat+.31*cassette*(1.-glazing));
+      glassRough = mix(glassRough,.099,closeBlock*.58);
+      glass *= 1.-.22*closeBlock;
+    }
     // Exterior safety rails sit in front of the recessed glass. Work
     // in metres on the outer wall, before the perspective offset into
     // the room. Integrate thin bars as their spacing falls below a pixel.
@@ -597,6 +688,19 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     s.albedo = mix(s.albedo,railFinish,railing);
     s.roughness = mix(s.roughness,.34,railing);
     s.metalness = mix(s.metalness,.53,railing);
+    if (pier > .001) {
+      // Brushed projecting fin, with a lit return facing the real sun.
+      let bayPeriod=3.+variant%3.;
+      let side=sign(.5-fract((in.uv.x+variant)/bayPeriod));
+      let U=normalize(grad+vec3f(1e-8))*side;
+      let bevel=4.*pier*(1.-pier)*resolved;
+      let shine=clamp(dot(U,frame.sunDir),0.,1.);
+      s.albedo=mix(s.albedo,metalFinish*(.78+.42*shine*bevel),pier);
+      s.normal=normalize(mix(s.normal,normalize(in.N+U*bevel*.78),pier));
+      s.roughness=mix(s.roughness,.31,pier);
+      s.metalness=mix(s.metalness,.52,pier);
+      s.specularIntensity=mix(s.specularIntensity,.79,pier);
+    }
     s.alpha = 1.0;
     // Stable per-building, floor and room variation: no frame-dependent flicker,
     // repeated eight-building light map, extra lights, textures or draw calls.
@@ -701,12 +805,18 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let suite = fract(sin(dot(floor(cell / vec2f(3.0, 2.0)), vec2f(39.73, 11.13)) + buildingSeed) * 27531.49);
     let office = select(0.0, 1.0, kind > 2.5);
     let occupancy = clamp(0.22 + building * 0.32 + office * 0.14 + (floorLight - 0.5) * 0.28 + (suite - 0.5) * 0.3, 0.12, 0.88);
-    let occupied = mix(select(0.0, 1.0, room < occupancy), occupancy, distant);
+    let zone = select(room,fract(sin(dot(vec2f(bayGroup,cell.y),vec2f(31.17,57.03))+buildingSeed)*43758.54),officeWall);
+    let occupied = mix(select(0.0, 1.0, zone < occupancy), occupancy, distant);
     let temperature = fract(building * 2.7 + suite * 0.22 + room * 0.16);
     let warm = mix(vec3f(1.0, 0.51, 0.22), vec3f(1.0, 0.82, 0.58), smoothstep(0.0, 0.55, temperature));
     let tint = mix(warm, vec3f(0.70, 0.84, 1.0), smoothstep(0.55, 1.0, temperature));
     let brightness = (0.24 + building * 0.60 + office * 0.42) * (0.55 + floorLight * 0.50 + room * 0.38);
     s.emissive = mat.emissive * tint * glazing * occupied * brightness * interiorLight * (1.0-railing);
+    if (officeWall) {
+      // The reflected light remains on the outside. Keep the ceiling
+      // fixtures brighter than the transmitted light of the room.
+      s.emissive *= (1.-pier)*(.105+.63*officeLight);
+    }
     }
   }
 }`;
