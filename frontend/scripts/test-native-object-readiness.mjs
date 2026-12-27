@@ -39,3 +39,15 @@ test('active geometry, material, failed-renderer and count-changing hooks keep t
  adapter.failed=false;
  assert.equal(objectsReady.call(adapter,root([{...obj(),onBeforeRender(){}}])),false);
 });
+
+test('group readiness follows a live batch but an explicit append wakes the original',()=>{
+ const a=fixture(),batch={...obj(),isInstancedMesh:false,parent:{},userData:{}};
+ const o={...obj(),isInstancedMesh:false,userData:{batchedInto:batch},traverseVisible:f=>f(o)};
+ const proxy={parkedBatch:batch};
+ a.meshes.set(o,proxy);
+ a.meshes.set(batch,{geometry:batch.geometry,material:batch.material});
+ assert.equal(objectsReady.call(a,root([o])),true);
+ assert.ok(!proxy.requireOriginal);
+ assert.equal(objectsReady.call(a,o),false);
+ assert.equal(proxy.requireOriginal,true);
+});

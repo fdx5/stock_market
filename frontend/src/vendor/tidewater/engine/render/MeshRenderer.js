@@ -229,6 +229,9 @@ export class MeshRenderer {
 		// instances, without allocating sets for every unrelated city mesh.
 		const used = new Map();
 		for ( const o of objects ) {
+			// A parked original owns CPU attributes only. Still retain
+			// the allocation if another live mesh uses the same geometry.
+			if ( o.parkedBatch ) continue;
 			if ( changed && ! changed.has( o.geometry ) ) continue;
 			let attrs = used.get( o.geometry );
 			if ( ! attrs ) {

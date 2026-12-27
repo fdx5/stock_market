@@ -513,6 +513,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     var transmission = 1.;
     var skyFacing = 0.0;
     var officeLight = 0.;
+    var roomBounce = vec3f(0.);
+    var blindOffset = 0.;
     let solidWall = clamp(1.0 - plain, 0.0, 1.0);
     let resolved = (1.0 - smoothstep(0.055, 0.23, max(footprint.x, footprint.y))) * solidWall;
     if (resolved * box > 0.0) {
@@ -587,6 +589,9 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       if (pane * resolved > 0.01) {
         let local = (paneUV - centre) * f.zw;
         let rayIn = -vec2f(dot(eye,U),dot(eye,V)) / max(dot(eye,in.N),0.12);
+        // Blinds hang inside the reveal. A low sun and an oblique view
+        // should not move the blind with the exterior mullion.
+        blindOffset=clamp(rayIn.y*.115,-.36,.36)*resolved;
         var extent = max(aperture*f.zw + vec2f(0.35,0.44), vec2f(0.6));
         var origin = local;
         if (tower || (officeWall && lobby)) {
@@ -614,13 +619,33 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
           let blur = min(.6,max(footprint.x*f.z,footprint.y*f.w)*(1.+.42*travel));
           let sharp = (1.-smoothstep(.15,.6,blur))*resolved;
           let ceiling = hitsSide*smoothstep(-soft,soft,sideT.x-sideT.y)*step(.0,rayIn.y);
-          let grid = abs(fract(vec2f(hit.x,travel)/vec2f(2.4,1.8)+vec2f(.5,.04))-.5)*vec2f(2.4,1.8);
-          let tray = 1.-smoothstep(vec2f(.62,.15)-blur,vec2f(.62,.15)+blur,grid);
+          // Fit-out is shared by a whole suite. Square panels and long
+          // battens sit in the same ceiling grid, behind the glass.
+          let suiteTone=skyHash(vec2f(bayGroup,floor(in.uv.y))+buildingSeed*.039);
+          let modular=suiteTone>.57;
+          let pitch=select(vec2f(2.4,1.8),vec2f(1.8,1.8),modular);
+          let size=select(vec2f(.62,.13),vec2f(.295),modular);
+          let grid=abs(fract(vec2f(hit.x,travel)/pitch+vec2f(.5,.04))-.5)*pitch;
+          let tray=1.-smoothstep(size-blur,size+blur,grid);
           let desk = 1.-smoothstep(-.79-blur,-.79+blur,hit.y);
           let divide = 1.-smoothstep(.052-blur,.052+blur,abs(abs(hit.x)-.82));
           let partitionMask = (1.-hitsSide)*max(desk,divide);
-          let suiteTone=skyHash(vec2f(bayGroup,floor(in.uv.y))+buildingSeed*.039);
           let baySwitch=smoothstep(.21,.49,suiteTone);
+          // A recessed partition and a row of desks have a different
+          // parallax from the rear wall. Clip at whichever wall is nearer.
+          let deskDepth=1.38+suiteTone*.86;
+          let work=origin+rayIn*deskDepth;
+          let u=abs(fract(work.x/1.62+.5)-.5)*1.62;
+          let v=work.y+extent.y;
+          let screen=1.-smoothstep(vec2f(.296,.18)-blur,vec2f(.296,.18)+blur,vec2f(u,abs(v-1.07)));
+          let counter=1.-smoothstep(.052-blur,.052+blur,abs(v-.754));
+          let divider=1.-smoothstep(.06-blur,.06+blur,abs(u-.73));
+          let visible=sharp*smoothstep(deskDepth-blur,deskDepth+blur,travel);
+          let workMask=max(max(screen.x*screen.y,counter),divider*(1.-smoothstep(1.1,1.3,v)))*visible;
+          let tint=mix(vec3f(1.,.76,.49),vec3f(.72,.89,1.),suiteTone);
+          roomBounce=tint*(.008+.027*baySwitch)*sharp*(.6+.4*ceiling)*(1.-.92*workMask);
+          interiorLight*=1.-.69*workMask;
+          transmission*=1.-.87*workMask;
           officeLight = tray.x*tray.y*ceiling*sharp*(.18+.82*baySwitch);
           let beam=1.-smoothstep(.054,.125+blur,abs(abs(hit.x)-extent.x+.16));
           interiorLight*=1.-.34*beam*sharp*ceiling;
@@ -639,6 +664,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
           interiorLight=mix(interiorLight,sheer*(1.68+.31*folds),screen*.74);
           // Transmitted light falls off towards the floor. Dense folds
           // absorb more of it, unlike the room-facing diffuse reflection.
+          // Door opening on the back wall, with sunlit fabric in front.
+          let blur=min(.48,max(px,footprint.y*f.w)*(1.+.46*travel));
+          let door=abs(vec2f(hit.x-(seed-.5)*1.36,hit.y+extent.y-1.04));
+          let back=1.-smoothstep(vec2f(.435,1.04)-blur,vec2f(.435,1.04)+blur,door);
+          let opening=back.x*back.y*(1.-hitsSide);
+          let shade=mix(.54,1.,smoothstep(-1.2,.6,hit.y))*(1.-.83*opening);
+          let daylight=mix(vec3f(.96,.758,.54),vec3f(.691,.836,.947),seed);
+          roomBounce=mix(daylight*.069*shade,sheer*(.091+.037*folds),screen)*resolved;
           transmission*=mix(1.,.46+.16*folds,screen);
           transmission*=mix(1.,.58+.54*smoothstep(-1.2,1.1,hit.y),resolved);
         }
@@ -717,13 +750,19 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       glassRough = mix(0.16, 0.06 + 0.2 * tone, nearBy);
       let blindDown = select(0.0, 0.25 + 0.6 * fract(life * 7.31), life > 0.58 && !lobby);
       let paneTop = centre.y + height;
-      let blindEdge = paneTop - blindDown * 2.0 * height;
+      let blindEdge = paneTop - blindDown * 2.0 * height - blindOffset/max(f.w,.5);
       let blind = smoothstep(blindEdge - footprint.y, blindEdge + footprint.y, paneUV.y) * step(0.001, blindDown) * nearBy;
       let blindColour = select(vec3f(0.42, 0.39, 0.33), vec3f(0.30, 0.31, 0.32), tone > 0.6);
       // Folded blinds behind the pane, band-limited in storey coordinates.
       let slats = 1.0 - smoothstep(0.18,0.55,footprint.y*f.w*12.0);
       let fold = 1.0 + 0.13*cos((paneUV.y-blindEdge)*f.w*75.398)*slats;
-      glass = mix(glass, blindColour*fold, blind * 0.55);
+      let hemM=(paneUV.y-blindEdge)*f.w;
+      let aa=footprint.y*f.w;
+      let rail=(1.-smoothstep(.015-aa,.015+aa,abs(hemM-.018)))*min(1.,.03/aa);
+      let cloth=blindColour*fold*(1.-.64*rail);
+      glass = mix(glass, cloth, blind * 0.55);
+      roomBounce*=1.-.91*blind;
+      officeLight*=1.-.95*blind;
       transmission*=mix(1.,.28*fold,blind);
       glassRough = mix(glassRough, 0.55, blind * 0.6);
       glassSpec = mix(glassSpec, 0.9, blind * 0.6);
@@ -877,6 +916,25 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       s.albedo*=mix(1.,edgeTone,trim*resolved);
       s.roughness=mix(s.roughness,.245+.27*channel,trim*resolved);
     }
+    // Small cam latch on the meeting stile of a sliding sash. Clip the
+    // hardware to the recessed pane, leaving the reveal in front.
+    var latch = 0.;
+    if(house && !entrance && box*resolved>.01){
+      let p=vec2f(paneUV.x-splitAt,paneUV.y-centre.y)*f.zw;
+      let px=footprint*f.zw;
+      let close=resolved*(1.-smoothstep(.014,.046,max(px.x,px.y)))*box*(1.-pocket);
+      let mount=1.-smoothstep(vec2f(.027,.066)-px,vec2f(.027,.066)+px,abs(p));
+      let grip=1.-smoothstep(vec2f(.011,.079)-px,vec2f(.011,.079)+px,abs(p-vec2f(.043,-.045)));
+      let link=1.-smoothstep(vec2f(.032,.014)-px,vec2f(.032,.014)+px,abs(p-vec2f(.021,.021)));
+      let lever=max(link.x*link.y,grip.x*grip.y);
+      let shine=1.-smoothstep(.002,.007+px.x,abs(p.x-.039));
+      latch=max(mount.x*mount.y,lever)*close;
+      let shade=1.-smoothstep(vec2f(.018,.091),vec2f(.048,.118),abs(p-vec2f(.051,-.06)));
+      s.albedo*=1.-.49*shade.x*shade.y*close;
+      s.albedo=mix(s.albedo,vec3f(.068,.073,.081)+lever*(.31+.43*shine),latch);
+      s.roughness=mix(s.roughness,.29,latch);
+      s.metalness=mix(s.metalness,.61,latch);
+    }
     s.alpha = 1.0;
     // Stable per-building, floor and room variation: no frame-dependent flicker,
     // repeated eight-building light map, extra lights, textures or draw calls.
@@ -1001,14 +1059,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     if(house && resolved>.001){
       let daylight=smoothstep(.015,.31,frame.sunDir.y)*(1.-frame.night);
       let bounced=mix(s.albedo*vec3f(.089,.077,.061),
-        glass*vec3f(.32,.31,.295)+vec3f(.014,.022,.031)*skyFacing,glazing);
+        glass*vec3f(.32,.31,.295)+vec3f(.014,.022,.031)*skyFacing+roomBounce*paneShade,glazing);
       s.emissive+=daylight*resolved*bounced;
     }
     if (officeWall && glazing>.001 && resolved>.001) {
       let daylight=smoothstep(.025,.28,frame.sunDir.y)*(1.-frame.night);
       let spill=select(.053,.105,lobby);
       s.emissive=glazing*resolved*(1.-pier)*daylight*
-        (glass*spill+vec3f(1.,.92,.78)*officeLight*.085);
+        (glass*spill+roomBounce*paneShade+vec3f(1.,.92,.78)*officeLight*.085);
     }
     if (!entrance && glazing > 0. && any(mat.emissive != vec3f(0.0))) {
     let cell = floor(in.uv);
@@ -1028,12 +1086,13 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     if (officeWall) {
       // The reflected light remains on the outside. Keep the ceiling
       // fixtures brighter than the transmitted light of the room.
-      light *= (1.-pier)*(.105+.63*officeLight);
+      light *= (1.-pier)*(.105+.63*officeLight)*transmission;
     }
     if(house){
       light*=mix(1.,(.112+.139*suite)*transmission,resolved);
     }
     s.emissive += light;
     }
+    s.emissive*=1.-latch;
   }
 }`;

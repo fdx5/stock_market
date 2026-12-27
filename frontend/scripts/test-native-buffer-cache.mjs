@@ -275,3 +275,14 @@ test('creation mapping allocation failure falls back to a single ordinary upload
  assert.equal(r._attributeBuffer(geometry,pos),first);
  assert.deepEqual(count(),{creates:1,uploads:1});
 });
+
+test('a parked proxy stops retaining buffers only when the last visible user leaves',()=>{
+ const f=fixture(),buffer=f.draw().vbs[0];
+ Object.assign(f.o,{geometry:f.geometry,parkedBatch:{}});
+ f.r.retainGeometry([f.o,{geometry:f.geometry}]);
+ assert.equal(buffer.destroyed,false);
+ f.r.retainGeometry([f.o],new Set([f.geometry]));
+ assert.equal(buffer.destroyed,true);
+ f.o.parkedBatch=null;
+ assert.equal(f.draw().vbs[0].destroyed,false);
+});

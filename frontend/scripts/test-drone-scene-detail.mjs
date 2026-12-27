@@ -385,3 +385,29 @@ test('villa door trim follows the signed entry bay through a survey translation'
  reversed.dispose();
  trim.dispose();g.dispose();
 });
+
+test('a batch skips zeroed shells without changing draw ranges, facade data or ray geometry',()=>{
+ const {mergeMembers}=load('components/tileBatch');
+ function part(offset){
+  const g=new THREE.BufferGeometry();
+  for(const [name,size] of [['position',3],['normal',3],['uv',2],['color',3],['facade',4]]){
+   const values=Float32Array.from({length:18*size},(_,i)=>offset+i);
+   g.setAttribute(name,new THREE.BufferAttribute(values,size));
+  }
+  g.setIndex([0,1,2, 0,0,0, 4,5,3, 0,0,0, 10,9,11, 0,0,0, 15,16,17]);
+  g.setDrawRange(3,15);
+  return new THREE.Mesh(g);
+ }
+ const meshes=[part(0),part(1000)],out=mergeMembers(meshes);
+ assert.deepEqual(Array.from(out.index.array),[1,2,0,4,3,5,7,8,6,10,9,11]);
+ assert.equal(out.index.array.BYTES_PER_ELEMENT,2);
+ for(const [name,attr] of Object.entries(out.attributes)){
+  const expected=meshes.flatMap(m=>[3,9].flatMap(i=>Array.from(m.geometry.attributes[name].array.slice(i*attr.itemSize,(i+3)*attr.itemSize))));
+  assert.deepEqual(Array.from(attr.array),expected);
+ }
+ assert.equal(meshes[0].geometry.index.count,21);
+ assert.equal(meshes[0].geometry.drawRange.start,3);
+ assert.ok(Number.isFinite(out.boundingSphere.radius));
+ meshes[0].geometry.index.setX(12,3);
+ assert.equal(mergeMembers(meshes),null);
+});

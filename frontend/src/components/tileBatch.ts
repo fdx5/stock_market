@@ -78,45 +78,81 @@ function candidatesSig(list: THREE.Mesh[]): string {
 /** Copy the members' drawn ranges into one geometry (indices rebased, vertices only those the
  * ranges reach). Returns null when there is nothing worth merging. */
 export function mergeMembers(list: THREE.Mesh[]): THREE.BufferGeometry | null {
-  const parts: { g: THREE.BufferGeometry; start: number; count: number; verts: number }[] = [];
-  let totalV = 0, totalI = 0;
+  // Hidden shells are zeroed in the originals so that a survey can be
+  // reversed. Never copy their vertices or issue those zero-area triangles.
+  // Each remaining run is contiguous in building order. Preserve the exact
+  // ordering of all visible triangles and attributes, including facade bits.
+  type Part = { g: THREE.BufferGeometry; start: number; count: number; first: number; verts: number };
+  const parts: Part[] = [];
+  let totalV = 0, totalI = 0, contributors = 0;
   for (const m of list) {
-    const g = m.geometry, index = g.index!.array as ArrayLike<number>;
-    const start = Math.max(0, g.drawRange.start), end = Math.min(index.length, g.drawRange.count === Infinity ? index.length : start + g.drawRange.count);
+    const g = m.geometry, index = g.index!.array;
+    const start = Math.max(0, g.drawRange.start);
+    const end = Math.min(index.length, start + g.drawRange.count);
+    const limit = g.getAttribute("position").count;
     if (end <= start) continue;
-    let max = -1;
-    for (let i = start; i < end; i++) { const v = index[i]; if (v > max) max = v; }
-    const verts = Math.min(max + 1, g.getAttribute("position").count);
-    if (verts <= 0) continue;
-    parts.push({ g, start, count: end - start, verts });
-    totalV += verts; totalI += end - start;
+    if ((end - start) % 3 !== 0) return null;
+    const before = parts.length;
+    let from = start, first = Infinity, last = -1;
+    for (let i = start; i <= end; i += 3) {
+      if (i < end) {
+        const a = index[i], b = index[i+1], c = index[i+2];
+        if (a || b || c) {
+          first = Math.min(first, a, b, c);
+          last = Math.max(last, a, b, c);
+          continue;
+        }
+      }
+      if (i > from) {
+        const verts = last - first + 1;
+        // A pathological sequence of scattered runs must not inflate
+        // the copy beyond the source. Leave this tile on its originals.
+        if (last >= limit || first < 0 || (parts.length > before &&
+            first < parts[parts.length-1].first + parts[parts.length-1].verts)) return null;
+        parts.push({g, start: from, count: i-from, first, verts});
+        totalV += verts;
+        totalI += i-from;
+        first = Infinity; last = -1;
+      }
+      from = i+3;
+    }
+    if (parts.length !== before) contributors++;
   }
-  if (parts.length < 2 || !totalI) return null;
+  if (contributors < 2 || !totalI) return null;
   const out = new THREE.BufferGeometry();
   for (const [name, size] of ATTRS) {
     const arr = new Float32Array(totalV * size);
     let o = 0;
-    for (const p of parts) { const src = p.g.getAttribute(name).array as Float32Array; arr.set(src.subarray(0, p.verts * size), o); o += p.verts * size; }
+    for (const p of parts) { const src = p.g.getAttribute(name).array as Float32Array; arr.set(src.subarray(p.first * size, (p.first + p.verts) * size), o); o += p.verts * size; }
     out.setAttribute(name, new THREE.BufferAttribute(arr, size));
   }
-  const idx = new Uint32Array(totalI);
+  const idx = totalV <= 65535 ? new Uint16Array(totalI) : new Uint32Array(totalI);
   let io = 0, base = 0;
   for (const p of parts) {
     const src = p.g.index!.array as ArrayLike<number>;
-    for (let i = 0; i < p.count; i++) idx[io + i] = src[p.start + i] + base;
+    for (let i = 0; i < p.count; i++) idx[io + i] = src[p.start + i] - p.first + base;
     io += p.count; base += p.verts;
   }
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   // (the members' spheres together: a pass over every vertex costs more than the copy)
   const box = new THREE.Box3(), s = new THREE.Sphere();
+  let previous: THREE.BufferGeometry | undefined;
   for (const p of parts) {
+    if (previous === p.g) continue;
+    previous = p.g;
     if (!p.g.boundingSphere) p.g.computeBoundingSphere();
     const b = p.g.boundingSphere!;
     box.expandByPoint(s.center.copy(b.center).addScalar(-b.radius)).expandByPoint(s.center.copy(b.center).addScalar(b.radius));
   }
   const centre = box.getCenter(new THREE.Vector3());
   let r = 0;
-  for (const p of parts) { const b = p.g.boundingSphere!; r = Math.max(r, b.center.distanceTo(centre) + b.radius); }
+  previous = undefined;
+  for (const p of parts) {
+    if (previous === p.g) continue;
+    previous = p.g;
+    const b = p.g.boundingSphere!;
+    r = Math.max(r, b.center.distanceTo(centre) + b.radius);
+  }
   out.boundingSphere = new THREE.Sphere(centre, r);
   out.userData.tileBatch = true;
   return out;
@@ -164,7 +200,7 @@ export function stepBatch(st: TileBatchState, parent: THREE.Object3D, groups: (T
   if (sig !== st.sig) { st.sig = sig; st.since = now; return "none"; }
   if (now - st.since < settleMs || !sameFrame(list)) return "none";
   const geo = mergeMembers(list);
-  if (!geo) return "none";
+  if (!geo) { st.since = now; return "none"; }
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = name;
   mesh.userData.prepareOnly = true;

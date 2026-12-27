@@ -2543,6 +2543,19 @@ export class ComplexRenderer {
       // update can populate those batches. Active instances still require every
       // exact buffer version and material pass below.
       if (obj.isInstancedMesh && obj.count === 0 && !Object.hasOwn(obj, 'onBeforeRender')) return;
+      const proxy = this.meshes.get(obj);
+      if (proxy?.parkedBatch) {
+        // An explicit request for an original (e.g. a survey append)
+        // must wait for the exact new buffers, even if the tile still
+        // has a drawable copy. Group readiness follows the live copy.
+        const owner = proxy.parkedBatch;
+        if (root === obj || obj.userData.batchedInto !== owner || !owner.parent || owner.userData.prepareOnly) {
+          proxy.requireOriginal = true;
+          ready = false;
+          return;
+        }
+        obj = owner;
+      }
       const mesh = this.meshes.get(obj);
       if (!mesh) { ready = false; return; }
       if (mesh.geometry !== obj.geometry) ready = false;
@@ -2732,7 +2745,33 @@ export class ComplexRenderer {
       }
       let admitted=false;
       // (a caster turned on or off — the drone's far tiles — joins or leaves the shadows)
-      const hidden = !!(obj.userData.batchedInto || obj.userData.prepareOnly);
+      const batch = obj.userData.batchedInto;
+      const hidden = !!(batch || obj.userData.prepareOnly);
+      // stepBatch only sets batchedInto after the merged copy passed
+      // the GPU readiness gate. Keep CPU originals for rays and rollback.
+      // Never park a prepare-only mesh or a shared instanced allocation.
+      if (batch && mesh && !mesh.requireOriginal && !obj.isInstancedMesh &&
+          !obj.userData.prepareOnly && batch.parent && batch.visible &&
+          !batch.userData.prepareOnly && batch.geometry.userData.tileBatch &&
+          this.meshes.get(batch)?.geometry === batch.geometry) {
+        if (!mesh.parkedBatch) {
+          mesh.visible = false;
+          if (mesh.castShadow) this.castersChanged = true;
+          mesh.__frameRow = null;
+          released.add(mesh.geometry);
+          swapped = true;
+        }
+        mesh.parkedBatch = batch;
+        return;
+      }
+      if (mesh?.parkedBatch) {
+        mesh.parkedBatch = null;
+        mesh.buffersCheckedAt = -Infinity;
+        // Rollback must restore the original in this sync. There is no
+        // longer a merged copy to cover a deferred visible admission.
+        admitted = !hidden;
+      }
+      if (!batch && mesh?.requireOriginal) mesh.requireOriginal = false;
       if (flight && mesh && mesh.geometry===obj.geometry && mesh.castShadow===obj.castShadow &&
           mesh.visible!==hidden && mesh.material.source===obj.material &&
           mesh.material.srcVersion===obj.material.version && mesh.buffersCheckedAt!==-Infinity &&
@@ -2814,12 +2853,11 @@ export class ComplexRenderer {
         mesh.count = obj.count ?? 1;
         mesh.instVersion = obj.instanceMatrix?.version;
       }
-      // (a drone tile's building drawn by its merged copy — tileBatch.ts: kept, uploaded and ready,
-      // but not drawn and not casting)
+      // A prepare-only proxy uploads ahead of its eventual visible frame.
       if (mesh.visible === hidden) { mesh.visible = !hidden; if (mesh.castShadow) this.castersChanged = true; }
       // Casters that moved lately (walkers, traffic, boats, the balloon) are drawn into the
       if(mesh.geometry!==obj.geometry){
-        if(!geometryRoom(obj.geometry))deferred=true;
+        if(!admitted&&!geometryRoom(obj.geometry))deferred=true;
         else{released.add(mesh.geometry);introducedBytes+=admissionBytes;mesh.geometry=obj.geometry;introduced++;admitted=true;swapped=true;if(mesh.castShadow)this.castersChanged=true;}
       }
       // shadow maps every frame; the still ones can be kept (SunShadows.render). A change

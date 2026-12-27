@@ -249,3 +249,30 @@ test('align steady city audits between cascades without delaying requested swaps
  for(let frame=12;frame<=15;frame++){r.shadowFrame=frame; r.ready=true; f.run(16);}
  assert.equal(r.longAt,15);
 });
+
+test('only a live tile parks originals and rollback prepares the replacement in the same sync',()=>{
+ const f=fixture(2),[obj,batch]=f.objects;
+ batch.geometry.userData={tileBatch:true};
+ batch.parent={};batch.visible=true;batch.userData.prepareOnly=true;
+ const r=f.adapter.renderer,uploaded=[];
+ r.geometryReady=()=>true;
+ r._frameBuffers=(_,g)=>uploaded.push(g);
+ f.run();
+ const m=f.adapter.meshes.get(obj);
+ m.visible=true;
+ assert.ok(!m.parkedBatch);
+ batch.userData.prepareOnly=false;obj.userData.batchedInto=batch;
+ f.run();
+ assert.equal(m.visible,false);
+ assert.equal(m.parkedBatch,batch);
+ f.run();
+ assert.equal(uploaded.length,0);
+ delete obj.userData.batchedInto;
+ obj.geometry={};
+ r.geometryReady=mesh=>mesh!==m;
+ f.run();
+ assert.ok(!m.parkedBatch);
+ assert.equal(m.visible,true);
+ assert.equal(m.geometry,obj.geometry);
+ assert.deepEqual(uploaded,[obj.geometry]);
+});
