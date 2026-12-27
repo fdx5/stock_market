@@ -405,9 +405,17 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
         // On oblique walls the world-axis opening is wider than one UV metre.
         const scale=Math.hypot(b.p[i+3]-b.p[i],b.p[i+4]-b.p[i+1])/(Math.abs(du)*profile.bay);
         const lamp=du>0?-.79*scale:.79*scale;
-        box(-.805*scale,.805*scale,-.12,.178,.37,70);
-        box(-.696*scale,-.59*scale,.178,2.465,.092);
-        box(.59*scale,.696*scale,.178,2.465,.092);
+        // A house is anchored at its lowest footprint vertex. A fixed stoop
+        // height can cut diagonally through the ground on the uphill side.
+        let high=ground,low=ground;
+        for(const u of [-.805*scale,.805*scale])for(const d of [0,.37]){
+          const h=at(x-ny*u+nx*d,y+nx*u+ny*d);
+          high=Math.max(high,h);low=Math.min(low,h);
+        }
+        const threshold=Math.min(.41,Math.max(.27,high-ground+.135));
+        box(-.805*scale,.805*scale,low-ground-.12,threshold,.37,70);
+        box(-.696*scale,-.59*scale,threshold,2.465,.092);
+        box(.59*scale,.696*scale,threshold,2.465,.092);
         box(-.89*scale,.89*scale,2.465,Math.min(2.548,depth-.012),.48+.09*(profile.variant%4));
         // Put the lamp opposite the wall-mounted intercom.
         box(lamp-.054,lamp+.054,1.59,1.86,.072,71);
