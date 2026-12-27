@@ -897,7 +897,13 @@ const GROUND_DETAIL = /* wgsl */`{
   // boundary keeps paving joints out of harvested winter paddies.
   let loam=(1.-grass)*smoothstep(.009,.043,a.g-a.b)*smoothstep(.006,.031,a.r-a.g)
            *smoothstep(.052,.11,lum)*(1.-smoothstep(.32,.51,lum));
-  let pave = (1.0 - grass) * (1.-loam) * smoothstep(0.13, 0.28, lum) * (1.0 - smoothstep(0.2, 0.4, chroma));
+  // Interpolated grid normals already span neighbouring DEM samples.
+  // Per-triangle screen derivatives here expose the diagonals of the mesh.
+  let incline=abs(normalize(in.N).y);
+  let level=smoothstep(.942,.997,incline);
+  let mineral=(1.-grass)*(1.-loam)*smoothstep(.13,.28,lum)*(1.-smoothstep(.2,.4,chroma));
+  let pave=mineral*level;
+  let escarpment=mineral*(1.-level);
   var alb = a;
   // grass
   // (lawns read olive rather than paint-green; clumps and worn patches break them up)
@@ -934,7 +940,7 @@ const GROUND_DETAIL = /* wgsl */`{
   s.normal = normalize(s.normal + vec3f(chip.x, 0.0, chip.y) * 0.22 * fine * (tar + pave * 0.5));
   // Rock and soil become visible on steep terrain. Preserve the land
   // use colour and leave roads, paved areas and flat lawns untouched.
-  let bank = (1.0-smoothstep(0.65,0.98,abs(in.N.y)))*grass;
+  let bank = max(escarpment,(1.0-smoothstep(.69,.994,incline))*grass);
   let earth = mix(vec3f(0.075,0.059,0.045),vec3f(0.22,0.19,0.145),broad);
   alb=mix(alb,earth*(0.73+0.45*grain),bank*0.68);
   // The cadastral woodland fill has a cooler, darker green than park
@@ -953,9 +959,28 @@ const GROUND_DETAIL = /* wgsl */`{
     let seam = in.P.y*.63+f*.27+in.P.x*.135+in.P.z*.074;
     let bedding = abs(fract(seam+.5)-.5);
     let split = (1.-smoothstep(.018,.066+.5*px,bedding))*mid;
-    let face = smoothstep(.24,.88,bank+.36*(f-.5));
+    let face = smoothstep(.24,.88,bank+.36*(f-.5)+.14*escarpment);
     let stone = mix(vec3f(.109,.093,.076),vec3f(.328,.294,.24),clamp(.18+.48*f+.35*broad,0.,1.));
-    let stratum = mix(bed,stone*(1.-.46*split),face);
+    var stratum = mix(bed,stone*(1.-.46*split),face);
+    // Earth, oxide and pale stone all keep a neutral mineral base.
+    // A survey cut should not pick up the grass scan's saturated tint.
+    let rockHue=mix(vec3f(.91,.937,.946),vec3f(1.12,1.,.868),smoothstep(.27,.74,broad));
+    stratum*=mix(vec3f(1.),rockHue,face);
+    if (face*mid>.012){
+      // Intersect two families of fissures at a shallow angle. The
+      // narrow sunlit lip sits uphill of its own damp recess.
+      let uv=vec2f(xz.x*.43-xz.y*.37+in.P.y*.19,seam);
+      let fault=terrainNoise(uv*2.38+vec2f(broad,f));
+      let fractured=fract(uv+vec2f(.14,.073)*(fault-.5)+.5)-.5;
+      let w=.012+min(.21,.52*px);
+      let crack=1.-smoothstep(vec2f(.0),vec2f(w*1.61,w),abs(fractured));
+      let ledge=1.-smoothstep(.0,.027+w,abs(fractured.y-.049));
+      let fade=mid*face*min(1.,.068/px);
+      let displace=fade*(ledge-crack.y);
+      stratum*=1.+fade*(.29*ledge-.53*max(crack.x,crack.y)+.34*(fault-.5));
+      let tilt=vec3f(.11,.36,.08)*displace+vec3f(.17,.04,-.14)*sign(fractured.x)*crack.x*fade;
+      s.normal=normalize(s.normal+tilt);
+    }
     alb = mix(alb,stratum,clamp(hillside*(.45+.47*face),0.,1.));
     if (mid>.01) {
       let silt = terrainNoise(xz*2.25+f);
@@ -1210,9 +1235,11 @@ const STREET_SURFACE = /* wgsl */`{
   // Weathered asphalt has a diffuse aggregate response, including
   // areas in the shade. Retain the source tones for markings.
   let gravel = terrainNoise(p*2.87+wear);
-  let pavementPatch = smoothstep(.43,.54,patchTone+.09*wear);
-  s.albedo = mix(s.albedo,vec3f(.084,.081,.077),.32);
-  s.albedo *= (.79+.39*pavementPatch)*(.8+.38*wear)*(1.0+(gravel-.5)*.43*close);
+  let pavementPatch = smoothstep(.36,.69,patchTone+.09*wear);
+  // A dry mineral binder scatters some light even under a tree
+  // canopy. Keep the pavement texture, but soften its large cloudy patches.
+  s.albedo = mix(s.albedo,vec3f(.109,.102,.092),.41);
+  s.albedo *= (.861+.27*pavementPatch)*(.88+.24*wear)*(1.0+(gravel-.5)*.39*close);
   s.roughness = clamp(0.66 + 0.22 * wear + 0.12 * patchTone + grain, 0.56, 0.97);
   // A seam follows the boundaries between asphalt repairs. Filter the
   // millimetre sealant as soon as its projected width becomes sub-pixel.
@@ -1280,13 +1307,45 @@ const LANE_WEAR = /* wgsl */`{
     // Break up the tyre shoulder into gravel, pale sediment and isolated
     // clumps. At the surveyed edge pick up the ground wash around it.
     let weed = smoothstep(.46,.73,n*.48+silt*.31+variation*.33+aggregate*.36);
-    let verge = mix(vec3f(.183,.129,.079),vec3f(.072,.135,.04),weed);
-    s.albedo = mix(dust,verge,shoulder*.84);
+    // Fine gravel on the upper edge, compacted wheel paths and a
+    // slightly crowned centre strip where traffic rarely presses the soil.
+    let broken=edge+fringe*.82+(silt-.5)*.2;
+    let crown=(1.-smoothstep(.04,.38+aa,abs(across+wander)))*step(2.8,width)*mid;
+    let intrusion=(1.-smoothstep(.08-aa,.59+aa,broken))*(1.-.74*rut);
+    let scrub=smoothstep(.24,.79,weed+.29*(silt-.52)+.18*crown);
+    let verge = mix(vec3f(.171,.124,.071),vec3f(.079,.138,.041),scrub);
+    s.albedo = mix(dust,verge,clamp(.22*shoulder+.77*intrusion+.36*crown*scrub,0.,1.));
     s.albedo *= (1.+(n-.5)*.48*mid+.54*aggregate+.27*grit*fine+(silt-.5)*.24*mid)*(1.-.2*rut*moisture);
     s.albedo += vec3f(.114,.091,.067)*chips*(1.-.68*rut);
+    // A ragged fringe grows from the shoulder inwards. Keep the
+    // geometry and ray surface continuous along the surveyed path.
+    if(edge<.8 && width>1. && mid>.01){
+      let vergePatch=terrainNoise(p*4.83+vec2f(n,silt)*.94);
+      let border=(1.-smoothstep(.035-aa,.187+aa,edge-.327*(vergePatch-.42)-.095*(clod-.5)))*mid;
+      let shade=mix(vec3f(.095,.073,.042),vec3f(.061,.119,.028),smoothstep(.21,.74,vergePatch+.18*variation));
+      s.albedo=mix(s.albedo,shade*(.86+.63*silt+.29*grit*fine),border*.86);
+    }
     s.roughness = clamp(.92+.08*aggregate-.19*rut*moisture,.68,1.);
     s.specularIntensity *= .56;
-    relief = .012*aggregate+.007*chips-.021*rut+.014*n*mid+.0015*grit*fine;
+    relief = .012*aggregate+.007*chips-.021*rut+.014*n*mid+.0015*grit*fine+.027*crown;
+    if (fine>.001) {
+      // Offset and rotate each pebble within a fixed patch of soil.
+      let cell=floor(p*8.);
+      let seed=terrainHash(cell);
+      let local=fract(p*8.)-.5-(fract(seed*vec2f(23.1,51.9))-.5)*.56;
+      let axis=normalize(vec2f(seed-.51,.29-abs(seed-.41)));
+      let loc=vec2f(dot(local,axis),dot(local,vec2f(-axis.y,axis.x)))*vec2f(.82,1.31);
+      let r=length(loc);
+      let size=.064+.118*seed;
+      let coverage=1.-smoothstep(size-m*4.,size+m*4.,r);
+      let gravel=fine*min(1.,.024/m)*(.31+.65*intrusion+.26*(1.-rut))*smoothstep(.33,.65,silt+.24*seed);
+      let rim=1.-smoothstep(size,size+.093+4.*m,r);
+      let mineral=mix(vec3f(.131,.103,.086),vec3f(.498,.408,.296),seed);
+      s.albedo=mix(s.albedo*(1.-.37*rim*gravel),mineral*(1.-loc.y*.92),min(1.,coverage*gravel));
+      relief+=.015*gravel*coverage;
+    }
+    let day=smoothstep(.02,.3,frame.sunDir.y)*(1.-frame.night);
+    s.emissive+=s.albedo*vec3f(.152,.129,.096)*day;
     if (shoulder>.01 && fine>.02) {
       // Dry stems and gravel break up the otherwise straight contact
       // with the forest floor. World cells keep debris still on turns.
@@ -1360,6 +1419,23 @@ const LANE_WEAR = /* wgsl */`{
     s.emissive+=s.albedo*vec3f(.211,.184,.141)*day*(.88+.24*variation);
   }
   // STREET_SCAN
+  // Polished wheel paths follow actual lane coordinates. Do not
+  // carry an artificial centre seam across unmarked junction fill.
+  if(material==0. && abs(laneLayout)>.5 && mid>.001 && dot(uvGrad,uvGrad)>1e-13){
+    let stable=mid*(1.-smoothstep(.12,.35,px));
+    let roll=abs(fract(lane+.5)-.5);
+    let seam=(1.-smoothstep(.003-px,.007+px,roll))*min(1.,.012/px);
+    let fresh=smoothstep(.44,.78,variation);
+    let tyre=wheelWear*stable;
+    let churn=smoothstep(.09,.238,wheel)*stable;
+    let dust=vec3f(.151,.139,.121)*(.93+.13*variation);
+    s.albedo=mix(s.albedo,dust,churn*(.106+.163*variation));
+    s.albedo*=1.-.103*tyre-.41*seam*fresh*stable;
+    s.roughness=clamp(s.roughness-.094*tyre-.13*seam*fresh*stable,.44,.98);
+    relief-=.005*tyre+.003*seam*fresh*stable;
+    let sky=smoothstep(.03,.34,frame.sunDir.y)*(1.-frame.night);
+    s.emissive+=dust*vec3f(.032,.029,.026)*churn*sky;
+  }
   // Main roads keep ordinary signed lane counts. The gradient of
   // normalized lateral distance gives the width at the local miter in
   // world metres, including clipped triangles on slopes. Reject junction

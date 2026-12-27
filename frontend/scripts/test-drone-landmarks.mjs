@@ -20,14 +20,14 @@ const kind=kp.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='na
 const serialized={};
 vm.runInNewContext(transformSync(entry+'\n'+profile+'\n'+kind+'\n'+worker.getText(parsed)+";globalThis.workerCode='('+ringWorkerMain.toString()+')('+buildingAppearanceProfile.toString()+','+namedBuildingKind.toString()+','+entryWord.toString()+')';",{loader:'ts',minify:true}).code,serialized);
 const workerCode=serialized.workerCode;
-function renderTile(seed, x, y) {
+function renderTile(seed, x, y, floors=3, bare=false) {
   let result;
   const lat = 37.57, lon = 126.98, kx = Math.cos(lat * Math.PI / 180) * 111320;
   const ring = [[x+25,y+25],[x+60,y+25],[x+60,y+60],[x+25,y+60],[x+25,y+25]].map(([px,py]) => [lon+px/kx,lat+py/110540]);
   const self = { postMessage: value => result = value };
-  const context = { self, performance, importScripts: () => self.ringCb({response:{result:{featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:{height:12,grnd_flr:3,usability:'01000',strct_cd:'21'}}]}}}}) };
+  const context = { self, performance, importScripts: () => self.ringCb({response:{result:{featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:{height:4*floors,grnd_flr:floors,usability:'01000',strct_cd:'21'}}]}}}}) };
   vm.runInNewContext(workerCode, context);
-  self.onmessage({ data: { urls:['fixture'],lat,lon,inner:0,outer:Infinity,near:new Float32Array(),seed,roads:new Float32Array(),grid:null,
+  self.onmessage({ data: { urls:['fixture'],lat,lon,inner:0,outer:Infinity,near:new Float32Array(),seed,roads:new Float32Array(),grid:null,bare,
     floorM:{apt:2.9,villa:2.9,shop:3.3,office:3.5},box:[x,y,x+340,y+340],heightCell:2 } });
   return result;
 }
@@ -143,4 +143,30 @@ test('a late terrain tile aligns the model; only surveyed footprints replace reg
   ground=12;l.alignedAt=-1000;l.update(0,0);
   assert.equal(l.root.children[0].children[0].position.y,11.85);
   l.dispose();assert.equal(closed,1);
+});
+
+test('roof cabinets use local metre coordinates on their own opaque faces',()=>{
+ const seen=new Set();
+ for(const seed of [1,17,43,502,601,875]){
+  const {styles}=renderTile(seed,0,0,6);
+  for(const g of Object.values(styles)){
+   for(let i=0;i<g.position.length/3;i++){
+    const code=g.facade[4*i];
+    if(code!==72&&code!==73)continue;
+    const width=g.facade[4*i+2],h=g.facade[4*i+3],top=g.normal[i*3+2]>.99;
+    const [w,d,height]=code===72?[1.3,.9,1.05]:[3.2,2.4,2.1];
+    const near=(a,b)=>Math.abs(a-b)<1e-4;
+    assert.ok(near(width,w)||(!top&&near(width,d)));
+    assert.ok(near(h,top?d:height));
+    assert.ok(near(Math.abs(g.uv[i*2]),width*.5));
+    const y=g.uv[i*2+1];
+    assert.ok(top?near(Math.abs(y),d*.5):near(y,-.05)||near(y,height));
+    seen.add(code+(top?'-lid':'-side'));
+   }
+  }
+ }
+ assert.deepEqual(seen,new Set(['72-lid','72-side','73-lid','73-side']));
+ for(const g of Object.values(renderTile(1,0,0,6,true).styles)){
+  assert.ok(!g.facade.some((v,i)=>i%4===0&&(v===72||v===73)));
+ }
 });

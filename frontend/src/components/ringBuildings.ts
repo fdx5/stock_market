@@ -485,14 +485,33 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
           for (let i = 0; i < ring.length; i++) { const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % ring.length], l = Math.hypot(bx - ax, by - ay); if (l > best) { best = l; ux = (bx - ax) / l; uy = (by - ay) / l; } }
           const vx = -uy, vy = ux;
           const fits = (x: number, y: number, w: number, d: number) => inside(x, y) && inside(x + ux * w / 2 + vx * d / 2, y + uy * w / 2 + vy * d / 2) && inside(x - ux * w / 2 - vx * d / 2, y - uy * w / 2 - vy * d / 2) && inside(x + ux * w / 2 - vx * d / 2, y + uy * w / 2 - vy * d / 2) && inside(x - ux * w / 2 + vx * d / 2, y - uy * w / 2 + vy * d / 2);
-          const box = (x: number, y: number, w: number, d: number, h: number, col: number[]) => {
+          // Give the existing cabinets local metre coordinates. Run the
+          // grille with each box, including on rotated roof outlines.
+          const box = (x: number, y: number, w: number, d: number, h: number, col: number[], unit = 0) => {
             const c = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]].map(([a, e]) => [x + ux * a + vx * e, y + uy * a + vy * e]);
             for (let k = 0; k < 4; k++) {
               const [ax, ay] = c[k], [bx, by] = c[(k + 1) % 4], l = Math.hypot(bx - ax, by - ay) || 1;
+              const start = b.p.length / 3;
               face(ax, ay, bx, by, top - 0.05, top + h, (by - ay) / l, -(bx - ax) / l, 0, col);
+              if (unit) for (let j = 0; j < 4; j++) {
+                const i = start + j;
+                b.u[i*2] = (j === 1 || j === 2 ? .5 : -.5) * l;
+                b.u[i*2+1] = j < 2 ? -.05 : h;
+                b.f[i*4] = unit;
+                b.f[i*4+2] = l;
+                b.f[i*4+3] = h;
+              }
             }
             const tb = b.p.length / 3;
             for (const [px, py] of c) { b.p.push(px, py, top + h); b.n.push(0, 0, 1); b.u.push(px / profile.bay, py / profile.storey); b.c.push(col[0] * 0.92, col[1] * 0.92, col[2] * 0.92); b.f.push(...plain); }
+            if (unit) for (let j = 0; j < 4; j++) {
+              const i = tb + j;
+              b.u[i*2] = (j === 1 || j === 2 ? .5 : -.5) * w;
+              b.u[i*2+1] = (j < 2 ? -.5 : .5) * d;
+              b.f[i*4] = unit;
+              b.f[i*4+2] = w;
+              b.f[i*4+3] = d;
+            }
             b.i.push(tb, tb + 1, tb + 2, tb, tb + 2, tb + 3);
           };
           // the stair and lift house: a small block of the walls' own finish, at the middle
@@ -506,11 +525,11 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
           const ox = Number.isFinite(cxx) ? w / 2 + 1.6 : 0, side = rnd() < 0.5 ? 1 : -1;
           for (let k = 0; k < n; k++) {
             const x = cx + ux * side * (ox + k * 1.7), y = cy + uy * side * (ox + k * 1.7);
-            if (fits(x, y, 1.3, 0.9)) box(x, y, 1.3, 0.9, 1.05, grey);
+            if (fits(x, y, 1.3, 0.9)) box(x, y, 1.3, 0.9, 1.05, grey, 72);
           }
           if (A >= 500 && rnd() < 0.55) {
             const x = cx - vx * (d / 2 + 2.4), y = cy - vy * (d / 2 + 2.4);
-            if (fits(x, y, 3.2, 2.4)) box(x, y, 3.2, 2.4, 2.1, steelC);
+            if (fits(x, y, 3.2, 2.4)) box(x, y, 3.2, 2.4, 2.1, steelC, 73);
           }
         }
       }

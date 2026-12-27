@@ -112,6 +112,18 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     paint *= 1.0 + wallDetail*((lime-0.5)*0.14+(wash-0.5)*0.09 + pores*0.14 - damp*0.12 - cut*0.38);
     rough = clamp(rough+wallDetail*(pores*0.2-damp*0.13),0.40,0.97);
     relief += wallDetail*(pores*0.003-cut*0.006);
+    if (kind<1.5 && fine>.003) {
+      // Warm mineral wash collects in shallow vertical runs. The light
+      // edge and dark seal follow the same form panel at grazing angles.
+      let salt=skyNoise(metres*vec2f(2.31,.39)+vec2f(0.,wash));
+      let streak=smoothstep(.53,.91,salt)*(.26+.74*damp);
+      let formEdge=fract(jointUV/jointPitch+.5)-.5;
+      let bevel=(1.-smoothstep(vec2f(.012)-wallPixel,vec2f(.031)+wallPixel,seamM))*min(vec2f(1.),.045/wallPixel);
+      let lip=(bevel.y*sign(formEdge.y)+.56*bevel.x*sign(formEdge.x))*(1.-cut);
+      let pigment=mix(vec3f(.922,.943,.994),vec3f(1.089,1.036,.928),lime);
+      paint*=mix(vec3f(1.),pigment*(1.+.17*lip-.23*streak+.126*(wash-.5)),fine);
+      rough=clamp(rough-.09*streak*fine,.4,.97);
+    }
   }
   // Close villa walls: small granules in render, weathered fired clay
   // and aggregate in cut stone. Fade before the grain undersamples.
@@ -168,7 +180,19 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let bond = max(lap.x,lap.y);
     rough = clamp(.75+.18*roofTone-.29*roofWear+.13*grain,.38,.97);
     paint *= (.82+.31*roofTone+.13*shade+.15*grain)*(1.-.29*roofWear-.23*bond);
-    relief = .004*bond+.002*grain;
+    // Long-wave drying patterns stay visible from above. Use world
+    // distances so adjacent triangles and streamed tiles share the coat.
+    let deckPx=max(roofPixel.x,roofPixel.y);
+    let exposure=1.-smoothstep(.52,2.4,deckPx);
+    let basin=skyNoise(roofM*vec2f(.124,.091)+roofTone*.26);
+    let waterline=smoothstep(.62,.78,basin+.132*roofTone);
+    let deposit=(1.-smoothstep(.018,.062+deckPx*.11,abs(basin+.132*roofTone-.635)))*sharp;
+    let stripEdge=(1.-smoothstep(.028-raa.x,.084+raa.x,seamM.x))*min(1.,.12/roofPixel.x);
+    let chalk=vec3f(.206,.197,.179)*(.68+.54*roofTone);
+    paint=mix(paint,chalk,exposure*(.058+.138*deposit));
+    paint*=1.+exposure*(.47*(basin-.5)-.27*waterline-.17*stripEdge);
+    rough=clamp(rough-.19*waterline*exposure+.12*deposit,.35,.98);
+    relief = .004*bond+.002*grain+.003*stripEdge;
   }
   // Project the eye and sunlight onto the inset pane in metres. Use the
   // actual UV derivative to keep reversed/corner walls consistent.
@@ -301,6 +325,49 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let mask=smoothstep(-footprint,footprint,lens);
         s.emissive=vec3f(1.,.69,.39)*mask.x*mask.y*(.14+2.3*frame.night);
       }
+    }
+    if(f.x==72. || f.x==73.){
+      // The original rooftop boxes carry their true side and lid spans.
+      // A grille converges to its average before individual ribs alias.
+      let p=in.uv;
+      let px=max(footprint.x,footprint.y);
+      let uv=select(p-vec2f(0.,.5*f.w),p,up>.5);
+      let inset=f.zw*.5-abs(uv);
+      let rim=min(inset.x,inset.y);
+      let edge=1.-smoothstep(.028-px,.042+px,rim);
+      let fade=1.-smoothstep(.094,.48,px);
+      let sharp=1.-smoothstep(.008,.032,px);
+      let zinc=vec3f(.454,.476,.487);
+      var coat=zinc*(.83+.27*edge);
+      if(f.x==72.){
+        if(up>.5){
+          let r=length(p+vec2f(.148,0.));
+          let disk=1.-smoothstep(.358-px,.358+px,r);
+          let rimBand=(1.-smoothstep(.017-px,.017+px,abs(r-.365)))*min(1.,.046/px);
+          let hub=1.-smoothstep(.086-px,.086+px,r);
+          let guard=.5+.5*cos(157.08*r)*sharp;
+          let struts=1.-smoothstep(.009-px,.009+px,min(abs(p.x+.148),abs(p.y)));
+          let grill=vec3f(.049,.057,.061)+.166*guard+vec3f(.13)*max(hub,struts*sharp);
+          coat=mix(coat,grill,disk)*(1.-.53*rimBand);
+          let access=(1.-smoothstep(.008-px,.008+px,abs(p.x-.319)))*min(1.,.02/px);
+          coat*=1.-.76*access;
+        }else{
+          let aperture=smoothstep(.055-px,.091+px,rim);
+          let fin=.5+.5*cos(174.533*p.y)*sharp;
+          let ribs=1.-smoothstep(.014-px,.014+px,abs(abs(p.x)-.245));
+          coat=mix(coat,vec3f(.064,.081,.09)*(.58+1.17*fin),aperture*(1.-ribs*min(1.,.036/px)));
+          coat*=.49+.51*smoothstep(.04,.21,p.y);
+        }
+      }else{
+        let seams=abs(fract((uv+f.zw*.5)*vec2f(4.,3.)/f.zw+.5)-.5)*f.zw/vec2f(4.,3.);
+        let rib=min(seams.x,seams.y);
+        let join=(1.-smoothstep(.018-px,.018+px,rib))*min(1.,.05/px);
+        let boss=smoothstep(.028,.26,rib);
+        coat*=.68+.39*boss-.41*join;
+      }
+      s.albedo=mix(in.color.rgb*.63,coat,fade);
+      s.roughness=.38+.14*edge;
+      s.metalness=select(.47,.23,f.x==72.);
     }
     if(f.x==67. || f.x==68.){
       let joint=abs(fract(in.uv.y/3.6+.5)-.5)*3.6;
@@ -438,6 +505,19 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       paint *= mix(vec3f(1.0),vec3f(0.54,0.56,0.57),base);
       let lip = 1.0-smoothstep(0.028-footprint.y,0.028+footprint.y,abs(q.y-0.06));
       paint *= 1.0 + 0.67*lip*reveal*(1.0-distant);
+      if (loggia && wallDetail>.01){
+        // Each stacked balcony has a slab edge, a recessed underside
+        // and a drop of accumulated grime beside the outer pier.
+        let h=(q.y-.06)*f.w;
+        let span=footprint*f.zw;
+        let end=(.5-abs(q.x-.5))*f.z;
+        let bevel=(1.-smoothstep(.016-span.y,.021+span.y,abs(h-.064)))*min(1.,.044/span.y);
+        let underside=1.-smoothstep(.037-span.y,.068+span.y,abs(h+.079));
+        let dirt=(1.-smoothstep(.05,.26+span.x,end))*smoothstep(.55,.95,q.y);
+        let projection=smoothstep(.018,.095+span.x,end)*reveal*wallDetail;
+        paint*=1.+(.39*bevel-.54*underside-.27*dirt)*projection;
+        rough=mix(rough,.51,bevel*projection);
+      }
     }
     let edge = abs(q - centre);
     if (house && wallDetail > .0) {
@@ -487,6 +567,19 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       paint*=1.-.32*shade*mask;
       let returnTint=mix(paint,vec3f(.316,.307,.284),.28)*(1.-.57*caulk);
       paint=mix(paint,returnTint,surround);
+      // The sill nose catches light above its drip channel. A folded
+      // head flashing has a narrow return and two runoff trails down
+      // the jambs. Exclude the entrance and opaque service walls.
+      let headM=(q.y-centre.y-height)*f.w;
+      let glint=(1.-smoothstep(.008-px.y,.015+px.y,abs(y-.017)))*min(1.,.024/px.y);
+      let drip=(1.-smoothstep(.006-px.y,.012+px.y,abs(y-.068)))*min(1.,.019/px.y);
+      let flash=(1.-smoothstep(.022-px.y,.029+px.y,abs(headM-.032)))*min(1.,.055/px.y);
+      let track=(1.-smoothstep(.009,.076+px.x,abs(x-.058)))*smoothstep(-.72,.0,headM)
+        *(1.-smoothstep(.0,.06,headM))*stain;
+      let aluminium=mix(vec3f(.174,.179,.184),vec3f(.444,.421,.37),sectionTone);
+      paint=mix(paint,aluminium,mask*flash)*(1.+mask*(.54*glint-.56*drip-.39*track));
+      metal=mix(metal,.47,mask*flash);
+      rough=mix(rough,.32,mask*flash);
       // A dressed stone base has separate coping and bedding joints.
       if(toe>.001){
         let d=abs(fract((wallM.x+variant)*.96)-.5)/.96;
@@ -875,7 +968,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let bars = (1.0-smoothstep(.007-pixel.x,.007+pixel.x,metalX))*min(1.0,.015/pixel.x);
       let screen = mix(bars,0.11,smoothstep(.023,.072,pixel.x));
       let fence = smoothstep(.04-pixel.y,.04+pixel.y,y)*(1.0-smoothstep(.97-pixel.y,.97+pixel.y,y));
-      railing = clamp(max(cap,screen*fence)*box*resolved,0.0,1.0);
+      let run=abs(fract((u+.48)/.96)-.5)*.96;
+      let posts=(1.-smoothstep(.018-pixel.x,.022+pixel.x,run))*min(1.,.042/pixel.x);
+      let lower=(1.-smoothstep(.014-pixel.y,.02+pixel.y,abs(y-.115)))*min(1.,.034/pixel.y);
+      let shoe=(1.-smoothstep(.043,.057+pixel.x,run))*(1.-smoothstep(.09,.122+pixel.y,y))*min(1.,.084/pixel.x);
+      let balusters=max(max(lower,shoe),max(screen,posts)*fence);
+      railing = clamp(max(cap,balusters)*box*resolved,0.0,1.0);
+      // Occlusion is on the inner pane, offset from the rail itself.
+      let shade=(1.-smoothstep(.031,.089+pixel.y,abs(y-.89)))*min(1.,.12/pixel.y);
+      glass*=1.-.38*shade*resolved;
     }
     s.normal = normalize(s.normal - bump*(1.0-glazing)*(1.0-trim));
     s.albedo = mix(paint, glass, glazing);
@@ -884,6 +985,11 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     s.specularIntensity = mix(0.6, glassSpec, glazing);
     let railFinish = select(vec3f(0.45,0.47,0.48),vec3f(0.15,0.17,0.18),variant>4.5);
     s.albedo = mix(s.albedo,railFinish,railing);
+    if(loggia && railing>.001){
+      let y=(q.y-centre.y+height)*f.w;
+      let gleam=(1.-smoothstep(.005,.016+footprint.y*f.w,abs(y-.982)))*min(1.,.022/(footprint.y*f.w));
+      s.albedo*=1.+.87*gleam*railing;
+    }
     s.roughness = mix(s.roughness,.34,railing);
     s.metalness = mix(s.metalness,.53,railing);
     if (pier > .001) {
@@ -1013,9 +1119,22 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // not the parallax of the leaf. No overlapping geometry at grazing angles.
       let margin=max(-boxS.x,-boxS.y);
       let ambient=(1.-smoothstep(.0,.092+span.x,margin))*detail;
+      // A few narrow timber joints in the recessed leaf, held in the
+      // same plane as the handle. Glazed and brushed areas stay clear.
+      let board=(innerP.y+.18)*3.8;
+      let offset=fract(board)-.5;
+      let tint=skyHash(vec2f(floor(board+.5),buildingSeed))-.5;
+      let groove=1.-smoothstep(.009,.026+span.y,abs(offset/3.8));
+      let leaf=deep*(1.-jamb)*(1.-frost)*(1.-steel)*(1.-lock)*detail*opening;
+      let wood=select(.14,1.,variant<3.);
+      let bevelLight=(.156*sign(offset)*groove+.24*tint)*wood;
       s.albedo*=1.-.24*ambient;
       let mask=opening*wallDetail;
       s.albedo=mix(s.albedo,reveal*(.76+.24*head),mask);
+      s.albedo*=1.+leaf*(.29*wood+bevelLight);
+      let day=smoothstep(.014,.26,frame.sunDir.y)*(1.-frame.night);
+      let transmitted=day*deep*mask*(1.-jamb)*(1.-steel);
+      s.emissive+=transmitted*(.077*leaf*enamel+.161*frost*glassLight);
       let underHood=(1.-smoothstep(.0,.65+span.y,2.465-h))*step(h,2.465)
         *(1.-smoothstep(.69,.93+span.x,abs(u)));
       let jambOcclusion=(1.-smoothstep(.042,.162+span.x,abs(abs(u)-.649)))
@@ -1024,7 +1143,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       s.roughness=mix(s.roughness,.51-.31*frost-.08*steel,mask);
       s.metalness=mix(s.metalness,.16+.43*max(jamb,steel),mask);
       s.specularIntensity=mix(s.specularIntensity,.73+.48*frost,mask);
-      s.emissive=mat.emissive*vec3f(.066,.041,.021)*frost*mask*deep*(1.-jamb)*(1.-steel);
+      s.emissive+=mat.emissive*vec3f(.066,.041,.021)*frost*mask*deep*(1.-jamb)*(1.-steel);
       // Fit a small brushed call panel only where the measured bay has
       // enough clear wall. Hardware is a material detail, not a light source.
       if (f.z>=1.99 && detail>0. && abs(u-.818)<.176 && abs(h-1.39)<.245) {
