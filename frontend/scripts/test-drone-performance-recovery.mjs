@@ -129,13 +129,13 @@ test('near view updates do not batch several frames of simulation at ordinary dr
 });
 test('tile failure cancels sibling jobs, releases an unclaimed ground bitmap and frees its loading slot',async()=>{
   let closed=0,cancelled=0,cleared=0,roadStarts=0;
-  const context={performance,AbortController,OFF:['sea'],DTRACE:false,TILE_M:340,CONTEXT_FLOOR_M:{},gridAt:()=>()=>0,textureBudgetEnabled:()=>false,
+  const context={performance,AbortController,AbortSignal,OFF:['sea'],DTRACE:false,TILE_M:340,CONTEXT_FLOOR_M:{},gridAt:()=>()=>0,textureBudgetEnabled:()=>false,
     // The deck query starts alongside footprints. Road geometry must
     // wait until both succeed and must never run on the failed tile.
     structureChains:(...a)=>new Promise(resolve=>a[6].addEventListener('abort',()=>{cancelled++;resolve(null);})),
     roadTile:()=>{roadStarts++;return Promise.resolve(null);},
     farGround:()=>Promise.resolve({bitmap:{close:()=>closed++}}),ringTile:()=>new Promise(r=>setTimeout(()=>r(null),10))};
-  vm.runInNewContext(transformSync('class W {'+worldMethod('load')+'};globalThis.W=W;',{loader:'ts'}).code,context);
+  vm.runInNewContext(transformSync('class W {'+worldMethod('tileTerrain')+worldMethod('load')+'};globalThis.W=W;',{loader:'ts'}).code,context);
   const w=new context.W();Object.assign(w,{o:{data:{center:{lat:37,lon:127},vworld_key:'synthetic'},hq:true,seed:1,extent:{ring:600}},loading:0,disposed:false,kx:1,ky:1,season:{lawn:'',paddy:''},tileGrid:async()=>({grid:{},wide:null}),roadExtras:()=>({}),baseHeight:async()=>0,clear:()=>cleared++});
   const t={key:'test',tries:0,cx:0,cy:0,i:0,j:0,box:[0,0,340,340],inner:false};
   await w.load(t);await Promise.resolve();
@@ -147,4 +147,52 @@ test('tile resource cleanup removes stale detail state and large arrays exactly 
   const w=new context.W();Object.assign(w,{unplant(){},traffic:{removeTile(){}},o:{},root:{remove(){}},surveyRoofs:new Map([['test',{}]]),surveySigs:new Map([['test',{}]]),placeFootprints:{remove(){}}});
   const t={key:'test',zup:{},yup:{},materials:[],dispose:[()=>disposed++],survey:'ready',colour:'done',towers:new Float32Array(10000),spans:new Float32Array(10000),spanRings:[[[]]],planting:{},local:{},marks:[{}],fine:[{}],walkPaths:new Float32Array(10000)};
   w.clear(t);w.clear(t);assert.equal(w.surveyRoofs.size,0);assert.equal(w.surveySigs.size,0);assert.equal(disposed,1);assert.equal(t.survey,'none');assert.equal(t.towers,null);assert.equal(t.spans,undefined);assert.equal(t.fine,undefined);assert.equal(t.colour,undefined);
+});
+
+test('a failed relief sample is retried without duplicate or permanent requests',async()=>{
+  let now=0,requests=0;
+  const context={performance:{now:()=>now},vworldSampler:async()=>++requests===1?null:()=>42};
+  vm.runInNewContext(transformSync('class W {'+worldMethod('baseHeight')+'};globalThis.W=W;',{loader:'ts'}).code,context);
+  const w=new context.W();w.o={data:{center:{lat:37,lon:127}}};
+  const a=w.baseHeight();assert.equal(a,w.baseHeight());assert.equal(await a,null);
+  now=1500;assert.equal(await w.baseHeight(),null);assert.equal(requests,1);
+  now=3000;assert.equal(await w.baseHeight(),42);
+  now=12000;assert.equal(await w.baseHeight(),42);assert.equal(requests,2);
+});
+test('a failed street retry preserves live buildings and releases each abandoned bitmap',async()=>{
+  let closed=0,cleared=0,roads=0;
+  const context={performance,AbortController,AbortSignal,OFF:['sea'],DTRACE:false,TILE_M:340,gridAt:()=>()=>0,
+    textureBudgetEnabled:()=>false,structureChains:async()=>[],roadTile:async()=>{roads++;return null;},
+    farGround:async()=>({bitmap:{close:()=>closed++}})};
+  vm.runInNewContext(transformSync('class W {'+worldMethod('tileTerrain')+worldMethod('load')+'};globalThis.W=W;',{loader:'ts'}).code,context);
+  const w=new context.W();Object.assign(w,{o:{data:{center:{lat:37,lon:127}}},kx:1,ky:1,loading:0,season:{},
+    roadExtras:()=>({}),baseHeight:async()=>0,clear:()=>cleared++});
+  const live={},saved={grid:{},ring:{footprints:[]},wide:null};
+  const t={key:'retry',cx:0,cy:0,box:[0,0,340,340],stop:new AbortController(),admitted:saved,zup:live,tries:1};
+  for(let i=1;i<=3;i++){
+    await w.load(t);await Promise.resolve();
+    assert.equal(t.state,'failed');assert.equal(w.loading,0);assert.equal(roads,i);
+    assert.equal(t.stop.signal.aborted,false);assert.equal(t.admitted,saved);
+    assert.equal(t.zup,live);assert.equal(closed,i);assert.equal(cleared,0);
+  }
+});
+
+test('cycling the lamp radius never accumulates callback owners, even before eviction',()=>{
+  let made=0,retired=0;
+  const context={droneLampsOn:()=>true,distToBox:x=>x,tileLamps:()=>{
+    made++;
+    return {userData:{},removeFromParent(){},children:[{dispose(){retired++}}]};
+  }};
+  vm.runInNewContext(transformSync('class W {'+worldMethod('lampTiles')+worldMethod('clear')+'};globalThis.W=W;',{loader:'ts'}).code,context);
+  const tile={key:'a',state:'ready',zup:{},walkPaths:[1],materials:[],dispose:[],at:()=>0,grid:{},traffic:{},batch:{}};
+  const w=new context.W();
+  Object.assign(w,{tiles:new Map([['a',tile]]),o:{addWarm(){}},unplant(){},traffic:{removeTile(){}},root:{remove(){}},
+    surveyRoofs:new Map(),surveySigs:new Map(),placeFootprints:{remove(){}}});
+  for(let i=0;i<50;i++){
+    w.lampTiles(10,0);w.lampTiles(1500,0);
+    assert.equal(tile.dispose.length,0);assert.equal(retired,made);
+  }
+  w.lampTiles(10,0);w.clear(tile);w.clear(tile);
+  assert.equal(made,51);assert.equal(retired,made);assert.equal(tile.lamps,undefined);
+  assert.equal(tile.at,null);assert.equal(tile.grid,null);assert.equal(tile.traffic,undefined);assert.equal(tile.batch,undefined);
 });

@@ -63,7 +63,7 @@ test('three upstream failures never mark a missing drone tile as rendered',async
   const cls=ast.statements.find(n=>ts.isClassDeclaration(n)&&n.name?.text==='DroneWorld');
   const method=cls.members.find(n=>ts.isMethodDeclaration(n)&&n.name.getText(ast)==='load');
   const code=transformSync('class Harness{'+method.getText(ast)+'};module.exports=Harness;',{loader:'ts',format:'cjs'}).code;
-  const module={exports:{}};vm.runInNewContext(code,{module,performance,AbortController,console,DTRACE:false});
+  const module={exports:{}};vm.runInNewContext(code,{module,performance,AbortController,AbortSignal,console,DTRACE:false});
   const h=new module.exports();Object.assign(h,{o:{data:{},hq:true},loading:0,disposed:false,tileGrid:async()=>null,clear:()=>{}});
   const tile={state:'queued',tries:0,readyAt:0};
   for(let n=0;n<4;n++){await h.load(tile);assert.equal(tile.state,'failed');assert.ok(tile.retryAt>performance.now());assert.equal(tile.readyAt,0);assert.equal(h.loading,0)}

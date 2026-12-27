@@ -1,7 +1,7 @@
 import {profile,triangles} from './droneCornice';
 import {DroneShopCells,type Window as ShopWindow} from './droneShopCells';
 import * as THREE from 'three';
-import {outlineFascia,shopTitles,type Fascia,type Front,type Shop} from './droneFascia';
+import {outlineFascia,shopBoards,type Fascia,type Front,type Shop} from './droneFascia';
 import type {BuildingAppearance} from './buildingAppearance';
 
 type TileRef={
@@ -53,9 +53,20 @@ function paint(ctx:CanvasRenderingContext2D,name:string,kind:string){
 // Every sheet has its own material and can be culled with its actual 3D bounds.
 function* makeSheets(entries:Entry[],scale:number,staging:Batch[]):Generator<void,Batch[],void>{
   const perSheet=scale===1?12:48;
-  for(let offset=0;offset<entries.length;offset+=perSheet){
-    const n=Math.min(entries.length-offset,perSheet);
-    const cols=Math.min(n,scale===1?2:4),rows=Math.ceil(n/cols);
+  for(let offset=0;offset<entries.length;){
+    // Different walls of a shop share one painted cell. Bound both GPU
+    // upload size and the number of vertices in each indexed batch.
+    const cells=new Map<string,number>(),slots:number[]=[];
+    for(let i=offset;i<entries.length&&slots.length<perSheet*4;i++){
+      const {name,kind}=entries[i],key=kind+'\0'+name;
+      if(!cells.has(key)){
+        if(cells.size>=perSheet)break;
+        cells.set(key,cells.size);
+      }
+      slots.push(cells.get(key)!);
+    }
+    const n=slots.length,cols=Math.min(cells.size,scale===1?2:4),rows=Math.ceil(cells.size/cols);
+    const painted=new Set<number>();
     const canvas=document.createElement('canvas');
     const cw=512/scale+8,ch=80/scale+8;
     canvas.width=cols*cw;canvas.height=rows*ch;
@@ -67,9 +78,12 @@ function* makeSheets(entries:Entry[],scale:number,staging:Batch[]):Generator<voi
     const lights:Light[]=[];
     for(let j=0;j<n;j++){
       const {wall:w,name,kind}=entries[offset+j];
-      const u=j%cols*cw+4,v=Math.floor(j/cols)*ch+4;
-      ctx.save();ctx.translate(u,v);ctx.scale(1/scale,1/scale);paint(ctx,name,kind);ctx.restore();
-      const width=Math.min(w.width,w.height*Math.max(4.1,Math.min(8.2,name.length*.84+1.42)));
+      const slot=slots[j],u=slot%cols*cw+4,v=Math.floor(slot/cols)*ch+4;
+      if(!painted.has(slot)){
+        ctx.save();ctx.translate(u,v);ctx.scale(1/scale,1/scale);paint(ctx,name,kind);ctx.restore();
+        painted.add(slot);
+      }
+      const width=Math.min(w.width,w.height*Math.max(5.8,Math.min(10.8,name.length*1.07+1.75)));
       const light=kind==='building'?0:kind==='food'||kind==='cafe'?1:kind==='store'||kind==='pharmacy'?2:3;
       lights.push({centre:[w.x,w.z,-w.y,width*.5],face:[w.nx,-w.ny,w.height*.5,light]});
       const base=j*profile.length;
@@ -100,7 +114,7 @@ function* makeSheets(entries:Entry[],scale:number,staging:Batch[]):Generator<voi
     geo.setIndex(new THREE.BufferAttribute(idx,1));geo.computeBoundingSphere();
     const mesh=new THREE.Mesh(geo,mat);
     mesh.name='commercial fascia sheet';mesh.receiveShadow=true;mesh.matrixAutoUpdate=false;
-    mesh.userData.prepareOnly=true;staging.push(mesh);
+    mesh.userData.prepareOnly=true;staging.push(mesh);offset+=n;
     yield;
   }
   return staging;
@@ -205,7 +219,7 @@ export class DroneBusinessSigns{
       if(!t.towers||!t.zup?.parent||!t.appearances||!t.spanRings)continue;
       const b=t.box;
       const d=Math.min(dist(b,x,y),dist(b,ax,ay),dist(b,lx,ly));
-      if(d>reach+245)continue;
+      if(d>Math.min(930,reach+245))continue;
       const key=b[0]+':'+b[1];
       let refs=groups.get(key);
       if(!refs)groups.set(key,refs=[]);
@@ -228,7 +242,7 @@ export class DroneBusinessSigns{
       const scale=d<(p.scale===1?128:86)?1:d<(p.scale===2?540:470)?2:4;
       const stamp=this.cells.revision+':'+this.fallbackVersion+':'+scale+':'+refs.map(t=>
         (t.surveyHidden?.size??0)+','+(t.surveyFronts?.size??0)+','+(t.towers?.length??0)).join('/');
-      if(stamp!==p.stamp||refs.some((t,i)=>t!==p!.sources[i])){
+      if(stamp!==p.stamp||refs.length!==p.sources.length||refs.some((t,i)=>t!==p!.sources[i])){
         this.cancel(p);p.stamp=stamp;p.sources=refs;p.scale=scale;p.pending=true;
       }
       if(p.pending)this.queue.push(p);
@@ -243,9 +257,7 @@ export class DroneBusinessSigns{
     }
     const shops=this.cells.query(x0,y0,x1,y1);
     if(this.shops.length)shops.push(...this.shops.filter(s=>s.x>=x0&&s.x<=x1&&s.y>=y0&&s.y<=y1));
-    const names=shopTitles(fronts,shops);
-    const entries:Entry[]=[];
-    for(const [f,title] of names)entries.push({wall:f.wall,...title});
+    const entries:Entry[]=shopBoards(fronts,shops,page.scale);
     const signature=page.scale+JSON.stringify(entries);
     if(signature===page.signature){page.pending=false;return;}
     page.stagedSignature=signature;

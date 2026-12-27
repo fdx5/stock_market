@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import * as THREE from 'three';
 const js=await build({entryPoints:['src/components/droneFascia.ts'],write:false,bundle:true,format:'esm'});
-const {measuredFascia,outlineFascia,shopTitles}=await import('data:text/javascript;base64,'+Buffer.from(js.outputFiles[0].contents).toString('base64'));
+const {measuredFascia,outlineFascia,shopTitles,shopBoards}=await import('data:text/javascript;base64,'+Buffer.from(js.outputFiles[0].contents).toString('base64'));
 const ring=[[0,0],[9,0],[9,7],[0,7]];
 const base={ring,title:'테스트빌딩',wall:outlineFascia(ring,0,3.5)};
 const item={x:4,y:3,name:'테스트점',kind:'store',floor:1};
@@ -76,4 +76,17 @@ test('adjacent signs decode transport gzip and plain JSON and reuse one viewport
  assert.equal(calls.length,3);
  cells.dispose();
  assert.equal(cells.cache.size,0);
+});
+
+test('real tenants share supported walls, unrelated premises get no board',()=>{
+ const shop={...base,title:undefined,parcel:'a'};
+ const shops=[item,item,{...item,name:'Second'}, {...item,name:'Outside',x:12},
+  {...item,name:'Elsewhere',parcel:'b'},{...item,name:'Above',floor:2}];
+ const boards=shopBoards([shop],shops,1);
+ assert.equal(boards.length,6);
+ assert.deepEqual(new Set(boards.map(b=>b.name)),new Set([item.name,'Second']));
+ assert.equal(new Set(boards.map(b=>[b.wall.nx,b.wall.ny].join(','))).size,4);
+ assert.equal(shopBoards([shop],shops,4).length,1);
+ assert.equal(shopBoards([shop,{...shop}],shops,1).length,0);
+ assert.equal(shopBoards([shop],[{...item,name:''}],1).length,0);
 });

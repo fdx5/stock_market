@@ -462,3 +462,17 @@ test('rooftop units fit within measured flat slabs and skip pitched or obstructe
  assert.equal(units(slab.map((v,i)=>i%3===2?v+slab[i-1]/10:v)),0);
  assert.equal(units([...slab,...slab.map((v,i)=>i%3===2?v+2:v)]),0);
 });
+
+test('final road triangles exclude roots and their clearance even at seams and bends',()=>{
+ const {pavedRoots,deckFootprint}=load('components/plantingRoad');
+ const position=[-15,-5,0, 5,-5,0, 5,5,2];
+ for(const index of [[0,1,2],[2,1,0]]){
+  const blocked=pavedRoots({position,index});
+  assert.ok(blocked(-12,-4));assert.ok(blocked(5.3,4));assert.ok(blocked(-15.2,-5.2));
+  assert.equal(blocked(5.6,4),false);assert.equal(blocked(-12,1),false);
+ }
+ assert.equal(pavedRoots(null)(0,0),false);
+ const deck=deckFootprint(new THREE.Float32BufferAttribute([1,4,25, 9,5,25, 1,6,31],3));
+ assert.ok(pavedRoots(deck)(2,-26));
+ assert.equal(pavedRoots(deck)(2,26),false);
+});

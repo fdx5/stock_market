@@ -1,3 +1,4 @@
+import {pavedRoots} from './plantingRoad';
 import {filterPlanting,plantingWaterMask} from './plantingWater';
 import * as THREE from "three";
 import {DroneBusinessSigns} from './droneBusinessSigns';
@@ -75,6 +76,9 @@ export type DroneViewBuildings = { ring: RingResult; group: THREE.Group; styles:
 type Roofs = NonNullable<RingResult["roofs"]>;
 type TileGrid = { h: Float32Array; n: number; R: number; cell: number; ox: number; oy: number };
 type Tile = {
+  // The registry and terrain have independent lifetimes from street jobs.
+  admitted?:{ring:RingResult;grid:TileGrid;wide:TileGrid|null};
+  underlay?:THREE.Mesh;
   view?: boolean;
   near?:NearBuildingTarget[];
   nearObjects?:THREE.Object3D[];
@@ -199,6 +203,7 @@ const distToBox = (x: number, y: number, b: [number, number, number, number]) =>
   Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3]));
 
 export class DroneWorld {
+  private readonly reliefBase=new THREE.MeshStandardMaterial({color:'#77796c',roughness:1});
   private roadNames?:RoadNameIndex;
   private roadIndex(){
     if(!this.roadNames){
@@ -214,6 +219,7 @@ export class DroneWorld {
   private adoptedView: DroneViewBuildings | null = null;
   private adoptedNear:NearBuildingSource|null=null;
   private base: number | null = null;
+  private retryBaseAt=0;
   private baseJob: Promise<number | null> | null = null;
   private loading = 0;
   private disposed = false;
@@ -727,8 +733,9 @@ export class DroneWorld {
       if (want && t.lamps === undefined && made < 2) {
         made++;
         const mesh = t.lamps = tileLamps(t.walkPaths!, (px, py) => this.groundAt(px, py));
-        if (mesh) { const zup = t.zup!; this.o.addWarm(zup, mesh); t.dispose.push(() => { mesh.removeFromParent(); mesh.children.forEach(c => (c as THREE.InstancedMesh).dispose()); }); }
+        if (mesh) this.o.addWarm(t.zup!, mesh);
       } else if (!want && t.lamps !== undefined && (!on || distToBox(x, y, t.box) > reach + 150)) {
+        if(t.lamps)t.lamps.userData.sceneDiscarded=true;
         t.lamps?.removeFromParent(); t.lamps?.children.forEach(c => (c as THREE.InstancedMesh).dispose()); t.lamps = undefined;
       }
     }
@@ -806,7 +813,8 @@ export class DroneWorld {
     const plantWant: [number, Tile][] = [];
     const far: [number, Tile][] = [];
     for (const t of this.tiles.values()) {
-      if (t.state === "placed" && this.placedReady(t)) { t.state = "ready"; t.readyAt = now; this.lastMs = now - t.startedAt; if (DTRACE) { performance.mark?.(`drone:ready ${t.key}`); console.info(`[dtile] ${t.key} ready ${Math.round(now)}`); } }
+      if (t.state === "placed" && this.placedReady(t)) { t.state = "ready"; t.readyAt = now;
+        if(t.underlay){t.underlay.removeFromParent();t.underlay.geometry.dispose();t.underlay=undefined;} this.lastMs = now - t.startedAt; if (DTRACE) { performance.mark?.(`drone:ready ${t.key}`); console.info(`[dtile] ${t.key} ready ${Math.round(now)}`); } }
       const d = Math.min(distToBox(x, y, t.box), distToBox(ax, ay, t.box),distToBox(lx,ly,t.box));
       // (out of reach: freed at once — its meshes, textures and workers' arrays — with 250 m of slack
       // so a tile on the edge is not loaded and freed by turns)
@@ -979,9 +987,16 @@ export class DroneWorld {
   /** The DEM's height at the view's centre, which the view's heights count from. */
   private baseHeight(): Promise<number | null> {
     const { data } = this.o;
+    if(this.baseJob&&this.retryBaseAt&&performance.now()>=this.retryBaseAt){
+      this.baseJob=null;this.retryBaseAt=0;
+    }
     this.baseJob ??= vworldSampler(data.vworld_key!, data.center!.lat, data.center!.lon, 20)
       .then(s => (s ? s(data.center!.lon, data.center!.lat) : null)).catch(() => null)
-      .then(b => { this.base = b; return b; });
+      .then(b => {
+        this.base=b!==null&&Number.isFinite(b)?b:null;
+        if(this.base===null)this.retryBaseAt=performance.now()+2500;
+        return this.base;
+      });
     return this.baseJob;
   }
 
@@ -1020,42 +1035,61 @@ export class DroneWorld {
     return { grid, wide };
   }
 
+  // These callbacks live as long as the tile. Keep their scopes separate
+  // from the worker results, temporary indexing grids and in-flight promises.
+  private tileTerrain(t:Tile,grid:TileGrid):Terrain{
+    const local=gridAt(grid);
+    t.grid=grid;
+    t.at=(x,y)=>local(x-grid.ox,y-grid.oy);
+    return {at:local,base:r=>Math.min(...r.map(([x,y])=>local(x,y))),relief:0,elevation:null,source:"drone tile",grid};
+  }
+  private trackFootprints(t:Tile,footprints:RingResult['footprints']){
+    this.placeFootprints.set(t.key,footprints,()=>!!t.buildingGroup&&this.o.drawReady(t.buildingGroup));
+  }
+  private trackBuildings(t:Tile,count:number){
+    this.buildings+=count;
+    t.dispose.push(()=>{this.buildings-=count;});
+  }
+
   private async load(t: Tile) {
     const { data, hq } = this.o;
     t.state = "loading"; t.tries++; t.startedAt = performance.now();
     if (DTRACE) console.info(`[dtile] ${t.key} begin ${Math.round(t.startedAt)}`);
     this.loading++;
-    const stop = t.stop = new AbortController();
+    if(!t.admitted)t.stop=new AbortController();
+    const attempt=new AbortController();
+    const stop={signal:AbortSignal.any([attempt.signal,t.stop.signal])};
     let groundJob: ReturnType<typeof farGround> | null = null;
     let groundClaimed = false;
     const fail = () => {
       if (this.disposed || stop.signal.aborted) return;
-      stop.abort(); // Failed tiles must not leave sibling workers running.
-      this.clear(t);
+      attempt.abort();
+      // Keep live buildings, their GPU handoff and the temporary relief.
+      // Only a failed uncommitted registry or a partial scene mutation
+      // needs to dispose the whole tile.
+      if(!t.admitted){t.stop.abort();this.clear(t);}
       // A failed tile is still missing. Keep retrying with backoff; counting an empty tile
       // as ready after three attempts left permanent holes under the palaces and stadiums.
       t.state = "failed";
       t.retryAt = performance.now() + Math.min(30000, 2500 * t.tries);
     };
     try {
-      const grids = await this.tileGrid(t);
+      const grids = t.admitted ?? await this.tileGrid(t);
       if (DTRACE) console.info(`[dtile] ${t.key} grid ${Math.round(performance.now())}`);
       if (!grids || stop.signal.aborted) return;
       const grid = grids.grid;
-      t.grid = grid;
-      const local = gridAt(grid);
-      t.at = (x, y) => local(x - grid.ox, y - grid.oy);
+      const localTerrain=this.tileTerrain(t,grid);
+      const local=localTerrain.at;
       // Its water first (the server answers at once from the bundled coastline): without it the
       // sea would be painted as land — no answer, the tile is tried again. A tile all at sea:
       // nothing to ask VWorld for (no building, road or parcel out there) — only the sea.
       let sea: SeaBody | null = null;
       if (!t.inner && !OFF.includes("sea")) {
-        sea = await this.seaAnswer(t);
+        sea = t.seaBody ?? await this.seaAnswer(t);
         if (DTRACE) console.info(`[dtile] ${t.key} sea ${Math.round(performance.now())}`);
         if (stop.signal.aborted || this.disposed) return;
         if (!sea) { fail(); return; }
         if (this.seaCovers(sea)) {
-          const localTerrain: Terrain = { at: local, base: r => Math.min(...r.map(([x, y]) => local(x, y))), relief: 0, elevation: null, source: "drone tile", grid };
           await this.seaOn(t, null, localTerrain, stop.signal, sea);
           if (stop.signal.aborted || this.disposed) return;
           const zup = new THREE.Group();
@@ -1077,7 +1111,7 @@ export class DroneWorld {
       dlog("start");
       // (its bridges whole, bank to bank: the same deck as the view's and every other tile's —
       // unanswered, the tile is tried again rather than drawing a deck of its own)
-      const ringJob = OFF.includes("ring") ? Promise.resolve(null) : ringTile(data.center!.lat, data.center!.lon, data.vworld_key!, data.vworld_domain, t.box, grid,
+      const ringJob = t.admitted ? Promise.resolve(t.admitted.ring) : OFF.includes("ring") ? Promise.resolve(null) : ringTile(data.center!.lat, data.center!.lon, data.vworld_key!, data.vworld_domain, t.box, grid,
         { inner: this.o.extent.ring, floorM: CONTEXT_FLOOR_M, seed: this.o.seed + t.i * 7919 + t.j * 104729, heightCell: 2, signal: stop.signal });
       const roadJob = t.inner || OFF.includes("roads") ? Promise.resolve(null) : this.baseHeight()
         .then(b => b === null ? null : structureChains(data.vworld_key!, data.vworld_domain, data.center!.lat, data.center!.lon, b, t.box, stop.signal))
@@ -1090,63 +1124,76 @@ export class DroneWorld {
             { lat: data.center!.lat + t.cy / this.ky, lon: data.center!.lon + t.cx / this.kx }, { ...this.roadExtras(t), chains,footprints:buildings.footprints as [number,number][][] });
         });
       const tileLat = data.center!.lat + t.cy / this.ky, tileLon = data.center!.lon + t.cx / this.kx;
-      const localTerrain: Terrain = { at: local, base: r => Math.min(...r.map(([x, y]) => local(x, y))), relief: 0, elevation: null, source: "drone tile", grid };
       groundJob = t.inner || OFF.includes("ground") ? Promise.resolve(null) : farGround({ ...data, center: { lat: tileLat, lon: tileLon }, roads: [] } as RealEstateBuildingsResponse, localTerrain,
         { half: TILE_M / 2, size: hq ? 1024 : 512, lawn: this.season.lawn, paddy: this.season.paddy, landscape: textureBudgetEnabled(), nearHalf: 0, footprints: [], signal: stop.signal, rivers: true, lakes: true, water: sea, waterSurface: !OFF.includes('rivers') });
-      void roadJob.then(() => dlog("roads done")); void groundJob.then(() => dlog("ground done"));
+      // Observe failures immediately even while waiting for the other worker.
+      const fittedJob=roadJob.catch(()=>null);
+      groundJob=groundJob.catch(()=>null);
       const ring = await ringJob;
       if (stop.signal.aborted || this.disposed) return;
       dlog("ring done");
       if (!ring) { fail(); return; }
-      t.roofs = ring.roofs ?? null;
-      this.placeFootprints.set(t.key,ring.footprints,()=>!!t.buildingGroup&&this.o.drawReady(t.buildingGroup));
-      t.towers = ring.towers ?? null;
-      t.spans = ring.spans; t.spanRings = ring.spanRings;t.appearances=ring.appearances;
-      this.o.onLabels?.(t.key, ring.labels ?? null);
-      // (inside the view's square, the trees the view planted itself)
-      if (t.inner && t.roofs) this.treesOnGrid(t.roofs, (this.o.viewTrees?.() ?? []).filter(([x, y]) => x >= t.box[0] && y >= t.box[1] && x < t.box[2] && y < t.box[3]), this.o.terrain.at);
-      const zup = new THREE.Group();
-      zup.rotation.x = -Math.PI / 2;
-      zup.name = `drone tile ${t.key}`;
-      zup.updateMatrixWorld();
-      const buildingGroup = new THREE.Group();
-      buildingGroup.name = `drone tile ${t.key} registered buildings`;
-      zup.add(buildingGroup);
-      // The buildings, a mesh per facade style (the shared neighbourhood materials: no new shaders).
-      for (const [style, a] of Object.entries(ring.styles) as [ContextStyle, NonNullable<RingResult["styles"]["apt"]>][]) {
-        if (!a.index.length) continue;
-        if (!await sharedContextTexturesSliced(style, () => this.pace()) || stop.signal.aborted) return;
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.BufferAttribute(a.position, 3));
-        geo.setAttribute("normal", new THREE.BufferAttribute(a.normal, 3));
-        geo.setAttribute("uv", new THREE.BufferAttribute(a.uv, 2));
-        geo.setAttribute("color", new THREE.BufferAttribute(a.color, 3));
-        if(a.facade)geo.setAttribute("facade",new THREE.BufferAttribute(a.facade,4));
-        geo.setIndex(new THREE.BufferAttribute(a.index, 1));
-        if(a.sphere)geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(a.sphere[0],a.sphere[1],a.sphere[2]),a.sphere[3]);
-        else geo.computeBoundingSphere();
-        t.dispose.push(() => geo.dispose());
-        const mesh = new THREE.Mesh(geo, sharedContextMaterial(style));
-        mesh.castShadow = mesh.receiveShadow = true;
-        mesh.userData.solid = true;
-        mesh.userData.railBuilding = true;
-        buildingGroup.add(mesh);
-        t.styleGeo[style] = geo;
-        // Cached materials and transferred arrays usually take less than 1ms.
-        // Yield on the actual slice cost, rather than forcing a 100ms wait for
-        // every style when drawing has already used the 6ms spare-time budget.
-        if (!await this.pace()) return;
+      if(!t.admitted){
+        t.roofs = ring.roofs ?? null;
+        this.trackFootprints(t,ring.footprints);
+        t.towers = ring.towers ?? null;
+        t.spans = ring.spans; t.spanRings = ring.spanRings;t.appearances=ring.appearances;
+        this.o.onLabels?.(t.key, ring.labels ?? null);
+        // (inside the view's square, the trees the view planted itself)
+        if (t.inner && t.roofs) this.treesOnGrid(t.roofs, (this.o.viewTrees?.() ?? []).filter(([x, y]) => x >= t.box[0] && y >= t.box[1] && x < t.box[2] && y < t.box[3]), this.o.terrain.at);
+        const zup = new THREE.Group();
+        zup.rotation.x = -Math.PI / 2;
+        zup.name = `drone tile ${t.key}`;
+        zup.updateMatrixWorld();
+        const buildingGroup = new THREE.Group();
+        buildingGroup.name = `drone tile ${t.key} registered buildings`;
+        zup.add(buildingGroup);
+        // The buildings, a mesh per facade style (the shared neighbourhood materials: no new shaders).
+        for (const [style, a] of Object.entries(ring.styles) as [ContextStyle, NonNullable<RingResult["styles"]["apt"]>][]) {
+          if (!a.index.length) continue;
+          if (!await sharedContextTexturesSliced(style, () => this.pace()) || stop.signal.aborted) return;
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.BufferAttribute(a.position, 3));
+          geo.setAttribute("normal", new THREE.BufferAttribute(a.normal, 3));
+          geo.setAttribute("uv", new THREE.BufferAttribute(a.uv, 2));
+          geo.setAttribute("color", new THREE.BufferAttribute(a.color, 3));
+          if(a.facade)geo.setAttribute("facade",new THREE.BufferAttribute(a.facade,4));
+          geo.setIndex(new THREE.BufferAttribute(a.index, 1));
+          if(a.sphere)geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(a.sphere[0],a.sphere[1],a.sphere[2]),a.sphere[3]);
+          else geo.computeBoundingSphere();
+          t.dispose.push(geo.dispose.bind(geo));
+          const mesh = new THREE.Mesh(geo, sharedContextMaterial(style));
+          mesh.castShadow = mesh.receiveShadow = true;
+          mesh.userData.solid = true;
+          mesh.userData.railBuilding = true;
+          buildingGroup.add(mesh);
+          t.styleGeo[style] = geo;
+          // Cached materials and transferred arrays usually take less than 1ms.
+          // Yield on the actual slice cost, rather than forcing a 100ms wait for
+          // every style when drawing has already used the 6ms spare-time budget.
+          if (!await this.pace()) return;
+        }
+        // (inside a landmark site already on screen: its models stand there, not the boxes)
+        for (const site of this.landmarks.placedSites()) this.hideInSite(t, site);
+        // Buildings are admitted immediately; roads/land use have independent network
+        // lifetimes. Their completion must not block nearby building detail requests.
+        t.zup = zup; t.buildingGroup = buildingGroup;
+        staticSceneTransforms(buildingGroup);
+        if(!t.inner){
+          // Fill gaps before the land-use bitmap arrives. Keep the same
+          // surveyed heights and leave water/road detail to the final mesh.
+          const ground=this.groundMesh(t,{...grid,cell:10},local);
+          const base=t.underlay=new THREE.Mesh(ground,this.reliefBase);
+          base.name='pending tile relief';base.position.z=-.65;
+          zup.add(base);
+        }
+        this.o.addWarm(this.root, zup);
+        t.admitted={grid,wide:grids.wide,ring};
       }
-      // (inside a landmark site already on screen: its models stand there, not the boxes)
-      for (const site of this.landmarks.placedSites()) this.hideInSite(t, site);
-      // Buildings are admitted immediately; roads/land use have independent network
-      // lifetimes. Their completion must not block nearby building detail requests.
-      t.zup = zup; t.buildingGroup = buildingGroup;
-      staticSceneTransforms(buildingGroup);
-      this.o.addWarm(this.root, zup);
+      const zup=t.zup!;
       // The roads: asphalt to the road's surveyed width on the relief, lane lines, and the lanes for the cars.
       if (DTRACE) console.info(`[dtile] ${t.key} buildings ${Math.round(performance.now())}`);
-      const roads = await roadJob;
+      const roads = await fittedJob;
       if (DTRACE) console.info(`[dtile] ${t.key} roadsin ${Math.round(performance.now())}`);
       if (stop.signal.aborted || this.disposed) return;
       if(!t.inner&&!OFF.includes('roads')&&!roads){fail();return;}
@@ -1157,6 +1204,12 @@ export class DroneWorld {
         if(!groundRoads){fail();return;}
         t.nearRoadGuard=packedSourceGuard('tile:'+t.key+':'+t.startedAt,groundRoads,footprints);
       }
+      // Finish the fallible downloads before attaching any roads. A retry
+      // must never double-register lanes, lamps or traffic.
+      const fg=await groundJob;
+      if(stop.signal.aborted||this.disposed)return;
+      if(!t.inner&&!fg){fail();return;}
+      t.admitted=undefined;
       // (the ground cut to the roads in the road worker: the same grid for the ground mesh, the trees
       // and everything stood on it from now on)
       if (roads?.ground && roads.ground.length === grid.h.length) grid.h.set(roads.ground);
@@ -1173,7 +1226,7 @@ export class DroneWorld {
         const mesh = new THREE.Mesh(geo, this.asphalt);
         mesh.receiveShadow = true; mesh.name = "drone tile ground";
         zup.add(mesh);
-        t.dispose.push(() => geo.dispose());
+        t.dispose.push(geo.dispose.bind(geo));
       }
       const mesh = (a: { position: Float32Array; normal: Float32Array; index: Uint32Array; color?: Float32Array;level?:Float32Array } | null, m: THREE.Material, name: string, cast = false) => {
         if (!a) return null;
@@ -1187,7 +1240,7 @@ export class DroneWorld {
         const me = new THREE.Mesh(geo, m);
         me.receiveShadow = true; me.castShadow = cast; me.name = name;
         zup.add(me);
-        t.dispose.push(() => geo.dispose());
+        t.dispose.push(geo.dispose.bind(geo));
         return me;
       };
       // lane paint: true to size near, broad far (droneWorld.update shows one of them)
@@ -1209,7 +1262,7 @@ export class DroneWorld {
         const me = new THREE.Mesh(geo, this.trafficMat);
         me.name = "drone tile live traffic"; me.visible = false; me.receiveShadow = false;
         zup.add(me);
-        t.dispose.push(() => geo.dispose());
+        t.dispose.push(geo.dispose.bind(geo));
         t.traffic = { mesh: me, link: tr.link, ids: tr.ids, highway: tr.ranks.map(r => /고속/.test(r)), shown: 0, dirty: this.trafficOn };
         if (this.trafficOn) this.trafficDirty++;
       }
@@ -1224,11 +1277,9 @@ export class DroneWorld {
         t.stops = roads.stops;
         t.banks = roads.banks;
       }
-      this.buildings += ring.buildings;
-      t.dispose.push(() => { this.buildings -= ring.buildings; });
+      this.trackBuildings(t,ring.buildings);
       // Outside the view's square: its own ground in its land use, and the trees on it.
       if (!t.inner) {
-        const fg = await groundJob;
         if (DTRACE) console.info(`[dtile] ${t.key} groundin ${Math.round(performance.now())}`);
         if (stop.signal.aborted || this.disposed) { fg?.bitmap.close(); groundClaimed = true; return; }
         if (!fg) { fail(); return; }
@@ -1244,7 +1295,8 @@ export class DroneWorld {
         mesh.receiveShadow = true;
         mesh.name = "drone tile ground";
         t.materials.push(mat);
-        t.dispose.push(() => { ground.dispose(); tex.dispose(); mat.dispose(); fg.bitmap.close(); });
+        // Keep just the owners, never the temporary vegetation and road indexes.
+        t.dispose.push(ground.dispose.bind(ground),tex.dispose.bind(tex),mat.dispose.bind(mat),fg.bitmap.close.bind(fg.bitmap));
         groundClaimed = true;
         if (!await this.pace(true)) return;
         if (DTRACE) console.info(`[dtile] ${t.key} groundmesh ${Math.round(performance.now())}`);
@@ -1271,8 +1323,12 @@ export class DroneWorld {
         const gardenBeds = fg.gardens.flatMap(g => g.beds).map(b => ({ ...b, points: b.points.filter(free) })).filter(b => b.points.length);
         const gardenGrass = fg.gardens.flatMap(g => g.grass).filter(free);
         mesh.userData.palaceGardens = fg.gardens.map(g => ({ id: g.id, earthM2: g.earthM2, lawnM2: g.lawnM2, flowerM2: g.flowerM2 }));
-        const p = this.dryPlanting(t,withoutStadiumTrees({ ...fg.planting, trees: fg.planting.trees.filter(free), groves: (fg.planting.groves ?? []).map(g => ({ ...g, points: g.points.filter(free) })),
-          shrubs: [], flowers: [], grass: gardenGrass, street, woodlandFlowers: gardenBeds },jamsilTreeMask(tileLat,tileLon,TILE_M/2)));
+        // Unlike the woodland setback, this test admits pits on the
+        // sidewalk but never on an intersecting or merging carriageway.
+        const paved=pavedRoots(roads?.surface);
+        const p = filterPlanting(this.dryPlanting(t,withoutStadiumTrees({ ...fg.planting, trees: fg.planting.trees.filter(free), groves: (fg.planting.groves ?? []).map(g => ({ ...g, points: g.points.filter(free) })),
+          shrubs: [], flowers: [], grass: gardenGrass, street, woodlandFlowers: gardenBeds },jamsilTreeMask(tileLat,tileLon,TILE_M/2))),
+          (x,y)=>!paved(t.cx+x,t.cy+y));
         if (textureBudgetEnabled() && (p.trees.length || p.groves?.length || p.street.length || p.grass?.length || p.woodlandFlowers?.length)) {
           t.planting = p; t.local = localTerrain;
           // (and the drone flies round them)
@@ -1962,6 +2018,16 @@ export class DroneWorld {
   }
 
   private clear(t: Tile) {
+    // Lamps cycle in and out of range many times before tile eviction.
+    // Only the current group belongs here, not each previously retired one.
+    if(t.lamps){
+      t.lamps.userData.sceneDiscarded=true;
+      t.lamps.removeFromParent();
+      t.lamps.children.forEach(c=>(c as THREE.InstancedMesh).dispose());
+    }
+    t.lamps=undefined;t.traffic=undefined;t.batch=undefined;
+    t.at=null;t.grid=null;t.admitted=undefined;
+    if(t.underlay){t.underlay.removeFromParent();t.underlay.geometry.dispose();t.underlay=undefined;}
     this.surveyRoofs.delete(t.key); this.surveySigs.delete(t.key);
     t.near?.forEach(b=>b.restore());t.near=undefined;t.nearObjects=undefined;t.nearRoadGuard=undefined;
     for (const row of t.surveyUndo ?? []) if (row.geo.index) { (row.geo.index.array as Uint32Array).set(row.indices,row.start);row.geo.index.addUpdateRange(row.start,row.indices.length); row.geo.index.needsUpdate = true; }
@@ -2001,8 +2067,8 @@ export class DroneWorld {
     this.surveyRoofs.clear();
     this.plantPool.dispose();
     if (this.treeLod) groveLeavesLod(false);
-    this.o.forget?.(new Set([this.plain, this.asphalt, this.paint, this.concrete, this.bore, this.trafficMat, this.paving, ...this.traffic.materials()]));
-    this.plain.dispose(); this.asphalt.dispose(); this.paint.dispose(); this.concrete.dispose(); this.bore.dispose(); this.trafficMat.dispose(); this.paving.dispose();
+    this.o.forget?.(new Set([this.reliefBase,this.plain, this.asphalt, this.paint, this.concrete, this.bore, this.trafficMat, this.paving, ...this.traffic.materials()]));
+    this.reliefBase.dispose(); this.plain.dispose(); this.asphalt.dispose(); this.paint.dispose(); this.concrete.dispose(); this.bore.dispose(); this.trafficMat.dispose(); this.paving.dispose();
     this.asphaltMap?.dispose();this.asphaltMap=null;
     this.traffic.dispose();
     this.surveyPool?.dispose(); this.surveyPool = null;

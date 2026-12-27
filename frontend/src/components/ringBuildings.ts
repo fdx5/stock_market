@@ -568,7 +568,7 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
       if (style === "apt" && floors >= 5) apts.push(cx, cy, height, ground, iStart, b.i.length - iStart);
       // (every building of five storeys and up, and the large complexes: their real plan, setbacks
       // and rooftop; lower ones keep their registered outline, which is most of their shape)
-      if (floors >= 2 || Math.abs(area) >= 6000) towers.push(cx, cy, height, ground, iStart, b.i.length - iStart, STYLES.indexOf(style), spanRings.length - 1, area);
+      if (profile.business || floors >= 2 || Math.abs(area) >= 6000) towers.push(cx, cy, height, ground, iStart, b.i.length - iStart, STYLES.indexOf(style), spanRings.length - 1, area);
       count++;
     }
     const styles: Record<string, unknown> = {}, transfer: ArrayBuffer[] = [];

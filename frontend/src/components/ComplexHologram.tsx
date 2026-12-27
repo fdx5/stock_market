@@ -1,3 +1,4 @@
+import {deckFootprint,pavedRoots} from './plantingRoad';
 import {filterPlanting,plantingWaterMask} from './plantingWater';
 import { Link, navigate } from "../router";
 import { developmentDriveEnabled, driveEntryUrl } from './driveEntry';
@@ -1540,6 +1541,14 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       renderer.domElement.removeEventListener('webglcontextrestored', contextRestored);
       document.removeEventListener("visibilitychange", visibility);
       cancelAnimationFrame(raf);
+      // Debug handles must not keep a closed renderer, stage or scene alive.
+      const debug=window as unknown as Record<string,unknown>;
+      if(debug.__holoStage===stage){
+        delete debug.__holoStage;delete debug.__holoStageAny;delete debug.__holoGL;
+        if(debug.__holoNative===native)delete debug.__holoNative;
+      }
+      if(debug.__complexStage===stage)delete debug.__complexStage;
+      if(stage.drone&&debug.__drone===stage.drone){delete debug.__drone;delete debug.__holoHour;}
       native?.dispose();
       io.disconnect();
       ro.disconnect();
@@ -3202,7 +3211,9 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       return surface!==undefined&&Math.abs(surface-reference)<=2?surface:reference;
     }};
     if(hostRef.current){const d=hostRef.current.dataset;d.roadStructureSource=data.road_context?.source??'unavailable';d.roadStructureCoverage=data.road_context?.coverage??'unavailable';d.roadStructureLinks=String(data.road_context?.links??0);d.roadHeightSource='dem-derived-not-surveyed';d.signalStateSource='simulation';d.riverSource=data.road_context?.rivers.length?'VWorld LT_C_WKMSTRM':'parcel/OSM fallback';}
-    let pavementExclusions=[...roadFootprints(splitRoadJunctions(roads,true)),...physicalFootprints];
+    const initialBands=roadFootprints(splitRoadJunctions(roads,true));
+    let pavementExclusions=[...initialBands,...physicalFootprints];
+    let pavedRoot=ringIndex(initialBands,.45);
     const cutPavements=async(g:THREE.Group)=>{for(const m of g.children as THREE.Mesh[]){
       // Exact terrain planes keep paving above the displayed ground as well as
       // its endpoints. Preserve paver UVs, tactile guides and kerb colours.
@@ -3285,6 +3296,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       }
       return {parcels:[...(data.parcels??[]),...lakes],covered:[...waterCovered(data),...lakes.map(()=>false)]};
     };
+    let onBridgePaving: (x:number,y:number)=>boolean=()=>false;
     let bridgesTried = false;
     let bridgeGen=0,bridgeRelease:(()=>void)|null=null;
     const placeBridges = async () => {
@@ -3301,6 +3313,12 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       if (!found.length) return false;
       deckAt = bridgeHeight(found);
       const made = buildBridges(found);
+      // Mitered deck edges and parapet margins can extend past the
+      // centreline height query. Use the exact triangles in world X/-Z.
+      const deck=made.group.getObjectByName('bridge deck') as THREE.Mesh|undefined;
+      const vertices=deck?.geometry.getAttribute('position');
+      onBridgePaving=vertices?pavedRoots(deckFootprint(vertices)):()=>false;
+      recheckPaving();
       stage.addWarm(decor, made.group);
       let released=false;const release=()=>{if(released)return;released=true;made.group.removeFromParent();made.dispose();};
       disposables.push({dispose:release});
@@ -3378,7 +3396,8 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         ...(p.woodlandFlowers?{woodlandFlowers:p.woodlandFlowers.map(b=>({...b,points:b.points.filter(dry)}))}:{})};};
     let latestPlanting:Planting|null=null;
     let refreshFarPlants:()=>void=()=>{};
-    const dryPlant=(x:number,y:number)=>!mappedPlantWater(x,y)&&!inRiver(x,y)&&!roadSea?.wet(x,y)&&!roadWater?.wet(x,y);
+    let pavedHeight:ReturnType<typeof roadSurfaceHeight>|null=null;
+    const dryPlant=(x:number,y:number)=>Math.abs(x)<FAR_HALF&&Math.abs(y)<FAR_HALF&&!onBridgePaving(x,y)&&!pavedRoot(x,y)&&pavedHeight?.(x,y)===undefined&&!mappedPlantWater(x,y)&&!inRiver(x,y)&&!roadSea?.wet(x,y)&&!roadWater?.wet(x,y);
     const showPlants = async (planting: Planting, phase: "initial" | "surveyed" | "complete") => {
       latestPlanting=plantingSnapshot(planting);
       const revision = ++plantsRevision;
@@ -3769,6 +3788,16 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       laying=true;laidWater=roadWater;
       try{do{layAgain=false;await layMarksOnce();}while(layAgain&&alive);}finally{laying=false;}
     };
+    // Revalidate already attached and in-flight meshes against the actual
+    // cut, draped asphalt as well as the precomputed road bands.
+    const recheckPaving=()=>{
+      if(visiblePlanting&&filterPlanting(visiblePlanting,dryPlant)!==visiblePlanting){
+        visiblePlants?.root.removeFromParent();visiblePlants?.plants.dispose();
+        visiblePlants=null;visiblePlanting=null;stage.viewTrees.near=[];
+        if(latestPlanting)void showPlants(latestPlanting,"complete").catch(()=>{});
+      }
+      refreshFarPlants();
+    };
     const layMarksOnce = async () => {
       // During a handover stage.traffic still belongs to the previous region.
       // Its local coordinates must never be used to paint this region's roads.
@@ -3776,7 +3805,10 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       if (!arms) return;
       // Traffic preparation fits junction arms. Paving uses those same centre
       // lines and miter widths as the asphalt that is about to be displayed.
-      pavementExclusions=[...roadFootprints(arms.roads),...physicalFootprints];
+      const fittedBands=roadFootprints(arms.roads);
+      pavementExclusions=[...fittedBands,...physicalFootprints];
+      pavedRoot=ringIndex(fittedBands,.45);
+      recheckPaving();
       // (where the stream network has a river here, the water is in a second or two after the
       // traffic's arms: waited for, 4 s at most — laid once, not before it and again after)
       if(!roadWater&&!roadLayer&&data.road_context?.rivers.length)await Promise.race([waterIn,new Promise<void>(r=>window.setTimeout(r,4000))]);
@@ -3899,6 +3931,8 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       initialRoadStop.abort();initialRoads?.dispose();initialRoads=null;
       earlyPaint.value=null;
       asphaltAt=roadSurfaceHeight(f.group.geometry,bvh?roadBvhIndex(bvh):undefined);
+      pavedHeight=asphaltAt;
+      recheckPaving();
       void relayWalks?.();
       if(hostRef.current){const d=hostRef.current.dataset;d.roadIndex=bvh?'rust-wasm-bvh':'js-grid';d.roadIndexBuildMs=bvh?bvh.buildMs.toFixed(1):'0';d.roadIndexWorkers=String(bvh?.workers??0);d.roadIndexBytes=String(bvh?.parts.reduce((n,p)=>n+p.nodes.byteLength+p.ids.byteLength,0)??0);}
       if(hostRef.current){const d=hostRef.current.dataset;d.roadsReadyAt=String(Math.round(performance.now()));d.roadsFirstAt??=d.roadsReadyAt;d.roadsLays=String(+(d.roadsLays??0)+1);}
@@ -4015,10 +4049,11 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
             if (hostRef.current) hostRef.current.dataset.farGround = `${fg.parcels} parcels in ${Math.round(fg.ms)} ms`;
             if(textureBudgetEnabled() && (fg.planting.trees.length || fg.planting.groves?.length || fg.planting.grass?.length || fg.planting.flowers.length || fg.planting.woodlandFlowers?.length)){
               let farPlants:Awaited<ReturnType<typeof buildPlants>>=null;
-              let farRevision=0;
+              let farRevision=0,farSnapshot:Planting|null=null;
               const showFar=async()=>{
-                const revision=++farRevision;
                 const planting=filterPlanting(fg.planting,dryPlant);
+                if(farPlants&&farSnapshot&&samePlanting(farSnapshot,planting))return;
+                const revision=++farRevision;
                 // No stale roots may remain visible while their replacement builds.
                 if(farPlants){farPlants.mesh.userData.sceneDiscarded=true;farPlants.mesh.removeFromParent();farPlants.dispose();farPlants=null;}
                 stage.viewTrees.far=[];
@@ -4026,7 +4061,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
                 if(!alive||ringStop.signal.aborted||revision!==farRevision){plants?.dispose();return;}
                 // Water can arrive during a worker build, even before its refresh callback.
                 if(filterPlanting(planting,dryPlant)!==planting){plants?.dispose();void showFar();return;}
-                if(plants){farPlants=plants;stage.viewTrees.far=[...planting.trees,...(planting.groves??[]).flatMap(g=>g.points)];stage.addWarm(decor,plants.mesh);
+                if(plants){farPlants=plants;farSnapshot=planting;stage.viewTrees.far=[...planting.trees,...(planting.groves??[]).flatMap(g=>g.points)];stage.addWarm(decor,plants.mesh);
                   if(hostRef.current){hostRef.current.dataset.farPlants=String(planting.trees.length);hostRef.current.dataset.farGroves=String(planting.groves?.length??0);hostRef.current.dataset.farPlantsReadyAt=String(Math.round(performance.now()));}}
               };
               refreshFarPlants=()=>{void showFar().catch(err=>console.info('[3D] Coastal far plants unavailable:',err));};
@@ -4477,6 +4512,8 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
   const leaveDrone = () => {
     const st = stageRef.current;
     if (!st?.drone) { setDroneOn(false); return; }
+    const debug=window as unknown as Record<string,unknown>;
+    if(debug.__drone===st.drone){delete debug.__drone;delete debug.__holoHour;}
     st.drone.end();
     st.drone = null;
     const sc = st.sun.shadow.camera, b = droneShadow.current;
@@ -4513,6 +4550,15 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         return;
       }
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.re-game-garage')) return;
+      const aircraft=flight();
+      if(aircraft&&!aircraft.walking&&!document.querySelector('.re-drone-auto-settings')){
+        if(e.code==='KeyX'||e.code==='Equal'||e.code==='Minus'||e.code==='NumpadAdd'||e.code==='NumpadSubtract'){
+          e.preventDefault();e.stopImmediatePropagation();
+          if(e.code==='KeyX')aircraft.brake();
+          else aircraft.changeSpeed(e.code==='Minus'||e.code==='NumpadSubtract'?-10:10);
+          return;
+        }
+      }
       if (e.code === "KeyC" && !e.repeat) { const f = flight(); if (f) f.tilt = -.04; e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (e.code === "KeyV" && !e.repeat) { e.preventDefault(); e.stopImmediatePropagation(); const v = stageRef.current?.drone?.toggleView(); if (v) setDroneView(v); return; }
       // (G: down to the street on foot, or back into the air — the same world either way)
@@ -4529,13 +4575,15 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       if (e.code === "KeyF" && !e.repeat && stageRef.current?.drone?.flight.walking) { e.preventDefault(); e.stopImmediatePropagation(); stageRef.current?.drone?.toggleCar(); return; }
       if (!FLY.has(e.code)) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      flight()?.keys.add(e.code);
+      if(!e.repeat||flight()?.keys.has(e.code))flight()?.keys.add(e.code);
     };
     // (the key's release too: Space let go over a focused button would press it — the 착륙 button)
     const up = (e: KeyboardEvent) => { if (FLY.has(e.code)) { flight()?.keys.delete(e.code); if(typing(e)||document.querySelector('.drone-warp'))return; e.preventDefault(); e.stopImmediatePropagation(); } };
-    const blur = () => flight()?.keys.clear();
+    const blur = () => {const f=flight();if(f){f.keys.clear();f.sticks.left=[0,0];f.sticks.right=[0,0];}};
     // (the wheel: up and down)
-    const wheel = (e: WheelEvent) => { if ((e.target as HTMLElement | null)?.closest?.(".re-drone-card, .re-drone-auto-controls")) return; e.preventDefault(); flight()?.wheelClimb(e.deltaY); };
+    const wheel = (e: WheelEvent) => { if ((e.target as HTMLElement | null)?.closest?.(".re-drone-card, .re-drone-auto-controls")) return; e.preventDefault(); const f=flight();if(!f||cameraControlsPaused())return;
+      if(!f.walking&&e.altKey)f.changeSpeed(-Math.sign(e.deltaY)*10);
+      else f.wheelClimb(e.deltaY); };
     const vis = () => stageRef.current?.drone?.audio.pause(document.hidden);
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);

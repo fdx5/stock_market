@@ -6,7 +6,7 @@ import { transformSync } from 'esbuild';
 import * as THREE from 'three';
 
 const module={exports:{}};
-vm.runInNewContext(transformSync(readFileSync(new URL('../src/components/droneFlight.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,require:()=>THREE});
+vm.runInNewContext(transformSync(readFileSync(new URL('../src/components/droneFlight.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,require:name=>name==='three'?THREE:{cameraControlsPaused:()=>false,viewPreferences:()=>({sensitivity:1,invertY:false})}});
 const {DroneFlight,AUTO_MIN_AGL,AUTO_MAX_AGL,AUTO_SPEED,MAX_SPEED}=module.exports;
 const flat={groundAt:()=>0,roofAt:()=>0,clearAhead:(_x,_y,_dx,_dy,max)=>max};
 const run=(flight,world,seconds,onStep=()=>{})=>{for(let i=0;i<seconds*60;i++){flight.step(1/60,world);onStep(flight,i)}};
@@ -153,4 +153,32 @@ test('a pilot pushing toward unloaded terrain is held at most a few seconds, the
   const f=new DroneFlight();f.place(0,0,0,175,0);f.keys.add('KeyW');
   run(f,{...flat,clearAhead:()=>0},2);assert.ok(f.kmh<5,f.kmh);
   run(f,{...flat,clearAhead:()=>0},10);assert.ok(f.kmh>30&&f.kmh<=40.5,f.kmh);
+});
+
+test('manual speed, direction and braking hold across frame rates',()=>{
+ for(const hz of [30,60,120]){
+  const f=new DroneFlight();f.place(0,0,0,150,0);
+  const advance=s=>{for(let i=0;i<s*hz;i++)f.step(1/hz,flat)};
+  f.setManualSpeed(30);f.keys.add('KeyW');advance(2);
+  assert.ok(Math.abs(f.kmh-30)<.01);
+  f.keys.add('KeyD');advance(1);
+  assert.ok(f.vel.x>5&&f.vel.z< -5&&Math.abs(f.kmh-30)<.01);
+  f.keys.delete('KeyW');f.changeSpeed(60);advance(3);
+  assert.ok(f.vel.x>24.9&&Math.abs(f.vel.z)<.01);
+  f.keys.delete('KeyD');f.keys.add('KeyA');advance(3);
+  assert.ok(f.vel.x< -24.9&&Math.abs(f.vel.z)<.01);
+  f.keys.clear();advance(1);assert.ok(f.kmh<.01);
+  f.sticks.right=[0,.5];advance(2);assert.ok(f.kmh>20&&f.kmh<45);
+  f.setManualSpeed(500);assert.equal(f.manualKmh,200);
+  f.changeSpeed(-500);assert.equal(f.manualKmh,10);
+ }
+});
+test('brake takes over from cruise and clears held controls',()=>{
+ const f=new DroneFlight();f.place(0,0,0,175,0);
+ f.keys.add('KeyW');f.setAutopilot(true);f.setAutoSpeed(200);run(f,flat,6);
+ assert.ok(f.kmh>199);
+ f.sticks.right=[.2,1];f.brake();run(f,flat,1);
+ assert.equal(f.autopilot,false);assert.equal(f.keys.size,0);
+ assert.ok(f.vel.length()<.01);
+ f.keys.add('KeyW');run(f,flat,1);assert.ok(f.kmh>20);
 });

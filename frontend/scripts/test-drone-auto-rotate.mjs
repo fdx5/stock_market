@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {transformSync} from 'esbuild';
 import * as THREE from 'three';
 const module={exports:{}};
-vm.runInNewContext(transformSync(readFileSync(new URL('../src/components/droneFlight.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,require:()=>THREE});
+vm.runInNewContext(transformSync(readFileSync(new URL('../src/components/droneFlight.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,require:name=>name==='three'?THREE:{cameraControlsPaused:()=>false,viewPreferences:()=>({sensitivity:1,invertY:false})}});
 const {DroneFlight}=module.exports;
 const flat={groundAt:()=>10,roofAt:()=>10,clearAhead:()=>Infinity};
 const fresh=()=>{const f=new DroneFlight();f.place(320,-210,10,120,.47);f.tilt=-.34;return f;};

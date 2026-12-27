@@ -1,0 +1,113 @@
+"""Run against a local frontend with isolated, read-only geometry fixtures.
+
+python scripts/check-drone-flight.py --port 5173 --lat 37.50067 --lon 127.03647
+Prints per-leg presented frames and memory after forced GC. Retain each run's
+JSON output for comparison. A stable heap alone does not prove absence of leaks.
+"""
+import argparse
+import bisect
+import json
+from urllib.parse import urlencode
+
+from playwright.sync_api import sync_playwright
+
+
+def cadence(times):
+    intervals = sorted(b - a for a, b in zip(times, times[1:]))
+    if not intervals or times[-1] - times[0] < 1000:
+        raise RuntimeError("Insufficient rendered frames")
+    return {
+        "fps": round(1000 * len(intervals) / (times[-1] - times[0]), 1),
+        "worst1s": min(bisect.bisect_left(times, t + 999.9) - i
+                       for i, t in enumerate(times) if t <= times[-1] - 1000),
+        "p95ms": round(intervals[int(.95 * len(intervals))], 1),
+        "p99ms": round(intervals[int(.99 * len(intervals))], 1),
+        "maxms": round(intervals[-1], 1),
+    }
+
+
+def measure(page, cycles=6):
+    cdp = page.context.new_cdp_session(page)
+    page.wait_for_function("() => window.__drone?.world && window.__holoNative?.frameNo > 0", timeout=100000)
+    page.wait_for_timeout(36000)
+    page.evaluate("""() => {
+      let last=0;
+      window.samples=[];
+      window.watchFlight=[new WeakRef(__drone.world),new WeakRef(__holoNative)];
+      function observe(t){
+        const f=window.__holoNative?.frameNo;
+        if(f>last){last=f; samples.push(t)}
+        if(f)requestAnimationFrame(observe);
+      }
+      requestAnimationFrame(observe);
+    }""")
+
+    def memory():
+        cdp.send("HeapProfiler.collectGarbage")
+        heap = cdp.send("Runtime.getHeapUsage")
+        counts = page.evaluate("""() => {
+          const [world,renderer]=watchFlight.map(o=>o.deref());
+          return {worldRetained:!!world,rendererRetained:!!renderer,tiles:world?.tiles.size,
+            signs:world?.businessSigns.stats(),meshes:renderer?.meshes.size,textures:renderer?.textures.size,
+            pending:world && [...world.tiles.values()].filter(t=>!!t.admitted).length};
+        }""")
+        counts["workers"] = len(page.workers)
+        counts["heapMiB"] = round(heap["usedSize"] / 1048576, 1)
+        counts["backingMiB"] = round(heap.get("backingStorageSize", 0) / 1048576, 1)
+        return counts
+
+    def leg(x, yaw, moving):
+        page.evaluate("""([x,a,m])=>{
+          const d=__drone,f=d.flight;
+          f.place(x,0,d.world.groundAt(x,0),m?65:82,a);
+          f.tilt=m?-.32:-.35;
+          if(m){f.setAutoSpeed(72);f.setAutopilot(true)}
+          window.samples=[];
+        }""", [x, yaw, moving])
+        page.wait_for_timeout(15000 if moving else 10500)
+        return cadence(page.evaluate("()=>samples"))
+
+    meta = page.evaluate("""()=>{const n=__holoNative;return {
+      canvas:[n.canvas.width,n.canvas.height],quality:n.quality.name,
+      renderer:document.querySelector('.re-holo-stage').dataset.renderer
+    }}""")
+    print(json.dumps({**meta, "chrome": page.context.browser.version}), flush=True)
+    legs = [leg(0, 1.55, True), leg(-270, 1.55 + 3.141592653589793, True)]
+    print(json.dumps({"out": legs[0], "back": legs[1]}), flush=True)
+    for i in range(cycles + 1):
+        if i:
+            legs.extend([leg(-820, 1.55, False), leg(0, 1.55, False)])
+        print(json.dumps({"return": i, "memory": memory(), "segments": legs[-2:]}), flush=True)
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(3800)
+    print(json.dumps({"exit": memory()}), flush=True)
+    page.wait_for_timeout(10000)
+    after = memory()
+    print(json.dumps({"settled": after}), flush=True)
+    return (min(leg["worst1s"] for leg in legs) >= 50
+            and not after["worldRetained"] and not after["rendererRetained"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=5173)
+    parser.add_argument("--lat", type=float, required=True)
+    parser.add_argument("--lon", type=float, required=True)
+    parser.add_argument("--cycles", type=int, default=6, help="820 m return trips after cruise")
+    args = parser.parse_args()
+    if args.cycles < 2:
+        parser.error("at least two return trips are required")
+    query = urlencode(dict(lat=args.lat, lon=args.lon, dronedebug=1, weather="clear", hour=12, ads="off"))
+    with sync_playwright() as engine:
+        browser = engine.chromium.launch(channel="chrome", args=["--enable-gpu", "--mute-audio"])
+        tab = browser.new_page(viewport={"width": 1200, "height": 800}, service_workers="block")
+        tab.route("**/*", lambda route: route.continue_() if route.request.method in
+                  ("GET", "HEAD", "OPTIONS") else route.abort())
+        errors = []
+        tab.on("pageerror", lambda _: errors.append(True))
+        tab.goto(f"http://127.0.0.1:{args.port}/drone-explore?{query}", wait_until="domcontentloaded")
+        passed = measure(tab, args.cycles)
+        print(json.dumps({"pageErrors": len(errors)}))
+        browser.close()
+        if not passed or errors:
+            raise SystemExit(1)

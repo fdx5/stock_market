@@ -13,12 +13,13 @@ import {transformSync} from 'esbuild';
 // Source logic only: no backend imports, network, browser storage or existing DB.
 const bundle=await build({stdin:{contents:`
  export * from './src/components/roadLevels';
+ export {surfaceGeometry} from './src/components/surfaceGeometry';
  export {findBridges,bridgeHeight,roadGround} from './src/components/sceneBridges';
  export {RoadGraph} from './src/drivegame/traffic/RoadGraph';
 `,resolveDir:fileURLToPath(new URL('..',import.meta.url))},bundle:true,write:false,platform:'node',format:'esm'});
 const directory=await mkdtemp(join(tmpdir(),'road-boundaries-'));
 const entry=join(directory,'logic.mjs');await writeFile(entry,bundle.outputFiles[0].text,{flag:'wx'});
-const {clipRoadLine,stitchRoadSegments,roadHeight,roadProfileKey,findBridges,bridgeHeight,roadGround,RoadGraph}=await import(pathToFileURL(entry));
+const {surfaceGeometry,clipRoadLine,stitchRoadSegments,roadHeight,roadProfileKey,findBridges,bridgeHeight,roadGround,RoadGraph}=await import(pathToFileURL(entry));
 const road=(line,extra={})=>({line,width:8,lanes:2,...extra});
 const flat={at:()=>0,base:()=>0,relief:0,elevation:0,source:'synthetic'};
 // Extract the actual pure survey parser; do not load its browser/API dependencies.
@@ -28,7 +29,7 @@ const parserSource=surveyAst.statements.filter(n=>
  ts.isFunctionDeclaration(n)&&n.name?.text==='parseRoads'||
  ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>ts.isIdentifier(d.name)&&['num','unique'].includes(d.name.text))
 ).map(n=>n.getText(surveyAst)).join('\n');
-const parserScope={module:{exports:{}},exports:{}};
+const parserScope={surfaceGeometry,module:{exports:{}},exports:{}};
 vm.runInNewContext(transformSync(parserSource,{loader:'ts',format:'cjs'}).code,parserScope);
 const parseRoads=parserScope.module.exports.parseRoads;
 

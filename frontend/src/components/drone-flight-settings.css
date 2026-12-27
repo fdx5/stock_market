@@ -27,3 +27,36 @@
 .re-drone-flight-settings .re-flight-settings-done:hover { background:#b6e8ff; }
 .re-drone-flight-settings button:focus-visible,.re-drone-flight-settings input:focus-visible,.re-holo .re-drone-auto-settings-toggle:focus-visible { outline:2px solid #ffd27a;outline-offset:3px; }
 @media(max-width:420px) { .re-drone-auto-settings.re-drone-flight-settings { padding:16px;gap:15px; }.re-drone-flight-settings .re-flight-settings-close { width:44px;height:44px; }.re-drone-flight-settings .re-flight-setting-presets button,.re-drone-flight-settings .re-flight-setting-value input { min-height:44px; } }
+
+.re-holo .re-drone .re-speed-pad {
+  display:flex;align-items:center;gap:5px;position:absolute;z-index:6;left:50%;transform:translateX(-50%);
+  bottom:calc(var(--drone-footer-height, 0px) + 14px);pointer-events:auto;background:#081828eb;border:1px solid #88cdf366;
+  border-radius:13px;padding:5px;box-shadow:0 3px 14px #0004;color:#eaf6ff;font:11px/1.25 var(--f-sans,sans-serif);
+}
+.re-holo .re-drone .re-speed-pad span {text-align:center;min-width:66px;color:#9dc9e2;white-space:nowrap}
+.re-holo .re-drone .re-speed-pad strong {display:block;font-size:13px;color:#f2fcff;font-variant-numeric:tabular-nums}
+.re-holo .re-drone .re-speed-pad button {
+  touch-action:manipulation;pointer-events:auto;min-width:39px;height:38px;width:auto;cursor:pointer;
+  background:#193a51;border:1px solid #90d8ff5c;border-radius:9px;color:#c8f3ff;font:600 20px/1 var(--f-sans,sans-serif);
+}
+.re-holo .re-drone .re-speed-pad button:last-child {font-size:13px;padding:0 12px;background:#462531;border-color:#fc8a9b80;color:#ffced1}
+.re-holo .re-drone .re-speed-pad button:hover,.re-holo .re-drone .re-speed-pad button:focus-visible {outline:2px solid #70f2d6}
+/* Leave room for the throttle below the keyboard help and place
+   altitude controls in their own row under the two flight switches. */
+.re-holo:not(.re-holo--drone-touch) .re-drone .re-speed-pad ~ .re-drone-help {
+  bottom:calc(var(--drone-footer-height,0px) + 74px);
+}
+@media (min-height:541px) {
+  .drone-explore-page .re-holo:not(.re-holo--drone-touch) .re-drone .re-drone-alt-buttons {
+    display:flex;top:calc(var(--drone-header-height,0px) + 291px);transform:none;
+  }
+}
+@media (orientation:portrait) {
+  .re-holo.re-holo--drone-touch .re-drone .re-speed-pad {bottom:calc(var(--drone-footer-height,0px) + 154px)}
+  .drone-explore-page .re-holo.re-holo--drone-touch .re-drone .re-speed-pad ~ .re-drone-help {
+    bottom:calc(var(--drone-footer-height,0px) + 216px);
+  }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .re-holo.re-holo--drone-touch .re-drone .re-speed-pad {bottom:calc(var(--drone-footer-height,0px) + 5px)}
+}

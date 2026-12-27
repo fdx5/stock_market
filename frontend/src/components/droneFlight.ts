@@ -6,10 +6,9 @@ import { cameraControlsPaused, viewPreferences } from "../walkmode/viewPreferenc
  * two on-screen sticks, or a drag to look. Position in the scene's frame (x east, y up, z south);
  * the world answers for the ground, the roofs and how far ahead everything is on screen.
  *
- * Feel: thrust eases in (~3 s to 100 km/h, ~9 s to the 200 km/h top speed against the drag),
- * with no stick the drone brakes to a hover as a real one does (about 7 s from top speed), the
- * body pitches into its acceleration and banks into turns; the camera is on a gimbal (it keeps
- * the horizon level and only follows a little of the bank). */
+ * A short input is precise. Holding a direction accelerates toward a
+ * controllable cruise limit. Steering tracks the heading independently
+ * of thrust so turning at speed does not require braking to a hover. */
 
 export const MAX_SPEED = 200 / 3.6;
 export const MIN_AGL = 2;
@@ -27,12 +26,8 @@ export const CRAWL_SPEED = 40 / 3.6, HOLD_MAX = 3;
 /** Gentle clockwise panorama: one revolution in ninety seconds. */
 export const AUTO_ROTATE_RATE = Math.PI * 2 / 90;
 
-// (11-15: quicker on the sticks — "굼뜨다": twice the thrust and braking, a faster and more direct
-// turn, climbs that answer at once. The world-ahead hold keeps its own gentler braking (LIMIT_BRAKE):
-// how far ahead the tiles must be ready does not change.)
-const ACCEL = 22, BRAKE = 18, VACCEL = 22, CLIMB = 18, SINK = 14, YAW_RATE = 2.3, RADIUS = 0.45;
-const LIMIT_BRAKE = 8;
-const DRAG = ACCEL / (MAX_SPEED * MAX_SPEED * 1.15);
+const ACCEL=29, BRAKE=34, VACCEL=32, CLIMB=18, SINK=14, YAW_RATE=3.35, RADIUS=.45;
+const LIMIT_BRAKE=8;
 
 export interface DroneWorldQuery {
   groundAt(x: number, y: number): number;
@@ -136,7 +131,7 @@ export class DroneFlight {
   private autoHeldInput = { fwd: 0, side: 0, climb: 0 };
 
   setAutopilot(on: boolean) {
-    if(on)this.setAutoRotate(false);
+    if(on){this.stopping=false;this.setAutoRotate(false);}
     if (on && !this.autopilot) {
       const speed = Math.hypot(this.vel.x, this.vel.z);
       this.autoCruiseSpeed = this.autoSpeedSetting ?? (speed > 1e-3 ? Math.min(speed, MAX_SPEED) : AUTO_SPEED);
@@ -178,7 +173,7 @@ export class DroneFlight {
   setWalking(on: boolean, world: DroneWorldQuery) {
     this.setAutopilot(false); this.setAutoRotate(false);
     this.vel.set(0, 0, 0); this.wheel = 0; this.yawRate = 0; this.pitchBody = this.roll = 0;
-    this.walking = on; if (!on) this.cycling = false;
+    this.stopping=false;this.walking = on; if (!on) this.cycling = false;
     if (on) {
       let x = this.pos.x, y = -this.pos.z;
       const free = (px: number, py: number) => world.roofAt(px, py) < world.groundAt(px, py) + 0.5;
@@ -300,7 +295,7 @@ export class DroneFlight {
 
   /** Start hovering at (x, y) of the view frame, `alt` over the ground, facing `yaw`. */
   place(x: number, y: number, ground: number, alt: number, yaw: number) {
-    this.pos.set(x, ground + alt, -y);
+    this.stopping=false;this.held=0;this.limit=MAX_SPEED;this.pos.set(x, ground + alt, -y);
     this.vel.set(0, 0, 0);
     this.yaw = yaw;
     this.pitchBody = this.roll = this.yawRate = 0;
@@ -312,10 +307,10 @@ export class DroneFlight {
   /** Mouse or finger drag on the view: turn and tilt the camera. */
   look(dx: number, dy: number) {
     if (cameraControlsPaused()) return;
-    const p = viewPreferences(), gain = .0032 * p.sensitivity;
+    const p = viewPreferences(), gain = (this.walking ? .0032 : .0042)*p.sensitivity;
     if(dx||dy)this.setAutoRotate(false);
     this.yaw -= dx * gain;
-    this.tilt = THREE.MathUtils.clamp(this.tilt - dy * gain * (p.invertY ? -1 : 1), -1.45, 0.6);
+    this.tilt = THREE.MathUtils.clamp(this.tilt - dy * .0032 * p.sensitivity * (p.invertY ? -1 : 1), -1.45, 0.6);
   }
 
   private axis(neg: string[], pos: string[]) {
@@ -344,17 +339,17 @@ export class DroneFlight {
     this.autoClock += dt;
     const x=this.pos.x,y=-this.pos.z,ground=world.groundAt(x,y),agl=this.pos.y-ground;
     let target=ground+this.autoCruiseAgl+(this.autoAltitudeSetting===null ? 40*Math.sin(this.autoClock*Math.PI/40) : 0),cap=this.autoCruiseSpeed,obstacle=false;
-    for(let distance=15;distance<=180;distance+=15){
+    for(let distance=0;distance<=180;distance+=distance<15?5:15){
       const px=x+fx*distance,py=y-fz*distance,g=world.groundAt(px,py),roof=world.roofAt(px,py);
       const impassable=roof-g>AUTO_MAX_AGL-24;
       if(impassable){
         obstacle=true;cap=Math.min(cap,Math.sqrt(Math.max(0,2*BRAKE*(distance-30))));
         continue;
       }
-      const top=roof>g+.4 ? Math.max(g+AUTO_MIN_AGL,roof+24) : g+AUTO_MIN_AGL;
+      const top=roof>g+.4 ? Math.max(g+AUTO_MIN_AGL,roof+28) : g+AUTO_MIN_AGL;
       target=Math.max(target,top);
       const rise=top-this.pos.y;
-      if(rise>8)cap=Math.min(cap,Math.max(0,distance-15)/(rise/8+2));
+      if(distance>0&&rise>3)cap=Math.min(cap,Math.max(0,distance-15)/(rise/8+2));
     }
     target=THREE.MathUtils.clamp(target,ground+AUTO_MIN_AGL,ground+AUTO_MAX_AGL);
     this.autoTargetAgl=target-ground;
@@ -363,18 +358,30 @@ export class DroneFlight {
     if(!inBand)cap=0;
     this.autopilotStatus=obstacle ? 'obstacle' : !inBand || Math.abs(target-this.pos.y)>8 ? 'altitude' : 'cruise';
     const vy=THREE.MathUtils.clamp((target-this.pos.y)*.65,-6,10);
-    const along=this.vel.x*fx+this.vel.z*fz;
-    // Balance the same drag and partial-throttle braking used below, so the captured
-    // speed is maintained rather than settling a few km/h below the requested cruise.
-    const controlSpeed=Math.min(cap,Math.max(0,this.limit));
-    const holdThrust=(BRAKE*.6+controlSpeed*controlSpeed*DRAG)/(ACCEL+BRAKE*.6);
-    const fwd=controlSpeed>0 ? THREE.MathUtils.clamp((controlSpeed-along)*.3+holdThrust,0,1) : 0;
-    return {fwd,climb:vy>0 ? vy/CLIMB : vy/SINK,cap};
+    return {climb:vy>0 ? vy/CLIMB : vy/SINK,cap};
   }
+
+  manualKmh=200;
+  setManualSpeed(kmh:number){
+    if(Number.isFinite(kmh))this.manualKmh=THREE.MathUtils.clamp(Math.round(kmh),10,200);
+  }
+  changeSpeed(step:number){
+    if(this.walking)return;
+    if(this.autopilot)this.setAutoSpeed(Math.round(this.autoCruiseSpeed*3.6)+step);
+    else this.setManualSpeed(this.manualKmh+step);
+  }
+  brake(){
+    if(this.walking)return;
+    this.setAutopilot(false);this.setAutoRotate(false);
+    this.keys.clear();this.sticks.left=[0,0];this.sticks.right=[0,0];
+    this.wheel=0;this.yawRate=0;this.stopping=true;
+  }
+  private stopping=false;
 
   /** One step of `dt` seconds. */
   step(dt: number, world: DroneWorldQuery) {
     const rotationDt=Math.max(0,Math.min(dt,.1));
+    if(!(dt>0))return;
     dt = Math.min(dt, 0.05);
     this.wheel *= Math.exp(-dt * 2.5);
     if (Math.abs(this.wheel) < 0.02) this.wheel = 0;
@@ -400,42 +407,53 @@ export class DroneFlight {
       }
       if((['fwd','side','climb'] as const).some(axis=>Math.abs(movement[axis])>.08 && Math.abs(this.autoHeldInput[axis])<=.08))this.setAutopilot(false);
     }
-    // Turning: eased, a little slower at speed (a wider arc, as a real drone flies it).
+    if(this.stopping){fwd=side=climb=turn=0;}
+    // Faster steering response with little residual spin after key release.
     const h = Math.hypot(this.vel.x, this.vel.z);
     // (a stick's response curve: fine aim near the centre, the full rate at the edge)
     const t = Math.sign(turn) * (0.45 * Math.abs(turn) + 0.55 * turn * turn);
     const want = -t * YAW_RATE * (1 - 0.2 * Math.min(1, h / MAX_SPEED));
-    this.yawRate += (want - this.yawRate) * Math.min(1, dt * 14);
+    this.yawRate += (want - this.yawRate) * (1-Math.exp(-dt*(turn===0?40:22)));
     this.yaw += this.yawRate * dt;
     // Heading in the scene: yaw 0 looks along −z (north).
     const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = -fz, rz = fx;
-    let autoCap=MAX_SPEED;
-    if(this.autopilot){const a=this.autoControls(dt,world,fx,fz);fwd=a.fwd;side=0;climb=a.climb;autoCap=a.cap;}
-    // Thrust along the sticks (diagonals no faster), drag up to the top speed.
-    let ix = fx * fwd + rx * side, iz = fz * fwd + rz * side;
-    const il = Math.hypot(ix, iz);
-    if (il > 1) { ix /= il; iz /= il; }
-    // (drag balancing the thrust a little past the top speed: ~8 s to 200 km/h, where it is held)
-    let ax = ix * ACCEL - this.vel.x * h * DRAG, az = iz * ACCEL - this.vel.z * h * DRAG;
-    // Braking: whatever motion the sticks don't ask for is taken off (a hover hold).
-    if (h > 1e-3) {
-      const ux = this.vel.x / h, uz = this.vel.z / h;
-      const along = ix * ux + iz * uz;   // how much of the stick keeps the current motion
-      const brake = BRAKE * (1 - Math.max(0, along)) * (il > 0.05 ? 0.6 : 1);
-      ax -= ux * Math.min(brake, h / dt);
-      az -= uz * Math.min(brake, h / dt);
+    let target=this.manualKmh/3.6;
+    if(this.autopilot){
+      const a=this.autoControls(dt,world,fx,fz);
+      fwd=1;side=0;climb=a.climb;target=a.cap;
     }
-    this.vel.x += ax * dt; this.vel.z += az * dt;
-    // Climb and sink: eased toward the stick, braked to a hold.
-    const vy = climb > 0 ? climb * CLIMB : climb * SINK;
-    this.vel.y += THREE.MathUtils.clamp(vy - this.vel.y, -VACCEL * dt, VACCEL * dt);
+    const ix=fx*fwd+rx*side, iz=fz*fwd+rz*side;
+    const input=Math.hypot(ix,iz),power=Math.min(1,input);
+    target*=power*(.32+.68*power);
+    const vx=this.vel.x,vz=this.vel.z;
+    let dx=input>0?ix/input:fx,dz=input>0?iz/input:fz;
+    if(h>.001){
+      const x=vx/h,z=vz/h;
+      const dot=x*dx+z*dz;
+      if(!input||(!this.autopilot&&dot<-.82)){
+        // Reversing the stick brakes through zero instead of making a U-turn.
+        target=0;dx=x;dz=z;
+      }else{
+        const error=Math.atan2(x*dz-z*dx,dot);
+        const angle=THREE.MathUtils.clamp(error*(1-Math.exp(-dt*17)),-dt*6,dt*6);
+        const c=Math.cos(angle),s=Math.sin(angle);
+        dx=x*c-z*s;dz=z*c+x*s;
+      }
+    }
+    const braking=this.stopping?85:BRAKE;
+    const speed=h+THREE.MathUtils.clamp(target-h,-braking*dt,ACCEL*dt);
+    this.vel.x=dx*speed;this.vel.z=dz*speed;
+    const vy=climb>0?climb*CLIMB:climb*SINK;
+    const climbStep=(this.stopping?65:VACCEL)*dt;
+    this.vel.y+=THREE.MathUtils.clamp(vy-this.vel.y,-climbStep,climbStep);
+    if(this.stopping&&speed<.001&&Math.abs(this.vel.y)<.001)this.stopping=false;
 
     // The world ahead: never faster than lets the drone stop 300 m short of what is not yet
     // on screen (stopping distance v² / 2·BRAKE).
     const x = this.pos.x, y = -this.pos.z;
     let hs = Math.hypot(this.vel.x, this.vel.z);
-    if (hs > 0.5 || this.autopilot) {
-      const dx = hs > .5 ? this.vel.x / hs : fx, dy = hs > .5 ? -this.vel.z / hs : -fz;
+    if (hs > 0.001 || this.autopilot || input>0) {
+      const dx = hs > .001 ? this.vel.x / hs : fx, dy = hs > .001 ? -this.vel.z / hs : -fz;
       const look = READY_AHEAD + (hs * hs) / (2 * LIMIT_BRAKE) + 40;
       const clear = world.clearAhead(x, y, dx, dy, look);
       this.ahead = clear;
@@ -447,14 +465,15 @@ export class DroneFlight {
       this.limit = MAX_SPEED; this.ahead = Infinity;
       if (this.held > 0 && this.held <= HOLD_MAX) this.held += dt;
     }
-    const cap = Math.min(MAX_SPEED, autoCap, Math.max(this.limit, 0));
+    const cap = Math.min(MAX_SPEED, Math.max(this.limit, 0));
     hs = Math.hypot(this.vel.x, this.vel.z);
     if (hs > cap) {
       // (a firm brake, not a jump: the drone slows as it would with the stick pulled back)
-      const k = Math.max(cap, hs - LIMIT_BRAKE * 1.5 * dt) / hs;
+      const k = Math.min(hs,Math.max(cap,h-BRAKE*dt))/hs;
       this.vel.x *= k; this.vel.z *= k;
     }
 
+    const ax=(this.vel.x-vx)/dt,az=(this.vel.z-vz)/dt;
     // Move, sliding along walls: x and z apart, against the roofs over the drone's height.
     let blockTop = -Infinity;
     const solid = (px: number, pz: number) => {
@@ -471,7 +490,7 @@ export class DroneFlight {
     if (!solid(this.pos.x, nz)) this.pos.z = nz; else { this.bumped = Math.max(this.bumped, Math.abs(this.vel.z)); this.vel.z *= -0.15; }
     // Against something low ahead (trees on a rising slope, a low roof: up to 30 m over the drone)
     // while flying on into it, the drone lifts over it — it never sticks there, held for good.
-    if (this.bumped > 0 && blockTop - this.pos.y < 30 && Math.hypot(ix, iz) > 0.1) this.vel.y = Math.max(this.vel.y, CLIMB);
+    if (this.bumped > 0 && blockTop - this.pos.y < 30 && input > 0.1 && target > 0) this.vel.y = Math.max(this.vel.y, CLIMB);
     this.pos.y += this.vel.y * dt;
 
     // Keep manual flight above ground/roofs; the autopilot has its separate altitude band.
