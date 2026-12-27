@@ -733,13 +733,6 @@ function roadWorkerMain() {
       for (const p of [a, b, c, d]) { St.p.push(p[0], p[1], p[2]); St.n.push(nx, ny, nz); }
       St.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
     };
-    const pier = (x: number, y: number, z0: number, z1: number, hx: number, hy: number) => {
-      const c = [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]];
-      for (let q = 0; q < 4; q++) {
-        const [px, py] = c[q], [qx, qy] = c[(q + 1) % 4];
-        quad([x + px, y + py, z0], [x + qx, y + qy, z0], [x + qx, y + qy, z1], [x + px, y + py, z1]);
-      }
-    };
     const PIER_SPAN = 45;
     // (a point on a road's carriageway at ground level, kerb included)
     const onCarriageway = (x: number, y: number, m: number) => (segAt.get(Math.floor(x / 15) + "," + Math.floor(y / 15)) ?? []).some(([qi, qk]) => {
@@ -835,7 +828,18 @@ function roadWorkerMain() {
           const cols = w > 14 ? [-w / 4, w / 4] : [0];
           for (const c of cols) {
             const cx = px + pn[0] * c, cy = py + pn[1] * c, gz = ground(cx, cy);
-            if (pz - 1.4 - gz > 2.5 && !onCarriageway(cx, cy, 1.4)) pier(cx, cy, gz - 2, pz - 1.4, 0.9, 0.9);
+            if (pz - 1.4 - gz > 2.5 && !onCarriageway(cx, cy, 1.4)) {
+              const slabs:number[][][]=[];
+              const edge=(i:number,d:number)=>{
+                const n=normalAt(r.line,i),p=r.line[i];
+                return [p[0]+n[0]*d,p[1]+n[1]*d,r.z[i]+rules.surfaceLift-1.4];
+              };
+              for(let j=Math.max(0,k-2);j<=Math.min(r.line.length-2,k+2);j++){
+                if(r.kind[j]<=0||r.kind[j+1]<=0||r.kind[j]===3||r.kind[j+1]===3)continue;
+                slabs.push([edge(j,-hw),edge(j+1,-hw),edge(j+1,hw),edge(j,hw)]);
+              }
+              rules.pierShell(cx,cy,gz-2,pz-1.4,.9,na[0]+nb[0],na[1]+nb[1],slabs,quad);
+            }
           }
         }
       }

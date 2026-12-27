@@ -8,14 +8,14 @@ import {surfaceGeometry} from './surfaceGeometry';
 
 /* Structures are admitted only by official road-link attributes. Water adjacency
  * never creates a bridge. Deck height is a DEM-derived profile; no surveyed Z is
- * available in this feed, so invented clearance/ramps/piers are deliberately absent. */
+ * available in this feed. Slabs and piers are dimensional approximations. */
 export interface Bridge {
  x:Float32Array;y:Float32Array;nx:Float32Array;ny:Float32Array;s:Float32Array;h:Float32Array;
  left_h?:Float32Array;right_h?:Float32Array;
  half:number;outer:number;lanes:number;level:number;box:[number,number,number,number];road:RealEstateRoad;
  /** the sidewalk on each side; per point, an edge with no parapet (another deck's lanes there:
   * a ramp merging); the piers as [x, y, foot, top] */
- sw?:number;openL?:Uint8Array;openR?:Uint8Array;piers?:Float32Array;
+ sw?:number;openL?:Uint8Array;openR?:Uint8Array;piers?:Float32Array;pierSegments?:Uint32Array;
 }
 /** The structure's dimensions — one design for every bridge, the same as the streamed tiles'
  * (droneRoads.ts): a 1.4 m slab edge, a 1 m parapet 0.3 m outside the sidewalk, a pier every 45 m
@@ -51,16 +51,16 @@ export function findBridges(roads:RealEstateRoad[],_parcels:RealEstateParcel[],_
   b.openR=Uint8Array.from(b.x,(_,k)=>onOther(b.x[k]-b.nx[k]*h,b.y[k]-b.ny[k]*h,b.h[k])?1:0);
   // piers at fixed stations of the chain (the same in every tile), on the ground or the river bed,
   // never on a road under the deck
-  const line=b.road.profile_line??b.road.line,piers:number[]=[],w=b.road.width;
+  const line=b.road.profile_line??b.road.line,piers:number[]=[],segments:number[]=[],w=b.road.width;
   for(let k=1;k<b.x.length;k++){
    const sa=nearestRoadPoint(line,b.x[k-1],b.y[k-1]).along,sb=nearestRoadPoint(line,b.x[k],b.y[k]).along;
    if(Math.floor(sa/DECK.pierSpan)===Math.floor(sb/DECK.pierSpan))continue;
    const f=Math.max(0,Math.min(1,(Math.max(Math.floor(sa/DECK.pierSpan),Math.floor(sb/DECK.pierSpan))*DECK.pierSpan-sa)/((sb-sa)||1)));
    const px=b.x[k-1]+(b.x[k]-b.x[k-1])*f,py=b.y[k-1]+(b.y[k]-b.y[k-1])*f,pz=b.h[k-1]+(b.h[k]-b.h[k-1])*f,nx=b.nx[k-1]+(b.nx[k]-b.nx[k-1])*f,ny=b.ny[k-1]+(b.ny[k]-b.ny[k-1])*f;
    for(const c of w>14?[-w/4,w/4]:[0]){const cx=px+nx*c,cy=py+ny*c,gz=terrain.at(cx,cy);
-    if(pz-DECK.slab-gz>2.5&&!onRoad(cx,cy))piers.push(cx,cy,gz-2,pz-DECK.slab);}
+    if(pz-DECK.slab-gz>2.5&&!onRoad(cx,cy)){piers.push(cx,cy,gz-2,pz-DECK.slab);segments.push(k);}}
   }
-  b.piers=Float32Array.from(piers);
+  b.piers=Float32Array.from(piers);b.pierSegments=Uint32Array.from(segments);
  }
  return out;
 }
@@ -125,8 +125,16 @@ export function buildBridges(bridges:Bridge[]){
    top.push(...l0,...r0,...r1,...l0,...r1,...l1);
   }
   const P=b.piers??new Float32Array(0),H=DECK.pierHalf;
-  for(let q=0;q<P.length;q+=4){const x=P[q],y=P[q+1],z0=P[q+2],z1=P[q+3],c=[[-H,-H],[H,-H],[H,H],[-H,H]];
-   for(let e=0;e<4;e++){const [ax,ay]=c[e],[bx,by]=c[(e+1)%4];quad([x+ax,z0,-(y+ay)],[x+bx,z0,-(y+by)],[x+bx,z1,-(y+by)],[x+ax,z1,-(y+ay)]);}}
+  const local=([x,y,z]:number[])=>[x,z,-y];
+  const emit=(...p:number[][])=>quad(local(p[0]),local(p[1]),local(p[2]),local(p[3]));
+  for(let q=0;q<P.length;q+=4){
+   const x=P[q],y=P[q+1],k=b.pierSegments?.[q/4]??1,slabs:number[][][]=[];
+   for(let j=Math.max(1,k-2);j<=Math.min(b.x.length-1,k+2);j++){
+    slabs.push([pt(j-1,-hw,-DECK.slab),pt(j,-hw,-DECK.slab),pt(j,hw,-DECK.slab),pt(j-1,hw,-DECK.slab)]
+      .map(([a,z,c])=>[a,-c,z]));
+   }
+   surfaceGeometry.pierShell(x,y,P[q+2],P[q+3],H,b.nx[k-1]+b.nx[k],b.ny[k-1]+b.ny[k],slabs,emit);
+  }
  }
  const group=new THREE.Group();group.name='bridges';group.userData.heightSource='dem-bank-interpolation';
  // (the tiles' concrete, #b9b6ae)

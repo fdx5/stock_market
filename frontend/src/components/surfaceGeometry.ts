@@ -101,6 +101,41 @@ export function surfaceGeometryRules(){
     const rev=split?lanes-fwd:0;
     return {fwd,rev,forwardWidth:(split?w/2:w)/fwd,reverseWidth:rev?w/2/rev:0};
   };
-  return {laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
+  // Local east, north, up. Sample the same a-c diagonal as the slab mesh.
+  // Centreline height alone leaves daylight on banking or longitudinal grades.
+  const pierShell=(x:number,y:number,foot:number,nominal:number,half:number,
+      nx:number,ny:number,slabs:number[][][],
+      quad:(a:number[],b:number[],c:number[],d:number[])=>void)=>{
+    const length=Math.hypot(nx,ny);
+    if(length<1e-6){nx=0;ny=1;}else{nx/=length;ny/=length;}
+    const height=(px:number,py:number)=>{
+      for(const slab of slabs)for(let t=1;t<=2;t++){
+        const a=slab[0],b=slab[t],c=slab[t+1];
+        const u=b[0]-a[0],v=b[1]-a[1],s=c[0]-a[0],r=c[1]-a[1],det=u*r-v*s;
+        if(Math.abs(det)<1e-8)continue;
+        const j=((px-a[0])*r-(py-a[1])*s)/det;
+        const k=(u*(py-a[1])-v*(px-a[0]))/det;
+        if(j>=-1e-5&&k>=-1e-5&&j+k<=1.00001)return a[2]+j*(b[2]-a[2])+k*(c[2]-a[2]);
+      }
+      return nominal;
+    };
+    // Clip corners and keep the shoulder inside the existing 1.4 m road exclusion.
+    // A small overlap buries the seam at changes of grade.
+    const ring=(r:number,chamfer:number)=> {
+      const l=r-chamfer;
+      return [[-l,-r],[l,-r],[r,-l],[r,l],[l,r],[-l,r],[-r,l],[-r,-l]]
+        .map(([u,v])=>[x+u*ny+v*nx,y-u*nx+v*ny]);
+    };
+    const cap=ring(half+.1,.17).map(([a,b])=>[a,b,height(a,b)+.06]);
+    const shoulder=Math.min(...cap.map(p=>p[2]))-.52;
+    const stem=ring(half,.07).map(([a,b])=>[a,b,shoulder]);
+    const bottom=stem.map(([a,b])=>[a,b,foot]);
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8;
+      quad(bottom[i],bottom[j],stem[j],stem[i]);
+      quad(stem[i],stem[j],cap[j],cap[i]);
+    }
+  };
+  return {pierShell,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
 }
 export const surfaceGeometry=surfaceGeometryRules();
