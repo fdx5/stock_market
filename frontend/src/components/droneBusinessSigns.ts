@@ -1,4 +1,6 @@
-import {profile,triangles} from './droneCornice';
+import {designSign} from './droneSignDesign';
+import {paintSign} from './droneSignPaint';
+import {signShape} from './droneSignShape';
 import {DroneShopCells,type Window as ShopWindow} from './droneShopCells';
 import * as THREE from 'three';
 import {outlineFascia,shopBoards,type Fascia,type Front,type Shop} from './droneFascia';
@@ -16,37 +18,11 @@ type Batch=THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>;
 type Page={box:readonly number[];sources:TileRef[];stamp:string;scale:number;score:number;
   jobs?:Generator<void,Batch[],void>;staging:Batch[];live:Batch[];pending:boolean;signature:string;stagedSignature?:string};
 const dist=(b:readonly number[],x:number,y:number)=>Math.hypot(Math.max(b[0]-x,0,x-b[2]),Math.max(b[1]-y,0,y-b[3]));
-const colours:Record<string,string>={food:'#783325',bank:'#174b74',pharmacy:'#166042',clinic:'#205770',cafe:'#413027',store:'#23453e',academy:'#483762'};
-
 export function boardMaterial(tex:THREE.Texture){
   tex.colorSpace=THREE.SRGBColorSpace;
   const mat=new THREE.MeshStandardMaterial({map:tex,roughness:.36,metalness:.21,vertexColors:true});
   mat.userData.registeredBoard=true;
   return mat;
-}
-
-function paint(ctx:CanvasRenderingContext2D,name:string,kind:string){
-  const pigment=colours[kind]??'#202c36';
-  const finish=ctx.createLinearGradient(0,0,0,80);
-  finish.addColorStop(0,'#070e15');finish.addColorStop(.065,'#8c9396');finish.addColorStop(.08,pigment);
-  finish.addColorStop(.86,pigment);finish.addColorStop(.95,'#0b111a');finish.addColorStop(1,'#60696d');
-  ctx.fillStyle=finish;
-  ctx.fillRect(0,0,512,80);
-  ctx.strokeStyle='#8f8e82';ctx.lineWidth=2;ctx.strokeRect(3,3,506,74);
-  for(const x of [10,502])for(const y of [11,69]){
-    ctx.fillStyle='#15181b';ctx.fillRect(x-2,y-1,5,5);
-    ctx.fillStyle='#949ca3';ctx.fillRect(x-2,y-2,4,3);
-  }
-  ctx.font='700 49px "Malgun Gothic",sans-serif';
-  ctx.textAlign='center';ctx.textBaseline='middle';
-  ctx.shadowBlur=3;ctx.shadowOffsetY=3;ctx.shadowColor='#080c12';
-  // Raised powder-coated lettering, with a neutral return below
-  // the face. Only the bright face lights up in the native shader.
-  ctx.fillStyle='#07090b';ctx.fillText(name,257,44,464);
-  ctx.fillStyle='#897965';ctx.fillText(name,256,42.5,464);
-  ctx.shadowColor='transparent';
-  ctx.fillStyle=kind==='building'?'#ffeac0':'#fcfcf5';
-  ctx.fillText(name,256,41,464);
 }
 
 // Keep each uploaded sheet small. This is a packing size, not a display limit.
@@ -66,47 +42,61 @@ function* makeSheets(entries:Entry[],scale:number,staging:Batch[]):Generator<voi
       slots.push(cells.get(key)!);
     }
     const n=slots.length,cols=Math.min(cells.size,scale===1?2:4),rows=Math.ceil(cells.size/cols);
+    const designs=Array.from(cells.keys(),key=>{
+      const split=key.indexOf('\0');
+      const d=designSign(key.slice(split+1),key.slice(0,split));
+      return {d,shape:signShape(d.style,d.seed)};
+    });
     const painted=new Set<number>();
     const canvas=document.createElement('canvas');
     const cw=512/scale+8,ch=80/scale+8;
     canvas.width=cols*cw;canvas.height=rows*ch;
     const ctx=canvas.getContext('2d')!;
     ctx.fillStyle='#20252b';ctx.fillRect(0,0,canvas.width,canvas.height);
-    const verts=n*profile.length;
+    let verts=0,indices=0;
+    for(const slot of slots){
+      verts+=designs[slot].shape.vertices.length;
+      indices+=designs[slot].shape.indices.length;
+    }
+    let base=0,offsetIndex=0;
     const pos=new Float32Array(verts*3),nor=new Float32Array(verts*3),uv=new Float32Array(verts*2);
-    const color=new Float32Array(verts*3),idx=new Uint16Array(n*triangles.length);
+    const color=new Float32Array(verts*3),idx=new Uint16Array(indices);
     const lights:Light[]=[];
     for(let j=0;j<n;j++){
-      const {wall:w,name,kind}=entries[offset+j];
+      const {wall:w,name}=entries[offset+j];
       const slot=slots[j],u=slot%cols*cw+4,v=Math.floor(slot/cols)*ch+4;
+      const {d,shape}=designs[slot];
       if(!painted.has(slot)){
-        ctx.save();ctx.translate(u,v);ctx.scale(1/scale,1/scale);paint(ctx,name,kind);ctx.restore();
+        ctx.save();ctx.translate(u,v);ctx.scale(1/scale,1/scale);paintSign(ctx,name,d);ctx.restore();
         painted.add(slot);
       }
-      const width=Math.min(w.width,w.height*Math.max(5.8,Math.min(10.8,name.length*1.07+1.75)));
-      const light=kind==='building'?0:kind==='food'||kind==='cafe'?1:kind==='store'||kind==='pharmacy'?2:3;
-      lights.push({centre:[w.x,w.z,-w.y,width*.5],face:[w.nx,-w.ny,w.height*.5,light]});
-      const base=j*profile.length;
-      for(let k=0;k<profile.length;k++){
-        const [x,y,z,a,b,c,front]=profile[k],i=base+k;
-        const norm=1/Math.hypot(a/width,b/w.height,c);
+      const height=w.height*d.height,width=Math.min(w.width,height*d.ratio);
+      const light=d.light;
+      lights.push({centre:[w.x,w.z,-w.y,width*.5],face:[w.nx,-w.ny,height*.5,light]});
+      const rgb=TONES[light];
+      for(let k=0;k<shape.vertices.length;k++){
+        const [x,y,z,a,b,c,skin,tx,ty]=shape.vertices[k],i=base+k;
+        const norm=1/Math.hypot(a/width,b/height,c);
         pos[3*i]=w.x-w.ny*x*width+w.nx*(z+.014);
-        pos[3*i+1]=w.z+y*w.height;
+        pos[3*i+1]=w.z+y*height;
         pos[3*i+2]=-w.y-w.nx*x*width-w.ny*(z+.014);
         nor[3*i]=(-w.ny*a/width+w.nx*c)*norm;
-        nor[3*i+1]=b/w.height*norm;
+        nor[3*i+1]=b/height*norm;
         nor[3*i+2]=(-w.nx*a/width-w.ny*c)*norm;
-        // Fold the metal returns onto a solid gutter texel.
-        uv[2*i]=(u+(front?(x+.5)*512/scale:-2))/canvas.width;
-        uv[2*i+1]=1-(v+(front?(.455-y)/.923*80/scale:-2))/canvas.height;
-        const rgb=TONES[light];
-        for(let ch=0;ch<3;ch++)color[3*i+ch]=front ? .75+.25*rgb[ch]:.5;
+        // A double-sided blade uses the existing square emblem. Trim a
+        // half texel at the border to avoid the next cell at oblique angles.
+        const hideEmblem=d.style==='blade'&&skin===1;
+        const faceWidth=skin===3?76:hideEmblem?428:512;
+        uv[2*i]=(u+(skin?((skin===3?2:hideEmblem?84:0)+tx*(faceWidth-scale))/scale+.5:-2))/canvas.width;
+        uv[2*i+1]=1-(v+(skin?ty*(80/scale-1)+.5:-2))/canvas.height;
+        for(let ch=0;ch<3;ch++)color[3*i+ch]=skin===2?.07:skin?.75+.25*rgb[ch]:.5;
       }
-      for(let k=0;k<triangles.length;k++)idx[j*triangles.length+k]=base+triangles[k];
+      for(const index of shape.indices)idx[offsetIndex++]=base+index;
+      base+=shape.vertices.length;
       if((j&3)===3)yield;
     }
     const mat=boardMaterial(new THREE.CanvasTexture(canvas));
-    mat.userData.sheet=[cols,rows,cw/(cw-8),ch/(ch-8)];
+    if(designs.some(({d})=>d.style==='channel'||d.style==='rail'))mat.alphaTest=.31;
     mat.userData.boardLights=lights;
     const geo=new THREE.BufferGeometry();
     for(const [name,attr,size] of [['position',pos,3],['normal',nor,3],['color',color,3],['uv',uv,2]] as const)

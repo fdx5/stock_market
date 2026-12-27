@@ -124,16 +124,12 @@ const PANEL_SPILL = /* wgsl */`{
   }
 }`;
 const PANEL_FACE = /* wgsl */`{
-  let ink=smoothstep(.29,.81,max(s.albedo.r,max(s.albedo.g,s.albedo.b)));
+  // Keep the printed pigment at night. Bright acrylic transmits light,
+  // dark lettering and mounting hardware stay dark.
+  let ink=smoothstep(.11,.78,max(s.albedo.r,max(s.albedo.g,s.albedo.b)));
   let hue=clamp((in.color.rgb-.75)*4.,vec3f(0.),vec3f(1.));
-  let cell=(fract(in.uv*mat.panelHue.xy)-.5)*mat.panelHue.zw;
-  let span=fwidth(in.uv)*mat.panelHue.xy*mat.panelHue.zw;
-  let line=abs(abs(cell.y)-.405);
-  let tube=(1.-smoothstep(.012-span.y,.027+span.y,line))*min(1.,.04/max(.001,span.y));
-  let accent=select(0.,tube,abs(cell.x)<.465);
-  let face=smoothstep(.04,.24,ink);
-  s.emissive=s.albedo*(ink*.065+mat.panelPower*.05)
-    +mat.panelPower*(mix(hue,vec3f(1.),.29)*ink*1.31+hue*(.49*accent+.07*face));
+  let front=smoothstep(.53,.74,max(in.color.r,max(in.color.g,in.color.b)));
+  s.emissive=s.albedo*front*(.10+mat.panelPower*(.24+.96*ink)*mix(vec3f(1.),hue,.13));
   s.roughness=mix(.38,.155,frame.debug.y);
   s.metalness=.29*(1.-ink);
 }`;
@@ -2748,7 +2744,6 @@ export class ComplexRenderer {
       surface+=STREET_POOLS;
     }
     if(source.userData.registeredBoard){
-      extra.panelHue=['vec4f',source.userData.sheet??[1,1,1,1]];
       surface+=PANEL_FACE;
     }
     if (car) surface += CAR_PAINT;
