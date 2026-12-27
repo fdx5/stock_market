@@ -18,6 +18,7 @@ import type {DroneLabel} from './ringBuildings';
 import { DroneModel } from "./droneModel";
 import { buildWalkers, type WalkPath } from "./sceneWalkers";
 import { seaOutsideBox } from './coastGeometry';
+import {lowerDepartureBed} from './departureBed';
 import type { WaterField } from './sceneWater';
 import { bridgeContains } from './bridgeDeck';
 import {frameSlice} from './frameSlice';
@@ -342,28 +343,42 @@ export class DroneSession {
   /** The river bed under the view's water laid as the tiles' is (droneWorld.riverOn): 0.35 m under
    * the surface at the bank, deeper out to 3 m — under the view's own 0.35 m everywhere, its water
    * read paler than the tiles' at the square's edge. On the drone's copy of the ground, in slices. */
-  private bedAt = 0;
-  private bedDone = false;
+  private bedAt=0;
+  private bedChanged=false;
+  private bedPending=false;
+  private bedState:'waiting'|'fallback'|'ready'='waiting';
+  private bedPosition?:THREE.BufferAttribute;
   private layViewBed() {
-    if (this.bedDone || this.ended) return;
-    const g = this.p.ground, f = this.p.viewRiver?.();
-    if (!g || !f || !this.groundBackup || g.geometry === this.groundBackup) return;
-    const p = g.geometry.getAttribute('position') as THREE.BufferAttribute, oy = g.position.y;
-    // (2 ms a frame: 6000 vertices a frame, each asked of the river five times, was 50 ms at once)
-    const t0 = performance.now();
-    let changed = false, end = this.bedAt;
-    for (let i = this.bedAt; i < p.count; i++, end = i) {
-      if ((i & 255) === 0 && performance.now() - t0 > 2) break;
-      const x = p.getX(i), y = p.getY(i);
-      if (!f.wet(x, y) && !f.wet(x + 4, y) && !f.wet(x - 4, y) && !f.wet(x, y + 4) && !f.wet(x, y - 4)) continue;
-      const z0 = p.getZ(i) + oy, L = f.level(x, y);
-      const sh = f.shore(x, y), bed = L - Math.min(3, 0.35 + 0.15 * sh), k = f.wet(x, y) ? 1 : Math.max(0, Math.min(1, (L + 0.4 - z0) / 0.4));
-      if (!k || z0 <= bed) continue;
-      p.setZ(i, z0 + k * (bed - z0) - oy); changed = true;
+    if(this.ended||this.bedPending)return;
+    const g=this.p.ground,f=this.p.viewRiver?.();
+    if(!g||!f||!this.groundBackup||g.geometry===this.groundBackup)return;
+    const geo=g.geometry,p=geo.attributes.position as THREE.BufferAttribute;
+    if(this.bedPosition!==p) {
+      this.bedPosition=p;this.bedChanged=false;this.bedAt=0;this.bedState='waiting';
     }
-    this.bedAt = end;
-    if (changed) p.needsUpdate = true;
-    if (end >= p.count) { this.bedDone = true; g.geometry.computeVertexNormals(); g.geometry.computeBoundingSphere(); }
+    if(this.bedState==='ready')return;
+    const grid=this.p.terrain.grid;
+    if(grid && this.bedState==='waiting'){
+      this.bedPending=true;
+      void this.coastJobs.bed(geo,f.data,grid,g.position.y,this.cutStop.signal).then(result=>{
+        if(!this.ended && result!=='stale' && g.geometry===geo && p===geo.attributes.position)this.bedState=result;
+      }).catch(()=>{this.bedState='fallback';}).finally(()=>{this.bedPending=false;});
+      return;
+    }
+    // Fallback without a transferable DEM. Limit each page slice and avoid
+    // recomputing every normal in a neighbourhood without water.
+    const start=performance.now();
+    let changed=false;
+    do {
+      const end=Math.min(p.count,this.bedAt+256);
+      if(lowerDepartureBed(p.array as Float32Array,f,g.position.y,this.bedAt,end))changed=true;
+      this.bedAt=end;
+    }while(this.bedAt<p.count && performance.now()-start<2);
+    if(changed){p.needsUpdate=true;this.bedChanged=true;}
+    if(this.bedAt>=p.count){
+      this.bedState='ready';
+      if(this.bedChanged){geo.computeVertexNormals();geo.computeBoundingSphere();}
+    }
   }
   private restoreWater() {
     for (const [g, k] of this.waterCut) {

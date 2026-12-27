@@ -158,9 +158,10 @@ function extrude(b: RealEstateBuilding, ground = 0, floorM = FLOOR_M): THREE.Ext
 /** The ground as one grid over ±G: fine (≈T/100) inside the surveyed square ±T, growing
  * outward to the horizon; heights from the terrain, uv spanning the painted square. */
 async function groundGeometry(T: number, G: number, terrain: Terrain, segs: number, pace: () => Promise<boolean>, prepared?: Promise<SceneOps["terrainGround"]["result"] | null> | null): Promise<THREE.BufferGeometry | null> {
-  const result = await (prepared === undefined ? sceneWork('terrainGround', {T,G,segs,grid:terrain.grid ?? null}) : prepared)?.catch(() => null);
+  const join=textureBudgetEnabled()&&terrain.grid?FAR_HALF:0;
+  const result = await (prepared === undefined ? sceneWork('terrainGround', {T,G,segs,grid:terrain.grid ?? null,join}) : prepared)?.catch(() => null);
   if (!await pace()) return null;
-  if (!result) return makeGroundGeometry(T,G,terrain,segs,pace);
+  if (!result) return makeGroundGeometry(T,G,terrain,segs,pace,join);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.BufferAttribute(result.position,3));
   geo.setAttribute('normal',new THREE.BufferAttribute(result.normal,3));
@@ -2011,7 +2012,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     let groundTop=10;
     for(const b of data.buildings)if(!(b.height_source==='estimated'&&footArea(b.rings[0])<300))groundTop=Math.max(groundTop,b.height+terrain.base(b.rings[0]));
     const groundDist=Math.max(Math.max(maxX-minX,maxY-minY,60),groundTop*1.4)*1.1+40;
-    const groundGridJob = sceneWork('terrainGround', {T, G: groundDist * 12, segs: terrain.source === null ? 64 : stage.hq ? 320 : 200, grid: terrain.grid ?? null})?.catch(() => null);
+    const groundGridJob = sceneWork('terrainGround', {T, G: groundDist * 12, join:textureBudgetEnabled()&&terrain.grid?FAR_HALF:0, segs: terrain.source === null ? 64 : stage.hq ? 320 : 200, grid: terrain.grid ?? null})?.catch(() => null);
     const roads=stitchedRoads(data.roads??[]);
     const physicalFootprints=[...data.road_building_footprints??[],...[...data.buildings,...data.context].map(b=>b.rings[0])];
     const initialRoadStop=new AbortController();

@@ -207,3 +207,58 @@ test('departure ground seals all four sides of its DEM only, with original UVs a
    assert.deepEqual(g.attributes.position.array,original);
  }
 });
+
+test('fill terrain out to the actual tile seam without losing near samples or the horizon',()=>{
+ const {groundAxis}=load('groundGeometry.ts',{gridNormals(){}});
+ for(const T of [345,414,609,676,710,917]){
+   const original=groundAxis(T,8400,320),dense=groundAxis(T,8400,320,680);
+   assert.equal(original.length,321);
+   assert.equal(dense.at(-1),original.at(-1));assert.equal(dense[0],original[0]);
+   assert.ok(dense.includes(-680)&&dense.includes(680));
+   assert.ok(dense.length<=412);
+   for(let i=1;i<dense.length;i++) {
+     const x=dense[i],prev=dense[i-1];
+     assert.ok(x>prev);
+     if(x<=680 && prev>=-680)assert.ok(x-prev<=8.02);
+   }
+   for(const x of original)if(Math.abs(x)<Math.min(680,T)-.01)
+     assert.ok(dense.includes(x));
+ }
+});
+
+test('departure river bed keeps terrain below the bed, offsets and soft banks identical in slices',()=>{
+ const {lowerDepartureBed}=load('departureBed.ts');
+ const field={wet:x=>x<=0,level:()=>3,shore:x=>-Math.min(0,x)};
+ const original=new Float32Array([-12,0,9, -2,0,-6, 1,0,1.2, 2,0,5, 8,0,3]);
+ const all=original.slice(),pieces=original.slice();
+ assert.equal(lowerDepartureBed(all,field,2),true);
+ for(let k=0;k<5;k++)lowerDepartureBed(pieces,field,2,k,k+1);
+ assert.deepEqual(pieces,all);
+ assert.ok(Math.abs(all[2]+1.15)<.0001);
+ assert.equal(all[5],-6);
+ assert.ok(Math.abs(all[8]-.925)<.0001);
+ assert.equal(all[11],5);assert.equal(all[14],3);
+ assert.equal(lowerDepartureBed(original,{...field,wet:()=>false},0),false);
+});
+test('late bed worker cannot overwrite a fresh road grade, coast swap or cancelled session',async()=>{
+ const {CoastGeometryJobs}=load('coastGeometryJobs.ts',{SceneWorkerPool:class{},Float32Array});
+ const jobs=new CoastGeometryJobs();
+ const g=new THREE.PlaneGeometry(4,4,1,1);
+ const stop=new AbortController();
+ let answer;
+ jobs.pool.run=async job=>new Promise(resolve=>{
+   job.position[2]=-3;
+   answer=()=>resolve({attributes:{position:{array:job.position},normal:{array:new Float32Array(12)}},
+     sphere:{x:0,y:0,z:0,radius:7}});
+ });
+ const request=()=>jobs.bed(g,{}, {},0,stop.signal);
+ let result=request();
+ g.attributes.position.needsUpdate=true;
+ answer();assert.equal(await result,'stale');assert.equal(g.attributes.position.getZ(0),0);
+ result=request();g.setAttribute('position',g.attributes.position.clone());
+ answer();assert.equal(await result,'stale');
+ result=request();answer();assert.equal(await result,'ready');
+ assert.equal(g.attributes.position.getZ(0),-3);assert.equal(g.boundingSphere.radius,7);
+ result=request();stop.abort();answer();assert.equal(await result,'stale');
+ g.dispose();
+});

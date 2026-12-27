@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {SceneWorkerPool} from './sceneWorkerPool';
 import type {CoastGeometryJob,CoastGeometryResult} from './coastGeometryWorker';
+import type {FieldData,HeightGrid} from './waterCore';
 import type {CoastData} from './coastField';
 /** Exact coastline clipping and ground normal reconstruction off the render thread. */
 export class CoastGeometryJobs{
@@ -43,6 +44,27 @@ export class CoastGeometryJobs{
     visible.boundingSphere=new THREE.Sphere(new THREE.Vector3(x,y,z),radius);
     visible.boundingBox=null;
     return true;
+  }
+  /** Only publish a complete bed to the precise geometry it was built from.
+   * Grading and coastline jobs can replace or revise either array meanwhile. */
+  async bed(geo:THREE.BufferGeometry,field:FieldData,grid:HeightGrid,offset:number,signal:AbortSignal) {
+    const p=geo.attributes.position,n=geo.attributes.normal,idx=geo.index;
+    if(signal.aborted || !idx || !(p instanceof THREE.BufferAttribute) || !(n instanceof THREE.BufferAttribute)
+       || !(p.array instanceof Float32Array))return 'fallback';
+    const pv=p.version,nv=n.version,iv=idx.version;
+    const position=p.array.slice(),index=Uint32Array.from(idx.array);
+    const r=await this.pool.run({kind:'bed',position,index,field,grid,offset},signal,[position.buffer,index.buffer]);
+    if(signal.aborted || p!==geo.attributes.position || n!==geo.attributes.normal || idx!==geo.index
+      || pv!==p.version || nv!==n.version || iv!==idx.version)return 'stale';
+    if(!r || r.error || !Number.isFinite(r.sphere.radius))return 'fallback';
+    const {x,y,z,radius}=r.sphere;
+    if(radius<0)return 'ready';
+    const next=r.attributes.position?.array,normals=r.attributes.normal?.array;
+    if(next?.length!==p.array.length || normals?.length!==n.array.length)return 'fallback';
+    p.array.set(next);n.array.set(normals);p.needsUpdate=n.needsUpdate=true;
+    geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(x,y,z),radius);
+    geo.boundingBox=null;
+    return 'ready';
   }
   async normals(position:Float32Array,index:Uint32Array,signal:AbortSignal){
     const res=await this.pool.run({kind:'normals',position,index},signal,[position.buffer,index.buffer]);

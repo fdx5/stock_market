@@ -1,16 +1,31 @@
 import * as THREE from "three";
 import { gridNormals, type Terrain } from "./sceneTerrain";
 
-export async function makeGroundGeometry(T: number, G: number, terrain: Terrain, segs: number, pace: () => Promise<boolean>) {
-  const geo = new THREE.PlaneGeometry(2, 2, segs, segs);
+/** Preserve every existing close sample. The old quadratic spacing could
+ * stretch one triangle over a whole field at the border. Sample the outer
+ * band at the source DEM scale and put an actual vertex at the tile join. */
+export function groundAxis(T:number,G:number,segs:number,join=0) {
+  const a=.84, values:number[]=[];
+  for(let k=0;k<=segs;k++) {
+    const u=k/segs*2-1,v=Math.abs(u);
+    values.push(Math.sign(u)*(v<=a ? v/a*T : T+(G-T)*((v-a)/(1-a))**2));
+  }
+  if(!(join>0 && G>join && G>T))return new Float64Array(values);
+  const inside=values.filter(x=>Math.abs(x)<Math.min(join,T)-.01);
+  if(!inside.length)return new Float64Array(values);
+  const outer=values.filter(x=>x>join+.01);
+  const ring:number[]=[join];
+  for(let d=join-8;d>inside[inside.length-1]+.01;d-=8) ring.push(d);
+  const side=[...ring.reverse(),...outer];
+  return new Float64Array([...side.map(x=>-x).reverse(),...inside,...side]);
+}
+
+export async function makeGroundGeometry(T: number, G: number, terrain: Terrain, segs: number, pace: () => Promise<boolean>, join=0) {
+  const xs=groundAxis(T,G,segs,join);
+  const row=xs.length,ys=Float64Array.from(xs,x=>-x);
+  const geo = new THREE.PlaneGeometry(2, 2, row-1, row-1);
   const pos = geo.getAttribute("position") as THREE.BufferAttribute, uvA = geo.getAttribute("uv") as THREE.BufferAttribute;
   const P = pos.array as Float32Array, UV = uvA.array as Float32Array;
-  const a = 0.84;
-  const f = (u: number) => { const s = Math.sign(u), v = Math.abs(u); return s * (v <= a ? (v / a) * T : T + (G - T) * ((v - a) / (1 - a)) ** 2); };
-  // The grid's world coordinates, once per column and row (PlaneGeometry: x left to right,
-  // rows from y = +1 down).
-  const row = segs + 1, xs = new Float64Array(row), ys = new Float64Array(row);
-  for (let k = 0; k < row; k++) { xs[k] = f((k / segs) * 2 - 1); ys[k] = f(1 - (k / segs) * 2); }
   // (a fine grid is 100k terrain lookups: laid a few rows at a time)
   for (let j = 0; j < row; j++) {
     const y = ys[j];

@@ -22,8 +22,8 @@ const fresh=(Class,cut)=>{
  const s=new Class(),scene=new THREE.Scene(),geometry=new THREE.PlaneGeometry(2600,2600,8,8);
  const p=geometry.attributes.position;for(let i=0;i<p.count;i++)p.setZ(i,60+p.getX(i)*.003+p.getY(i)*.002);
  const material=new THREE.MeshBasicMaterial(),ground=new THREE.Mesh(geometry,material);ground.rotation.x=-Math.PI/2;scene.add(ground);
- Object.assign(s,{p:{ground,scene,extent:{farHalf:680},hq:true,setSky(){}},cutStop:new AbortController(),ended:false,
-  coastJobs:{cut:cut??(async(g,b,m,inside)=>seaOutsideBox(g,b,m,inside)),dispose(){}},
+ Object.assign(s,{p:{ground,scene,extent:{farHalf:680},hq:true,setSky(){}},cutStop:new AbortController(),ended:false,clearNav(){},entranceCache:new Map(),parkedCars:[],
+  coastJobs:{cut:cut??(async(g,b,m,inside,signal,coast,depth)=>seaOutsideBox(g,b,m,inside,false,depth)),dispose(){}},
   seaStop:new AbortController(),restoreView(){},restoreWater(){},flight:{setAutopilot(){},setAutoRotate(){}},audio:{stop(){}},cctv:{materials:()=>[],dispose(){}},live:{materials:()=>[],dispose(){}},world:{dispose(){}},model:{materials:()=>[],dispose(){}},trafficFilters:new Map()});
  return {s,scene,ground,original:geometry};
 };
@@ -42,7 +42,11 @@ test('actual departure relief is retained inside its surveyed square and restore
  const {s,scene,ground,original}=fresh(Current);s.keepGroundToSquare();await s.groundCut;
  assert.equal(s.groundBackup,original);assert.notEqual(ground.geometry,original);assert.equal(scene.children.length,1);
  const p=ground.geometry.attributes.position;assert.ok(p.count>0);
- for(let i=0;i<p.count;i++){assert.ok(Math.abs(p.getX(i))<=680.001&&Math.abs(p.getY(i))<=680.001);assert.ok(Math.abs(p.getZ(i)-(60+p.getX(i)*.003+p.getY(i)*.002))<.00002);}
+ for(let i=0;i<p.count;i++){assert.ok(Math.abs(p.getX(i))<=680.001&&Math.abs(p.getY(i))<=680.001);const drop=60+p.getX(i)*.003+p.getY(i)*.002-p.getZ(i);
+   if(Math.abs(drop)>.00002) {
+     assert.ok(Math.abs(drop-4)<.00002);
+     assert.ok(Math.abs(Math.max(Math.abs(p.getX(i)),Math.abs(p.getY(i)))-680)<.001);
+   }}
  s.end();assert.equal(ground.geometry,original);assert.equal(s.groundBackup,null);assert.equal(s.cutStop.signal.aborted,true);
  original.dispose();ground.material.dispose();
 });

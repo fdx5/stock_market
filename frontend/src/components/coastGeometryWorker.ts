@@ -3,16 +3,34 @@ import * as THREE from 'three';
 import {seaOutsideBox} from './coastGeometry';
 import {sinkSeaGeometry,waterOutsideCoast} from './seaGroundGeometry';
 import type {CoastData} from './coastField';
+import {fieldFrom,gridAt,type FieldData,type HeightGrid} from './waterCore';
+import {lowerDepartureBed} from './departureBed';
 import {syncGroundRelief} from './roadDrape';
 type ReliefJob={kind:'relief';grid:{xs:Float64Array;ys:Float64Array};ground:Float32Array;normals:Float32Array;
   position:Float32Array;normal:Float32Array};
-export type CoastGeometryJob = ReliefJob | {kind:'cut';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;box:[number,number,number,number];matrix:number[];inside:boolean;coast?:CoastData;skirtDepth?:number} | {kind:'sink';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;coast:CoastData;heightOffset:number} | {kind:'normals';position:Float32Array;index:Uint32Array};
+type BedJob={kind:'bed';field:FieldData;grid:HeightGrid;offset:number;position:Float32Array;index:Uint32Array};
+export type CoastGeometryJob = ReliefJob | BedJob | {kind:'cut';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;box:[number,number,number,number];matrix:number[];inside:boolean;coast?:CoastData;skirtDepth?:number} | {kind:'sink';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;coast:CoastData;heightOffset:number} | {kind:'normals';position:Float32Array;index:Uint32Array};
 export type CoastGeometryResult = {id:number;attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;sphere:{x:number;y:number;z:number;radius:number};error?:boolean};
 const scope=self as unknown as DedicatedWorkerGlobalScope;
 scope.onmessage=async(e:MessageEvent<CoastGeometryJob&{id:number}>)=>{
   let source:THREE.BufferGeometry|null=null,result:THREE.BufferGeometry|null=null;
   try{
     const j=e.data;source=new THREE.BufferGeometry();
+    if(j.kind==='bed'){
+      const field=fieldFrom(j.field,gridAt(j.grid));
+      const changed=lowerDepartureBed(j.position,field,j.offset);
+      // A dry sector needs no uploads or normal pass. Topology is immutable.
+      const reply:CoastGeometryResult={id:j.id,attributes:{},index:new Uint32Array(0),sphere:{x:0,y:0,z:0,radius:-1}};
+      if(!changed){scope.postMessage(reply);return;}
+      source.setAttribute('position',new THREE.BufferAttribute(j.position,3));
+      source.setIndex(new THREE.BufferAttribute(j.index,1));
+      source.computeVertexNormals();source.computeBoundingSphere();
+      const b=source.boundingSphere!,normal=source.attributes.normal.array as Float32Array;
+      reply.sphere={x:b.center.x,y:b.center.y,z:b.center.z,radius:b.radius};
+      reply.attributes={position:{array:j.position,size:3,normalized:false},normal:{array:normal,size:3,normalized:false}};
+      scope.postMessage(reply,[j.position.buffer,normal.buffer]);
+      return;
+    }
     if(j.kind==='relief'){
       source.userData.grid=j.grid;
       source.setAttribute('position',new THREE.BufferAttribute(j.ground,3));

@@ -427,7 +427,15 @@ const WATER_OUTPUT = /* wgsl */`
   col = mix(edgeBed, col, smoothstep(0.0, 0.65, shore));
   // The light path through air ends at exactly the same distance as
   // the riverbank, bridges and terrain, including the last wet pixels.
-  let aerial = frame.cameraWaterHeight*smoothstep(frame.windDir.x,frame.windDir.y,length(toCam.xz));
-  col = mix(col,frame.horizonColor,max(clamp(fog,0.,.9),aerial));
+  let rangeXZ=length(toCam.xz);
+  let aerial=frame.cameraWaterHeight*smoothstep(frame.windDir.x,frame.windDir.y,rangeXZ);
+  var air=frame.horizonColor;
+  if(aerial>.0001){
+    let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
+    let landAir=valleyAir(P,frame.horizonColor,daylight);
+    let falloff=exp(-.00037*max(0.,rangeXZ-frame.windDir.y));
+    air=mix(air,landAir,aerial*falloff);
+  }
+  col=mix(col,air,max(clamp(fog,0.,.9),aerial));
   r.color = vec4f(min(col, vec3f(64.0)), 1.0);
 `;

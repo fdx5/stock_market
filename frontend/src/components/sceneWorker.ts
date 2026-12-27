@@ -36,7 +36,7 @@ export type SceneOps = {
   roads: {args:{roads:RealEstateRoad[];footprints:[number,number][][]};result:RealEstateRoad[]};
   neighbours: { args: { jobs: NeighbourJob[];hybrid?:boolean }; result: {arrays:NeighbourArrays[];mode:string;computeMs:number;memoryBytes:number;inputBytes:number} };
   walkPaths: {args:{paths:WalkPath[];roads:RealEstateRoad[];footprints:[number,number][][];T:number};result:WalkPath[]};
-  terrainGround: {args:{T:number;G:number;segs:number;grid:HeightGrid|null};result:{position:Float32Array;normal:Float32Array;uv:Float32Array;index:Uint16Array|Uint32Array;grid:{xs:Float64Array;ys:Float64Array};sphere:{center:[number,number,number];radius:number}}};
+  terrainGround: {args:{T:number;G:number;segs:number;grid:HeightGrid|null;join?:number};result:{position:Float32Array;normal:Float32Array;uv:Float32Array;index:Uint16Array|Uint32Array;grid:{xs:Float64Array;ys:Float64Array};sphere:{center:[number,number,number];radius:number}}};
   bridges: { args: { roads: RealEstateRoad[]; parcels: RealEstateParcel[]; covered: boolean[]; grid: HeightGrid | null; water?: FieldData; sea?: FieldData }; result: Bridge[] };
   sidewalks: { args: { roads: RealEstateRoad[]; footprints: [number, number][][];visual?:boolean }; result: Run[] };
   water: { args: { rings: [number, number][][]; holes?:[number,number][][]; grid: HeightGrid | null; sea?: boolean[]; open?: [number, number, number, number] | null; seaDatum?: number | null; clip?: number }; result: { field: FieldData; surface: WaterArrays | null } | null };
@@ -144,7 +144,7 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
       result = {arrays,mode,computeMs:performance.now()-start,memoryBytes:mode==='rust-wasm'?neighbourWasmStats.memoryBytes:0,inputBytes:mode==='rust-wasm'?neighbourWasmStats.inputBytes:0};
       transfer = arrays.flatMap(a => Object.values(a).map(v => v.buffer)) as ArrayBuffer[];
     } else if (m.op === 'terrainGround') {
-      const geo=await makeGroundGeometry(m.args.T,m.args.G,m.args.grid ? {...FLAT,at:gridAt(m.args.grid)} : FLAT,m.args.segs,go);
+      const geo=await makeGroundGeometry(m.args.T,m.args.G,m.args.grid ? {...FLAT,at:gridAt(m.args.grid)} : FLAT,m.args.segs,go,m.args.join);
       if (!geo) throw Error('ground layout cancelled');
       const sphere=geo.boundingSphere!;
       result={position:geo.attributes.position.array,normal:geo.attributes.normal.array,uv:geo.attributes.uv.array,index:geo.index!.array,grid:geo.userData.grid,sphere:{center:sphere.center.toArray(),radius:sphere.radius}};
