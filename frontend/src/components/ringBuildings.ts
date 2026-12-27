@@ -374,7 +374,44 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
         }
         b.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
-      if(entryAt>=0)for(let i=entryAt;i<entryAt+4;i++)b.f[i*4]=entryCode;
+      if(entryAt>=0){
+        for(let i=entryAt;i<entryAt+4;i++)b.f[i*4]=entryCode;
+        // Outline-only houses use indexed quads with a world-axis UV.
+        // Reconstruct the chosen door's centre, including reversed runs.
+        // All trim is inside this building's own hide/show index range.
+        const i=entryAt*3,offset=entryAt*2,du=b.u[offset+2]-b.u[offset];
+        const t=(Math.floor(-entryCode/32)-4096+.5-b.u[offset])/du;
+        const x=b.p[i]+(b.p[i+3]-b.p[i])*t,y=b.p[i+1]+(b.p[i+4]-b.p[i+1])*t;
+        const nx=b.n[i],ny=b.n[i+1];
+        const metal=profile.variant<3?[.096,.074,.052]:[.129,.156,.18];
+        const box=(left:number,right:number,lo:number,hi:number,out:number,code=69)=>{
+          const tint=code===70?[.31,.29,.255]:metal;
+          const face=(ids:number[],a:number,d:number,h:number,tone:number)=>{
+            const start=b.p.length/3;
+            for(const k of ids){
+              const u=k&1?right:left,z=k&2?hi:lo,r=k&4?out:-.012;
+              b.p.push(x-ny*u+nx*r,y+nx*u+ny*r,ground+z);
+              b.n.push(-ny*a+nx*d,nx*a+ny*d,h);
+              b.u.push(code===71?u-lamp+.788:u,z);b.c.push(tint[0]*tone,tint[1]*tone,tint[2]*tone);
+              b.f.push(code,profile.variant,1,1);
+            }
+            b.i.push(start,start+1,start+2,start,start+2,start+3);
+          };
+          face([4,5,7,6],0,1,0,1);
+          face([0,4,6,2],-1,0,0,.77);face([5,1,3,7],1,0,0,.77);
+          if(code!==70)face([0,1,5,4],0,0,-1,.45);
+          face([6,7,3,2],0,0,1,1.12);
+        };
+        // On oblique walls the world-axis opening is wider than one UV metre.
+        const scale=Math.hypot(b.p[i+3]-b.p[i],b.p[i+4]-b.p[i+1])/(Math.abs(du)*profile.bay);
+        const lamp=du>0?-.79*scale:.79*scale;
+        box(-.805*scale,.805*scale,-.12,.178,.37,70);
+        box(-.696*scale,-.59*scale,.178,2.465,.092);
+        box(.59*scale,.696*scale,.178,2.465,.092);
+        box(-.89*scale,.89*scale,2.465,Math.min(2.548,depth-.012),.48+.09*(profile.variant%4));
+        // Put the lamp opposite the wall-mounted intercom.
+        box(lamp-.054,lamp+.054,1.59,1.86,.072,71);
+      }
       // the courtyards' walls (clockwise rings: their normals face into the courtyard)
       for (const hole of holes) for (let i = 0; i < hole.length; i++) {
         const [ax, ay] = hole[i], [bx, by] = hole[(i + 1) % hole.length];

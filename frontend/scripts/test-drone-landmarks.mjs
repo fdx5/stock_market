@@ -40,6 +40,16 @@ test('west and south drone tiles generate finite buildings for negative and boun
     }
   }
 });
+test('an outline-only house includes its threshold, canopy and lamp in the wall batch',()=>{
+ const {styles}=renderTile(23,0,0);
+ const g=Object.values(styles).find(g=>g.facade.some((f,i)=>i%4===0&&f<0));
+ assert.ok(g);
+ for(const code of [69,70,71]){
+   const vertices=Array.from(g.index).filter(i=>g.facade[i*4]===code);
+   assert.ok(vertices.length>=6);
+   assert.ok(vertices.every(i=>Number.isFinite(g.position[i*3+2])));
+ }
+});
 test('three upstream failures never mark a missing drone tile as rendered',async()=>{
   const source=readFileSync(new URL('../src/components/droneWorld.ts',import.meta.url),'utf8');
   const ast=ts.createSourceFile('droneWorld.ts',source,ts.ScriptTarget.Latest,true);
