@@ -214,3 +214,16 @@ test('exactly one complete residential wall can carry a signed entrance bay',()=
    assert.ok(run(full,false,{...p,...extra}).every(x=>x>=0));
  }
 });
+
+test('explicit mapped cladding and colours override structural inference without inventing signs',()=>{
+ const b={use:'14000',height:55,floors:13,title:'테스트타워',wallFinish:'brick',wallColour:'#aa6622',roofColour:'#555555'};
+ const p=profile(b);
+ assert.equal(p.finish,1);
+ assert.equal(p.business.title,b.title);
+ assert.deepEqual(profile({...b,wallColour:'#f00'}).wall,profile({...b,wallColour:'red'}).wall);
+ assert.ok(Math.abs(p.wall[0]-new THREE.Color('#aa6622').r)<1e-5);
+ assert.ok(Math.abs(p.roof[2]-new THREE.Color('#555555').b)<1e-5);
+ assert.equal(profile({...b,title:'근린생활시설'}).business.title,undefined);
+ for(const use of ['01000','02000','아파트','house','unknown'])assert.equal(profile({...b,use}).business,undefined);
+ assert.ok(profile({...b,wallColour:'not-a-colour'}).wall.every(Number.isFinite));
+});

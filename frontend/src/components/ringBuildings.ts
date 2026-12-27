@@ -342,6 +342,7 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
       const profile=appearanceProfile({id:((lon+cx/kx).toFixed(6))+','+((lat+cy/ky).toFixed(6)),
         title:props.bld_nm,name:props.dong_nm,use:props.usability,structureCode:props.strct_cd,structureName:props.strct_nm,
         approved:parseInt(String(props.useapr_day??'').slice(0,4))||null,height,floors,registeredFloors:fReg>0,style:fallback,ring});
+      if(profile.business&&/^\d{19}$/.test(String(props.pnu??'')))profile.business.parcel=String(props.pnu);
       const style=profile.style as ContextStyle;
       const tint=profile.wall;
       const appearance=[STYLES.indexOf(style)*8+profile.finish,profile.variant+(profile.layout??0)*8+(profile.lightSeed??0)*.99,profile.bay,profile.storey];

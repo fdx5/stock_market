@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-export type AppearanceInput={id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
-export type BuildingAppearance={style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
+export type AppearanceInput={wallFinish?:string|null;wallColour?:string|null;roofColour?:string|null;id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
+export type BuildingAppearance={business?:{title?:string;parcel?:string};style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
 
 /** Kept self-contained so the identical rule runs in the JSONP ring worker.
  * Structure/use/floors constrain materials; a stable identity varies compatible
@@ -31,6 +31,12 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   // Broad provider structure families are useful hints, not exterior surveys.
   if(!structure&&code.startsWith('1')&&b.height<24)finish=1;
   if(!structure&&code.startsWith('3')&&style==='office'&&b.height<24)finish=3;
+  const surface=String(b.wallFinish??'').trim().toLowerCase();
+  if(/^(brick|bricks|brick_slip)$/.test(surface))finish=1;
+  else if(/^(stone|limestone|granite|sandstone|marble)$/.test(surface))finish=2;
+  else if(/^(metal|steel|aluminium|metal_plate)$/.test(surface))finish=3;
+  else if(/^(stucco|plaster|render|concrete|cement_block)$/.test(surface))finish=0;
+  else if(surface==='glass'&&style==='office')finish=4;
   const identity=b.id||name.trim()||JSON.stringify(b.ring??[]);
   let hash=2166136261;for(let i=0;i<identity.length;i++){hash^=identity.charCodeAt(i);hash=Math.imul(hash,16777619)>>>0;}
   const variant=hash%8;
@@ -56,11 +62,19 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     paint=base.map((v,i)=>Math.max(.04,Math.min(.96,v*value+warmth*[.065,.008,-.055][i])));
   }
   const linear=(v:number)=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
-  const wall=paint.map(linear) as [number,number,number];
+  const explicit=(tag?:string|null):[number,number,number]|undefined=>{
+    if(!tag)return;
+    const s=String(tag??'').trim().toLowerCase();
+    const palette:Record<string,string>={red:'#ff0000',green:'#008000',blue:'#0000ff',yellow:'#ffff00',orange:'#ffa500',pink:'#ffc0cb',navy:'#000080',maroon:'#800000',darkred:'#8b0000',lightgray:'#d3d3d3',darkgray:'#a9a9a9',white:'#ffffff',black:'#000000',grey:'#808080',gray:'#808080',beige:'#f5f5dc',brown:'#a52a2a',silver:'#c0c0c0',lightgrey:'#d3d3d3',darkgrey:'#a9a9a9',tan:'#d2b48c',ivory:'#fffff0'};
+    const hex=palette[s]??(/^#[0-9a-f]{3}$/.test(s)?s.replace(/[0-9a-f]/g,'$&$&'):s);
+    if(typeof hex!=='string'||!/^#[0-9a-f]{6}$/.test(hex))return;
+    return [1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)/255)) as [number,number,number];
+  };
+  const wall=explicit(b.wallColour)??paint.map(linear) as [number,number,number];
   // Roof slabs have their own mineral/coating palette; neither the wall's brand
   // accent nor an unknown rooftop finish is evidence for green waterproofing.
   const roofs=[[.48,.48,.47],[.56,.55,.53],[.40,.42,.44],[.61,.60,.57],[.46,.45,.43],[.52,.53,.54],[.37,.38,.39],[.58,.57,.55]];
-  const roof=roofs[(hash>>>8)%roofs.length].map(linear) as [number,number,number];
+  const roof=explicit(b.roofColour)??roofs[(hash>>>8)%roofs.length].map(linear) as [number,number,number];
   const storey=Math.max(2.4,Math.min(5,b.height/Math.max(1,b.floors||Math.round(b.height/(style==='office'?3.8:2.9)))));
   const bay=(style==='office'?1.65:style==='apt'?3.15:style==='shop'?2.6:2.3)*(1+(variant-3.5)*.035);
   const floors=Math.max(1,b.floors||Math.round(b.height/storey));
@@ -68,7 +82,14 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   // retain the current openings; the rest use punched, paired, ribbon or spaced
   // windows. This is a compatible inferred facade, not a surveyed window plan.
   const layout=floors<5&&((hash>>>16)&1)?1+(hash>>>21)%4:0;
-  return {style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,inferred:true};
+  // Identity belongs to this outline. Never promote a dong number,
+  // parking annex or a generic usage label to a trading name.
+  const title=String(b.title??'').trim().replace(/\s+/g,' ');
+  const named=title.length>=2 && title.length<=26 && !/^(?:\d+|상가|업무시설|판매시설|빌딩|근생.*|제?[12종]*근린생활시설|일반건축물|무제|없음|미상|null|undefined|-+)$/i.test(title)
+    && !/아파트|주택|주차장|경비실|부속동|관리동|기계실|[\u0000-\u001f]/.test(title);
+  const business=(office||shop)&&!residential&&!house&&(style==='office'||style==='shop')
+    ?{title:named?title:undefined}:undefined;
+  return {business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,inferred:true};
 }
 
 /** Satellite medians are sRGB, while vertex colours are linear. A registered

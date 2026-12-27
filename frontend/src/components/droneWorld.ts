@@ -1,5 +1,7 @@
 import {filterPlanting,plantingWaterMask} from './plantingWater';
 import * as THREE from "three";
+import {DroneBusinessSigns} from './droneBusinessSigns';
+import type {Fascia} from './droneFascia';
 import {DronePlaces,PlaceFootprints} from './sceneCommercialPlaces';
 import {observedRoofColour,type BuildingAppearance} from "./buildingAppearance";
 import {bridgeNameLabels} from './bridgeNames';
@@ -96,6 +98,7 @@ type Tile = {
   buildingGroup?: THREE.Group;
   survey: "none" | "running" | "placed" | "ready" | "unavailable";
   surveyHidden?: Set<string>;
+  surveyFronts?: Map<number,Fascia>;
   surveyIds?: string[];
   surveyEligible?: number[];
   batchSlot?: number;
@@ -253,6 +256,7 @@ export class DroneWorld {
   private treeLod = false;
   readonly landmarks: Landmarks;
   private places:DronePlaces;
+  private businessSigns:DroneBusinessSigns;
   private placeFootprints=new PlaceFootprints();
   private readonly kx: number;
   private readonly ky = 110540;
@@ -323,6 +327,7 @@ export class DroneWorld {
       groundAt:(x,y)=>this.groundAt(x,y),roofAt:(x,y)=>this.registeredRoofAt(x,y),
       covered:r=>this.placeFootprints.covered(r),addWarm:o.addWarm,forget:o.forget,onLabels:o.onLabels});
     this.root.add(this.places.root);
+    this.businessSigns=new DroneBusinessSigns(o.data.center!,this.root,o.addWarm,o.forget);
   }
 
   /** One millisecond continuations admitted after drawing, with a bounded
@@ -769,6 +774,7 @@ export class DroneWorld {
     this.scheduleAt = scheduleNow; this.scheduleX = x; this.scheduleY = y;
     this.adoptViewBuildings();
     this.adoptNearBuildings();
+    this.businessSigns.update(x,y,alt,scheduleNow,this.tiles.values(),this.viewTiles.values());
     if (!OFF.includes("sea") && !this.regionBusy && (!this.region || Math.hypot(x - this.region.x, y - this.region.y) > REGION_SEA * 0.5)) void this.regionSea(x, y);
     if (!OFF.includes("landmarks")) this.landmarks.update(x, y, alt);
     // The bridges' whole links and decks ahead of the tiles that will need them (bridgeChains: kept
@@ -1799,6 +1805,7 @@ export class DroneWorld {
           g.index.needsUpdate = true;
           t.surveyHidden ??= new Set(); t.surveyHidden.add(hide[k]+':'+hide[k + 1]);
         }
+        for(const [source,front] of res.fronts??[])(t.surveyFronts??=new Map()).set(source,front);
         defer(hide,res.retry);
         transaction.commit();
         nextState();
@@ -1968,7 +1975,7 @@ export class DroneWorld {
     for (const f of t.dispose) f();
     t.zup = t.yup = null; t.materials = []; t.dispose = []; t.roofs = null; t.surveyGroup = null; t.styleGeo = {}; t.lanes = t.baseLanes = t.stops = undefined;
     t.survey = "none"; t.colour = undefined; t.towers = null; t.spans = undefined; t.spanRings = undefined;t.appearances=undefined;
-    t.buildingGroup = undefined; t.surveyHidden = undefined; t.surveyIds=undefined; t.surveyEligible=undefined; t.surveyPaint = undefined;t.surveyDeferred=undefined;t.surveyGeos=undefined;t.surveyStore=undefined;
+    t.buildingGroup = undefined; t.surveyHidden = undefined;t.surveyFronts=undefined; t.surveyIds=undefined; t.surveyEligible=undefined; t.surveyPaint = undefined;t.surveyDeferred=undefined;t.surveyGeos=undefined;t.surveyStore=undefined;
     t.plantWater=undefined;t.riverField=undefined;t.seaBody=undefined;
     t.planting = null; t.local = null; t.marks = undefined; t.fine = undefined; t.walkPaths = undefined;
   }
@@ -1988,6 +1995,7 @@ export class DroneWorld {
     this.terrainJobs.dispose();
     this.landmarks.dispose();
     this.places.dispose();
+    this.businessSigns.dispose();
     this.placeFootprints.clear();
     this.surveyRoofs.clear();
     this.plantPool.dispose();

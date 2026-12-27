@@ -6,6 +6,8 @@
  * When a file under frontend/public/3d or /img changes (or one is added), push it and move
  * STATIC_PIN to that commit — until then the CDN keeps serving the pinned version. */
 export const STATIC_PIN = "6e5c5eba83ed60fef2ede76b65bf1a301f43a093";
+export const SHOP_PIN = "ce35054aa1e6229418d5ae3ab2add5212a21283d";
+export const FACADE_PIN = "30d306e017b51c091464ca9ae0e5a9097c673182";
 export const SCENE_STATIC_PIN = "480e72b856f5f2f7597fcea1d0b4afde9e6d3af1";
 const SCENE_FILES = new Set(['/3d/trees-compact.bin','/3d/trees-compact.json','/3d/dense-twigs.webp','/3d/dense-twigs.bc7.gz','/3d/dense-twigs.etc2.gz']);
 /** Wave Zone's files alone, on the branch asset/wave-zone-20261202. jsDelivr refuses (403, at random)
@@ -87,7 +89,12 @@ export function cdn(path: string): string {
   if (path.startsWith("/3d/exchange-floor/atelier/")) {
     return `https://cdn.jsdelivr.net/gh/fdx5/stock_market@${EXCHANGE_ATELIER_PIN}/frontend/public` + path;
   }
+  // The national grid is published only on the small Git asset branch.
+  if (path.startsWith('/3d/drone/shops-20260930/'))
+    return 'https://cdn.jsdelivr.net/gh/fdx5/stock_market@' + SHOP_PIN + '/frontend/public' + path;
   if (import.meta.env.DEV || !path.startsWith("/")) return path;
+  if (path === '/3d/drone/facade-cycles-v1.webp' && !import.meta.env.VITE_STATIC_CDN)
+    return 'https://cdn.jsdelivr.net/gh/fdx5/stock_market@' + FACADE_PIN + '/frontend/public' + path;
   if (FINISH_FILES.has(path)) return FINISH_ROOT + path;
   if (FJORD_FILES.has(path)) return FJORD_ROOT + path;
   if (OVER_CDN_LIMIT.has(path)) return path;

@@ -12,6 +12,7 @@ import {ringIndex} from './footprintIndex';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyOfficeTrim,surveyHouseEntry} from './surveyOfficeTrim';
 import {surveyLedges} from './surveyLedges';
+import {measuredFascia,type Fascia} from './droneFascia';
 import {applyBuildingAppearance,surveyedAppearance,type BuildingAppearance} from './buildingAppearance';
 import {mergeSurveyParts} from './surveyPartMerge';
 import {unpackRings,type PackedRoadGuard} from './nearBuildingTargets';
@@ -45,7 +46,7 @@ export type SurveyPart = { material: number; position: Float32Array; normal: Flo
   /** style, source outline, first vertex, vertex count, surface (0 wall, 1 roof, 2 end) */
   paintSpans: Uint32Array; sphere: [number, number, number, number]; box: [number, number, number, number, number, number] };
 /** material: the block's style index (SURVEY_STYLES: its facade), or -1 the plain one */
-export type SurveyResult = { id: number; parts: SurveyPart[]; hide: Float32Array; models: number; matched: number; ms: number; retry: boolean;
+export type SurveyResult = { fronts?:[number,Fascia][]; id: number; parts: SurveyPart[]; hide: Float32Array; models: number; matched: number; ms: number; retry: boolean;
   cache?:ReturnType<typeof surveyModelCacheStats>;
   misses?:{source:number;x:number;y:number;complete:boolean;nearest:{x:number;y:number;height:number;distance:number;roadRejected:boolean;conflict?:[number,number,number];hull:[number,number][]}[]}[];
   /** the tall models found (centre x, y and top), for checking */
@@ -153,6 +154,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
     let list = byMat.get(m); if (!list) byMat.set(m, list = []);
     list.push({ g: shared, style: bl.style, source: bl.source, surface, key:modelKey, error:heightError });
   };
+  const fronts=new Map<number,Fascia>();
   const hide: number[] = [];
   let matched = 0;
   // Only rejected models invalidate the indices and multipart coverage.
@@ -167,6 +169,10 @@ async function survey(e: MessageEvent<SurveyJob>) {
       const shape = surveyedShape(ph, bl.g - 0.25, undefined, 1.0, undefined, top < 150||bl.appearance?.style==='apt');
       if(bl.appearance){const body=shape.roofZ===null?top:shape.roofZ-shape.z0;bl.appearance=surveyedAppearance(bl.appearance,body);}
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
+      if(bl.appearance?.business && shape.walls){
+        const wall=measuredFascia(shape.walls,bl.g-.25,bl.appearance.storey);
+        if(wall && wall.width>(fronts.get(bl.source)?.width??0)) fronts.set(bl.source,wall);
+      }
       const trim=bl.appearance?surveyLedges(shape.walls,shape.z0,bl.appearance):null;
       put(-1,trim,bl.c,bl,2);
       if(bl.appearance)put(bl.style,surveyOfficeTrim(shape.walls,shape.z0,bl.appearance),bl.c,bl,3);
@@ -212,6 +218,6 @@ async function survey(e: MessageEvent<SurveyJob>) {
   const merged=parts.length&&e.data.previous?.length?mergeSurveyParts([...e.data.previous,...parts]):parts;
   const buffers:Transferable[]=[hideArr.buffer];
   for(const p of merged)for(const a of [p.position,p.normal,p.uv,p.color,p.facade,p.index,p.paintSpans])if(a)buffers.push(a.buffer as ArrayBuffer);
-  const out: SurveyResult = { id, parts:merged, hide: hideArr, models: photos.length, matched, ms: performance.now() - t0, retry: failures.length > 0, tall,misses,cache:e.data.debug?surveyModelCacheStats():undefined };
+  const out: SurveyResult = { fronts:[...fronts], id, parts:merged, hide: hideArr, models: photos.length, matched, ms: performance.now() - t0, retry: failures.length > 0, tall,misses,cache:e.data.debug?surveyModelCacheStats():undefined };
   scope.postMessage(out, [...new Set(buffers)]);
 }

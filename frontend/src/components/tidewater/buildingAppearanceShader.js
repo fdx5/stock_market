@@ -139,6 +139,34 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       rough=clamp(rough-.09*streak*fine,.4,.97);
     }
   }
+  // Neutral Cycles relief, tiled in the original wall's metric grid.
+  // Isolate each quadrant and clamp the filter footprint to its gutter.
+  let kitWeight=mat.kitLevel*(1.-smoothstep(.021,.099,max(wallPixel.x,wallPixel.y)));
+  if(!coping && up<.5 && finish<3.5 && kitWeight>.001){
+    let brick=finish==1.;
+    var gridM=vec2f(2.4,max(2.4,f.w));
+    var tileUV=vec2f(wallM.x+buildingSeed*.014,in.uv.y*f.w);
+    if(brick){
+      gridM=vec2f(.820,.816);
+      tileUV.x=wallM.x+buildingSeed*.005;
+    }else if(finish>=2.){
+      gridM=select(vec2f(1.3,4.),vec2f(2.4),finish==2.);
+      tileUV=in.uv*f.zw;
+    }
+    let samplePx=max(wallPixel.x/gridM.x,wallPixel.y/gridM.y);
+    let lod=clamp(log2(max(1.,samplePx*1024.)),0.,6.);
+    let pad=exp2(ceil(lod))*.00052;
+    var uv=fract(tileUV/gridM);
+    // Concrete takes only the stone grain, leaving its own formwork seams.
+    if(finish==0.){uv=vec2f(.023,.015)+uv*vec2f(.455,.219);}
+    uv=clamp(vec2f(uv.x,1.-uv.y),vec2f(pad),vec2f(1.-pad));
+    let baked=textureSampleLevel(facadeKitMap,smpLinearClamp,uv*.5+vec2f(select(.5,0.,brick),0.),lod).rgb;
+    let value=clamp((baked.g-select(.56,.593,brick))*2.5,-.64,.66);
+    let amount=kitWeight*select(1.,.38,finish==3.);
+    paint*=1.+value*amount;
+    rough=clamp(rough-.21*amount*value,.24,.98);
+    relief+=value*amount*select(.0032,.006,brick);
+  }
   // Close villa walls: small granules in render, weathered fired clay
   // and aggregate in cut stone. Fade before the grain undersamples.
   let micro=1.-smoothstep(.005,.031,max(wallPixel.x,wallPixel.y));
@@ -727,6 +755,21 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let walls = mix(vec3f(0.81,0.85,0.89),horizontal,smoothstep(-soft,soft,sideT.x-sideT.y));
         let ambient = mix(vec3f(0.52,0.57,0.62),walls,hitsSide) * (1.0 - 0.37 * edges.x*edges.y);
         interiorLight = mix(vec3f(1.0),ambient,resolved);
+        // The furnished set lives on the back wall of the ray-intersected
+        // room. Jambs, ceiling, shutters and glass stay in front of it.
+        let roomPx=max(footprint.x*f.z,footprint.y*f.w)*(1.+.36*travel);
+        let furnished=mat.kitLevel*resolved*(1.-hitsSide)*(1.-smoothstep(.076,.285,roomPx));
+        if(furnished>.002){
+          var wallUV=.5+.5*hit/extent;
+          let seed=skyHash(vec2f(floor(in.uv.y)+buildingSeed,select(bayNumber,bayGroup,tower||lobby)));
+          if(tower||lobby){wallUV.x=fract(wallUV.x*3.);}
+          if(seed>.5){wallUV.x=1.-wallUV.x;}
+          let patchUV=clamp(vec2f(wallUV.x,1.-wallUV.y),vec2f(.04),vec2f(.96));
+          let level=clamp(log2(max(1.,roomPx*320.)),0.,6.);
+          let room=textureSampleLevel(facadeKitMap,smpLinearClamp,patchUV*.5+vec2f(select(0.,.5,business),.5),level).rgb;
+          let furnishing=room*room*2.12+.075;
+          interiorLight=mix(interiorLight,furnishing,furnished*(.83+.16*seed));
+        }
         if (tower || (officeWall && lobby)) {
           // Light trays sit on the ceiling. Desks and partitions occupy
           // the back wall. Filter with the ray footprint at the hit depth.
@@ -1257,5 +1300,47 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     s.emissive += light;
     }
     s.emissive*=1.-latch;
+    // Vertical rain wets glass and leaves trails in porous cladding.
+    // Coordinates are fixed to the building and band-limited in metres.
+    if(frame.debug.y>.001 && resolved>.001){
+      let metre=vec2f(wallM.x,in.uv.y*f.w);
+      let span=max(wallPixel.x,wallPixel.y);
+      let nearRain=frame.debug.y*resolved*(1.-smoothstep(.029,.18,span));
+      if(nearRain>.001){
+        let wash=skyNoise(metre*vec2f(2.8,.51)+variant);
+        let stream=skyNoise(metre*vec2f(31.,1.66)+wash*.7);
+        let flow=smoothstep(.48,.79,stream)*(1.-smoothstep(.011,.066,span));
+        let wet=nearRain*clamp(.16+.68*wash+.44*flow,0.,1.);
+        s.albedo*=1.-wet*(.31-.17*glazing);
+        s.roughness=mix(s.roughness,select(.275,.12,glazing>.5),wet);
+        s.specularIntensity+=wet*(.23+.38*glazing);
+        if(glazing*nearRain>.001 && span<.023){
+          let cell=metre*vec2f(57.,35.);
+          let seed=skyHash(floor(cell));
+          let d=fract(cell)-.5-(fract(seed*vec2f(13.,97.))-.5)*.43;
+          let drop=(1.-smoothstep(.082,.225+span*15.,length(d)))*step(.54,seed)
+             *(1.-smoothstep(.003,.023,span))*glazing*nearRain;
+          s.normal=normalize(s.normal+drop*(normalize(grad+vec3f(1e-8))*d.x+vec3f(0.,d.y,0.))*2.3);
+          s.albedo+=vec3f(.13,.165,.20)*drop*smoothstep(.02,.18,d.y);
+        }
+      }
+    }
+    // An upward-facing sill exists within this material, not in the
+    // mesh normals used by the roof snow pass. Keep glass and doors clear.
+    if(frame.debug.z>.001 && resolved>.001 && !entrance && openings>.01 && !tower){
+      let sx=(edge.x-width)*f.z;
+      let sy=(q.y-centre.y+height)*f.w;
+      let px=footprint*f.zw;
+      let ledge=(1.-smoothstep(.024-px.x,.093+px.x,sx))*(1.-glazing);
+      let drift=skyNoise(wallM*vec2f(5.7,.5)+buildingSeed*.003);
+      let layer=.024+.082*drift;
+      let lip=(1.-smoothstep(layer-px.y,layer+px.y,abs(sy+.018)))*min(1.,2.*layer/px.y);
+      let bank=frame.debug.z*ledge*lip*resolved;
+      s.albedo=mix(s.albedo,vec3f(.82,.86,.91)*(.81+.22*drift),bank);
+      s.normal=normalize(mix(s.normal,vec3f(0.,1.,0.),bank*.73));
+      s.roughness=mix(s.roughness,.88,bank);
+      s.metalness*=1.-bank;
+      s.emissive*=1.-bank;
+    }
   }
 }`;

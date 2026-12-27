@@ -1446,6 +1446,7 @@ export interface RealEstateBuilding {
   title?: string | null;
   /** 사용승인 year from the building register, when known. */
   approved?: number | null;
+  wallFinish?: string | null; wallColour?: string | null; roofColour?: string | null;
   /** Provider frame attributes; these do not certify the exterior cladding. */
   structureCode?: string | null; structureName?: string | null;
 }

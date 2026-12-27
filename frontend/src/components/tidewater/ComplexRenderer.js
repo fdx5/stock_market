@@ -75,6 +75,80 @@ function useShadows({ shadow: size, pcss: wanted }) {
 // Photographic surface detail (scripts/detail-textures.py): small CC0 scans tiled in world
 // space over the painted surfaces up close. Loaded with the device, alongside the page.
 let terrainScans = null;
+let facadeKit = null;
+const emptyPanel = [0,0,0,0];
+const panelHues = [[1,.68,.31],[1,.18,.055],[.075,1,.66],[.1,.54,1]];
+// Finite rectangular source approximation on nearby wall and canopy
+// receivers. No additive planes, shadow maps or new draw calls.
+const PANEL_SPILL = /* wgsl */`{
+  if(mat.panelPower>.001 && mat.panel0.w>0.){
+    let centres=array<vec4f,4>(mat.panel0,mat.panel1,mat.panel2,mat.panel3);
+    let faces=array<vec4f,4>(mat.side0,mat.side1,mat.side2,mat.side3);
+    let hues=array<vec3f,4>(vec3f(1.,.68,.31),vec3f(1.,.18,.055),vec3f(.075,1.,.66),vec3f(.1,.54,1.));
+    for(var j=0;j<4;j++){
+      let lamp=centres[j];
+      if(lamp.w<=0.){break;}
+      let v=in.P-lamp.xyz;
+      if(abs(v.y)>1.85 || dot(v.xz,v.xz)>49.){continue;}
+      let face=faces[j];
+      let front=dot(v.xz,face.xy);
+      if(front<-.065 || front>1.65){continue;}
+      let receiver=max(dot(in.N.xz,face.xy),select(0.,in.N.y,v.y<0.));
+      if(receiver<.28){continue;}
+      let side=max(0.,abs(dot(v.xz,vec2f(-face.y,face.x)))-lamp.w);
+      let dy=max(0.,abs(v.y)-face.z);
+      let d2=dot(vec3f(side,dy,front),vec3f(side,dy,front));
+      let falloff=(1.-smoothstep(.06,2.15,d2))/(1.+16.*d2);
+      let reflected=.075+min(s.albedo,vec3f(.62))*.63;
+      s.emissive+=hues[u32(face.w)]*reflected*(mat.panelPower*falloff*receiver*(1.1+frame.debug.y*.36));
+    }
+  }
+}`;
+const PANEL_FACE = /* wgsl */`{
+  let ink=smoothstep(.29,.81,max(s.albedo.r,max(s.albedo.g,s.albedo.b)));
+  let hue=mat.panelHue.rgb;
+  let tube=1.-smoothstep(.005,.033,abs(abs(in.uv.y-.5)-.405));
+  let accent=select(0.,tube,abs(in.uv.x-.5)<.465);
+  let face=smoothstep(.04,.24,ink);
+  s.emissive=s.albedo*(ink*.065+mat.panelPower*.05)
+    +mat.panelPower*(mix(hue,vec3f(1.),.29)*ink*1.31+hue*(.49*accent+.07*face));
+  s.roughness=mix(.38,.155,frame.debug.y);
+  s.metalness=.29*(1.-ink);
+}`;
+// Bind once, even before decoding. Arrival changes a uniform, never the
+// material layout. A failed fetch keeps the analytical facade at full detail.
+function sharedFacadeKit() {
+  if (facadeKit) return facadeKit;
+  const device = GPU.device;
+  const tex = new Texture({width:2048,height:2048,format:'rgba8unorm',mips:true,
+    usage:['sample','render','copyDst'],label:'Cycles facade kit'});
+  const kit = facadeKit = {tex, ready:null, stop:null};
+  const live = () => facadeKit === kit && GPU.device === device;
+  async function load() {
+    for (let i=0; i<2 && live(); i++) {
+      const request = kit.stop = new AbortController();
+      const timer = setTimeout(()=>request.abort(),10000);
+      let bmp;
+      try {
+        const r = await fetchStatic('/3d/drone/facade-cycles-v1.webp',{signal:request.signal});
+        if (!r.ok || !live()) continue;
+        bmp = await createImageBitmap(await r.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'});
+        if (bmp.width!==2048 || bmp.height!==2048) continue;
+        await frameSlice();
+        if (!live()) return;
+        device.queue.copyExternalImageToTexture({source:bmp},{texture:tex.getGPU()},[2048,2048]);
+        const encoder=device.createCommandEncoder();
+        generateMipmaps(tex,encoder);
+        device.queue.submit([encoder.finish()]);
+        kit.ready=performance.now();
+        return;
+      } catch { /* preserve procedural fallback after both attempts */ }
+      finally { clearTimeout(timer); bmp?.close(); kit.stop=null; }
+    }
+  }
+  kit.done=load();
+  return kit;
+}
 let details = null;
 let detailLoad = null;
 let detailEpoch = 0;
@@ -105,6 +179,7 @@ async function loadDetails() {
 }
 onSceneMemoryRelease(() => {
   detailEpoch++;
+  facadeKit?.stop?.abort(); facadeKit?.tex.destroy(); facadeKit=null;
   terrainScans?.dispose(); terrainScans = null;
   Object.values(details ?? {}).forEach(d => d.tex.destroy());
   details = null; detailLoad = null;
@@ -2388,6 +2463,14 @@ export class ComplexRenderer {
     // Relief normals and roughness / metalness in one texture where they line up (the
     // facades): normal x, y, roughness, metalness; z comes back from x and y.
     const constructed = !!source.userData.constructedBuilding;
+    if (constructed) {
+      textures.facadeKitMap=sharedFacadeKit().tex;
+      extra.kitLevel=['f32',0];
+      for(let i=0;i<4;i++){
+        extra['panel'+i]=['vec4f',emptyPanel];
+        extra['side'+i]=['vec4f',emptyPanel];
+      }
+    }
     // The facade payload is constant per triangle, unlike the UVs. Passing
     // its bits as integers selects WGSL flat interpolation. A tiny rounding
     // change in an interpolated seed otherwise randomises a whole window.
@@ -2596,11 +2679,12 @@ export class ComplexRenderer {
       // Uniform weather branches: clear skies need neither procedural noise field.
       // Active rain/snow keep the original samples, arithmetic and order.
       if (frame.debug.y > 0.0) {
-        let puddle = smoothstep(0.55, 0.75, skyFbm(in.P.xz * 0.35));
+        var puddle = 0.;
+        if(up>0.){puddle = smoothstep(0.55, 0.75, skyFbm(in.P.xz * 0.35));}
         s.albedo *= 1.0 - frame.debug.y * (0.18 + 0.22 * up + 0.12 * puddle * up);
         s.roughness = mix(s.roughness, 0.12 + 0.2 * (1.0 - puddle), frame.debug.y * up * 0.85);
       }
-      if (frame.debug.z > 0.0) {
+      if (frame.debug.z > 0.0 && in.N.y > 0.30) {
         let snow = frame.debug.z * smoothstep(0.35, 0.8, in.N.y * (0.8 + 0.35 * skyFbm(in.P.xz * 0.6)));
         s.albedo = mix(s.albedo, vec3f(0.86, 0.88, 0.92), snow);
         s.roughness = mix(s.roughness, 0.9, snow); s.metalness *= 1.0 - snow;
@@ -2610,6 +2694,12 @@ export class ComplexRenderer {
     // Contact darkening and physical glass response (no procedural grain: it aliases).
     surface += `s.roughness = clamp(s.roughness, 0.12, 1.0);
       s.clearcoat = ${source.clearcoat ? '0.16' : '0.0'}; s.clearcoatRoughness = 0.22;`;
+    if(constructed || source.userData.registeredBoard)extra.panelPower=['f32',0];
+    if(constructed)surface+=PANEL_SPILL;
+    if(source.userData.registeredBoard){
+      extra.panelHue=['vec4f',[...panelHues[source.userData.boardLight?.face[3]??0],1]];
+      surface+=PANEL_FACE;
+    }
     if (car) surface += CAR_PAINT;
     if (source.userData.carModel) surface += CAR_MODEL;
     if (source.userData.railCar) surface += RAIL_CAR;
@@ -3186,9 +3276,34 @@ export class ComplexRenderer {
     BloomUniforms.set('threshold', Math.max(0.6, (look.bloomAt ?? 4) * 0.35));
     BloomUniforms.set('exposure', f.exposure.value);
     const fadeTime = performance.now();
+    // Street lighting remains on during overcast evenings even when
+    // the stars are obscured. Only nearby sign receivers need the spill.
+    const power = Math.min(1,Math.max(0,((look.lamps??look.stars)-.09)/1.18));
+    const panels=this.panels??=[];
+    panels.length=0;
+    if(power>.001){
+      for(const src of this.materials.keys()){
+        const light=src.userData?.boardLight;
+        if(!light)continue;
+        const p=light.centre;
+        light.d2=(p[0]-c.position.x)**2+(p[1]-c.position.y)**2+(p[2]-c.position.z)**2;
+        if(light.d2<70*70)panels.push(light);
+      }
+      panels.sort((a,b)=>a.d2-b.d2);
+    }
     const haze = (source.fog?.density ?? 0.0005) * 0.5;
     for (const mat of this.materials.values()) {
       const src = mat.source;
+      if(src.userData.constructedBuilding || src.userData.registeredBoard)
+        mat.set('panelPower',power);
+      if(src.userData.constructedBuilding && power>.001){
+        for(let i=0;i<4;i++){
+          mat.set('panel'+i,panels[i]?.centre??emptyPanel);
+          mat.set('side'+i,panels[i]?.face??emptyPanel);
+        }
+      }
+      if (src.userData.constructedBuilding && facadeKit?.ready!=null)
+        mat.set('kitLevel',Math.min(1,Math.max(0,(fadeTime-facadeKit.ready)/650)));
       if (mat.userData?.scans) fadeScans(mat, fadeTime);
       if (src.emissive) mat.emissive.copy(src.emissive).multiplyScalar(src.emissiveIntensity ?? 0);
       else mat.emissive.setRGB(0, 0, 0);

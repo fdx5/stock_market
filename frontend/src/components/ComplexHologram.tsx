@@ -67,6 +67,7 @@ import { convexHull, photoBuildings, photoBuildingsNear, photoColours, photoRhyt
 import {surveyOfficeTrim,surveyHouseEntry} from './surveyOfficeTrim';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyLedges} from './surveyLedges';
+import {boardMaterial} from './droneBusinessSigns';
 import {buildingAppearanceProfile,applyBuildingAppearance,surveyedAppearance} from './buildingAppearance';
 import {surveyAlignment} from './surveyBuildingMatch';
 import {mergedBuildingOwners,nearBuildingSource,type NearBuildingSource} from './nearBuildingTargets';
@@ -2124,6 +2125,20 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         const mesh = new THREE.Mesh(m.vertexColors ? tintedTri : plainTri, m);
         mesh.frustumCulled = false; mesh.castShadow = true;
         stage.addWarm(warmBox, mesh);
+      }
+      if(autoDrone){
+        // Compile the textured sign pass with the other materials, before
+        // the first low flight reveals a board. No glyphs or extra shadow pass.
+        const canvas=document.createElement('canvas');
+        canvas.width=canvas.height=4;
+        // WebGPU requires an initialized canvas for copyExternalImageToTexture.
+        canvas.getContext('2d')!.fillRect(0,0,4,4);
+        const tex=keep(new THREE.CanvasTexture(canvas));
+        const sign=keep(boardMaterial(tex));
+        const mesh=new THREE.Mesh(plainTri,sign);
+        mesh.frustumCulled=false;
+        stage.addWarm(warmBox,mesh);
+        stage.onShown.push(()=>stage.forgetMaterials?.(new Set([sign])));
       }
       stage.onShown.push(() => warmBox.removeFromParent());
       disposables.push({ dispose: () => warmBox.removeFromParent() });

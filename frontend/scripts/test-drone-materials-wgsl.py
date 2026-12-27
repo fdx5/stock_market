@@ -23,7 +23,7 @@ def snippet(name):
 PRELUDE = snippet("ATMOSPHERE_NOISE") + """
 fn luminance(a:vec3f)->f32 {return dot(a, vec3f(.2126,.7152,.0722));}
 struct Frame {cameraPos:vec3f,sunDir:vec3f,night:f32,debug:vec4f,horizonColor:vec3f,windDir:vec2f}
-struct Material {emissive:vec3f,scanA:f32,scanB:f32,soilLevel:f32}
+struct Material {panelPower:f32,panelHue:vec4f,panel0:vec4f,panel1:vec4f,panel2:vec4f,panel3:vec4f,side0:vec4f,side1:vec4f,side2:vec4f,side3:vec4f,kitLevel:f32,emissive:vec3f,scanA:f32,scanB:f32,soilLevel:f32}
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var<uniform> mat:Material;
 @group(0) @binding(2) var detailMap:texture_2d<f32>;
@@ -33,6 +33,7 @@ struct Material {emissive:vec3f,scanA:f32,scanB:f32,soilLevel:f32}
 @group(0) @binding(6) var soilMap:texture_2d<f32>;
 @group(0) @binding(7) var sprayMap:texture_2d<f32>;
 @group(0) @binding(8) var smpLinearClamp:sampler;
+@group(0) @binding(9) var facadeKitMap:texture_2d<f32>;
 struct Varying {facade:vec4u}
 struct Input {P:vec3f,N:vec3f,uv:vec2f,color:vec4f,vs:Varying}
 struct Surface {
@@ -47,7 +48,7 @@ struct Surface {
 """
 END = "return vec4f(s.albedo+s.emissive,s.alpha);}"
 MATERIALS = [
-    "BUILDING_APPEARANCE_WGSL", "GROUND_DETAIL", "STREET_SURFACE", "LANE_WEAR",
+    "PANEL_SPILL", "PANEL_FACE", "BUILDING_APPEARANCE_WGSL", "GROUND_DETAIL", "STREET_SURFACE", "LANE_WEAR",
     "TWIG_SPRAY", "TWIG_FALLBACK", "CANOPY", "BARK", "CIVIL_CONCRETE", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
 ]
 

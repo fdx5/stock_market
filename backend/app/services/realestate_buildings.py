@@ -457,7 +457,11 @@ def _osm_building(e: dict, project) -> dict | None:
             "name": tags.get("name") or tags.get("addr:housenumber") or None,
             # (a plain "yes" building says what it is by its amenity or shop tag, when it has one)
             "use": tags.get("building") if tags.get("building") not in (None, "yes") else (tags.get("amenity") or tags.get("shop") or tags.get("building")),
-            "title": tags.get("name") or None}
+            "title": tags.get("name") or None,
+            # Keep explicit surface observations separate from structural codes.
+            "wallFinish": tags.get("building:material"),
+            "wallColour": tags.get("building:colour") or tags.get("building:color"),
+            "roofColour": tags.get("roof:colour") or tags.get("roof:color")}
 
 
 def _from_osm(c: dict, dong_address: str) -> dict | None:
