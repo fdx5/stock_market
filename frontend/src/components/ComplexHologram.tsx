@@ -1449,6 +1449,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       u.cloudSpeed.value = 0.00006;
       dirFrom(l.sunElev, l.sunAz, sunDir);
       u.sunPosition.value.copy(sunDir);
+      u.uSunRadius.value = l.sunRadius ?? THREE.MathUtils.degToRad(.2666);
       u.uSunColor.value.copy(l.key).multiplyScalar(l.keyI);
       u.uNight.value = l.stars;
       u.uWeather.value.set(l.overcast, l.rain, l.snow);

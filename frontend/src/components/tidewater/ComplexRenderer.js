@@ -238,10 +238,10 @@ async function device() {
         // The camera and the glass now see the same daylight panorama.
         // Reuse the live sky texture. Do not evaluate cloud noise in every pane.
         let skyShare = frame.windSpeed * frame.cameraWaterHeight * (1.-frame.debug.x)
-          * smoothstep(.02,.22,R.y) * smoothstep(.08,.32,frame.sunDir.y)
+          * smoothstep(.02,.22,R.y) * smoothstep(.08,.32,frame.solarDir.y)
           * (1.-smoothstep(.19,.38,roughness));
         if (skyShare > .001) {
-          let uvSky = panoramaUV(R,asin(clamp(frame.sunDir.y,-1.,1.)));
+          let uvSky = panoramaUV(R,asin(clamp(frame.solarDir.y,-1.,1.)));
           let skyRGB = textureSampleLevel(reflectedSky,smpLinearRepeat,uvSky,0.).rgb;
           sky=mix(sky,skyRGB*frame.envIntensity,skyShare*.88);
         }
@@ -265,7 +265,7 @@ async function device() {
     // the ambient component in shade and leave night lighting unchanged.
     SceneLighting.set('directModulation', new ShaderModule({name:'complex cloud transmittance', deps:[atmosphere], code:`
       fn hookDirectModulation(P:vec3f, N:vec3f)->vec3f {
-        let sun=frame.sunDir;
+        let sun=frame.solarDir;
         let amount=frame.cameraWaterHeight*smoothstep(.06,.32,sun.y)*(1.-frame.debug.x);
         if(amount<.001){return vec3f(1.);}
         let uv=(P.xz+sun.xz*((1120.-P.y)/max(sun.y,.14)))*.0033
@@ -410,7 +410,7 @@ fn panoramaUV(ray:vec3f, sunE:f32) -> vec2f {
   let eS = clamp(sunE, 0.1, 1.45);
   let e2 = select(eImg + (e - eS) * (1.5708 - eImg) / (1.5708 - eS), e * eImg / eS, e < eS);
   let az = atan2(ray.x, -ray.z);
-  let saz = atan2(frame.sunDir.x, -frame.sunDir.z);
+  let saz = atan2(frame.solarDir.x, -frame.solarDir.z);
   let u = fract(${DRONE_SKY_SUN_U} + ${DRONE_SKY_TURN} * (az - saz) / 6.2831853);
   let v = clamp(1.0 - e2 / 1.5707963, 0.001, 0.999);
   return vec2f(u,v);
@@ -438,7 +438,7 @@ fn deckColor(ray: vec3f) -> vec3f {
   let day = 1.0 - frame.night;
   let e = clamp(ray.y, 0.0, 1.0);
   var grey = mix(vec3f(0.6, 0.64, 0.69), vec3f(0.8, 0.82, 0.85), frame.debug.z) * mix(1.0, 0.66, frame.debug.y);
-  grey *= mix(0.35, 1.0, smoothstep(-0.12, 0.35, frame.sunDir.y));
+  grey *= mix(0.35, 1.0, smoothstep(-0.12, 0.35, frame.solarDir.y));
   return mix(frame.horizonColor * 0.9 + vec3f(0.025, 0.02, 0.016), grey, day) * mix(0.93, 1.05, e);
 }
 // Clear-sky gradient, closed over by any overcast (also what glass reflects: no cloud
@@ -446,7 +446,7 @@ fn deckColor(ray: vec3f) -> vec3f {
 fn skyBase(ray: vec3f) -> vec3f {
   let day = 1.0 - frame.night;
   let e = clamp(ray.y, 0.0, 1.0);
-  let dusk = 1.0 - smoothstep(0.04, 0.45, frame.sunDir.y);
+  let dusk = 1.0 - smoothstep(0.04, 0.45, frame.solarDir.y);
   let zenith = mix(vec3f(0.08, 0.27, 0.72), vec3f(0.24, 0.2, 0.34), dusk);
   // (the drone: the sky's horizon in the ground's haze colour, where the faded ground meets it)
   let horizon = mix(mix(vec3f(0.55, 0.71, 0.9), frame.horizonColor, dusk * 0.85), frame.horizonColor, frame.cameraWaterHeight * 0.75 * (1.0 - smoothstep(0.0, 0.25, ray.y)));
@@ -466,14 +466,14 @@ fn skyCloudsOver(ray: vec3f, base: vec3f) -> vec3f {
     let d = cumulus(uv) * (1.0 - frame.debug.x);
     if (d > 0.002) {
       // Self-shadow: denser toward the sun means a darker underside.
-      let toSun = normalize(frame.sunDir.xz + vec2f(0.0001, 0.0)) * 0.22;
+      let toSun = normalize(frame.solarDir.xz + vec2f(0.0001, 0.0)) * 0.22;
       let k = frame.cameraWaterHeight;
       let lit0 = clamp(1.0 - (cumulus(uv + toSun) - d * 0.35) * 1.5, 0.0, 1.0);
       let lit = mix(lit0, smoothstep(0.12, 0.88, lit0), k);
       let sunTint = frame.sunColor / max(max(frame.sunColor.r, max(frame.sunColor.g, frame.sunColor.b)), 0.001);
       // (the drone's sky: shaded bases, bright tops, a silver lining toward the sun)
       var dayCloud = mix(mix(vec3f(0.6, 0.65, 0.74), vec3f(0.5, 0.56, 0.67), k), vec3f(1.06, 1.05, 1.02) * mix(vec3f(1.0), sunTint, 0.3) * (1.0 + 0.08 * k), lit);
-      dayCloud += sunTint * k * 0.45 * pow(max(dot(ray, frame.sunDir), 0.0), 10.0) * (1.0 - smoothstep(0.3, 0.9, d));
+      dayCloud += sunTint * k * 0.45 * pow(max(dot(ray, frame.solarDir), 0.0), 10.0) * (1.0 - smoothstep(0.3, 0.9, d));
       let cloud = mix(frame.horizonColor * 0.25, dayCloud, day);
       // Thin toward the horizon, where the haze takes over.
       sky = mix(sky, cloud, clamp(d * 1.25, 0.0, 0.97) * smoothstep(0.0, 0.08, ray.y));
@@ -487,7 +487,7 @@ fn skyCloudsOver(ray: vec3f, base: vec3f) -> vec3f {
     var deck = deckColor(ray) * (0.8 + 0.34 * thick) * (1.0 - 0.3 * frame.debug.y * scud);
     // The sun a pale glow behind thin cloud (snow, never rain).
     let sunHue = frame.sunColor / max(max(frame.sunColor.r, max(frame.sunColor.g, frame.sunColor.b)), 0.001);
-    deck += sunHue * 0.22 * pow(max(dot(ray, frame.sunDir), 0.0), 18.0) * day * (1.0 - frame.debug.y) * smoothstep(-0.02, 0.1, frame.sunDir.y);
+    deck += sunHue * 0.22 * pow(max(dot(ray, frame.solarDir), 0.0), 18.0) * day * (1.0 - frame.debug.y) * smoothstep(-0.02, 0.1, frame.solarDir.y);
     sky = mix(sky, deck, frame.debug.x * smoothstep(-0.02, 0.06, ray.y) * 0.95);
   }
   return sky;
@@ -542,13 +542,11 @@ fn complexSky(ray: vec3f, pr: f32) -> vec3f {
   // (the drawn clouds, except under the drone's photographed sky by day: the two together showed
   // coarse painted clouds beside the photograph's)
   if (frame.cameraWaterHeight * frame.windSpeed < 0.5) { sky = skyCloudsOver(ray, sky); }
-  // The sun: a small soft disc, no glare halo (the sky reads as plain blue with clouds).
-  let sun = max(dot(ray, frame.sunDir), 0.0);
+  let sun = clamp(dot(ray, frame.solarDir), 0.0, 1.0);
   let sunHue = frame.sunColor / max(max(frame.sunColor.r, max(frame.sunColor.g, frame.sunColor.b)), 0.001);
   let k = frame.cameraWaterHeight;
-  sky = mix(sky, sunHue * mix(1.15, 2.6, k), smoothstep(mix(0.99985, 0.99974, k), mix(0.99995, 0.99989, k), sun) * day * 0.85 * (1.0 - frame.debug.x));
   // (the drone's sky: the sun's corona, no glare across the view)
-  sky += sunHue * k * day * (1.0 - frame.debug.x) * smoothstep(-0.05, 0.05, frame.sunDir.y) * (pow(sun, 1400.0) * 0.8 + pow(sun, 120.0) * 0.12 + pow(sun, 10.0) * 0.035);
+  sky += sunHue * k * day * (1.0 - frame.debug.x) * smoothstep(-0.05, 0.05, frame.solarDir.y) * (pow(sun, 1400.0) * 0.8 + pow(sun, 120.0) * 0.12 + pow(sun, 10.0) * 0.035);
   return sky;
 }` });
 // The drone's sky picture (public/3d/drone/sky.jpg, SOURCES.md): where its sun is (u across the
@@ -567,7 +565,7 @@ fn fragment(in: FSIn) -> vec4f {
   // stay), faded out toward dusk, under an overcast and into the haze at the horizon.
   let k = frame.cameraWaterHeight * frame.windSpeed;
   if (k > 0.001 && ray.y > -0.02) {
-    let sunE = asin(clamp(frame.sunDir.y, -1.0, 1.0));
+    let sunE = asin(clamp(frame.solarDir.y, -1.0, 1.0));
     // By day the photograph is the sky. As the sun goes down the sky becomes the sunset's own
     // (skyBase: its warm horizon and dimming zenith), the photograph's clouds kept on it lit in the
     // sunset's colours — gold and rose toward the sun, grey-violet away from it; by night they
@@ -584,24 +582,27 @@ fn fragment(in: FSIn) -> vec4f {
       let mx = max(photo.r, max(photo.g, photo.b));
       let mn = min(photo.r, min(photo.g, photo.b));
       let cloud = smoothstep(0.55, 0.85, mn / max(mx, 0.001)) * smoothstep(0.25, 0.7, lum);
-      let toward = pow(max(dot(normalize(vec3f(ray.x, 0.0, ray.z) + vec3f(0.0001)), normalize(vec3f(frame.sunDir.x, 0.0, frame.sunDir.z) + vec3f(0.0001))), 0.0), 2.0);
+      let toward = pow(max(dot(normalize(vec3f(ray.x, 0.0, ray.z) + vec3f(0.0001)), normalize(vec3f(frame.solarDir.x, 0.0, frame.solarDir.z) + vec3f(0.0001))), 0.0), 2.0);
       let lit = mix(vec3f(0.42, 0.36, 0.48), mix(vec3f(1.0, 0.55, 0.42), hue * vec3f(1.05, 0.82, 0.55), 0.5) * 1.25, toward) * (0.55 + 0.7 * lum);
       let low = 1.0 - smoothstep(-0.12, 0.0, sunE);
       let duskCloud = mix(lit, lit * vec3f(0.35, 0.3, 0.42), low);
       c = mix(c, photo, photoK * dayW * fade);
       c = mix(c, duskCloud, photoK * duskW * cloud * fade * 0.9);
-      // (the sun's own disc over it, where the picture's glare now lies)
-      let sun = max(dot(ray, frame.sunDir), 0.0);
-      let sunHue = frame.sunColor / max(max(frame.sunColor.r, max(frame.sunColor.g, frame.sunColor.b)), 0.001);
-      c += sunHue * photoK * (1.0 - frame.night) * smoothstep(-0.03, 0.02, sunE) * (smoothstep(0.99975, 0.9999, sun) * 1.6 + pow(sun, 900.0) * 0.4);
     }
   }
   // A forward scattering lobe around the sun, strongest through
   // low-angle haze and suppressed in overcast and at night.
-  let sunFacing=max(0.0,dot(ray,frame.sunDir));
+  let sunFacing=max(0.0,dot(ray,frame.solarDir));
   let air=pow(sunFacing,18.0)*.11+pow(sunFacing,125.0)*.22;
   c+=air*frame.sunColor*.14*frame.cameraWaterHeight*(1.0-frame.debug.x)
-      *smoothstep(-.08,.055,frame.sunDir.y)*smoothstep(-.02,.075,ray.y);
+      *smoothstep(-.08,.055,frame.solarDir.y)*smoothstep(-.02,.075,ray.y);
+  // Compose a single disc after the panorama. Chord distance avoids
+  // the loss of precision in acos(dot) at small angles.
+  let edge=max(.00001,pr*.38);
+  let disc=1.-smoothstep(frame.solarRadius-edge,frame.solarRadius+edge,length(ray-frame.solarDir));
+  let clear=(1.-frame.debug.x)*smoothstep(-edge,edge,ray.y);
+  let tint=frame.sunColor/max(.001,max(frame.sunColor.r,max(frame.sunColor.g,frame.sunColor.b)));
+  c+=tint*disc*clear*(1.-frame.night)*mix(2.,6.,frame.cameraWaterHeight);
   return vec4f(c, 1.0);
 }`;
 
@@ -3582,6 +3583,9 @@ export class ComplexRenderer {
     const f = FrameUniforms.fields;
     const elev = look.keyElev * Math.PI / 180, az = look.keyAz * Math.PI / 180;
     f.sunDir.value.set(Math.cos(elev) * Math.sin(az), Math.sin(elev), Math.cos(elev) * Math.cos(az));
+    const solarEl=(look.sunElev??look.keyElev)*Math.PI/180,solarAz=(look.sunAz??look.keyAz)*Math.PI/180;
+    f.solarDir.value.set(Math.cos(solarEl)*Math.sin(solarAz),Math.sin(solarEl),Math.cos(solarEl)*Math.cos(solarAz));
+    f.solarRadius.value=look.sunRadius??.2666*Math.PI/180;
     f.sunColor.value.copy(look.key).multiplyScalar(look.keyI);
     f.skyIrradiance.value.copy(look.hemiSky).multiplyScalar(Math.max(0.18, look.hemiI));
     // Diffuse fill from pale paving and surrounding facades in a street canyon.

@@ -1374,22 +1374,20 @@ export function hourNow(): number {
 }
 
 const DEG = Math.PI / 180;
-/** The sun over Korea for a KST clock hour on a given date: elevation and azimuth in
- * degrees (azimuth from south toward east, as `dirFrom` takes it). Declination and the
- * equation of time from the day of the year; good to about a degree. */
-export function sunAt(hour: number, date = new Date(), lat = 37.55, lon = 126.98): { elev: number; az: number } {
-  const n = Math.floor((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(date.getFullYear(), 0, 0)) / 86400000);
-  const b = (360 / 365) * (n - 81) * DEG;
-  const eot = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b); // minutes
-  const decl = 23.44 * DEG * Math.sin(b);
-  // KST keeps the 135°E meridian: solar time runs behind the clock west of it.
-  const solar = hour + ((lon - 135) * 4 + eot) / 60;
-  const h = (solar - 12) * 15 * DEG, phi = lat * DEG;
-  const sinEl = Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(h);
-  const elev = Math.asin(THREE.MathUtils.clamp(sinEl, -1, 1));
-  // Azimuth from south, positive toward west; the scene measures it toward east.
-  const west = Math.atan2(Math.sin(h), Math.cos(h) * Math.sin(phi) - Math.tan(decl) * Math.cos(phi));
-  return { elev: elev / DEG, az: -west / DEG };
+/** Geometric solar centre and angular radius at a KST civil hour.
+ * US Naval Observatory, https://aa.usno.navy.mil/faq/sun_approx
+ * The input calendar day, including leap day, matches moonAt and the
+ * sidereal rotation below. No atmospheric refraction is assumed. */
+export function sunAt(hour: number, date = new Date(), lat = 37.55, lon = 126.98) {
+  const ms = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) + (hour - 9) * 3600000;
+  const jd = ms / 86400000 + 2440587.5, d = jd - 2451545;
+  const g = (357.529 + .98560028 * d) * DEG;
+  const lambda = (280.459 + .98564736 * d + 1.915 * Math.sin(g) + .020 * Math.sin(2*g)) * DEG;
+  const eps = (23.439 - .00000036 * d) * DEG;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
+  const au = 1.00014 - .01671 * Math.cos(g) - .00014 * Math.cos(2*g);
+  return { ...horizontal(ra / DEG, dec / DEG, jd, lat, lon), radius: .2666 * DEG / au };
 }
 
 /** Local sidereal time (radians) at a KST clock hour: how far the sky has turned. */
@@ -1459,6 +1457,7 @@ export function formatHour(hour: number): string {
 }
 
 export interface Look {
+  sunRadius?: number; // angular semidiameter in radians
   sunElev: number; sunAz: number; keyElev: number; keyAz: number;
   turbidity: number; rayleigh: number; mie: number; mieG: number;
   key: THREE.Color; keyI: number; hemiSky: THREE.Color; hemiGround: THREE.Color; hemiI: number;
@@ -1611,8 +1610,9 @@ function weatherLook(base: Look, kind: "rain" | "snow"): Look {
 /** The whole look: the sun from the clock, then rain and snow by how far each has set
  * in (0 … 1; the caller eases these for a gradual change of weather). */
 export function atmosphereLook(hour: number, rain: number, snow: number, date?: Date, lat?: number, lon?: number): Look {
-  const { elev, az } = sunAt(hour, date, lat, lon);
+  const { elev, az, radius } = sunAt(hour, date, lat, lon);
   let l = sunLook(elev, az, moonAt(hour, date, lat, lon));
+  l.sunRadius = radius;
   l.starTurn = siderealTurn(hour, date, lon);
   if (rain > 0.001) l = mixLook(l, weatherLook(l, "rain"), rain);
   if (snow > 0.001) l = mixLook(l, weatherLook(l, "snow"), snow);
@@ -1641,6 +1641,7 @@ export function dirFrom(elevDeg: number, azDeg: number, out = new THREE.Vector3(
  * three's physical Sky shading, which washes out toward the sun. Keep the two in step. */
 export function patchSky(mat: THREE.ShaderMaterial, horizon: THREE.Color) {
   mat.uniforms.uHorizon = { value: horizon };
+  mat.uniforms.uSunRadius = { value: .2666 * DEG };
   mat.uniforms.uSunColor = { value: new THREE.Color(3, 2.9, 2.7) };
   mat.uniforms.uNight = { value: 0 };
   mat.uniforms.uWeather = { value: new THREE.Vector3() }; // overcast, rain, snow
@@ -1650,7 +1651,7 @@ export function patchSky(mat: THREE.ShaderMaterial, horizon: THREE.Color) {
   mat.uniforms.uDrone = { value: 0 };
   mat.fragmentShader = /* glsl */`
 varying vec3 vWorldPosition;
-uniform vec3 sunPosition; uniform float time; uniform vec3 uHorizon; uniform vec3 uSunColor; uniform float uNight; uniform vec3 uWeather;
+uniform vec3 sunPosition; uniform float uSunRadius; uniform float time; uniform vec3 uHorizon; uniform vec3 uSunColor; uniform float uNight; uniform vec3 uWeather;
 uniform float uStarVis; uniform float uStarTurn; uniform float uDrone;
 float skyHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float skyNoise(vec2 p) {
@@ -1741,9 +1742,12 @@ void main() {
     sky = mix(sky, deck, overcast * smoothstep(-0.02, 0.06, ray.y) * 0.95);
   }
   float sun = max(dot(ray, sunDir), 0.0);
-  sky = mix(sky, tint * mix(1.15, 2.6, uDrone), smoothstep(mix(0.99985, 0.99974, uDrone), mix(0.99995, 0.99989, uDrone), sun) * day * 0.85 * (1.0 - overcast));
-  sky += tint * uDrone * day * (1.0 - overcast) * smoothstep(-0.05, 0.05, sunDir.y) * (pow(sun, 1400.0) * 0.8 + pow(sun, 120.0) * 0.12 + pow(sun, 10.0) * 0.035);
+  float edge = max(.00001, pixel * .38);
+  float disc = 1.0 - smoothstep(uSunRadius-edge, uSunRadius+edge, length(ray-sunDir));
+  float clear = (1.0-overcast) * smoothstep(-edge, edge, ray.y);
+  sky += tint * uDrone * day * clear * smoothstep(-0.05, 0.05, sunDir.y) * (pow(sun, 1400.0) * 0.8 + pow(sun, 120.0) * 0.12 + pow(sun, 10.0) * 0.035);
   sky = mix(uHorizon, sky, smoothstep(-0.01, 0.07, ray.y));
+  sky += tint * disc * clear * day * mix(2.0, 6.0, uDrone);
   gl_FragColor = vec4(sky * 1.15, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

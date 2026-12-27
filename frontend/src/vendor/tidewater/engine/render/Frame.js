@@ -58,6 +58,10 @@ const FRAME_FIELDS = {
 	pad0: [ 'f32', 0 ],
 	// free slots for experiments / debug views
 	debug: [ 'vec4f', new Vector4() ],
+	// Geometric solar position for the city sky, independent of the
+	// shadow caster (clamped near the horizon and replaced at night).
+	solarDir: [ 'vec3f', new Vector3( 0, 1, 0 ) ],
+	solarRadius: [ 'f32', 0.004653 ],
 };
 
 const CAMERA_FIELDS = [ 'view', 'proj', 'viewProj', 'invView', 'invProj', 'invViewProj', 'viewProjNoJitter', 'prevViewProjNoJitter',
