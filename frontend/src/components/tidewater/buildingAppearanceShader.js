@@ -95,6 +95,20 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     rough = clamp(rough+wallDetail*(pores*0.2-damp*0.13),0.40,0.97);
     relief += wallDetail*(pores*0.003-cut*0.006);
   }
+  // Close villa walls: small granules in render, weathered fired clay
+  // and aggregate in cut stone. Fade before the grain undersamples.
+  let micro=1.-smoothstep(.005,.031,max(wallPixel.x,wallPixel.y));
+  if (kind==1. && plain<.5 && micro>.001 && finish<2.5) {
+    let grainUV=wallM*vec2f(31.,36.)+buildingSeed*.047;
+    let grain=terrainNoise(grainUV)-.5;
+    let grit=terrainNoise(grainUV*1.79+vec2f(.13,1.57))-.5;
+    let voids=1.-smoothstep(-.36,-.17,grain+.63*grit);
+    let clay=finish>.5&&finish<1.5;
+    let size=select(.88,1.2,clay)*micro;
+    paint*=1.+size*(.19*grain+.16*grit-.108*voids);
+    rough=clamp(rough+size*(.09*grain+.045*voids),.29,.98);
+    relief+=size*(.0014*grain+.00077*grit-.00081*voids);
+  }
   // Stagger short laps, keep each building's roll origin stable.
   let roofM = select(in.P.xz,in.P.zx,variant>3.5)+vec2f(.017,.041)*buildingSeed;
   let roofPixel = max(fwidth(roofM),vec2f(.0001));
@@ -607,7 +621,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let finishTint=select(vec3f(.075,.095,.111),vec3f(.161,.082,.044),variant<3.);
       let strip=1.-smoothstep(.008-span.y,.008+span.y,
          abs(fract((innerP.y+.18)*3.8)-.5)/3.8);
-      let enamel=finishTint*(.89+.13*variant/7.-.34*strip*min(1.,.022/span.y));
+      let longGrain=terrainNoise(innerP*vec2f(7.1,27.6)+variant);
+      let fibre=terrainNoise(innerP*vec2f(4.7,77.4)+longGrain*.53);
+      let stain=(.22*(longGrain-.5)+.23*(fibre-.5))*select(.21,1.,variant<3.)*micro;
+      let enamel=finishTint*(.89+.13*variant/7.+stain-.34*strip*min(1.,.022/span.y));
       let transom=smoothstep(.72-span.y,.72+span.y,innerP.y);
       let slot=abs(innerP-vec2f(-.295,.133))-vec2f(.116,.47);
       let paneMask=1.-smoothstep(-span,span,slot);
@@ -624,7 +641,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let jamb=max(edgeMask.x,edgeMask.y);
       let framePaint=mix(vec3f(.044,.053,.056),vec3f(.34,.345,.33),variant/7.);
       let surround=mix(framePaint*.37,framePaint,jamb);
-      let door=mix(mix(enamel,glazingTint,frost),vec3f(.37,.372,.355),steel);
+      let backing=abs(innerP-vec2f(.406,-.043))-vec2f(.055,.281);
+      let plate=1.-smoothstep(-span,span,backing);
+      let lock=plate.x*plate.y*micro;
+      let castOffset=abs(innerP-vec2f(.387,-.081))-vec2f(.029,.219);
+      let handleShade=1.-smoothstep(-span-.012,span+.012,castOffset);
+      let trimLeaf=mix(enamel,vec3f(.025,.025,.026),lock*.89)*(1.-.37*handleShade.x*handleShade.y);
+      let sheen=1.-smoothstep(.003,.017+span.x,abs(innerP.x-.414));
+      let brushed=vec3f(.34,.353,.346)+vec3f(.33,.31,.26)*sheen*latch;
+      let door=mix(mix(trimLeaf,glazingTint,frost),brushed,steel);
       let reveal=mix(surround,door,deep*(1.-jamb));
       let head=1.-smoothstep(2.22,2.48,h);
       let mask=opening*wallDetail;

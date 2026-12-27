@@ -1182,6 +1182,7 @@ const LANE_WEAR = /* wgsl */`{
   let xAxis=dpdx(p);
   let yAxis=dpdy(p);
   let lateral=vec2f(dpdx(across),dpdy(across));
+  let uvGrad=vec2f(dpdx(in.uv.x),dpdy(in.uv.x));
   let detXZ=xAxis.x*yAxis.y-xAxis.y*yAxis.x;
   var relief = 0.;
   if (material==2.) {
@@ -1212,6 +1213,20 @@ const LANE_WEAR = /* wgsl */`{
     s.roughness = clamp(.92+.08*aggregate-.19*rut*moisture,.68,1.);
     s.specularIntensity *= .56;
     relief = .012*aggregate+.007*chips-.021*rut+.014*n*mid+.0015*grit*fine;
+    if (shoulder>.01 && fine>.02) {
+      // Dry stems and gravel break up the otherwise straight contact
+      // with the forest floor. World cells keep debris still on turns.
+      let ij=floor(p*6.);
+      let seed=terrainHash(ij);
+      let q=fract(p*6.)-.5;
+      let v=vec2f(seed-.5,.33-abs(seed-.5));
+      let d=abs(vec2f(dot(q,v),dot(q,vec2f(-v.y,v.x))));
+      let blur=min(.14,m*1.43);
+      let sliver=(1.-smoothstep(.003,.019+blur,d.y))*(1.-smoothstep(.057,.094+blur,d.x));
+      let stem=sliver*shoulder*min(1.,.009/m)*fine*step(.41,seed);
+      s.albedo=mix(s.albedo,mix(vec3f(.135,.083,.032),vec3f(.45,.325,.14),seed),stem);
+      relief+=.003*stem;
+    }
   } else {
     s.albedo *= (1.-.18*wheelWear)*(1.+.31*grit*fine);
     s.roughness = max(.56,s.roughness-.082*wheelWear);
@@ -1259,6 +1274,50 @@ const LANE_WEAR = /* wgsl */`{
     }
   }
   // STREET_SCAN
+  // Main roads keep ordinary signed lane counts. The gradient of
+  // normalized lateral distance gives the width at the local miter in
+  // world metres, including clipped triangles on slopes. Reject junction
+  // fill (constant UV), degenerate projections and unresolved kerbs.
+  if(material==0. && abs(laneLayout)>.5 && abs(in.uv.x)>.39 && mid>.001 && abs(detXZ)>1e-9){
+    let gradU=vec2f(uvGrad.x*yAxis.y-uvGrad.y*xAxis.y,uvGrad.y*xAxis.x-uvGrad.x*yAxis.x)/detXZ;
+    let rate=length(gradU);
+    if(rate>.012 && rate<.265){
+      let fromEdge=(.5-abs(in.uv.x))/rate;
+      let fade=(1.-smoothstep(.028,.17,m))*smoothstep(.39,.434,abs(in.uv.x));
+      let dirt=(1.-smoothstep(.04,.39+aa,fromEdge))*mid;
+      let wash=terrainNoise(p*2.14+variation);
+      let margin=.218+(wash-.5)*.021;
+      let kerb=1.-smoothstep(margin-aa,margin+aa,fromEdge);
+      let joint=1.-smoothstep(.006-aa,.015+aa,abs(fromEdge-margin));
+      let stone=vec3f(.19,.179,.16)*(.72+.42*wash+.24*grit*fine);
+      s.albedo=mix(s.albedo,stone,kerb*fade*.83);
+      s.albedo*=1.-dirt*(.14+.28*variation)-.52*joint*fine;
+      relief+=fade*(.005*kerb-.006*joint);
+      // Use a world axis for the long direction so the phase never
+      // depends on camera distance or positioning of terrain triangles.
+      if(fromEdge<.45 && fade>0.){
+        let along=select(p.x,p.y,abs(gradU.x)>abs(gradU.y));
+        let run=along+select(0.,8.5,in.uv.x>0.);
+        let bay=floor(run/19.);
+        let centre=(bay+.5)*19.+(terrainHash(vec2f(bay,13.))-.5)*6.;
+        let q=vec2f(run-centre,fromEdge-.176);
+        let sh=1.-smoothstep(vec2f(.40,.152)-aa,vec2f(.40,.152)+aa,abs(q));
+        let apron=sh.x*sh.y*fade;
+        let rim=1.-smoothstep(vec2f(.337,.125)-aa,vec2f(.337,.125)+aa,abs(q));
+        let iron=rim.x*rim.y*apron;
+        let gap=abs(fract(q.x/.062+.5)-.5)*.062;
+        let bars=1.-smoothstep(.009-aa,.013+aa,gap);
+        let vents=smoothstep(.008-aa,.018+aa,abs(q.y))*(1.-smoothstep(.092-aa,.107+aa,abs(q.y)));
+        let slots=mix(.22,bars*vents,1.-smoothstep(.006,.034,m))*iron;
+        s.albedo=mix(s.albedo,vec3f(.118,.106,.093)*(.85+.31*wash),apron);
+        s.albedo=mix(s.albedo,vec3f(.063,.052,.044)*(.69+.46*wash+.32*grit*fine),iron);
+        s.albedo*=1.-.89*slots;
+        s.metalness=mix(s.metalness,.62,iron);
+        s.roughness=mix(s.roughness,.41+.14*wash,iron);
+        relief-=.004*apron+.006*iron+.012*slots;
+      }
+    }
+  }
   // Recessed iron covers in shared paved alleys. Select candidates in
   // fixed world cells. Test the whole cover against the local road edge,
   // so skinny paths don't get a half disc. No coplanar decal geometry.
@@ -1383,12 +1442,19 @@ const BARK = /* wgsl */`{
     let fibre=p.xz*18.+vec2f(.72,-.28)*warp+p.y*vec2f(.35,.19);
     let groove=terrainNoise(fibre);
     let dark=1.-smoothstep(.16,.44,groove);
+    let detail=1.-smoothstep(.006,.034,footprint);
     let splinter=terrainHash(floor(fibre*3.1)+floor(p.y*5.));
-    let lichen=smoothstep(.53,.81,warp*.63+groove*.37)*.38;
+    let crossGrain=terrainNoise(p.xz*6.7+p.y*vec2f(2.1,-1.3));
+    let flake=terrainNoise(fibre*2.23+vec2f(crossGrain,p.y*3.4));
+    let fissure=(1.-smoothstep(.027,.111,abs(flake-.41)))*smoothstep(.21,.64,crossGrain)*detail;
+    let scar=1.-smoothstep(.16,.37,crossGrain+.19*groove);
+    let lichen=smoothstep(.54,.8,warp*.53+crossGrain*.31+groove*.16)*.54;
     let wood=mix(s.albedo,vec3f(.147,.151,.091),lichen);
-    s.albedo=mix(s.albedo,wood*(.88+.31*groove-.43*dark+.19*(splinter-.5)),close);
-    s.roughness=mix(s.roughness,.96-.12*groove,close);
-    s.normal=normalize(s.normal+vec3f(in.N.z,0.,-in.N.x)*(.5-groove)*.39*close);
+    let plate=.84+.35*groove-.40*dark+.33*scar+(.29*(splinter-.5)-.49*fissure)*detail;
+    s.albedo=mix(s.albedo,wood*plate,close);
+    s.roughness=mix(s.roughness,.97-.15*groove,close);
+    let tangent=vec3f(in.N.z,0.,-in.N.x);
+    s.normal=normalize(s.normal+(tangent*((.5-groove)*.48+(.5-flake)*detail*.43)+vec3f(0.,.13*scar,0.))*close);
   }
 }`;
 const CIVIL_CONCRETE = /* wgsl */`{
