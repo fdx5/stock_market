@@ -11,6 +11,8 @@ WALL = (ROOT / "buildingAppearanceShader.js").read_text(encoding="utf-8")
 
 def snippet(name):
     text = WALL if name == "BUILDING_APPEARANCE_WGSL" else RENDER
+    if name == "SCAN_PACK":
+        text = (ROOT / "terrainScans.js").read_text(encoding="utf-8")
     match = re.search(r"const " + name + r" = /\* wgsl \*/`(.*?)`;", text, re.S)
     assert match, name
     return match[1]
@@ -19,11 +21,13 @@ def snippet(name):
 PRELUDE = snippet("ATMOSPHERE_NOISE") + """
 fn luminance(a:vec3f)->f32 {return dot(a, vec3f(.2126,.7152,.0722));}
 struct Frame {cameraPos:vec3f,sunDir:vec3f,night:f32}
-struct Material {emissive:vec3f}
+struct Material {emissive:vec3f,scanA:f32,scanB:f32}
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var<uniform> mat:Material;
 @group(0) @binding(2) var detailMap:texture_2d<f32>;
 @group(0) @binding(3) var smpAnisoRepeat:sampler;
+@group(0) @binding(4) var scanMapA:texture_2d<f32>;
+@group(0) @binding(5) var scanMapB:texture_2d<f32>;
 struct Varying {facade:vec4u}
 struct Input {P:vec3f,N:vec3f,uv:vec2f,color:vec4f,vs:Varying}
 struct Surface {
@@ -47,6 +51,10 @@ def main():
     shaders = {name: PRELUDE + snippet(name) + END for name in MATERIALS}
     shaders["paved"] = shaders["GROUND_DETAIL"].replace(
         "// GROUND_SCAN", snippet("GROUND_SCAN").replace("GROUND_METRES", "2.000"))
+    shaders["green"] = shaders["paved"].replace("// GREEN_SCAN", snippet("GREEN_SCAN"))
+    shaders["streets"] = PRELUDE + snippet("STREET_SURFACE") + snippet("LANE_WEAR").replace(
+        "// STREET_SCAN", snippet("STREET_SCAN")) + END
+    shaders["pack"] = snippet("SCAN_PACK")
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio", "--disable-speech-api", "--enable-gpu"])
         page = browser.new_page()

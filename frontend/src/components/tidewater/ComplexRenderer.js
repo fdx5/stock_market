@@ -26,6 +26,7 @@ import { gpuCaps } from '../gpuCaps';
 import { fetchStatic, fetchCriticalStatic } from '../../staticCdn';
 import { onSceneMemoryRelease } from '../sceneMemory';
 import { warmPipelines, stopPipelineWarm } from './pipelineWarm.js';
+import { TerrainScans, fadeScans } from './terrainScans.js';
 import { frameSlice } from '../frameSlice';
 import { retireUnusedMaterials,sourceMaterialsMatch,boundTextures } from './materialLifetime';
 import { prepareCanvasResize,sceneDeviceBudget } from '../sceneDeviceBudget';
@@ -73,6 +74,7 @@ function useShadows({ shadow: size, pcss: wanted }) {
 }
 // Photographic surface detail (scripts/detail-textures.py): small CC0 scans tiled in world
 // space over the painted surfaces up close. Loaded with the device, alongside the page.
+let terrainScans = null;
 let details = null;
 let detailLoad = null;
 let detailEpoch = 0;
@@ -103,6 +105,7 @@ async function loadDetails() {
 }
 onSceneMemoryRelease(() => {
   detailEpoch++;
+  terrainScans?.dispose(); terrainScans = null;
   Object.values(details ?? {}).forEach(d => d.tex.destroy());
   details = null; detailLoad = null;
   shadows?.dispose(); shadows = null; shadowKey = ''; shadowOwner = null;
@@ -885,7 +888,8 @@ const GROUND_DETAIL = /* wgsl */`{
       let silt = terrainNoise(xz*2.25+f);
       let scale = xz*vec2f(8.,13.)+vec2f(silt,f);
       let id = terrainHash(floor(scale));
-      let chipXY = fract(scale)-.5;
+      let jitter = vec2f(id,terrainHash(floor(scale)+13.7))-.5;
+      let chipXY = fract(scale)-.5-jitter*.37;
       let flake = smoothstep(.32,.395,.52-length(chipXY*vec2f(.64,1.2))) * smoothstep(.68,.76,id);
       alb *= 1.+hillside*mid*((silt-.5)*.57+(grain-.5)*.54*fine+flake*fine*.89);
       s.normal = normalize(s.normal+vec3f(silt-.5,.0,f-.5)*hillside*mid*.24);
@@ -921,6 +925,7 @@ const GROUND_DETAIL = /* wgsl */`{
     alb *= mix(vec3f(1.),vec3f(1.027,1.,.947),slab*poured);
   }
   // GROUND_SCAN
+  // GREEN_SCAN
   s.albedo = alb;
   s.roughness = s.roughness * mix(1.0, mix(0.86, 1.08, grain), fine);
 }`;
@@ -934,6 +939,59 @@ const GROUND_SCAN = /* wgsl */`
     alb *= 1.+slab*.77*(stone.r-.5);
     s.normal=normalize(s.normal+vec3f(stone.g-.5,0.,stone.b-.5)*slab*.77);
     s.roughness=mix(s.roughness,stone.a,.46*slab);
+  }
+`;
+// Land-use colour, slope and weather remain visible through the scans.
+// Domain rotation for the second sample avoids axis-aligned repetition.
+// Tangent normals follow the same transform as the diffuse photograph.
+const GREEN_SCAN = /* wgsl */`
+  let dx=dpdx(xz); let dy=dpdy(xz);
+  let under=clamp(wooded+.54*bank,0.,1.);
+  let nearby=grass*(1.-smoothstep(.06,.36,px));
+  let lawn=nearby*(1.-under)*mat.scanA;
+  let litterMix=nearby*under*mat.scanB;
+  if (lawn>.002 || litterMix>.002) {
+    let turn=mat2x2f(.8,.6,-.6,.8);
+    let other=turn*xz+vec2f(3.6,1.2);
+    let w=smoothstep(.26,.72,broad)*.65;
+    var v=vec4f(0.);
+    if (lawn>.002) {
+      let i=textureSampleGrad(scanMapA,smpAnisoRepeat,xz*.4,dx*.4,dy*.4);
+      let j=textureSampleGrad(scanMapA,smpAnisoRepeat,other*.277,turn*dx*.277,turn*dy*.277);
+      let t=mix(i.rg-.5,transpose(turn)*(j.rg-.5),w);
+      v+=vec4f(t,(mix(i.b,j.b,w)-.35)*4.1,mix(i.a,j.a,w)-s.roughness)*lawn;
+    }
+    if (litterMix>.002) {
+      let i=textureSampleGrad(scanMapB,smpAnisoRepeat,xz/3.,dx/3.,dy/3.);
+      let j=textureSampleGrad(scanMapB,smpAnisoRepeat,other*.218,turn*dx*.218,turn*dy*.218);
+      let t=mix(i.rg-.5,transpose(turn)*(j.rg-.5),w);
+      v+=vec4f(t,(mix(i.b,j.b,w)-.255)*4.25,mix(i.a,j.a,w)-s.roughness)*litterMix;
+    }
+    alb*=clamp(1.+v.b,.35,1.88);
+    let bump=vec3f(v.x,0.,-v.y);
+    s.normal=normalize(s.normal+(bump-in.N*dot(in.N,bump))*1.43);
+    s.roughness+=.58*v.a;
+  }
+`;
+const STREET_SCAN = /* wgsl */`
+  let unpaved=material==2.;
+  let pavement=select(1.,smoothstep(.14,.31,edge),material==1.);
+  let strength=select(mat.scanA*pavement,mat.scanB,unpaved)*(1.-smoothstep(.04,.28,m));
+  if (material<=2. && strength>.002) {
+    var scanned:vec4f;
+    if (unpaved) {
+      let turn=mat2x2f(.8,.6,-.6,.8);
+      let i=textureSampleGrad(scanMapB,smpAnisoRepeat,p*.25,xAxis*.25,yAxis*.25);
+      let j=textureSampleGrad(scanMapB,smpAnisoRepeat,turn*p*.174,turn*xAxis*.174,turn*yAxis*.174);
+      let w=.13+.6*smoothstep(.25,.68,variation);
+      scanned=vec4f(mix(i.rg-.5,transpose(turn)*(j.rg-.5),w),(mix(i.b,j.b,w)-.396)*2.46,mix(i.a,j.a,w));
+    } else {
+      let i=textureSampleGrad(scanMapA,smpAnisoRepeat,p/3.,xAxis/3.,yAxis/3.);
+      scanned=vec4f(i.rg-.5,(i.b-.316)*1.73,i.a);
+    }
+    s.albedo*=clamp(1.+scanned.b*strength,.42,1.72);
+    s.normal=normalize(s.normal+vec3f(scanned.x,0.,-scanned.y)*1.65*strength);
+    s.roughness=mix(s.roughness,scanned.a,.43*strength);
   }
 `;
 // Flat roofs: urethane waterproofing in patches of wear and repair, the seams of its runs.
@@ -1112,6 +1170,7 @@ const LANE_WEAR = /* wgsl */`{
       relief += .011*lip-.007*joint-.017*groove;
     }
   }
+  // STREET_SCAN
   // Recessed iron covers in shared paved alleys. Select candidates in
   // fixed world cells. Test the whole cover against the local road edge,
   // so skinny paths don't get a half disc. No coplanar decal geometry.
@@ -1979,16 +2038,25 @@ export class ComplexRenderer {
         }
       }\n`;
     }
+    let scans = null;
+    if (DETAIL_ALLOWED && (source.userData.groundDetail || source.userData.laneWear)) {
+      this.terrainScans = terrainScans ??= new TerrainScans();
+      scans = source.userData.groundDetail ? terrainScans.land : terrainScans.roads;
+      textures.scanMapA = scans[0].tex;
+      textures.scanMapB = scans[1].tex;
+      extra.scanA = ['f32', 0];
+      extra.scanB = ['f32', 0];
+    }
     if (DETAIL_ALLOWED && source.userData.groundDetail) {
       let ground = source.userData.naturalGround ? GROUND_DETAIL.replace('vec3f(0.95, 1.12, 0.62)','vec3f(0.8, 1.2, 0.8)').replace('dry * grass * 0.7 * mid','dry * grass * 0.2 * mid') : GROUND_DETAIL;
       if (details?.concrete && !source.userData.detail) {
         textures.detailMap = details.concrete.tex;
         ground = ground.replace('// GROUND_SCAN', GROUND_SCAN.replace('GROUND_METRES',details.concrete.metres.toFixed(3)));
       }
-      surface += ground + '\n';
+      surface += ground.replace('// GREEN_SCAN', GREEN_SCAN) + '\n';
     }
     if (source.userData.asphalt) surface += STREET_SURFACE;
-    if (source.userData.laneWear) surface += LANE_WEAR;
+    if (source.userData.laneWear) surface += scans ? LANE_WEAR.replace('// STREET_SCAN', STREET_SCAN) : LANE_WEAR;
     if (source.userData.civilConcrete) surface += CIVIL_CONCRETE;
     if (source.userData.trackBed) surface += `{
       let fade=1.0-smoothstep(.024,.23,length(fwidth(in.P.xz)));
@@ -2170,7 +2238,7 @@ export class ComplexRenderer {
         let past = pastNear;`}
         r.color = vec4f(mix(r.color.rgb, frame.horizonColor * 0.92, smoothstep(${source.userData.naturalGround?'1.0, 3.0':'-0.05, 0.9'}, past)), r.color.a);` : ''}`,
       uniforms: { haze: ['f32', 0.0005], hazeScale: ['f32', source.userData.hazeScale ?? 1], ...extra }, defines: { CLEARCOAT: source.clearcoat || car || source.userData.carModel ? 1 : 0, FOLIAGE: source.userData.leafCluster ? 2 : source.userData.foliage ? 1 : 0 },
-      userData: { foliage: !!(source.userData.foliage || source.userData.leafCluster || source.userData.volumeFoliage) },
+      userData: { scans, foliage: !!(source.userData.foliage || source.userData.leafCluster || source.userData.volumeFoliage) },
     });
     this.materials.set(source, mat);
     return mat;
@@ -2632,7 +2700,9 @@ export class ComplexRenderer {
     this.bloomStrength = (look.bloom ?? 0.2) * 0.5;
     BloomUniforms.set('threshold', Math.max(0.6, (look.bloomAt ?? 4) * 0.35));
     BloomUniforms.set('exposure', f.exposure.value);
+    const fadeTime = performance.now();
     for (const [src, mat] of this.materials) {
+      if (mat.userData?.scans) fadeScans(mat, fadeTime);
       mat.emissive.copy(src.emissive ?? { r: 0, g: 0, b: 0 }).multiplyScalar(src.emissiveIntensity ?? 0);
       mat.set('haze', (source.fog?.density ?? 0.0005) * 0.5);
       // These per-material values are set above and stay unchanged across this
