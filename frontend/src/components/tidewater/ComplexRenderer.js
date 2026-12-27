@@ -1421,20 +1421,22 @@ const LANE_WEAR = /* wgsl */`{
   // STREET_SCAN
   // Polished wheel paths follow actual lane coordinates. Do not
   // carry an artificial centre seam across unmarked junction fill.
-  if(material==0. && abs(laneLayout)>.5 && mid>.001 && dot(uvGrad,uvGrad)>1e-13){
-    let stable=mid*(1.-smoothstep(.12,.35,px));
+  if(material==0. && abs(laneLayout)>.5 && m<.135 && dot(uvGrad,uvGrad)>1e-13){
+    // At high altitude adjacent carriageways overlap in projection.
+    // Integrate lane-scale contrast before a row of dark bars can form.
+    let coverage=1.-smoothstep(.028,.135,m);
+    let weather=smoothstep(.29,.75,variation);
+    let stable=coverage*(.21+.79*weather)*(1.-smoothstep(.09,.25,px));
     let roll=abs(fract(lane+.5)-.5);
     let seam=(1.-smoothstep(.003-px,.007+px,roll))*min(1.,.012/px);
     let fresh=smoothstep(.44,.78,variation);
     let tyre=wheelWear*stable;
     let churn=smoothstep(.09,.238,wheel)*stable;
-    let dust=vec3f(.151,.139,.121)*(.93+.13*variation);
-    s.albedo=mix(s.albedo,dust,churn*(.106+.163*variation));
-    s.albedo*=1.-.103*tyre-.41*seam*fresh*stable;
-    s.roughness=clamp(s.roughness-.094*tyre-.13*seam*fresh*stable,.44,.98);
-    relief-=.005*tyre+.003*seam*fresh*stable;
-    let sky=smoothstep(.03,.34,frame.sunDir.y)*(1.-frame.night);
-    s.emissive+=dust*vec3f(.032,.029,.026)*churn*sky;
+    // Compacted aggregate responds to the incident light. No fixed
+    // luminous streaks in shaded streets or across intersecting lanes.
+    s.albedo*=1.+.088*churn-.046*tyre-.32*seam*fresh*stable;
+    s.roughness=clamp(s.roughness-.039*tyre-.096*seam*fresh*stable,.51,.98);
+    relief-=.003*tyre+.002*seam*fresh*stable;
   }
   // Main roads keep ordinary signed lane counts. The gradient of
   // normalized lateral distance gives the width at the local miter in
