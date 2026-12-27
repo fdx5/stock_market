@@ -208,3 +208,21 @@ test('shadow membership survives short sync, drops moving removals, and refreshe
  f.objects[0].userData.prepareOnly=true;f.run();assert.equal(r.shadowCasters().all.length,0);
  f.objects[0].userData.prepareOnly=false;f.run();assert.equal(r.shadowCasters().all[0],a);
 });
+
+test('equal-size tile swaps still release the displaced mesh and ignore duplicate visits',()=>{
+ const f=fixture(4);
+ f.run();
+ const removed=f.objects.pop();
+ const added={...removed,geometry:{}};
+ f.objects.push(added,f.objects[0]);
+ f.run();
+ assert.equal(f.adapter.meshes.size,4);
+ assert.equal(f.adapter.meshes.has(removed),false);
+ assert.equal(f.adapter.meshes.get(added).geometry,added.geometry);
+ assert.equal(f.retained.length,1);
+ assert.ok(!f.retained[0].includes(removed.geometry));
+ const entries=f.adapter.meshes[Symbol.iterator];
+ f.adapter.meshes[Symbol.iterator]=()=>{throw Error('redundant removal walk');};
+ f.run();
+ f.adapter.meshes[Symbol.iterator]=entries;
+});

@@ -56,3 +56,21 @@ test('native screen-space signs draw station names, merge shared platforms and r
  signs.draw(camera,1440,1000,[800,1200]);assert.ok(texts.some(t=>t.includes('창동역')));assert.equal(texts.some(t=>t.includes('ⓘ')),false);
  signs.set('route-a',null);assert.equal(signs.all().length,1);signs.set('route-b',null);assert.equal(signs.all().length,0);
 });
+
+test('projection rows follow the camera and expire when labels change',()=>{
+ const signs=new DroneSigns(),camera=new THREE.PerspectiveCamera(65,1.44,.1,3000);
+ const ctx=new Proxy({measureText:t=>({width:t.length*8})},{get:(t,k)=>t[k]??(()=>{})});
+ signs.canvas={getContext:()=>ctx};
+ signs.set('one',[{name:'Station',kind:'station',x:0,y:0,top:10,n:1}]);
+ const draw=z=>{camera.position.set(0,14,z);camera.updateMatrixWorld();signs.draw(camera,1440,1000,[1400,2200]);};
+ draw(120);
+ const row=signs.seen[0],font=row.font;
+ draw(1250);
+ assert.equal(signs.seen[0],row);
+ assert.ok(row.font<font);
+ assert.equal(signs.boxes.length,1);
+ signs.set('one',null);signs.all();draw(1250);
+ assert.equal(signs.seen.length,0);
+ assert.equal(signs.projections.length,0);
+ assert.equal(signs.boxes.length,0);
+});

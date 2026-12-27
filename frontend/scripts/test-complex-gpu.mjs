@@ -379,3 +379,18 @@ test('renderer disposal detaches geometry listeners and is safe to repeat', () =
   assert.equal(g._listeners.dispose.length,0);
   assert.ok(buffers.every(b=>b.destroyed===1));
 });
+
+test('empty woodland runs skip GPU work independently in each pass',()=>{
+ const r=new MeshRenderer();
+ r.bundles=true;r.bundleChunking=true;r.bundleChunkSize=1;
+ const geometry={attributes:{position:{count:3}}};
+ const object={isInstancedMesh:true,count:2,instanceRanges:{},geometry};
+ const item={object,geometry,material:{},start:0,count:3};
+ const passes=[],bound=[];
+ r._instanceRuns=(_,pass)=>{passes.push(pass.kind);return pass.kind==='depth'?[0,2]:[];};
+ r._depthBuffers=(_o,_g,_m,p)=>{bound.push(p.kind);return {vl:{},vbs:[]};};
+ r._pipeline=()=>null;
+ for(const kind of ['main','depth','main'])r.drawItems({},[item],{kind,group0:{},passKey:kind});
+ assert.deepEqual(passes,['main','depth','main']);
+ assert.deepEqual(bound,['depth']);
+});

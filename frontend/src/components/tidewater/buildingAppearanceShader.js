@@ -628,9 +628,17 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let transom=smoothstep(.72-span.y,.72+span.y,innerP.y);
       let slot=abs(innerP-vec2f(-.295,.133))-vec2f(.116,.47);
       let paneMask=1.-smoothstep(-span,span,slot);
-      let frost=max(transom,paneMask.x*paneMask.y);
+      // A gasket around the glazed inset and a mullion in the fanlight.
+      // Filter the narrow parts independently of the broad pane coverage.
+      let detail=1.-smoothstep(.012,.057,max(span.x,span.y));
+      let lip=1.-smoothstep(.023-span,.023+span,slot);
+      let gasket=max(0.,lip.x*lip.y-paneMask.x*paneMask.y)*detail;
+      let mullion=(1.-smoothstep(.016-span.x,.016+span.x,abs(innerP.x)))*transom*detail;
+      let frost=max(transom,paneMask.x*paneMask.y)*(1.-mullion);
       let reflected=reflect(-view,in.N);
-      let glazingTint=mix(vec3f(.024,.044,.054),vec3f(.147,.194,.231),smoothstep(-.32,.26,reflected.y));
+      let skyBand=smoothstep(-.32,.26,reflected.y);
+      let glassLight=mix(vec3f(.043,.069,.075),vec3f(.197,.248,.279),skyBand);
+      let glazingTint=glassLight*(1.+detail*(.18*(fibre-.5)+.14*innerP.y));
       let rail=1.-smoothstep(.028-span.y,.028+span.y,abs(innerP.y-.722));
       let handle=abs(innerP-vec2f(.404,-.067))-vec2f(.024,.218);
       let grip=1.-smoothstep(-span,span,handle);
@@ -640,7 +648,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let edgeMask=1.-smoothstep(vec2f(.053)-span,vec2f(.053)+span,boxS);
       let jamb=max(edgeMask.x,edgeMask.y);
       let framePaint=mix(vec3f(.044,.053,.056),vec3f(.34,.345,.33),variant/7.);
-      let surround=mix(framePaint*.37,framePaint,jamb);
+      let bevel=1.-smoothstep(.004,.013+span.x,abs(boxS.x-.043));
+      let surround=mix(framePaint*.37,framePaint,jamb)+vec3f(.115)*bevel*detail;
       let backing=abs(innerP-vec2f(.406,-.043))-vec2f(.055,.281);
       let plate=1.-smoothstep(-span,span,backing);
       let lock=plate.x*plate.y*micro;
@@ -649,15 +658,40 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let trimLeaf=mix(enamel,vec3f(.025,.025,.026),lock*.89)*(1.-.37*handleShade.x*handleShade.y);
       let sheen=1.-smoothstep(.003,.017+span.x,abs(innerP.x-.414));
       let brushed=vec3f(.34,.353,.346)+vec3f(.33,.31,.26)*sheen*latch;
-      let door=mix(mix(trimLeaf,glazingTint,frost),brushed,steel);
+      let framed=mix(trimLeaf,framePaint*.55,max(mullion,gasket));
+      let contact=smoothstep(0.,.085,min(inset.x,inset.y));
+      let door=mix(mix(framed,glazingTint,frost),brushed,steel)*(.62+.38*contact);
       let reveal=mix(surround,door,deep*(1.-jamb));
       let head=1.-smoothstep(2.22,2.48,h);
+      // Recess shadow on the adjacent masonry follows the fixed opening,
+      // not the parallax of the leaf. No overlapping geometry at grazing angles.
+      let margin=max(-boxS.x,-boxS.y);
+      let ambient=(1.-smoothstep(.0,.092+span.x,margin))*detail;
+      s.albedo*=1.-.24*ambient;
       let mask=opening*wallDetail;
       s.albedo=mix(s.albedo,reveal*(.76+.24*head),mask);
       s.roughness=mix(s.roughness,.51-.31*frost-.08*steel,mask);
       s.metalness=mix(s.metalness,.16+.43*max(jamb,steel),mask);
       s.specularIntensity=mix(s.specularIntensity,.73+.48*frost,mask);
       s.emissive=mat.emissive*vec3f(.46,.329,.174)*frost*mask*deep*(1.-jamb)*(1.-steel);
+      // Fit a small brushed call panel only where the measured bay has
+      // enough clear wall. Hardware is a material detail, not a light source.
+      if (f.z>=1.99 && detail>0. && abs(u-.818)<.176 && abs(h-1.39)<.245) {
+        let p=vec2f(u-.818,h-1.39);
+        let rim=abs(p)-vec2f(.079,.139);
+        let face=1.-smoothstep(-span,span,rim);
+        let pad=face.x*face.y;
+        let body=1.-smoothstep(-span-.015,span+.015,abs(p+vec2f(.014,.023))-vec2f(.083,.142));
+        let lens=1.-smoothstep(.018-span.x,.018+span.x,length(p-vec2f(0.,.067)));
+        let key=1.-smoothstep(.027-span.x,.027+span.x,length(p+vec2f(0.,.079)));
+        let bezel=1.-smoothstep(-.019-span,-.019+span,rim);
+        let center=bezel.x*bezel.y;
+        let alloy=mix(vec3f(.38,.382,.357),vec3f(.037,.048,.052),center);
+        let panel=mix(alloy*(1.-.84*lens),vec3f(.51,.494,.443),key);
+        s.albedo=mix(s.albedo*(1.-.42*detail*body.x*body.y),panel,pad*detail);
+        s.metalness=mix(s.metalness,.57-.37*center,pad*detail);
+        s.roughness=mix(s.roughness,.32,pad*detail);
+      }
     }
     if (!entrance && glazing > 0. && any(mat.emissive != vec3f(0.0))) {
     let cell = floor(in.uv);

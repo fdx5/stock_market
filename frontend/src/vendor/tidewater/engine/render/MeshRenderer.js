@@ -302,9 +302,8 @@ export class MeshRenderer {
 	}
 
 	// GPU buffer for an attribute (or its interleaved buffer)
-	_attributeBuffer( geometry, attr ) {
+	_attributeBuffer( geometry, attr, g = this._geometryGPU( geometry ) ) {
 
-		const g = this._geometryGPU( geometry );
 		const src = attr.isInterleavedBufferAttribute ? attr.data : attr;
 		if ( src.gpuBuffer ) return src.gpuBuffer.getGPU ? src.gpuBuffer.getGPU() : src.gpuBuffer; // storage-backed attribute
 		let b = g.buffers.get( src );
@@ -508,7 +507,7 @@ export class MeshRenderer {
 			row.vl.pipelines = new Map();
 			d.rows.set( o, row );
 		}
-		for ( let i = 0; i < row.vl.buffers.length; i ++ ) row.vbs[ i ] = this._attributeBuffer( geo, row.vl.buffers[ i ].attr );
+		for ( let i = 0; i < row.vl.buffers.length; i ++ ) row.vbs[ i ] = this._attributeBuffer( geo, row.vl.buffers[ i ].attr, state );
 		return row;
 
 	}
@@ -544,7 +543,7 @@ export class MeshRenderer {
 			row = { vl: this._layout( o, { attributes: d.attributes }, material, false, true ), vbs: [], index: d.indexBinding, instanceMatrix: o.instanceMatrix, instanceColor: o.instanceColor };
 			row.vl.pipelines = new Map(); d.rows.set( o, row );
 		}
-		for ( let i = 0; i < row.vl.buffers.length; i ++ ) row.vbs[ i ] = this._attributeBuffer( geo, row.vl.buffers[ i ].attr );
+		for ( let i = 0; i < row.vl.buffers.length; i ++ ) row.vbs[ i ] = this._attributeBuffer( geo, row.vl.buffers[ i ].attr, state );
 		return row;
 	}
 
@@ -570,7 +569,9 @@ export class MeshRenderer {
 			if ( i === names.length ) vl = m.vl;
 		}
 		vl ??= this._cachedLayout( o, geo, material );
-		const state = this.geometries.get( geo );
+		// Resolve the owner once, including on initial admission. The same
+		// geometry supplies every attribute in the row.
+		const state = this._geometryGPU( geo );
 		// A measured chunk owns its vertex attributes. Capacity growth replaces
 		// those attributes without replacing the geometry, so release the old
 		// GPU allocations at that layout change rather than retaining every
@@ -601,7 +602,7 @@ export class MeshRenderer {
 			const attr = vl.buffers[ i ].attr;
 			const src = attr.isInterleavedBufferAttribute ? attr.data : attr;
 			if ( ! reuse || src.gpuBuffer || m.refs[ i ] !== src || m.versions[ i ] !== ( src.version ?? 0 ) || m.arrays[ i ] !== src.array ) {
-				m.vbs[ i ] = this._attributeBuffer( geo, attr );
+				m.vbs[ i ] = this._attributeBuffer( geo, attr, state );
 				m.refs[ i ] = src; m.versions[ i ] = src.version ?? 0; m.arrays[ i ] = src.array;
 			}
 		}
@@ -613,7 +614,7 @@ export class MeshRenderer {
 		m.epoch = this.geometryEpoch ?? 0; m.frame = GPU.frame;
 		m.materialVersion = material.version; m.attrsVersion = geo.attributesVersion;
 		m.instanceMatrix = o.instanceMatrix; m.instanceColor = o.instanceColor;
-		m.gpuState = this.geometries.get( geo ); m.bufferEpoch = m.gpuState?.bufferEpoch ?? 0;
+		m.gpuState = state; m.bufferEpoch = state.bufferEpoch ?? 0;
 		o.__frameRow = m;
 		return m;
 	}
@@ -1164,6 +1165,11 @@ export class MeshRenderer {
 			if ( ! geo.attributes.position && ! geo.vertexCount && ! geo.indirect ) continue;
 			const instances = o.isInstancedMesh ? o.count : geo.instanceCount ?? 1;
 			if ( instances === 0 ) continue;
+			// A grove's sphere can span the view while every individual
+			// block misses it. Test each pass before resolving its bindings.
+			// Admission / precompile are independent of this draw list.
+			const runs = o.isInstancedMesh && o.instanceRanges ? this._instanceRuns( o, pass ) : null;
+			if ( runs && ! runs.length ) continue;
 			// (local modification) the layout and buffers a draw resolves are the same in every pass of
 			// a frame (scene, plants, each shadow cascade): worked out by its first pass, then reused
 			const depth = this._depthBuffers( o, geo, material, pass );
@@ -1185,8 +1191,6 @@ export class MeshRenderer {
 			// once per completed batch. Reuse their verified bundles after two
 			// frames; animated populations retain the sixty-frame stability gate.
 			const steady = ! geo.indirect && GPU.frame - o.__bundleShapeAt > ( geo.userData?.surveyMaterial !== undefined ? 1 : 60 );
-			const runs = o.isInstancedMesh ? this._instanceRuns( o, pass ) : null;
-			if ( runs && ! runs.length ) continue; // none of its blocks in sight
 			const row = rows[ rowCount ] ??= {};
 			row.it = it; row.o = o; row.geo = geo; row.pipeline = pipeline; row.group = group;
 			row.offset = offset; row.vbs = vbs; row.instances = instances; row.index = index; row.steady = steady;

@@ -35,7 +35,17 @@ const STYLE: Record<DroneLabel["kind"], { bg: string; fg: string; edge: string; 
 
 export type Sign = { key: string; name: string; kind: DroneLabel["kind"]; x: number; y: number; top: number; n: number; w: number; info?: DroneLabelInfo; camera?:import('./trafficCctv').TrafficCamera; live?: DroneLabel["live"]; tint?: string;focused?:boolean };
 
+type Projection = {
+  s: Sign; rank: number; d: number; sx: number; sy: number;
+  label: string; card: boolean; font: number; width: number; widthKey: string;
+};
+function orderSigns(a: Projection, b: Projection) {
+  return Number(!!b.s.focused)-Number(!!a.s.focused)||b.rank-a.rank||a.d-b.d;
+}
+
 export class DroneSigns {
+  private projections: Projection[] = [];
+  private seen: Projection[] = [];
   private byTile = new Map<string, DroneLabel[]>();
   private merged: Sign[] = [];
   private dirty = false;
@@ -137,6 +147,14 @@ export class DroneSigns {
       p.top=Math.max(p.top,b.top);p.info={...b.info,...p.info,pnu:b.info?.pnu??p.info?.pnu};hidden.add(b);
     }
     this.merged=this.merged.filter(s=>!hidden.has(s));
+    // Keep the text and its last measured size with the current merge.
+    // No projected row or text from an evicted tile survives the next merge.
+    this.seen.length = 0;
+    this.projections = this.merged.map(s => {
+      const {icon,rank} = STYLE[s.kind], card = DroneSigns.hasCard(s);
+      const label = (icon ? icon + " " + s.name : s.name) + (card ? " ⓘ" : "");
+      return {s,rank,card,label,d:0,sx:0,sy:0,font:0,width:0,widthKey:""};
+    });
     this.dirty = false;
   }
 
@@ -166,31 +184,46 @@ export class DroneSigns {
     if (this.dirty && (!this.merged.length||performance.now() - this.mergedAt > 500)) { this.merge(); this.mergedAt = performance.now(); }
     const cam = camera.position;
     this.clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    const seen: {d:number;s:Sign;sx:number;sy:number;rank:number}[] = [];
-    for (const s of this.merged) {
+    const seen = this.seen;
+    seen.length = 0;
+    for (const row of this.projections) {
+      const s = row.s;
       const st = STYLE[s.kind];
       const dx=s.x-cam.x,dz=-s.y-cam.z,range=Math.min(st.reach,fade[1]*.92);
       const distance2=dx*dx+dz*dz;
       if (distance2>range*range) continue;
       this.v.set(s.x, s.top + 4, -s.y).applyMatrix4(this.clip);
       if (this.v.z > 1 || this.v.z < -1 || Math.abs(this.v.x) > 1.1 || Math.abs(this.v.y) > 1.1) continue;
-      seen.push({d:Math.sqrt(distance2),s,sx:(this.v.x * 0.5 + 0.5) * w,sy:(0.5 - this.v.y * 0.5) * h,rank:st.rank});
+      row.d = Math.sqrt(distance2);
+      row.sx = (this.v.x * 0.5 + 0.5) * w;
+      row.sy = (0.5 - this.v.y * 0.5) * h;
+      seen.push(row);
     }
     // the most important and nearest first
-    seen.sort((a,b)=>Number(!!b.s.focused)-Number(!!a.s.focused)||b.rank-a.rank||a.d-b.d);
+    seen.sort(orderSigns);
     this.boxes.length = 0;
     const t = performance.now() / 1000;
     let drawn = 0;
-    labels: for (const {d,s,sx,sy} of seen) {
+    labels: for (const row of seen) {
+      const {d,s,sx,sy,card,label} = row;
       if (drawn >= 60) break;
       const st = STYLE[s.kind];
       const k = 1 - THREE.MathUtils.smoothstep(d, 250, 2200);
       const font = Math.round(10 + 3 * k);
-      const card = DroneSigns.hasCard(s), lit = this.selected === s.key;
-      const label = (st.icon ? `${st.icon} ${s.name}` : s.name) + (card ? " ⓘ" : "");
-      const wkey = font + "|" + label;
-      let tw = this.widths.get(wkey);
-      if (tw === undefined) { ctx.font = `700 ${font}px system-ui, sans-serif`; tw = ctx.measureText(label).width; this.widths.set(wkey, tw); }
+      const lit = this.selected === s.key;
+      if (row.font !== font) {
+        const key = font + "|" + label;
+        let width = this.widths.get(key);
+        if (width === undefined) {
+          ctx.font = "700 " + font + "px system-ui, sans-serif";
+          width = ctx.measureText(label).width;
+          this.widths.set(key,width);
+        }
+        row.font = font;
+        row.width = width;
+        row.widthKey = key;
+      }
+      const tw = row.width, wkey = row.widthKey;
       const bw = tw + 14, bh = font + 9, stem = 10 + 8 * k;
       const x0 = sx - bw / 2, y0 = sy - stem - bh;
       if (x0 < -bw || x0 > w || y0 < -bh || sy > h + 4) continue;

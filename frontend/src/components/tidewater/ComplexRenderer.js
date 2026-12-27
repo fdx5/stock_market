@@ -970,13 +970,15 @@ const GROUND_DETAIL = /* wgsl */`{
     alb=mix(alb,alb*shade*(1.+.57*(grain-.46)*fine),loam);
     s.roughness=mix(s.roughness,.92-.27*wetArea,loam);
   }
-  // paving blocks
+  // Poured slabs and brick paths use different joint scales. In the
+  // transition zone fade the brick bond before the slab relief appears.
+  let poured = smoothstep(.31,.7,broad*.66+lum*.98);
   let bw = vec2f(0.2, 0.1);
   var q = xz / bw; q.x += 0.5 * step(0.5, fract(q.y * 0.5));
   let cellB = floor(q); let fb = fract(q);
   let joint = min(min(fb.x, 1.0 - fb.x) * bw.x, min(fb.y, 1.0 - fb.y) * bw.y);
-  let jointK = 1.0 - smoothstep(0.004, 0.011, joint);
-  let fineP = 1.0 - smoothstep(0.012, 0.045, px);
+  let jointK = (1.-smoothstep(.002,.007+px*.45,joint))*min(1.,.011/px);
+  let fineP = (1.0 - smoothstep(0.012, 0.045, px))*(1.-poured);
   var blockTone = 1.0;
   if (fineP * pave * mid > 0.0) { blockTone = mix(0.9, 1.08, terrainHash(cellB + 3.1)); }
   alb *= mix(1.0, mix(0.93, 1.04, broad) * mix(1.0, blockTone * (1.0 - 0.32 * jointK), fineP), pave * mid);
@@ -985,7 +987,6 @@ const GROUND_DETAIL = /* wgsl */`{
   let slab = pave * mid * smoothstep(.89,.99,abs(in.N.y));
   // Differentiate monolithic apron and small paving, with a shared joint
   // antialiasing footprint and without a uniform dark grid over the city.
-  let poured = smoothstep(.31,.7,broad*.66+lum*.98);
   if (slab > .005) {
     let run = vec2f(2.4,1.2);
     let st = xz / run;
@@ -997,6 +998,21 @@ const GROUND_DETAIL = /* wgsl */`{
     let bleed=smoothstep(.53,.78,broad+.22*(grain-.5)*fine)*(.11+.10*variation);
     alb *= 1.+slab*(((variation-.5)*.12-gap*.36-dust)*(.22+.78*poured)-bleed);
     alb *= mix(vec3f(1.),vec3f(1.027,1.,.947),slab*poured);
+    let close=slab*(1.-smoothstep(.036,.145,px));
+    if (close>.003) {
+      // Dirt gathers in a broken line along the uneven lips. Use a
+      // signed slope on both sides, anchored to world metres across tiles.
+      let porous=smoothstep(.29,.71,broad*.64+.36*mix(.5,grain,fine));
+      let weather=close*poured*porous*(1.-smoothstep(.015,.14+px,jointDist));
+      alb*=mix(vec3f(1.),vec3f(.74,.714,.659),weather);
+      let lip=(1.-smoothstep(vec2f(.008),vec2f(.027+px*.42),edge))*min(1.,.027/px);
+      let slope=sign(.5-fract(st))*lip*poured;
+      let chamfer=(1.-smoothstep(vec2f(.002),vec2f(.008+px*.38),min(fb,1.-fb)*bw));
+      let brick=sign(.5-fb)*chamfer*fineP*min(1.,.012/px);
+      let normalXZ=(slope*.24+brick*.29)*close;
+      s.normal=normalize(s.normal-vec3f(normalXZ.x,0.,normalXZ.y));
+      s.roughness=mix(s.roughness,.86-.12*porous+.08*gap,close*poured);
+    }
   }
   // GROUND_SCAN
   // GREEN_SCAN
@@ -2577,10 +2593,16 @@ export class ComplexRenderer {
       admissionBytes=geometryBytes(geo);
       return !introduced || introducedBytes+admissionBytes<=2*1024*1024;
     };
+    // Count only the owners present at the beginning of the walk. New
+    // admissions cannot cancel a removal, even when the map size is stable.
+    let unseen = this.meshes.size;
     const syncObject = obj => {
       if(camera && obj.userData.forestLod && !obj.geometry.userData.crownPrefixes)updateForestLod(obj,camera);
       let mesh = this.meshes.get(obj);
-      if (mesh) mesh.syncEpoch = syncEpoch;
+      if (mesh && mesh.syncEpoch !== syncEpoch) {
+        mesh.syncEpoch = syncEpoch;
+        unseen--;
+      }
       let admitted=false;
       // (a caster turned on or off — the drone's far tiles — joins or leaves the shadows)
       const hidden = !!(obj.userData.batchedInto || obj.userData.prepareOnly);
@@ -2727,7 +2749,9 @@ export class ComplexRenderer {
     this.pending = deferred;
     if (deferred) this.ready = false;
     let removed = false;
-    for (const [obj, mesh] of this.meshes) if (mesh.syncEpoch !== syncEpoch) {
+    // The common flight frame has no removals. Avoid allocating a pair
+    // for every mesh in a second walk over the entire native scene.
+    if (unseen) for (const [obj, mesh] of this.meshes) if (mesh.syncEpoch !== syncEpoch) {
       released.add(mesh.geometry);
       this.scene.remove(mesh); this.meshes.delete(obj); removed = true;
       if (mesh.castShadow && this.casterLists) this.casterLists.dirty = true;
@@ -2763,7 +2787,6 @@ export class ComplexRenderer {
     }
     const unusedAt = this.unusedAt ??= new Map();
     const now = performance.now();
-    let dropped = false;
     for (const [src, mat] of this.materials) {
       if (used.has(src)) { unusedAt.delete(src); continue; }
       const since = unusedAt.get(src) ?? now;
@@ -2774,7 +2797,6 @@ export class ComplexRenderer {
       if (now - since < 20000 && !gone) continue;
       this.renderer.forgetMaterial(mat);
       mat.dispose(); mat.uniformBlock.buffer?.destroy(); this.materials.delete(src); unusedAt.delete(src);
-      if (!gone) dropped = true;
     }
     this.forgetSoon?.clear();
     // forgetMaterial already removes the retiring material's pipelines. Keep
@@ -2783,11 +2805,22 @@ export class ComplexRenderer {
     // Some meshes still draw the previous version while a replacement uploads.
     // Its texture bindings must survive for exactly as long as its uniform block.
     if (this.retired?.length) return;
-    const kept = new Set([...this.materials.keys()].flatMap(m => [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap, m.userData.sprayMap, m.userData.farGround?.map]));
+    // Walk the surviving sources directly. Tile swaps used to allocate
+    // seven entries and an intermediate array per material, even untextured.
+    const kept = new Set();
+    for (const m of this.materials.keys()) {
+      if (m.map) kept.add(m.map);
+      if (m.normalMap) kept.add(m.normalMap);
+      if (m.roughnessMap) kept.add(m.roughnessMap);
+      if (m.metalnessMap) kept.add(m.metalnessMap);
+      if (m.emissiveMap) kept.add(m.emissiveMap);
+      if (m.userData.sprayMap) kept.add(m.userData.sprayMap);
+      if (m.userData.farGround?.map) kept.add(m.userData.farGround.map);
+    }
     const bound = boundTextures(this.materials.values());
     const unusedTextures = new Set();
     for (const [src, tex] of this.textures) if (!kept.has(src) && !bound.has(tex)) { unusedTextures.add(tex); this.textures.delete(src); }
-    const retained = new Set(this.textures.values());
+    const retained = unusedTextures.size ? new Set(this.textures.values()) : null;
     for (const tex of unusedTextures) if (!retained.has(tex)) {
       if (this.sharedTextures?.has(tex)) this.sharedTextures.release(tex, this); else tex.destroy();
       for (const [key, value] of this.surfaceCache ?? []) if (value === tex) this.surfaceCache.delete(key);
@@ -2851,10 +2884,13 @@ export class ComplexRenderer {
     BloomUniforms.set('threshold', Math.max(0.6, (look.bloomAt ?? 4) * 0.35));
     BloomUniforms.set('exposure', f.exposure.value);
     const fadeTime = performance.now();
-    for (const [src, mat] of this.materials) {
+    const haze = (source.fog?.density ?? 0.0005) * 0.5;
+    for (const mat of this.materials.values()) {
+      const src = mat.source;
       if (mat.userData?.scans) fadeScans(mat, fadeTime);
-      mat.emissive.copy(src.emissive ?? { r: 0, g: 0, b: 0 }).multiplyScalar(src.emissiveIntensity ?? 0);
-      mat.set('haze', (source.fog?.density ?? 0.0005) * 0.5);
+      if (src.emissive) mat.emissive.copy(src.emissive).multiplyScalar(src.emissiveIntensity ?? 0);
+      else mat.emissive.setRGB(0, 0, 0);
+      mat.set('haze', haze);
       // These per-material values are set above and stay unchanged across this
       // view's shadow/reflection/main passes. Global lighting blocks still vary.
       mat.uniformBlock.uploadEpoch = this.frameNo;
