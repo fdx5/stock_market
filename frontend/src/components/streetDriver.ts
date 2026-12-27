@@ -1,3 +1,4 @@
+import {validateGrades,type GradeSampler} from './streetGrades';
 import {roadLevel} from './roadLevels';
 import type {Car,Conn,Network,streetMotion} from './streetMotion';
 import {applyStreet,stride,type StreetInput,type StreetOutput,type TurnPlan} from './streetFrame';
@@ -7,15 +8,18 @@ import {applyStreet,stride,type StreetInput,type StreetOutput,type TurnPlan} fro
  * wheelbase sampler stay here, as do route choice and all player controls. */
 export function streetDriver(network:Network,motion:ReturnType<typeof streetMotion>,
     route:(road:number,forward:boolean,lane:number,random?:()=>number)=>Conn,draw:(c:Car,heightOnly?:boolean)=>void,
-    random:{peek:(i:number)=>number;commit:(n:number)=>void}) {
+    random:{peek:(i:number)=>number;commit:(n:number)=>void},
+    deck?:{sample:GradeSampler;lift:number}) {
   const {cars,paths,signals,clusters,laneWidths,laneCounts}=network;
-  const stats={steps:0,waits:0,lateRoutes:0,turns:0,grades:0,replays:0,mode:'local'};
+  const stats={steps:0,waits:0,lateRoutes:0,turns:0,grades:0,replays:0,verified:0,mismatches:0,mode:'local'};
   const preview=new Map<number,Conn>();
   const routes=new Map<number,Conn>();
   const pending:number[]=[];
   let worker:Worker|null=null, ready=false, started=false;
+  let replaying=false;
   let clock=0, sent=0, busy=false, activeDt=0, localFrames=0;
   const mixed=paths.some(r=>roadLevel(r)!==roadLevel(paths[0]));
+  const check=mixed?deck:undefined;
   let buffer:Float64Array=new Float64Array(cars.length*stride);
   function stop(){
     if(!worker)return;
@@ -49,6 +53,7 @@ export function streetDriver(network:Network,motion:ReturnType<typeof streetMoti
       const p=plan(c.id,link.road,link.forward,lane,offset);
       plans.push(p);offset+=p.draws;
     }
+    if(check)for(let i=0;i<cars.length;i++)buffer[i]=cars[i].z!;
     send({type:'step',dt:activeDt,time:clock+activeDt,buffer,plans},[buffer.buffer]);
   }
   function receive({data:m}:MessageEvent<StreetOutput>){
@@ -62,15 +67,18 @@ export function streetDriver(network:Network,motion:ReturnType<typeof streetMoti
     }
     buffer=m.buffer;
     if(buffer.length!==cars.length*stride){stop();return;}
-    if(m.type==='grade'){
+    const rejected=m.type==='frame'&&m.tests&&(!check||!validateGrades(m.tests,cars,check.sample,check.lift));
+    if(m.type==='grade'||rejected){
+      if(rejected)stats.mismatches++;
       // Never use a partial result. Replay this exact dt on the next
       // render tick, before any later step, with live bridge/wheel heights.
       // One step per tick bounds work even if the worker was late.
       pending.unshift(activeDt);
-      started=false;busy=false;localFrames=1;
+      started=false;busy=false;localFrames=1;replaying=true;
       preview.clear();stats.replays++;
       return;
     }
+    stats.verified+=m.tests?.length??0;
     for(const id of m.used){
       const conn=preview.get(id);
       if(!conn){stop();return;}
@@ -86,8 +94,8 @@ export function streetDriver(network:Network,motion:ReturnType<typeof streetMoti
     if(mixed && pending.length)for(const c of cars)draw(c,true);
     dispatch();
   }
-  // The worker can reject separated vehicles without elevation. For
-  // overlapping footprints on different levels it MUST ask for replay.
+  // Ungraded workers must request a replay whenever elevation could
+  // matter. A graded worker supplies each comparison for host validation.
   // A numeric z enables that branch in both sweep and path tests.
   if(typeof Worker!=='undefined' && typeof location!=='undefined' &&
       location.pathname.replace(/\/$/,'')==='/drone-explore' &&
@@ -112,7 +120,7 @@ export function streetDriver(network:Network,motion:ReturnType<typeof streetMoti
         pending.push(dt);dt=queued;
       }
     }else if(worker&&ready){
-      if(!started){send({type:'start',cars});started=true;}
+      if(!started){send({type:'start',cars,verifyGrades:!!check});started=true;}
       if(worker){
         stats.mode='worker';
         if(busy)stats.waits++;
@@ -131,9 +139,12 @@ export function streetDriver(network:Network,motion:ReturnType<typeof streetMoti
     // A busy crossing can require many consecutive grade tests. Stay
     // local until it clears, then resynchronise from a complete snapshot.
     if(worker && mixed && motion.needsGrade()){
-      localFrames=60;
+      // A changed deck may invalidate a prediction. Retry after a
+      // bounded cool-down, even if this junction is permanently busy.
+      if(!check||replaying)localFrames=60;
       stats.grades++;
     }
+    replaying=false;
     return clock;
   }
   return {update,stop,stats};

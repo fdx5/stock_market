@@ -1,3 +1,4 @@
+import {gradeLog,tooManyGrades} from './streetGrades';
 import {streetMotion,type Car,type Conn,type Network} from './streetMotion';
 import {trafficPathSampler} from './trafficPathSample';
 import {encodeStreet,type StreetInput,type StreetOutput,type TurnPlan} from './streetFrame';
@@ -12,6 +13,7 @@ let network:Network, motion:ReturnType<typeof streetMotion>;
 let iterator:Generator<Car,void,Conn>, buffer:Float64Array;
 const turns=new Map<string,Conn>();
 const needsGrade=Symbol('live grade');
+let log:ReturnType<typeof gradeLog>|undefined;
 
 let plans:TurnPlan[]=[], used:number[]=[], draws=0;
 function take(plan:TurnPlan) {
@@ -32,7 +34,7 @@ function resume(result:IteratorResult<Car,void>){
     result=iterator.next(take(plan));
   }
   encodeStreet(network.cars,buffer);
-  scope.postMessage({type:'frame',buffer,used,draws},[buffer.buffer]);
+  scope.postMessage({type:'frame',buffer,used,draws,tests:log?.tests.length?log.tests:undefined},[buffer.buffer]);
 }
 
 // No worker result can be applied if a height could change a collision.
@@ -42,7 +44,7 @@ function advance(turn?:Conn) {
   try {
     resume(turn ? iterator.next(turn) : iterator.next());
   } catch (err) {
-    if(err!==needsGrade)throw err;
+    if(err!==needsGrade && err!==tooManyGrades)throw err;
     scope.postMessage({type:'grade',buffer},[buffer.buffer]);
   }
 }
@@ -57,10 +59,16 @@ scope.onmessage=({data:m})=>{
       turns.clear();
       network.cars=m.cars;
       for(const c of network.cars)turns.set(c.conn.key,c.conn);
-      motion=streetMotion(network,()=>{throw needsGrade;});
+      log=m.verifyGrades?gradeLog(m.cars.length):undefined;
+      motion=streetMotion(network,()=>{throw needsGrade;},log?.placed,log?.predict);
       break;
     case 'step':
       buffer=m.buffer;plans=m.plans;used=[];draws=0;
+      if(log){
+        log.reset();
+        // Reuse the front of the returned state buffer for hints only.
+        for(let i=0;i<network.cars.length;i++)network.cars[i].z=buffer[i];
+      }
       iterator=motion.step(m.dt,m.time);
       advance();
       break;

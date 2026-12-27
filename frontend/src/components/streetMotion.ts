@@ -1,3 +1,5 @@
+import type {GradePredictor} from './streetGrades';
+import type {VehicleBody} from './trafficCollision';
 import {trafficPathSampler} from './trafficPathSample';
 import {vehicleOverlap, VehicleTrajectoryCache, VehiclePathHitCache, VehicleBuckets, collisionFreeTravel, missesTrajectory, straightVehicleHit} from './trafficCollision';
 import {junctionOccupied} from './trafficJunction';
@@ -69,7 +71,7 @@ export function signalAt(signals:Signal[],clock:number,ci:number,key:string): Li
 /** One simulation for the page and worker. Yield only at a route decision:
  * the page owns the seeded route generator and the surveyed junction graph. */
 export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:number,y:number)=>number,
-    draw?:(c:Car)=>void) {
+    draw?:(c:Car)=>void,predict?:GradePredictor) {
   const {paths,cars,signals,clusters,laneCounts,laneWidths}=network;
   const lanesOf=(i:number)=>laneCounts[i],laneWidth=(i:number)=>laneWidths[i];
   let clock=0, sampledGrade=false;
@@ -178,7 +180,7 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
       pose.x = samples[k]; pose.y = samples[k + 1]; pose.hx = samples[k + 2]; pose.hy = samples[k + 3];
       if (overlap(pose.x, pose.y, pose.hx, pose.hy, c.length, c.width + 0.3, o)) {
         // A road/deck height cannot affect a pair separated in XY.
-        if(multi && Math.abs(grade(c,d,pose.x,pose.y)-o.z!)>3.5)continue;
+        if(multi && (predict?predict(c,d,pose.x,pose.y,o):Math.abs(grade(c,d,pose.x,pose.y)-o.z!)>3.5))continue;
         // touching already: only what is ahead of it holds it (one beside or behind pulls clear)
         if (d === 0 && (o.x - c.x) * c.hx + (o.y - c.y) * c.hy <= 0) return Infinity;
         return d;
@@ -222,6 +224,7 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
     swept.x=pose.x;swept.y=pose.y;swept.hx=pose.hx;swept.hy=pose.hy;
     return swept;
   };
+  const predictedPass=predict?(d:number,o:VehicleBody)=>predict(sweepCar,d,swept.x,swept.y,o as Car):undefined;
   const sampleHeight=(d:number)=>grade(sweepCar,d,swept.x,swept.y);
   const push = <K,>(m: VehicleBuckets<K,Car>, k: K, c: Car) => m.push(k,c);
   const connCars: Car[] = [], driven: Car[] = [];
@@ -416,7 +419,7 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
           for(let i=0;!heightAware&&i<nearby.length;i++)
             heightAware=!sameRoadLevel(paths[c.road],paths[nearby[i].road]);
           sweepCar=c;swept.length=c.length;swept.width=c.width;
-          adv=collisionFreeTravel(proposed,samplePose,nearby,c,heightAware?sampleHeight:undefined);
+          adv=collisionFreeTravel(proposed,samplePose,nearby,c,heightAware?sampleHeight:undefined,heightAware?predictedPass:undefined);
         }
       }
       if(adv+1e-6<proposed){c.speed=Math.min(c.speed,adv/Math.max(dt,.001));c.why='collision';}

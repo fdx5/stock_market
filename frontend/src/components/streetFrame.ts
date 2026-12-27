@@ -1,17 +1,18 @@
+import type {GradeTest} from './streetGrades';
 import type {Car, Conn, Network} from './streetMotion';
 
 export type RoadInput = {layer:number;line:[number,number][];width:number;lanes:number;oneway?:boolean;len:number;cum:number[]};
 export type TurnPlan={id:number;conn:Conn;offset:number;draws:number};
 export type StreetInput =
   | {type:'init'; network:Omit<Network,'paths'|'cars'>; roads:RoadInput[]}
-  | {type:'start'; cars:Car[]}
+  | {type:'start'; cars:Car[]; verifyGrades?:boolean}
   | {type:'step'; dt:number; time:number; buffer:Float64Array; plans:TurnPlan[]}
   | {type:'route'; plan:TurnPlan};
 export type StreetOutput =
   | {type:'ready'}
   | {type:'grade'; buffer:Float64Array}
   | {type:'route'; id:number; road:number; forward:boolean; lane:number; offset:number}
-  | {type:'frame'; buffer:Float64Array; used:number[]; draws:number};
+  | {type:'frame'; buffer:Float64Array; used:number[]; draws:number; tests?:GradeTest[]};
 
 const causes=['','box','merge','red','yellow','giveway','tjoin','exit','driver','body','collision'];
 export const stride=13;

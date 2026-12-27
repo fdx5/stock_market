@@ -1511,11 +1511,15 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   };
   const heightAhead=(c:Car,d:number,x:number,y:number)=>{
     if(c.manual)return roadHeight(paths[c.road],terrain,x,y);
-    const cn=c.conn,u=c.inConn?c.u+d:c.s+d-cn.endS;
-    if(u<=0)return gridHeight(paths[c.road],x,y);
-    if(u>=cn.len)return gridHeight(paths[cn.link.road],x,y);
-    const a=gridHeight(paths[c.road],x,y),b=gridHeight(paths[cn.link.road],x,y);
-    return a+(b-a)*u/(cn.len||1);
+    const cn=c.conn;
+    return deckHeight(c.road,cn.link.road,c.inConn?c.u+d:c.s+d-cn.endS,cn.len,x,y);
+  };
+  // The same order of interpolation as the local wheel and sweep probes.
+  const deckHeight=(from:number,to:number,u:number,len:number,x:number,y:number)=>{
+    if(u<=0)return gridHeight(paths[from],x,y);
+    if(u>=len)return gridHeight(paths[to],x,y);
+    const a=gridHeight(paths[from],x,y),b=gridHeight(paths[to],x,y);
+    return a+(b-a)*u/(len||1);
   };
   const wheelbaseHeights = new VehicleHeightCache<Car>(true);
   let heightCar: Car;
@@ -1552,7 +1556,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   cars.forEach(place);
   const driver=streetDriver(network,motion,
     (road,forward,lane,random)=>connector(road,forward,lane,choose(road,forward,lane,random)),
-    drawCar,{peek,commit:n=>future.splice(0,n)});
+    drawCar,{peek,commit:n=>future.splice(0,n)},{sample:deckHeight,lift:surfaceGeometry.surfaceLift});
   meshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
 
   // ---- Signal heads: Korean 4-colour horizontal (적·황·좌회전 화살표·녹), one per

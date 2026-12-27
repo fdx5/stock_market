@@ -10,9 +10,9 @@ async function bundle(source) {
    bundle:true,write:false,platform:'node',format:'cjs',define:{'import.meta.url':'"https://test.invalid/streetDriver.js"'}});
  return result.outputFiles[0].text;
 }
-const host=await bundle("export * from './streetMotion';export * from './streetDriver';export * from './trafficPathSample';");
+const host=await bundle("export * from './streetMotion';export * from './streetGrades';export * from './streetDriver';export * from './trafficPathSample';");
 const thread=await bundle("import './streetWorker';");
-function fixture(enabled,layered=false,miss=false){
+function fixture(enabled,layered=false,miss=false,verify=false){
  const pending=[];
  let now=0,worker;
  class Channel {
@@ -51,16 +51,18 @@ function fixture(enabled,layered=false,miss=false){
  const network={cars,paths,clusters,signals,laneCounts:paths.map(()=>1),laneWidths:paths.map(()=>4)};
  let grades=0;
  if(layered==='unknown')cars[0].z=undefined;
- const motion=streetMotion(network,c=>{grades++;return paths[c.road].layer*8;});
+ const deck={sample:(from,to,u,len,x,y)=>paths[from].layer*8,lift:0};
+ const draw=c=>{if(verify)c.z=paths[c.road].layer*8;};
+ const motion=streetMotion(network,c=>{grades++;return paths[c.road].layer*8;},draw);
  let decisions=0;
  const next=i=>(i*127%251)/251;
  const driver=streetDriver(network,motion,(i,_forward,_lane,random)=>{
    const value=random?random():next(decisions++);
    return value<0.5?conns[i]:{...conns[i],key:'alt'+i};
- },()=>{},{peek:i=>next(decisions+i),commit:n=>decisions+=n});
+ },draw,{peek:i=>next(decisions+i),commit:n=>decisions+=n},verify?deck:undefined);
  const drain=()=>{while(pending.length)pending.shift()();};
  drain();
- return {cars,driver,drain,worker,grades:()=>grades,decisions:()=>decisions,advance:ms=>now+=ms,
+ return {cars,driver,drain,worker,deck,grades:()=>grades,decisions:()=>decisions,advance:ms=>now+=ms,
    snapshot:()=>cars.map(c=>[c.x,c.y,c.hx,c.hy,c.speed,c.s,c.u,c.road,c.inConn,c.go,c.wheelDistance,c.why,c.bodyBy?.id,c.conn.key,c.arrive?.node])};
 }
 test('departure traffic retains lane, connector, red-light and collision state under delayed replies',()=>{
@@ -159,4 +161,70 @@ test('mixed grade overlap replays the entire tentative step with the live sample
  assert.equal(remote.driver.stats.mode,'worker');
  assert.equal(remote.decisions(),local.decisions());
  remote.driver.stop();
+});
+
+
+test('a verified deck overlap and following turns agree with serial motion',()=>{
+ const local=fixture(false,true,false,true),remote=fixture(true,true,false,true);
+ for(const f of [local,remote]){
+   for(const c of f.cars)c.z=c.road===1?8:0;
+   Object.assign(f.cars[2],{x:46,y:-2,hx:-1,hy:0,z:8});
+ }
+ for(let i=0;i<380;i++){
+   const dt=i%2?.022:.031;
+   local.driver.update(dt);remote.driver.update(dt);remote.drain();
+   assert.deepEqual(remote.snapshot(),local.snapshot());
+   assert.equal(remote.decisions(),local.decisions());
+ }
+ assert.ok(remote.driver.stats.verified>0);
+ assert.equal(remote.driver.stats.replays,0);
+ remote.driver.stop();
+});
+
+test('a changed bridge rejects the step before any state or random draw is committed',()=>{
+ const local=fixture(false,true,false,true),remote=fixture(true,true,false,true);
+ for(const f of [local,remote]){
+   Object.assign(f.cars[2],{x:46,y:-2,hx:-1,hy:0,z:8});
+ }
+ const start=remote.snapshot();
+ local.driver.update(.03);
+ remote.driver.update(.03);
+ remote.deck.sample=()=>8;
+ remote.drain();
+ assert.deepEqual(remote.snapshot(),start);
+ assert.equal(remote.decisions(),0);
+ assert.equal(remote.driver.stats.mismatches,1);
+ remote.driver.update(.017);remote.drain();
+ assert.deepEqual(remote.snapshot(),local.snapshot());
+ remote.driver.stop();
+});
+
+
+test('validation uses the already placed car’s two wheel contacts, resets and bounds work',()=>{
+ const scope={module:{exports:{}},URL};
+ vm.runInNewContext(host,scope);
+ const {gradeLog,validateGrades,tooManyGrades}=scope.module.exports;
+ const f=fixture(false,true);
+ const [a,b]=f.cars;
+ const log=gradeLog(f.cars.length);
+ Object.assign(b,{inConn:true,u:6,hx:0,hy:1,z:10});
+ log.placed(b);
+ assert.equal(log.predict(a,1,5,6,b),true);
+ const visited=[];
+ assert.ok(validateGrades(log.tests,f.cars,(road,next,u,len,x,y)=>{
+   visited.push([road,next,u,len,x,y]); return y===6?0:10;
+ },.08));
+ assert.equal(visited.length,3);
+ const r=b.length*.35;
+ assert.deepEqual(visited[0],[b.road,b.conn.link.road,6+r,b.conn.len,b.x,b.y+r]);
+ assert.deepEqual(visited[1],[b.road,b.conn.link.road,6-r,b.conn.len,b.x,b.y-r]);
+ assert.equal(validateGrades(log.tests,f.cars,()=>NaN,.08),false);
+ assert.equal(validateGrades(log.tests,f.cars,()=>0,.08),false);
+ log.reset();
+ log.predict(a,0,1,1,b);
+ assert.equal(log.tests.length,1);
+ assert.equal(log.tests[0].wheels,undefined);
+ for(let i=1;i<64;i++)log.predict(a,i,1,1,b);
+ assert.throws(()=>log.predict(a,64,1,1,b),err=>err===tooManyGrades);
+ assert.equal(log.tests.length,64);
 });
