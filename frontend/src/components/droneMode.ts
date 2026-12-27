@@ -42,6 +42,7 @@ import { missions } from "../walkmode/game/missions";
  *   - the sky's clouds are crisp and the sun shows its corona (droneSky). */
 
 export type DroneHud = {
+  roadName?:string;
   autoRotate:boolean;
   autopilot: boolean; autopilotStatus: DroneFlight['autopilotStatus']; autoTargetAgl: number;
   kmh: number; agl: number; alt: number; heading: number; limited: boolean; limit: number;
@@ -455,6 +456,7 @@ export class DroneSession {
       this.hudAt = now;
       const s = w.stats();
       this.p.onHud({
+        roadName:w.roadNameAt(x,y,-Math.sin(f.yaw),Math.cos(f.yaw)),
         autoRotate:f.autoRotate,
         autopilot: f.autopilot, autopilotStatus: f.autopilotStatus, autoTargetAgl: f.autoTargetAgl,
         kmh: f.kmh, agl: f.agl, alt: f.pos.y, heading: f.heading, limited: f.limit < MAX_SPEED - 0.5, limit: f.limit * 3.6,

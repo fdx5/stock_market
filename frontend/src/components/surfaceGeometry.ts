@@ -93,6 +93,14 @@ export function surfaceGeometryRules(){
     const tag=material?640*(material-1)+Math.max(1,Math.min(600,Math.round(width*10))):0;
     return (oneway||count===1?-1:1)*(count+32*tag);
   };
-  return {registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
+  // Positive offsets face the start. Keep the extra lane of an odd count
+  // on the forward side, with each direction confined to its carriageway.
+  const laneLayout=(w:number,lanes:number,oneway=false)=>{
+    const split=!oneway&&lanes>=2;
+    const fwd=split?Math.ceil(lanes/2):Math.max(1,lanes);
+    const rev=split?lanes-fwd:0;
+    return {fwd,rev,forwardWidth:(split?w/2:w)/fwd,reverseWidth:rev?w/2/rev:0};
+  };
+  return {laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
 }
 export const surfaceGeometry=surfaceGeometryRules();

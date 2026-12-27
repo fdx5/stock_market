@@ -254,3 +254,41 @@ test('a change in registered surfacing survives stitching and suppresses inferre
  assert.ok(marks.group.children.every(m=>!contains(m,55,0)&&!contains(m,55,3.7)));
  marks.dispose();
 });
+
+test('odd carriageways retain the extra forward lane and continue past a narrow driveway',async()=>{
+ const roads=[{line:[[0,0],[120,0]],width:18,lanes:5},{line:[[50,0],[50,32]],width:4,lanes:1}];
+ const marks=await street.buildRoadMarkings(roads,flat),[yellow,white]=marks.group.children;
+ for(const y of [-3,-6,4.5])assert.ok(contains(white,49,y));
+ assert.ok(contains(yellow,50,.17));
+ const layout=surfaceGeometry.laneLayout(18,5);
+ assert.equal(layout.fwd,3);assert.equal(layout.rev,2);
+ assert.equal(layout.forwardWidth,3);assert.equal(layout.reverseWidth,4.5);
+ assert.equal(surfaceGeometry.laneLayout(12,3,true).rev,0);
+ marks.dispose();
+});
+
+test('wide junction arms keep one crossing from overlapping sources, retain the next block and ignore other grades',async()=>{
+ const roads=[{line:[[0,0],[160,0]],width:54.4,lanes:10}];
+ const at=(_,start)=>start?{crossA:27,crossB:31,stopA:32,stopB:32.4,zebra:true,surveyed:true,stop:true}:null;
+ const cw=(x,layer=0)=>({line:[[x,-35],[x,35]],layer});
+ const marks=await street.buildRoadMarkings(roads,flat,at,()=>false,[cw(17),cw(29),cw(88),cw(115,1)]);
+ const white=marks.group.children[1];
+ assert.ok(contains(white,29,1.6));
+ assert.ok(!contains(white,17,1.6));
+ assert.ok(contains(white,88,1.6));
+ assert.ok(!contains(white,115,1.6));
+ marks.dispose();
+});
+test('a junction without a known approach never gets a default left turn arrow',async()=>{
+ const roads=[{line:[[0,0],[160,0]],width:12,lanes:4}];
+ async function paint(turns){
+   const at=(_,start)=>start?{crossA:8,crossB:11,stopA:12,stopB:12.4,zebra:false,surveyed:true,stop:true,turns}:null;
+   const marks=await street.buildRoadMarkings(roads,flat,at);
+   const white=marks.group.children[1];
+   const result=[contains(white,17.4,.52),contains(white,15.8,1.5)];
+   marks.dispose();return result;
+ }
+ assert.deepEqual(await paint(undefined),[false,false]);
+ assert.deepEqual(await paint({left:false,straight:true,right:false}),[false,true]);
+ assert.deepEqual(await paint({left:true,straight:false,right:false}),[true,false]);
+});

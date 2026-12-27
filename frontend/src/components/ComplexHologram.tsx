@@ -64,6 +64,7 @@ import { buildBoats, noBoatsReason, prepareWakes } from "./sceneBoats";
 import { buildKids, schoolBorders } from "./sceneKids";
 import type { Palette } from "./complexScene";
 import { convexHull, photoBuildings, photoBuildingsNear, photoColours, photoRhythm, photoWallPaint, surveyedShape, type PhotoBuilding, type WallPaint } from "./vworld3d";
+import {surveyOfficeTrim,surveyHouseEntry} from './surveyOfficeTrim';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyLedges} from './surveyLedges';
 import {buildingAppearanceProfile,applyBuildingAppearance,surveyedAppearance} from './buildingAppearance';
@@ -2181,6 +2182,8 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         const profile=appearanceFor(b);
         const style=constructedDrone ? profile.style as ContextStyle : 'shop';
         ctxGeos[style].push(own(constructedDrone?applyBuildingAppearance(sides,profile,g):tinted(sides,lowTint)));
+        const entry=constructedDrone?surveyHouseEntry(sides,g,profile):null;
+        if(entry)ctxGeos[style].push(own(entry));
       }
       // Picking only: never rendered, shares the group's transform.
       geo.clearGroups();
@@ -2296,6 +2299,8 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       const geo = neighbourGeometry(neighbourResult?.arrays[j] ?? neighbourArrays(job));
       if(job.appearance)applyBuildingAppearance(geo,job.appearance,g);
       ctxGeos[style].push(own(geo));
+      const entry=job.appearance?surveyHouseEntry(geo,g,job.appearance):null;
+      if(entry)ctxGeos[style].push(own(entry));
       landmark(b);
       // Parapet: a 0.9 m upstand, 0.2 m thick, along every roof edge longer than 2 m.
       const ring = b.rings[0], H = b.height + g;
@@ -2749,7 +2754,9 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
             const trim=surveyLedges(shape.walls,shape.z0,profile);
             if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
             put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
+            put(m,surveyOfficeTrim(shape.walls,shape.z0,profile));
             for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.bands,true],[shape.ends,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(hull)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
+            if(shape.walls)put(m,surveyHouseEntry(shape.walls,terrain.base(hull)-.25,profile));
             pickSurveyed(shape,cx,cy,height,hull);surveyedNear.push(cx,cy);matched++;continue;
           }
           put(m, paint(shape.walls, c)); put(m, paint(shape.roofs, c));
@@ -2800,7 +2807,9 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const trim=surveyLedges(shape.walls,shape.z0,profile);
           if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
           put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
+          put(m,surveyOfficeTrim(shape.walls,shape.z0,profile));
           for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.ends,true],[shape.bands,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(f.ring)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
+          if(shape.walls)put(m,surveyHouseEntry(shape.walls,terrain.base(f.ring)-.25,profile));
           shape.painted?.dispose();
         } else if (main) {
           put(ownWalls[k++ % 2], shape.walls);

@@ -189,7 +189,28 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let tint=mix(vec3f(.38,.40,.43),vec3f(.54,.45,.33),fract(variant*.31));
         paint*=mix(vec3f(1.),tint,max(plinth,.47*belt));
       }
-      if(f.x >= 96.){
+      if(kind==3. && finish>3.5){
+        // Ventilated cladding on the otherwise blank lift shaft, upper
+        // mechanical penthouse and blind returns. Never open lit windows.
+        let size=vec2f(1.12,.5*f.w);
+        let panel=castM/size;
+        let dist=abs(fract(panel+.5)-.5)*size;
+        let seam=(1.-smoothstep(vec2f(.019)-edgeM,vec2f(.019)+edgeM,dist))*min(vec2f(1.),.044/edgeM);
+        let reveal=max(seam.x,seam.y);
+        let tone=skyHash(floor(panel)+variant)-.5;
+        let zinc=mix(vec3f(.17,.213,.24),in.color.rgb,.45);
+        let weather=(.17*tone-.095*streakMask)*wallDetail;
+        paint=zinc*(1.+weather-.71*reveal);
+        rough=.39+.12*reveal;metal=.38;
+        if(f.x>=96.){
+          let housing=abs(fract(alongM/4.48+.5)-.5)*4.48;
+          let vent=(1.-smoothstep(1.83-edgeM.x,1.83+edgeM.x,housing))
+            *smoothstep(.32-edgeM.y,.32+edgeM.y,heightM);
+          let slat=.5+.5*cos(heightM*37.)*(1.-smoothstep(.034,.112,edgeM.y));
+          paint=mix(paint,zinc*(.21+.56*slat),vent*.88);
+        }
+      }
+      if(f.x >= 96. && !(kind==3. && finish>3.5)){
         // Height is relative to the roof deck, not the ground floor.
         // Weatherproof louvres are opaque. Their blades converge to
         // an area average before the 9 cm spacing becomes subpixel.
@@ -228,6 +249,34 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     s.specularIntensity = .6;
     s.alpha = 1.;
     s.emissive = vec3f(0.);
+    if(f.x>=69. && f.x<=71.){
+      s.albedo=in.color.rgb;
+      s.roughness=.36;
+      s.metalness=.48;
+      if(f.x==70.){
+        let aggregate=terrainNoise(in.P.xz*43.+vec2f(in.P.y));
+        s.albedo *= 1.+.29*(aggregate-.5)*micro;
+        s.roughness=.72;
+        s.metalness=0.;
+      }
+      if(f.x==71.){
+        let lens=vec2f(.036,.085)-abs(in.uv-vec2f(.788,1.72));
+        let mask=smoothstep(-footprint,footprint,lens);
+        s.emissive=vec3f(1.,.69,.39)*mask.x*mask.y*(.14+2.3*frame.night);
+      }
+    }
+    if(f.x==67. || f.x==68.){
+      let joint=abs(fract(in.uv.y/3.6+.5)-.5)*3.6;
+      let cut=(1.-smoothstep(.012-footprint.y,.012+footprint.y,joint))*min(1.,.024/footprint.y);
+      s.albedo=in.color.rgb*(1.-.58*cut);
+      s.roughness=.27+.16*cut;
+      s.metalness=.56;
+      if(f.x==68.){
+        let dist=abs(in.uv.y-1.37);
+        let strip=(1.-smoothstep(.045-footprint.y,.045+footprint.y,dist))*min(1.,.09/footprint.y);
+        s.emissive=vec3f(1.,.78,.51)*strip*(.13+1.75*frame.night);
+      }
+    }
   } else {
     var width = select(0.31, 0.36, kind < 0.5);
     var height = select(0.27, 0.31, kind < 0.5);

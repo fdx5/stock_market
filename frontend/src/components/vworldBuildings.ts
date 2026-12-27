@@ -352,12 +352,14 @@ export async function vworldRoadContext(data:RealEstateBuildingsResponse,roads:R
  const project=([x,y]:number[]):[number,number]=>[(x-lon)*kx,(y-lat)*ky];
  const box=`BOX(${lon-(radius+80)/kx},${lat-(radius+80)/ky},${lon+(radius+80)/kx},${lat+(radius+80)/ky})`;
  const [linkResult,riverResult]=await roadContextAsk(box,data.vworld_key,data.vworld_domain);
- const links:RoadStructureLink[]=[],linkRanks:string[]=[];
+ const links:RoadStructureLink[]=[],linkRanks:string[]=[],names:{name:string;line:[number,number][]}[]=[];
  if(linkResult.status==='fulfilled')for(const f of linkResult.value){
   const type=f.properties.rd_type_h;
   const structure:RoadStructureLink['structure']=type==='교량'?'bridge':type==='고가도로'?'elevated':type==='지하차도'?'underpass':type==='터널'?'tunnel':type==='일반도로'?'ground':'unknown';
   const lines=f.geometry?.type==='LineString'?[f.geometry.coordinates]:f.geometry?.type==='MultiLineString'?f.geometry.coordinates:[];
-  for(const l of lines)if(l.length>1){links.push({id:f.properties.link_id??f.id??'',line:l.map(project),structure});linkRanks.push(f.properties.rd_rank_h??'');}
+  for(const l of lines)if(l.length>1){const line=l.map(project);
+   if(f.properties.road_name&&structure!=='underpass'&&structure!=='tunnel')names.push({name:String(f.properties.road_name),line});
+   links.push({id:f.properties.link_id??f.id??'',line,structure});linkRanks.push(f.properties.rd_rank_h??'');}
  }
  // Roads the base map's centre lines do not have yet (a new bridge or expressway): from the links.
  if(links.length){
@@ -375,7 +377,7 @@ export async function vworldRoadContext(data:RealEstateBuildingsResponse,roads:R
  const enriched=await withBridgeChains(data,links.length?attachRoadStructures(roads,links):roads.map(r=>r.structure_source?r:{...r,structure:'unknown' as const}),radius),matched=enriched.filter(r=>r.structure_source&&r.structure!=='unknown').length;
  // (QA: dronedebug pages keep the view's roads as laid, for the checks in scripts/)
  if(typeof location!=='undefined'&&location.search.includes('dronedebug=1'))Object.assign(globalThis,{__qaViewRoads:enriched});
- return {...data,roads:enriched,road_context:{source:'VWorld LT_L_MOCTLINK · LT_C_WKMSTRM · deck-v3',fetched_at:new Date().toISOString(),coverage:linkResult.status==='fulfilled'&&riverResult.status==='fulfilled'&&matched===enriched.length?'complete':'partial',links:links.length,matched,total:enriched.length,rivers}};
+ return {...data,roads:enriched,road_context:{names,source:'VWorld LT_L_MOCTLINK · LT_C_WKMSTRM · deck-v3',fetched_at:new Date().toISOString(),coverage:linkResult.status==='fulfilled'&&riverResult.status==='fulfilled'&&matched===enriched.length?'complete':'partial',links:links.length,matched,total:enriched.length,rivers}};
 }
 
 /** Major roads for a result that came without them (kept by the server, or from

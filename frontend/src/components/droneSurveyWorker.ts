@@ -10,6 +10,7 @@ import type {SurveyShapeModel} from './surveyShapeModel';
 import {modelBlocksRoad} from './roadModelConflict';
 import {ringIndex} from './footprintIndex';
 import {surveyRoofEdges} from './surveyRoofEdges';
+import {surveyOfficeTrim,surveyHouseEntry} from './surveyOfficeTrim';
 import {surveyLedges} from './surveyLedges';
 import {applyBuildingAppearance,surveyedAppearance,type BuildingAppearance} from './buildingAppearance';
 import {mergeSurveyParts} from './surveyPartMerge';
@@ -130,6 +131,10 @@ async function survey(e: MessageEvent<SurveyJob>) {
     const n = g.getAttribute("position").count;
     if(bl.appearance){
       applyBuildingAppearance(g,bl.appearance,bl.g-.25,surface!==0,serviceRoof);
+      if(surface===0&&bl.appearance.style==='villa'){
+        const door=surveyHouseEntry(g,bl.g-.25,bl.appearance);
+        if(door)put(bl.style,door,bl.c,bl,3);
+      }
       m=bl.style;
     }else{
       const col = new Float32Array(n * 3);
@@ -164,6 +169,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
       const trim=bl.appearance?surveyLedges(shape.walls,shape.z0,bl.appearance):null;
       put(-1,trim,bl.c,bl,2);
+      if(bl.appearance)put(bl.style,surveyOfficeTrim(shape.walls,shape.z0,bl.appearance),bl.c,bl,3);
       if(bl.appearance)put(bl.style,surveyRoofEdges(shape.roofs,shape.z0,bl.appearance,[shape.walls,shape.ends,shape.bands,shape.cores]),bl.c,bl,3);
       put(bl.style, shape.walls, bl.c, bl); put(-1, shape.roofs, bl.c, bl, 1);
       put(-1, shape.cores, bl.c, bl,2,shape.roofZ??undefined); put(-1, shape.bands, bl.c, bl,2); put(-1, shape.ends, bl.c.clone().multiplyScalar(0.86), bl, 2);

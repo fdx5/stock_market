@@ -29,6 +29,7 @@ import { farGround } from "./farGround";
 import { vworldSampler, type Terrain } from "./sceneTerrain";
 import { gridAt } from "./waterCore";
 import { droneLampsOn, tileLamps } from "./droneLamps";
+import { RoadNameIndex } from "./roadNameIndex";
 import { dissolveBatch, newBatchState, stepBatch, type TileBatchState } from "./tileBatch";
 import { CONTEXT_FLOOR_M, seasonGround, sharedContextMaterial, sharedContextTexturesSliced, type ContextStyle, type Planting } from "./complexScene";
 import { buildPlants } from "./scenePlants";
@@ -195,6 +196,15 @@ const distToBox = (x: number, y: number, b: [number, number, number, number]) =>
   Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3]));
 
 export class DroneWorld {
+  private roadNames?:RoadNameIndex;
+  private roadIndex(){
+    if(!this.roadNames){
+      this.roadNames=new RoadNameIndex();
+      this.roadNames.add(this.o.data.road_context?.names??[]);
+    }
+    return this.roadNames;
+  }
+  roadNameAt(x:number,y:number,hx:number,hy:number){return this.roadIndex().at(x,y,hx,hy);}
   readonly root = new THREE.Group();
   private tiles = new Map<string, Tile>();
   private viewTiles = new Map<string, Tile>();
@@ -1197,6 +1207,7 @@ export class DroneWorld {
         if (this.trafficOn) this.trafficDirty++;
       }
       t.fine = [mesh(roads?.structure ?? null, this.concrete, "drone tile bridges", true), mesh(roads?.walks ?? null, this.paving, "drone tile ground")].filter(m => !!m) as THREE.Mesh[];
+      if(roads?.names?.length)t.dispose.push(this.roadIndex().add(roads.names,t.box));
       if (roads?.walkPaths.length) t.walkPaths = roads.walkPaths;
       t.bridges = roads?.bridges ?? 0;
       if (roads?.lanes.length) {

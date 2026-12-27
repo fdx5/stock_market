@@ -1504,7 +1504,7 @@ export interface RealEstateBuildingsResponse {
   road_building_footprints?: [number, number][][];
   /** Client street/terrain ownership revision, independent of provider metadata. */
   road_surface_version?:number;
-  road_context?: { source: string; fetched_at: string; coverage: 'complete' | 'partial'; links: number; matched: number; total: number;
+  road_context?: { names?: {name:string;line:[number,number][]}[]; source: string; fetched_at: string; coverage: 'complete' | 'partial'; links: number; matched: number; total: number;
     rivers: { id: string; name: string; rings: [number, number][][] }[] };
   /** 연속지적도 parcels around the complex with their 지목 (대, 도, 공, 학, 천, 임 …),
    * outer ring in the same metre frame; the ground is painted by land use from them. */

@@ -225,6 +225,7 @@ export default function DroneOverlay({ sink, flight, signs, cctv, live, radar, t
         <b className="re-drone-speed">{h ? Math.round(h.kmh) : 0}<small>km/h</small></b>
         <span className="re-drone-alt">고도 <b>{h ? Math.round(h.agl) : 0}</b>m</span>
         <span className="re-drone-dir">{dir} {h ? Math.round(h.heading) : 0}°</span>
+        {h?.roadName && <span className="re-drone-dir" data-road-name={h.roadName} title="인근 도로 · 표준노드링크" style={{overflowWrap:"anywhere",minWidth:0}}>{h.roadName}</span>}
         <span className={`re-drone-world${h?.limited ? " is-held" : ""}`} title="드론 주변 타일(340m) 중 화면에 모두 그려진 수 / 필요한 수">
           {h ? (h.limited ? `앞쪽 렌더링 대기 · 최고 ${Math.round(h.limit)}km/h` : `주변 ${(h.radius / 1000).toFixed(1)}km 렌더링 ${h.ready}/${h.tiles}`) : "준비 중"}
         </span>

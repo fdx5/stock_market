@@ -315,3 +315,55 @@ test('a diagonal canal retains fractional coverage, with no flood over dry terra
  assert.deepEqual([...rgba.slice(12,15)],[31,61,73]);
  assert.equal(wet.reduce((a,b)=>a+b,0),3);
 });
+
+test('office fins and the single entrance stay on the measured wall runs',()=>{
+ const {surveyOfficeTrim}=load('components/surveyOfficeTrim');
+ const g=new THREE.BufferGeometry(),xyz=[];
+ for(const [a,b] of [[0,30],[44,64]])xyz.push(a,0,0,b,0,0,b,0,40,a,0,0,b,0,40,a,0,40);
+ g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));g.computeVertexNormals();
+ const spec={style:'office',floors:10,storey:4,variant:1,bay:1.65,finish:4};
+ const trim=surveyOfficeTrim(g,0,spec);
+ const p=trim.getAttribute('position'),f=trim.getAttribute('facade');
+ let fin=false,lit=0;
+ for(let i=0;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+   assert.ok(x<=30||x>=44);
+   if(f.getX(i)===68){lit++;assert.ok(z>2.7&&z<3.3&&x<=30);}
+   if(z>=4&&y<-.31)fin=true;
+ }
+ assert.equal(lit,6);assert.ok(fin);
+ assert.deepEqual(Array.from(g.getAttribute('position').array),xyz);
+ for(const patch of [{floors:4},{style:'house'},{finish:2},{layout:1}])
+   assert.equal(surveyOfficeTrim(g,0,{...spec,...patch}),null);
+ trim.dispose();g.dispose();
+});
+
+test('named links retain the route across seams, release unloaded tiles and reject unknowns',()=>{
+ const {RoadNameIndex}=load('components/roadNameIndex'),names=new RoadNameIndex();
+ const a=names.add([{name:' 테헤란로 ',line:[[-80,0],[0,0]]}]);
+ const b=names.add([{name:'테헤란로',line:[[0,0],[140,0]]},{name:'논현로',line:[[0,-70],[0,80]]},{name:'미상',line:[[0,0],[100,100]]}]);
+ for(const x of [-75,-64,-2,0,5,63,65])assert.equal(names.at(x,1,1,0),'테헤란로');
+ assert.equal(names.at(0,30,0,1),'논현로');
+ assert.equal(names.at(55,55,0,1),'');
+ a();assert.equal(names.at(-70,0,1,0),'');assert.equal(names.at(66,2,1,0),'테헤란로');
+ b();assert.equal(names.at(66,2,1,0),'');
+});
+
+test('villa door trim follows the signed entry bay through a survey translation',()=>{
+ const {surveyHouseEntry}=load('components/surveyOfficeTrim');
+ const {applyBuildingAppearance}=load('components/buildingAppearance');
+ const p={style:'villa',variant:3,bay:2,storey:3,floors:2,finish:1,wall:[.3,.2,.18],roof:[.1,.1,.1]};
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute([100,40,7,110,40,7,110,40,13,100,40,7,110,40,13,100,40,13],3));
+ g.setAttribute('uv',new THREE.Float32BufferAttribute([0,0,10,0,10,6,0,0,10,6,0,6],2));
+ g.computeVertexNormals();applyBuildingAppearance(g,p,7);
+ const trim=surveyHouseEntry(g,7,p);
+ assert.ok(trim);
+ trim.computeBoundingBox();
+ const b=trim.boundingBox;
+ assert.ok(b.min.x>104&&b.max.x<106);
+ assert.ok(b.min.y<39.5&&b.max.y<40.02);
+ assert.ok(b.max.z>9.5&&b.max.z<10);
+ assert.equal(surveyHouseEntry(g,7,{...p,floors:6}),null);
+ trim.dispose();g.dispose();
+});

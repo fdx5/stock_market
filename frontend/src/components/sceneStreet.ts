@@ -245,7 +245,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     let w = 0;
     candidates(x,y).forEach(j => {
       const o=roads[j];
-      if (j === self || roadLevel(roads[self])!==0 || !sameRoadLevel(roads[self],o)) return;
+      if (j === self || (o.width<8&&o.width<roads[self].width/2) || roadLevel(roads[self])!==0 || !sameRoadLevel(roads[self],o)) return;
       // (its box first: every segment of every road measured for each road end held frames)
       const b = roadBoxes[j], m = o.width / 2 + 1.5;
       if (x < b[0] - m || x > b[2] + m || y < b[1] - m || y > b[3] + m) return;
@@ -260,7 +260,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
   };
   const cutAt = (self: number, [x, y]: [number, number]) => {
     let n = 0, w = 0;
-    for (const j of candidates(x,y)) if (j !== self && sameRoadLevel(roads[self],roads[j]))
+    for (const j of candidates(x,y)) if (j !== self && !(roads[j].width<8&&roads[j].width<roads[self].width/2) && sameRoadLevel(roads[self],roads[j]))
       for(const p of ends[j]) if(Math.hypot(p[0]-x,p[1]-y)<4){n++; w=Math.max(w,roads[j].width);}
     const tee = sideOf(x, y, self);
     if (n >= 2 || tee > 0) return Math.max(w, tee) / 2 + 2;
@@ -300,12 +300,11 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     const arm0 = armAt?.(ri, true) ?? null, arm1 = armAt?.(ri, false) ?? null;
     // (an arm without the traffic's layout: cut back at a junction found from the road ends)
     const cut0 = arm0 ? 0 : Math.min(total / 3, cutAt(ri, r.line[0])), cut1 = arm1 ? 0 : Math.min(total / 3, cutAt(ri, r.line[r.line.length - 1]));
-    const CROSS = 3, GAP = 0.6, STOP = 0.35;
     // Never extrapolate a crossing onto another block. Short approaches can have
     // a junction cut, but cannot accommodate an invented crossing and stop line.
     const lay = (arm: ArmLayout | null, cut: number): ArmLayout | null => {
       // (no survey for it: the lines stop short, nothing painted across)
-      const candidate = arm ?? (cut > 0 ? { crossA: cut, crossB: cut + CROSS, stopA: cut + CROSS + GAP, stopB: cut + CROSS + GAP + STOP, surveyed: false, zebra: false, stop: false } : null);
+      const candidate = arm ?? (cut > 0 ? { crossA: cut, crossB: cut, stopA: cut, stopB: cut, surveyed: false, zebra: false, stop: false } : null);
       if (!candidate) return null;
       if (candidate.crossA < 0 || candidate.crossB > total || candidate.stopA < 0 || candidate.stopB > total || (!arm && candidate.stopB + .4 > total / 2))
         return {crossA:cut,crossB:cut,stopA:cut,stopB:cut,surveyed:false,zebra:false,stop:false};
@@ -385,7 +384,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
       if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
       const [ax,ay]=r.line[i-1],[bx,by]=r.line[i],dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy);if(len<1e-6)continue;
       if(roadLevel(r)===0)for(const oi of candidates(ax,ay,bx,by)){
-       const o=roads[oi];if(oi===ri||!sameRoadLevel(r,o))continue;
+       const o=roads[oi];if(oi===ri||(o.width<8&&o.width<r.width/2)||!sameRoadLevel(r,o))continue;
        const box=roadBoxes[oi];if(Math.max(ax,bx)<box[0]||Math.min(ax,bx)>box[2]||Math.max(ay,by)<box[1]||Math.min(ay,by)>box[3])continue;
        for(let j=1;j<o.line.length;j++){
         const [cx,cy]=o.line[j-1],[ex,ey]=o.line[j],ux=ex-cx,uy=ey-cy,ol=Math.hypot(ux,uy),den=dx*uy-dy*ux;
@@ -445,7 +444,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
             if (t < 0 || t > 1 || u < 0 || u > 1) continue;
             const sv = cum[i - 1] + t * (cum[i] - cum[i - 1]);
             const half=(cw.width??4)*.5;
-            if (sv < half || sv > total - half || own.some(([a, b]) => sv > a - 4 && sv < b + 4)) continue;
+            if (sv < half || sv > total - half || own.some(([a,b])=>Math.abs(sv-(a+b)/2)<Math.max(half+(b-a)/2,Math.min(14,Math.max(6,r.width*.28))))) continue;
             own.push([sv - half, sv + half]);
             for (let off = -halfW + 0.8; off <= halfW - 0.8; off += 1.0) strip(white, off, 0.5, sv - half, sv + half);
           }
@@ -456,10 +455,11 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     // left, the outer goes straight on and right, the rest straight; a single lane straight and
     // left. Each 5 m long, its tip 3 m behind the stop line.
     if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
-    const perSideA = Math.max(1,r.oneway?lanes:Math.floor(lanes / 2)), laneWA = r.width / Math.max(r.oneway?1:2, lanes);
+    const layout=surfaceGeometry.laneLayout(r.width,lanes,r.oneway);
     for (const [L, atStart] of laneLinesOnly?[]:[[L0, true], [L1, false]] as const) {
-      if (!L || r.width < 5) continue;
-      if(r.oneway&&atStart)continue;
+      if (!L?.turns || r.width < 5 || L.stop===false || (r.oneway&&atStart))continue;
+      const perSideA=atStart?layout.rev:layout.fwd,laneWA=atStart?layout.reverseWidth:layout.forwardWidth;
+      if(laneWA<2.75)continue;
       const tip = atStart ? L.stopB + 3 : total - L.stopB - 3, back = atStart ? 1 : -1;
       if ((atStart ? tip + 6 : total - tip + 6) > total / 2) continue;
       // incoming lanes: the left half of the road (+) toward the start, the right (−) toward the end;
@@ -467,7 +467,10 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
       const side = atStart ? 1 : -1, left = atStart ? -1 : 1;
       for (let k = 0; k < perSideA; k++) {
         const laneOff = r.oneway?r.width/2-(k+.5)*laneWA:side * (k + 0.5) * laneWA;
-        const kind = perSideA === 1 ? "SL" : k === 0 ? "L" : k === perSideA - 1 && perSideA >= 3 ? "SR" : "S";
+        const {straight,left:canLeft,right}=L.turns;
+        const l=canLeft&&k===0,rr=right&&k===perSideA-1;
+        if(!straight&&!l&&!rr)continue;
+        const kind=l&&rr?(straight?"SLR":"LR"):l?(straight&&perSideA===1?"SL":"L"):rr?(straight?"SR":"R"):"S";
         for (const poly of arrowPolys(kind)) {
           const w = poly.map(([u, v]) => ptAt(tip + back * u, laneOff + v * left));
           for (let i = 1; i + 1 < w.length; i++) tri(white, w[0], w[i], w[i + 1]);
@@ -479,7 +482,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     if (r.width >= 2.4 && !(r.pvqt && surfaceGeometry.alley(r.width,lanes))) for (const side of [1, -1]) for(const[a,b]of spans)strip(white, side * (r.width / 2 - 0.3), 0.15,a,b);
     // lane lines each way: dashed white between the lanes
     for (const side of r.oneway?[1]:[1, -1]) {
-      const count=r.oneway?lanes:side===1?Math.floor(lanes/2):Math.ceil(lanes/2),laneW=(r.oneway?r.width:halfW)/count;
+      const forward=r.oneway||side===-1,count=forward?layout.fwd:layout.rev,laneW=forward?layout.forwardWidth:layout.reverseWidth;
       for(let k=1;k<count;k++)for(const[a,b]of spans){
         if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
         const offset=paintOffsets?.get(r)??0;
@@ -521,7 +524,7 @@ export function roadPaintLayer(parts:{geometry:THREE.BufferGeometry;color:THREE.
 
 /** A lane arrow as convex polygons in (u: metres back from the tip, v: metres to the driver's
  * left): S straight on, L left, SL straight and left, SR straight and right. 5 m long. */
-function arrowPolys(kind: "S" | "L" | "SL" | "SR"): [number, number][][] {
+function arrowPolys(kind: "S" | "L" | "R" | "LR" | "SL" | "SR" | "SLR"): [number, number][][] {
   const out: [number, number][][] = [];
   const shaft = (u0: number, u1: number, v = 0, w = 0.15): [number, number][] => [[u0, v - w], [u1, v - w], [u1, v + w], [u0, v + w]];
   const headUp = (): [number, number][] => [[0, 0], [1.5, -0.55], [1.5, 0.55]];
@@ -532,12 +535,11 @@ function arrowPolys(kind: "S" | "L" | "SL" | "SR"): [number, number][][] {
     out.push([[u + 0.15, 0], [u + 0.95, 0], [u + 0.15, s * 0.6]] as [number, number][]);
     out.push([[u - 0.55, s * 0.75], [u + 0.55, s * 0.75], [u, s * 1.5]] as [number, number][]);
   };
-  if (kind === "L") { out.push(shaft(2.0, 5)); branch(2.0, 1); out.push([[1.85, -0.15], [2.15, -0.15], [2.15, 0.15], [1.85, 0.15]]); }
-  else {
-    out.push(headUp(), shaft(1.5, 5));
-    if (kind === "SL") branch(3.0, 1);
-    if (kind === "SR") branch(3.0, -1);
-  }
+  const straight=kind.includes("S");
+  if(straight)out.push(headUp());
+  out.push(shaft(straight?1.5:2,5));
+  if(kind.includes("L"))branch(straight?3:2,1);
+  if(kind.includes("R"))branch(straight?3:2,-1);
   return out;
 }
 
@@ -682,7 +684,7 @@ export function stitchedRoads(roads: RealEstateRoad[]) { return stitchRoads(road
  * (crossA–crossB), the stop line (stopA–stopB); vehicles stop just behind the line. */
 export interface ArmLayout { crossA: number; crossB: number; stopA: number; stopB: number; surveyed: boolean;
   /** false: no zebra crossing drawn (an unsignalled junction); `stop` false: no stop line either */
-  zebra?: boolean; stop?: boolean }
+  zebra?: boolean; stop?: boolean; turns?:{left:boolean;right:boolean;straight:boolean} }
 export interface TrafficArms {roads:RealEstateRoad[];at:(road:number,atStart:boolean)=>ArmLayout|null;inside:(road:number)=>boolean;
   /** every mapped crossing (ways, and the crossing nodes drawn across their road), for the zebras
    * away from the junctions */
@@ -976,12 +978,16 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   for (let ci = 0; ci < clusters.length; ci++) {
     if (performance.now() - slice > 4) { await frameSlice(9, true); slice = performance.now(); }
     const c = clusters[ci];
-    mappedSignalClusters.push(!signalLocations||signalLocations.some(s=>
+    mappedSignalClusters.push(!!signalLocations?.some(s=>
       clusterEnds[ci].some(e=>roadLevel(paths[e.road])===s.layer)&&Math.hypot(s.at[0]-c.x,s.at[1]-c.y)<=c.r+55&&
       clusters.every((o,j)=>j===ci||Math.hypot(s.at[0]-c.x,s.at[1]-c.y)<=Math.hypot(s.at[0]-o.x,s.at[1]-o.y))));
     armInfo.push(junctionSignalPolicy(clusterEnds[ci].map(e=>({key:`${e.road}:${e.atStart}`,width:paths[e.road].width}))));
   }
-  /** Where a mapped crossing crosses a road, in metres from the end `atStart` (within lo–hi), or null. */
+  const approachTurns=(road:number,forward:boolean)=>{
+    const moves=linksFrom(road,forward).map(o=>turnOf(road,forward,o.link));
+    return {left:moves.includes("left"),right:moves.includes("right"),straight:moves.includes("straight")};
+  };
+  /** Distance to a mapped crossing from this end, restricted to the same level. */
   const crossingOn = (road: number, atStart: boolean, lo: number, hi: number) => {
     const p = paths[road];
     let best: {at:number;half:number} | null = null;
@@ -1007,7 +1013,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
         // (a road whose box is farther than that is: its every segment measured, for every arm
         // of every junction, held a frame 0.4 s)
         const bb = pathBox[r], m = c.r + 25;
-        if (r === e.road || c.x < bb[0] - m || c.x > bb[2] + m || c.y < bb[1] - m || c.y > bb[3] + m) return false;
+        if (r === e.road || (o.width<8&&o.width<p.width/2) || c.x < bb[0] - m || c.x > bb[2] + m || c.y < bb[1] - m || c.y > bb[3] + m) return false;
         if (!sameRoadLevel(p,o) || distToRoad(c.x, c.y, o) > c.r + 25) return false;
         let dir = [0, 0], dmin = Infinity;
         for (let i = 1; i < o.line.length; i++) {
@@ -1027,9 +1033,9 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
         if (performance.now() - sliceAt >= 2) { await frameSlice(9, true); sliceAt = performance.now(); }
       }
       // From the box's edge outward: the crossing (the mapped one when it crosses this arm within
-      // 25 m, else 4 m wide just outside the box), a metre, the 40 cm stop line; the stopping
+      // 25 m, otherwise no reserved crossing), a metre, the 40 cm stop line; the stopping
       // point (trim) 30 cm behind the line.
-      let cA = d + 0.5, cB = d + 4.5, surveyed = false;
+      let cA = d + 0.5, cB = cA, surveyed = false;
       const mapped = crossingOn(e.road, e.atStart, d - 3, d + 25);
       if (mapped !== null && mapped.at+mapped.half>d+.5) { cA = Math.max(d, mapped.at-mapped.half); cB = mapped.at+mapped.half; surveyed = true; }
       const sA = cB + 1, sB = sA + 0.4, stopAt = sB + 0.3;
@@ -1037,9 +1043,10 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       // Paint only what is surveyed: a zebra where a crossing is mapped on this arm; a stop line
       // behind it, or at a junction whose traffic lights are mapped. (The traffic still stops at
       // the same place where nothing is painted.)
-      const lights = !!signalLocations?.length && mappedSignalClusters[ci];
+      const lights = mappedSignalClusters[ci];
+      const turns=approachTurns(e.road,!e.atStart);
       if (ai.signal) {
-        if (stopAt <= limit) layout.set(key, { crossA: cA, crossB: cB, stopA: sA, stopB: sB, surveyed, zebra: surveyed, stop: surveyed || lights });
+        if (stopAt <= limit) layout.set(key, { crossA: cA, crossB: cB, stopA: sA, stopB: sB, surveyed, zebra: surveyed, stop: lights && !(p.oneway&&e.atStart), turns });
         trimAt.set(key, Math.min(stopAt, limit));
       } else if (clusterEnds[ci].length >= 3) {
         // unsignalled: the mapped crossing only, no stop line
@@ -1187,13 +1194,15 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   // arriving from about the same direction share a phase: at most four phases.
   const signals = clusters.map((_, ci) => {
     const ends = clusterEnds[ci];
-    if (ends.length < 3 || !armInfo[ci].signal) return null;
+    if (ends.length < 3 || !armInfo[ci].signal || !mappedSignalClusters[ci]) return null;
     const ang = (e: { road: number; atStart: boolean }) => { const [hx, hy] = headingIn(e.road, !e.atStart); return Math.atan2(hy, hx); };
     const groups: { a: number; keys: string[] }[] = [];
     for (const e of [...ends].sort((a, b) => ang(b) - ang(a))) {
+      if(e.atStart&&paths[e.road].oneway)continue;
       const a = ang(e), g = groups.find(o => Math.abs(Math.atan2(Math.sin(a - o.a), Math.cos(a - o.a))) < 0.7);
       if (g) g.keys.push(`${e.road}:${e.atStart}`); else groups.push({ a, keys: [`${e.road}:${e.atStart}`] });
     }
+    if(!groups.length)return null;
     while (groups.length > 4) { const g = groups.pop()!; groups[groups.length - 1].keys.push(...g.keys); }
     const phase = new Map<string, number>();
     groups.forEach((g, i) => g.keys.forEach(k => phase.set(k, i)));
@@ -1561,7 +1570,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
 
   // ---- Signal heads: Korean 4-colour horizontal (적·황·좌회전 화살표·녹), one per
   // approach on a pole at the right kerb of the stop line, arm over the lanes. ----
-  const heads: { ni: number; key: string; light: Light | null }[] = [];
+  const heads: { ni: number; key: string; light: Light | null; left:boolean; through:boolean }[] = [];
   const headMats: THREE.Matrix4[] = [];
   const staticParts: THREE.BufferGeometry[] = [];
   const colored = (g: THREE.BufferGeometry, color: string, m: THREE.Matrix4) => {
@@ -1589,6 +1598,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     await frameSlice(9, true);
     for (const e of clusterEnds[ni]) {
       const road = e.road, forward = !e.atStart, p = paths[road];
+      if(!forward&&p.oneway)continue;
       const [hx, hy] = headingIn(road, forward);
       // Korean practice: the signal for an approach stands across the junction, beyond the far
       // crossing, on the approaching driver's right, its arm over the lanes it faces. With no road
@@ -1626,7 +1636,8 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       staticParts.push(colored(housingG, "#16181b", basis));
       staticParts.push(colored(visorG, "#16181b", tm.copy(basis).multiply(new THREE.Matrix4().makeTranslation(0, 0.23, -0.2))));
       for (const x of LAMP_X) staticParts.push(colored(lensG, "#2a2c2f", tm.copy(basis).multiply(new THREE.Matrix4().makeTranslation(x, 0, -0.16))));
-      heads.push({ ni, key: `${road}:${e.atStart}`, light: null });
+      const turns=approachTurns(road,forward);
+      heads.push({ ni, key: `${road}:${e.atStart}`, light: null,left:turns.left,through:turns.straight||turns.right||!turns.left });
       headMats.push(basis.clone());
     }
   }
@@ -1659,7 +1670,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       const light = lightAt(h.ni, h.key);
       if (light === h.light) return;
       h.light = light; dirty = true;
-      const on = [light === "red", light === "yellow", light === "green", light === "green"];
+      const on = [light === "red", light === "yellow", light === "green" && h.left, light === "green" && h.through];
       for (let k = 0; k < 4; k++) setInstanceMatrix(litMeshes[k],i,on[k] ? tm.copy(headMats[i]).multiply(lampOffset[k]) : off);
     });
     if (dirty) litMeshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
@@ -1743,7 +1754,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     meshes.forEach(m=>{flushInstanceAttribute(m.instanceMatrix,m.count,hybrid);});
     if(lampsOn)lamps.forEach(m=>{flushInstanceAttribute(m.instanceMatrix,m.count,hybrid);});
   };
-  group.userData.traffic = { parallel:driver.stats,pathCache:motion.stats,signalStateSource:'simulation',signalLocationSource:signalLocations?'OpenStreetMap':'inferred',cars, paths, nodes, nodeOf, trimAt, clusters, clusterEnds, armInfo, signals, heads, lightAt, idle, internal, drawn: roads.length,
+  group.userData.traffic = { parallel:driver.stats,pathCache:motion.stats,signalStateSource:'simulation',signalLocationSource:signalLocations?.length?'OpenStreetMap':'unavailable',cars, paths, nodes, nodeOf, trimAt, clusters, clusterEnds, armInfo, signals, heads, lightAt, idle, internal, drawn: roads.length,
     advance:updateTraffic }; // deterministic inspection in dev tools
 
   return {
