@@ -1,3 +1,4 @@
+import { releaseSpareWorkers } from "./sceneWorkerPool";
 import type { SceneOps } from "./sceneWorker";
 import { onSceneMemoryRelease } from "./sceneMemory";
 
@@ -23,6 +24,7 @@ let nextShared = 0;
 let nextId = 0;
 const waiting = new Map<number, (r: { result?: unknown; error?: string }) => void>();
 onSceneMemoryRelease(() => {
+  releaseSpareWorkers();
   for (const lane of Object.values(lanes)) { lane.worker?.terminate(); lane.worker = undefined; lane.mine.clear(); }
   waiting.forEach(done => done({ error: "view released" })); waiting.clear();
 });

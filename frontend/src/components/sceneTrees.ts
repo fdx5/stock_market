@@ -97,25 +97,34 @@ const FULL_M = 110, SHADOW_M = 250;
 type Planted = { m: THREE.Matrix4; tint: THREE.Color; crownTint?: THREE.Color; x: number; y: number; z: number; h: number };
 
 /** Trees placed one by one, then built into instanced meshes. */
-/** The forest builder worker, kept for the page (its tree kit sent once). */
+/** Shared by active views. The last view releases both the kit and the worker. */
 type ForestWorker={w:Worker;kit:Map<string,Built[]>;jobs:Map<number,{resolve:(r:BudgetForest)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>};
 let forestWorker:ForestWorker|null=null;
 let forestJobId=0;
+function stopForestWorker(fw:ForestWorker,err:Error){
+  if(forestWorker===fw)forestWorker=null;
+  fw.w.terminate();
+  for(const job of fw.jobs.values()){clearTimeout(job.timer);job.reject(err);}
+  fw.jobs.clear();
+}
+onSceneMemoryRelease(()=>{
+  if(forestWorker)stopForestWorker(forestWorker,Error('forest view closed'));
+});
 function forestJob(kit:Map<string,Built[]>,plants:BudgetPlant[],center:number[]):Promise<BudgetForest>{
-  if(forestWorker&&forestWorker.kit!==kit){forestWorker.w.terminate();for(const j of forestWorker.jobs.values()){clearTimeout(j.timer);j.reject(Error('forest worker replaced'));}forestWorker=null;}
+  if(forestWorker&&forestWorker.kit!==kit)stopForestWorker(forestWorker,Error('forest worker replaced'));
   if(!forestWorker){
     const w=new Worker(new URL('./budgetForestWorker.ts',import.meta.url),{type:'module'}),fw:ForestWorker={w,kit,jobs:new Map()};
-    const fail=(err:Error)=>{w.terminate();if(forestWorker===fw)forestWorker=null;for(const j of fw.jobs.values()){clearTimeout(j.timer);j.reject(err);}fw.jobs.clear();};
+    const fail=(err:Error)=>stopForestWorker(fw,err);
     w.onmessage=e=>{const j=fw.jobs.get(e.data.id);if(!j)return;fw.jobs.delete(e.data.id);clearTimeout(j.timer);e.data.result?j.resolve(e.data.result):j.reject(Error(e.data.error));};
-    w.onerror=()=>fail(Error('forest worker unavailable'));
-    w.postMessage({wire:packTrees(kit).wire});
+    w.onerror=w.onmessageerror=()=>fail(Error('forest worker unavailable'));
+    try{w.postMessage({wire:packTrees(kit).wire});}catch(err){w.terminate();throw err;}
     forestWorker=fw;
   }
   const fw=forestWorker,id=++forestJobId;
   return new Promise<BudgetForest>((resolve,reject)=>{
     const timer=setTimeout(()=>{fw.jobs.delete(id);reject(Error('forest worker timeout'));},20000);
     fw.jobs.set(id,{resolve,reject,timer});
-    fw.w.postMessage({plants,center,id});
+    try{fw.w.postMessage({plants,center,id});}catch(err){clearTimeout(timer);fw.jobs.delete(id);reject(err);}
   });
 }
 export class Forest {

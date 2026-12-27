@@ -5,7 +5,7 @@ import {transformSync,build} from 'esbuild';
 import ts from 'typescript';
 import vm from 'node:vm';
 const load=async name=>{const source=readFileSync(new URL('../src/components/'+name+'.ts',import.meta.url),'utf8').replace(/^import \{ frameSlice \} from "\.\/frameSlice";\r?\n/m,'const frameSlice=async()=>{};\n');const {code}=transformSync(source,{loader:'ts',format:'esm'});return import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));};
-const {SceneWorkerPool,sceneWorkerOnce}=await load('sceneWorkerPool');
+const {SceneWorkerPool,sceneWorkerOnce,sceneWorkerFresh,releaseSpareWorkers}=await load('sceneWorkerPool');
 class FakeWorker{
   jobs=[];closed=false;
   postMessage(job){this.jobs.push(job);if(this.throwPost)throw Error('clone failed');}
@@ -195,4 +195,33 @@ test('cycling the lamp radius never accumulates callback owners, even before evi
   w.lampTiles(10,0);w.clear(tile);w.clear(tile);
   assert.equal(made,51);assert.equal(retired,made);assert.equal(tile.lamps,undefined);
   assert.equal(tile.at,null);assert.equal(tile.grid,null);assert.equal(tile.traffic,undefined);assert.equal(tile.batch,undefined);
+});
+
+test('last scene cancels scheduled prewarming and retires unused workers',async()=>{
+  const f=factory();
+  const a=sceneWorkerFresh('roads',f.create,{id:1});
+  f.workers[0].answer();releaseSpareWorkers();
+  await a;await Promise.resolve();
+  assert.equal(f.workers.length,1);
+  const b=sceneWorkerFresh('roads',f.create,{id:2});
+  f.workers[1].answer();await b;
+  await Promise.resolve();await Promise.resolve();
+  assert.ok(f.workers.length>2);
+  releaseSpareWorkers();releaseSpareWorkers();
+  assert.ok(f.workers.every(w=>w.closed));
+  const aborted=new AbortController();aborted.abort();
+  const count=f.workers.length;
+  await sceneWorkerFresh('roads',f.create,{id:3},aborted.signal);
+  assert.equal(f.workers.length,count);
+});
+test('forest worker cleanup rejects pending builds and cancels their deadlines',()=>{
+  const text=readFileSync(new URL('../src/components/sceneTrees.ts',import.meta.url),'utf8');
+  const ast=ts.createSourceFile('sceneTrees.ts',text,ts.ScriptTarget.Latest,true);
+  const method=ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='stopForestWorker');
+  const cleared=[],rejected=[],fw={w:new FakeWorker(),jobs:new Map([1,2].map(id=>[id,{timer:id,reject:e=>rejected.push(e)}]))};
+  const scope={forestWorker:fw,clearTimeout:id=>cleared.push(id)};
+  vm.runInNewContext(transformSync(method.getText(ast),{loader:'ts'}).code,scope);
+  const err=Error('closed');scope.stopForestWorker(fw,err);
+  assert.equal(scope.forestWorker,null);assert.equal(fw.jobs.size,0);assert.ok(fw.w.closed);
+  assert.deepEqual(cleared,[1,2]);assert.deepEqual(rejected,[err,err]);
 });
