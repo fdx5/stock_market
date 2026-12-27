@@ -89,6 +89,8 @@ export class DroneSigns {
   canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private size = [0, 0, 0];
+  private dirtyTop=Infinity;
+  private dirtyBottom=-Infinity;
   /** where each sign was drawn this frame (CSS px), for taps */
   private boxes: { x: number; y: number; w: number; h: number; sx: number; sy: number; s: Sign }[] = [];
   /** the sign whose card is open (drawn lit) */
@@ -139,9 +141,16 @@ export class DroneSigns {
     // place against every sign was millions of pairs, a 30 ms frame twice a second while tiles came in)
     const cells=new Map<string,Sign[]>(),cellOf=(k:string,x:number,y:number)=>k+'|'+Math.floor(x/160)+'|'+Math.floor(y/160);
     for(const b of this.merged){if(b.info?.place)continue;const c=cellOf(b.kind,b.x,b.y),l=cells.get(c);if(l)l.push(b);else cells.set(c,[b]);}
-    for(const p of this.merged.filter(s=>s.info?.place))for(let gx=-1;gx<=1;gx++)for(let gy=-1;gy<=1;gy++)for(const b of cells.get(p.kind+'|'+(Math.floor(p.x/160)+gx)+'|'+(Math.floor(p.y/160)+gy))??[]){
-      if(hidden.has(b)||Math.hypot(p.x-b.x,p.y-b.y)>160)continue;
-      const a=normal(p.name),n=normal(b.name);
+    const normalized=new Map<string,string>();
+    const normalizedName=(name:string)=>{
+      let value=normalized.get(name);
+      if(value===undefined){value=normal(name);normalized.set(name,value);}
+      return value;
+    };
+    for(const p of this.merged)if(p.info?.place)for(let gx=-1;gx<=1;gx++)for(let gy=-1;gy<=1;gy++)for(const b of cells.get(p.kind+'|'+(Math.floor(p.x/160)+gx)+'|'+(Math.floor(p.y/160)+gy))??[]){
+      const dx=p.x-b.x,dy=p.y-b.y;
+      if(hidden.has(b)||dx*dx+dy*dy>25600)continue;
+      const a=normalizedName(p.name),n=normalizedName(b.name);
       const brand=(s:string)=>s.match(/스타필드|신세계|홈플러스|코스트코|롯데마트|이마트|트레이더스/)?.[0];
       if(a!==n&&!(Math.min(a.length,n.length)>=4&&(a.includes(n)||n.includes(a)))&&!(brand(a)&&brand(a)===brand(n)))continue;
       p.top=Math.max(p.top,b.top);p.info={...b.info,...p.info,pnu:b.info?.pnu??p.info?.pnu};hidden.add(b);
@@ -170,16 +179,26 @@ export class DroneSigns {
     const cv = this.canvas;
     if (!cv) return;
     if ((this.lite || this.half) && (++this.frameNo & 1) && this.size[0] === w && this.size[1] === h) return;
-    if (!this.ctx) this.ctx = cv.getContext("2d");
+    if(!this.ctx||this.ctx.canvas&&this.ctx.canvas!==cv){
+      this.ctx=cv.getContext("2d");
+      this.size=[0,0,0];
+    }
     const ctx = this.ctx;
     if (!ctx) return;
     const dpr = Math.min(this.lite ? 1.5 : 2, window.devicePixelRatio || 1);
     if (this.size[0] !== w || this.size[1] !== h || this.size[2] !== dpr) {
       cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
       this.size = [w, h, dpr];
+      this.dirtyTop=Infinity;this.dirtyBottom=-Infinity;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+    // Clear only the previous frame's label strip. Include the outer
+    // glow, anti-aliasing, the rounded stamp and the stem's anchor dot.
+    // A clear skyline does not need a full-size transparent canvas upload.
+    if(this.dirtyTop<this.dirtyBottom){
+      ctx.clearRect(0,this.dirtyTop,w,this.dirtyBottom-this.dirtyTop);
+    }
+    this.dirtyTop=Infinity;this.dirtyBottom=-Infinity;
     // (gathered again at most twice a second: tiles arrive in bursts)
     if (this.dirty && (!this.merged.length||performance.now() - this.mergedAt > 500)) { this.merge(); this.mergedAt = performance.now(); }
     const cam = camera.position;
@@ -233,6 +252,8 @@ export class DroneSigns {
         if(x0 < b.x+b.w+3 && x0+bw+3 > b.x && y0 < b.y+b.h+3 && y0+bh+3 > b.y)continue labels;
       }
       this.boxes.push({ x: x0, y: y0, w: bw, h: bh, sx, sy, s });
+      this.dirtyTop=Math.min(this.dirtyTop,Math.floor(y0)-6);
+      this.dirtyBottom=Math.max(this.dirtyBottom,Math.ceil(sy)+5);
       drawn++;
       // (fading into the haze with the ground under it)
       ctx.globalAlpha = 1 - 0.85 * THREE.MathUtils.smoothstep(d, fade[0], fade[1] * 0.92);

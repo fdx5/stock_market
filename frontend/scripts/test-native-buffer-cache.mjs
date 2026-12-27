@@ -7,9 +7,14 @@ const source=readFileSync(new URL('../src/vendor/tidewater/engine/render/MeshRen
 const between=(a,b)=>source.slice(source.indexOf('\t'+a+'( '),source.indexOf(b,source.indexOf('\t'+a+'( ')));
 function fixture(){
   let creates=0,uploads=0,layouts=0;const GPU={frame:0,queue:{writeBuffer(b,offset,array,start,length){uploads++;const next=new Uint32Array(array,start,length/4);b.data.splice(offset/4,next.length,...next);}},device:{createBuffer(){creates++;return {data:null,destroyed:false,destroy(){this.destroyed=true;}};}}};
+  const usage={VERTEX:1,COPY_DST:2,INDEX:4};
+  const writePadded=(b,a)=>{uploads++;b.data=Array.from(a);};
+  const createGeometryBuffer=vm.runInNewContext('('+source.slice(source.indexOf('function createGeometryBuffer('),source.indexOf('function writePadded('))+')',{
+    GPU,GPUBufferUsage:usage,writePadded,RangeError,align4:n=>Math.ceil(n/4)*4,
+  });
   const methods=vm.runInNewContext('({'+between('_geometryGPU','\n\t// CPU geometry')+','+between('_attributeBuffer','\n\t_indexBuffer')+','+between('_indexBuffer','\n\t// cached _layout')+','+between('_frameBuffers','\n\t// the pipeline of')+','+between('geometryReady','\n\tmaterialReady')+','+between('retainGeometry','\n\treleaseGeometry')+','+between('releaseGeometry','\n\t_clearRetiredRows')+','+between('_clearRetiredRows','\n\tdispose')+'})',{
-    GPU,GPUBufferUsage:{VERTEX:1,COPY_DST:2,INDEX:4},Uint16Array,Uint32Array,
-    align4:n=>Math.ceil(n/4)*4,convertArray:a=>a.array,writePadded:(b,a)=>{uploads++;b.data=Array.from(a);},
+    GPU,GPUBufferUsage:usage,createGeometryBuffer,Uint16Array,Uint32Array,
+    align4:n=>Math.ceil(n/4)*4,convertArray:a=>a.array,writePadded,
   });
   const r={...methods,geometryEpoch:0,geometries:new Map(),
     _cachedLayout(_o,g){layouts++;if(!g.layout)g.layout={buffers:[{attr:g.attributes.position},{attr:g.attributes.color}]};return g.layout;}};
@@ -220,4 +225,53 @@ test('a moving last attribute reads a stationary prefix only once and updates th
  assert.equal(reads,1);
  assert.equal(next.vbs[1].data[0],.5);
  assert.equal(f.count().uploads,4);
+});
+
+test('large tile uploads preserve typed subviews, index padding and later range changes',()=>{
+ const {GPU,r,geometry,count}=fixture();
+ const allocated=[];
+ GPU.device.createBuffer=desc=>{
+   assert.equal(desc.mappedAtCreation,true);
+   const bytes=new ArrayBuffer(desc.size);
+   const buf={desc,bytes,getMappedRange:()=>bytes,unmap(){this.closed=true;this.data=Array.from(new Uint32Array(bytes));}};
+   allocated.push(buf);
+   return buf;
+ };
+ const floats=new Float32Array(16390).fill(1.125);
+ floats[0]=42;
+ const pos=new THREE.BufferAttribute(floats.subarray(1,16387),3);
+ pos.addUpdateRange(3,6);
+ const vb=r._attributeBuffer(geometry,pos);
+ assert.ok(vb.closed);assert.equal(vb.desc.usage,3);
+ assert.deepEqual(new Float32Array(vb.bytes),pos.array);
+ assert.equal(pos.updateRanges.length,0);
+ const raw=new Uint16Array(32771).fill(57);
+ raw[0]=10;
+ const idx=new THREE.BufferAttribute(raw.subarray(1,32770),1);
+ idx.addUpdateRange(0,3);
+ geometry.setIndex(idx);
+ const ib=r._indexBuffer(geometry);
+ assert.equal(ib.format,'uint16');assert.equal(ib.buffer.desc.usage,6);
+ assert.ok(ib.buffer.closed);
+ assert.deepEqual(new Uint16Array(ib.buffer.bytes).slice(0,-1),idx.array);
+ assert.equal(new Uint16Array(ib.buffer.bytes).at(-1),0);
+ assert.equal(idx.updateRanges.length,0);
+ assert.equal(count().uploads,0);
+ pos.array[5]=9;pos.addUpdateRange(5,1);pos.needsUpdate=true;
+ assert.equal(r._attributeBuffer(geometry,pos),vb);
+ assert.equal(count().uploads,1);assert.equal(allocated.length,2);
+ assert.equal(vb.data[5],new Uint32Array(pos.array.buffer,pos.array.byteOffset)[5]);
+});
+test('creation mapping allocation failure falls back to a single ordinary upload',()=>{
+ const {GPU,r,geometry,count}=fixture();
+ const create=GPU.device.createBuffer;
+ GPU.device.createBuffer=desc=>{
+   if(desc.mappedAtCreation)throw new RangeError('host memory pressure');
+   return create();
+ };
+ const pos=new THREE.Float32BufferAttribute(new Float32Array(16386).fill(12.25),3);
+ const first=r._attributeBuffer(geometry,pos);
+ assert.equal(first.data.at(-1),12.25);
+ assert.equal(r._attributeBuffer(geometry,pos),first);
+ assert.deepEqual(count(),{creates:1,uploads:1});
 });

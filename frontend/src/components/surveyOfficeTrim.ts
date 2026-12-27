@@ -147,6 +147,10 @@ export function surveyHouseEntry(wall:THREE.BufferGeometry,ground:number,p:Build
     const x=pos.getX(i)+(pos.getX(j)-pos.getX(i))*ratio;
     const y=pos.getY(i)+(pos.getY(j)-pos.getY(i))*ratio;
     const nx=n.getX(i),ny=n.getY(i);
+    // The world-axis UV can run opposite to the trim tangent. Keep the
+    // wall light on the negative-U side, across from the intercom.
+    const along=nx*(pos.getY(j)-pos.getY(i))-ny*(pos.getX(j)-pos.getX(i));
+    const lamp=along*delta>0?-.79:.79;
     const xyz:number[]=[],uvs:number[]=[],colors:number[]=[],facade:number[]=[];
     const frame:RGB=p.variant<3?[.096,.074,.052]:[.129,.156,.18];
     const stone:RGB=[.31,.29,.255];
@@ -155,7 +159,7 @@ export function surveyHouseEntry(wall:THREE.BufferGeometry,ground:number,p:Build
         for(const k of seq){
           const u=k&1?r:l,h=k&2?t:b,d=k&4?depth:-.012;
           xyz.push(x-ny*u+nx*d,y+nx*u+ny*d,ground+h);
-          uvs.push(u,h);
+          uvs.push(code===71?u-lamp+.788:u,code===70?depth-d+h-t:h);
           colors.push(tint[0]*tone,tint[1]*tone,tint[2]*tone);
           facade.push(code,p.variant,1,1);
         }
@@ -170,7 +174,7 @@ export function surveyHouseEntry(wall:THREE.BufferGeometry,ground:number,p:Build
     box(.59,.696,.178,2.465,.092,frame);
     box(-.89,.89,2.482,2.548,depth,frame);
     box(-.902,.902,2.465,2.482,depth+.021,frame);
-    box(.734,.842,1.59,1.86,.072,frame,71);
+    box(lamp-.054,lamp+.054,1.59,1.86,.072,frame,71);
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));

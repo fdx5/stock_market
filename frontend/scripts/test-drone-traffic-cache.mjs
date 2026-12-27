@@ -200,3 +200,27 @@ for(const failure of ['timeout','error']) test('traffic '+failure+' recovers onl
  client.dispose();client.update(.02,camera);
  assert.equal(client.view.lanes.size,0);
 });
+
+test('worker traffic uploads only changed words and preserves pending hidden writes',()=>{
+ const t=new Current(341),mesh=t.far;
+ const m=new Float32Array(32),c=new Float32Array([.5,.5,.5,.1,.1,.1]);
+ const apply=n=>t.applyFrame({far:{n,m,c},near:[],beaconN:0,beacons:[]});
+ try{
+   m[0]=m[16]=1;m[12]=5;apply(2);
+   const mat=mesh.instanceMatrix,color=mesh.instanceColor;
+   mat.clearUpdateRanges();color.clearUpdateRanges();
+   const mv=mat.version,cv=color.version;
+   apply(2);
+   assert.equal(mat.version,mv);assert.equal(color.version,cv);
+   m[28]=12;apply(2);
+   assert.deepEqual(mat.updateRanges,[{start:28,count:1}]);
+   apply(0);m[12]=-0;apply(1);
+   assert.ok(Object.is(mat.array[12],-0));
+   assert.deepEqual(mat.updateRanges,[{start:12,count:17}]);
+   assert.equal(color.version,cv);
+   c[5]=.35;apply(2);
+   assert.deepEqual(color.updateRanges,[{start:5,count:1}]);
+   assert.deepEqual([...color.array.slice(0,6)],[...c]);
+   assert.deepEqual([...mat.array.slice(0,32)],[...m]);
+ }finally{t.dispose();}
+});

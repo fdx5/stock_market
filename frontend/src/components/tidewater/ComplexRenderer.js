@@ -1289,6 +1289,18 @@ const LANE_WEAR = /* wgsl */`{
       relief += .011*lip-.007*joint-.017*groove;
     }
   }
+  // Recover the diffuse skylight scattered by exposed aggregate in
+  // shaded streets. Keep the scanned normal and the separate paint pass.
+  if(material<1.5){
+    let day=smoothstep(.02,.32,frame.sunDir.y)*(1.-frame.night);
+    let stone=smoothstep(.18,.45,grit)*fine;
+    let fines=(1.-smoothstep(-.47,-.23,grit))*fine;
+    let binder=1.-.63*wheelWear;
+    s.albedo*=1.+(.39*stone-.25*fines)*binder;
+    s.roughness=clamp(s.roughness+.08*stone-.045*fines,.47,.985);
+    relief+=.0014*(stone-fines)*binder;
+    s.emissive+=s.albedo*vec3f(.211,.184,.141)*day*(.88+.24*variation);
+  }
   // STREET_SCAN
   // Main roads keep ordinary signed lane counts. The gradient of
   // normalized lateral distance gives the width at the local miter in
@@ -1447,6 +1459,11 @@ const CANOPY = /* wgsl */`{
   s.albedo *= mix(vec3f(.76,.83,.85),vec3f(1.04,1.,.92),inner);
   s.albedo *= shade * warm * (0.59 + 0.72 * clumps)*dapple;
   s.translucency *= warm * (0.52 + 0.78 * high) * (1.0 - 0.22 * lightSide);
+  // Broad skylight through the crown, strongest on the outside of
+  // backlit clusters. Keep occluded inner leaves darker and the night intact.
+  let skylight=smoothstep(.03,.37,frame.sunDir.y)*(1.-frame.night);
+  let through=inner*(.36+.64*max(0.,-lightSide));
+  s.emissive+=s.albedo*skylight*(.105+.24*through)*vec3f(1.04,1.,.67);
   s.roughness = mix(0.91,0.63,high * clumps);
 }`;
 const BARK = /* wgsl */`{
@@ -2681,6 +2698,10 @@ export class ComplexRenderer {
         mesh = new Mesh(obj.geometry, material);
         mesh.syncEpoch = syncEpoch;
         mesh.matrixAutoUpdate = false;
+        // Proxies are direct children of the fixed identity root. Admission
+        // and _moved copy both matrices from the source, including its parents.
+        // Avoid a second per-child matrix walk in the native scene.
+        if(mesh.matrixWorld)mesh.matrixWorldAutoUpdate=false;
         // Native meshes are owned here; advance this revision for every world
         // transform change so static bounds can be reused between frames.
         mesh.worldTransformVersion = 0;

@@ -20,9 +20,10 @@ test('station sign positions follow the rendered rail and cached lists only chan
  assert.equal(rail.stationLabels(),first);label.owners.delete('a');rail.placeLabel(label);assert.notEqual(rail.stationLabels(),first);assert.equal(rail.stationLabels()[0].x,12);
 });
 test('cached labels retain screen density, tint, button hit boxes and a bounded pixel count',()=>{
- const texts=[],draws=[];
+ const texts=[],draws=[],clears=[];
  const ctx={measureText:t=>({width:t.length*8}),drawImage:(...args)=>draws.push(args),fillText:t=>texts.push(t)};
  for(const name of ['setTransform','clearRect','beginPath','moveTo','lineTo','stroke','arc','fill','roundRect'])ctx[name]=()=>{};
+ ctx.clearRect=(...a)=>clears.push(a);
  scope.OffscreenCanvas=class {constructor(w,h){this.width=w;this.height=h;}getContext(){return {...ctx};}};
  try {
    scope.window.devicePixelRatio=2;
@@ -36,6 +37,9 @@ test('cached labels retain screen density, tint, button hit boxes and a bounded 
    assert.equal(texts.length,1);assert.equal(draws.length,2);
    assert.equal(draws[0][0].width,draws[0][3]*2);
    const b=signs.boxes[0];assert.equal(signs.hit(b.x+b.w/2,b.y+b.h/2).name,'빌딩');
+   assert.equal(clears.length,1);
+   const [x,y,w,h]=clears[0];
+   assert.ok(x===0&&w===1440&&y<=b.y-5&&y+h>=b.sy+4&&h<120);
    camera.position.x+=2;camera.updateMatrixWorld();draw();
    assert.notEqual(signs.boxes[0].x,b.x);assert.equal(texts.length,1);
    signs.all()[0].tint='#00ff11';draw();assert.equal(texts.length,2);

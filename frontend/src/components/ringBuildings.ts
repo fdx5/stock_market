@@ -392,7 +392,10 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
               const u=k&1?right:left,z=k&2?hi:lo,r=k&4?out:-.012;
               b.p.push(x-ny*u+nx*r,y+nx*u+ny*r,ground+z);
               b.n.push(-ny*a+nx*d,nx*a+ny*d,h);
-              b.u.push(code===71?u-lamp+.788:u,z);b.c.push(tint[0]*tone,tint[1]*tone,tint[2]*tone);
+              // Signed distance to the nosing, positive on top and
+              // negative on the riser, even on a sloping foundation.
+              b.u.push(code===71?u-lamp+.788:u,code===70?out-r+z-hi:z);
+              b.c.push(tint[0]*tone,tint[1]*tone,tint[2]*tone);
               b.f.push(code,profile.variant,1,1);
             }
             b.i.push(start,start+1,start+2,start,start+2,start+3);

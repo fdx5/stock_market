@@ -365,5 +365,23 @@ test('villa door trim follows the signed entry bay through a survey translation'
  assert.ok(b.min.y<39.5&&b.max.y<40.02);
  assert.ok(b.max.z>9.5&&b.max.z<10);
  assert.equal(surveyHouseEntry(g,7,{...p,floors:6}),null);
+ const lampSide=mesh=>{
+   const {position,facade,uv}=mesh.attributes;
+   const xs=[];
+   for(let i=0;i<position.count;i++)if(facade.getX(i)===71){
+     xs.push(position.getX(i));
+     assert.ok(Math.abs(uv.getX(i)-.788)<.055);
+   }
+   assert.ok(xs.length);
+   return (Math.max(...xs)+Math.min(...xs))/2;
+ };
+ assert.ok(lampSide(trim)<(b.min.x+b.max.x)/2-.78);
+ const uv=g.attributes.uv;
+ for(let i=0;i<uv.count;i++)uv.setX(i,10-uv.getX(i));
+ const reversed=surveyHouseEntry(g,7,p);
+ reversed.computeBoundingBox();
+ const rb=reversed.boundingBox;
+ assert.ok(lampSide(reversed)>(rb.min.x+rb.max.x)/2+.78);
+ reversed.dispose();
  trim.dispose();g.dispose();
 });

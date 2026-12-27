@@ -279,21 +279,44 @@ export class DroneTraffic {
       beacons: this.beacons.map(b => (b.instanceMatrix.array as Float32Array).slice(0, bn * 16)),
       bodies: Float32Array.from(bodies), cars: this.cars.length };
   }
+  /** The displayed array is already a snapshot of the previous worker
+   * message. Compare packed words before copying, including signed zeros.
+   * Pending writes must survive hidden frames, even across a count of zero. */
+  private applyPacked(attr:THREE.BufferAttribute,src:Float32Array,n:number){
+    const size=n*attr.itemSize;
+    if(!size)return;
+    const dst=attr.array as Float32Array;
+    const next=new Uint32Array(src.buffer,src.byteOffset,size);
+    const prev=new Uint32Array(dst.buffer,dst.byteOffset,size);
+    let lo=0,hi=size;
+    while(lo<size&&prev[lo]===next[lo])lo++;
+    if(lo===size)return;
+    while(hi>lo+1&&prev[hi-1]===next[hi-1])hi--;
+    prev.set(next.subarray(lo,hi),lo);
+    for(const range of attr.updateRanges){
+      lo=Math.min(lo,range.start);
+      hi=Math.max(hi,range.start+range.count);
+    }
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(lo,hi-lo);
+    attr.needsUpdate=true;
+  }
+
   /** (the page) a frame of the worker's placed into this one's meshes */
   applyFrame(f: TrafficFrame) {
     const put = (im: THREE.InstancedMesh, p: { n: number; m: Float32Array; c: Float32Array }) => {
       const n = Math.min(p.n, im.instanceMatrix.count);
       if (!n && !im.count) return;
-      (im.instanceMatrix.array as Float32Array).set(p.m.subarray(0, n * 16));
-      if (im.instanceColor && p.c.length) (im.instanceColor.array as Float32Array).set(p.c.subarray(0, n * 3));
-      im.count = n; this.uploadPrefix(im, n);
+      this.applyPacked(im.instanceMatrix,p.m,n);
+      if (im.instanceColor && p.c.length) this.applyPacked(im.instanceColor,p.c,n);
+      im.count=n;
     };
     put(this.far, f.far);
     for (let i = 0; i < this.near.length; i++) { const im = this.near[i], p = f.near[i]; if (im && p) put(im, p); }
     if (f.beaconN || this.beacons[0].count) this.beacons.forEach((b, i) => {
       const n = Math.min(f.beaconN, CAP_BEACON);
-      (b.instanceMatrix.array as Float32Array).set(f.beacons[i].subarray(0, n * 16));
-      b.count = n; this.uploadPrefix(b, n);
+      this.applyPacked(b.instanceMatrix,f.beacons[i],n);
+      b.count=n;
     });
   }
 

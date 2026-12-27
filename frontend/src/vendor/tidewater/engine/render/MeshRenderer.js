@@ -314,8 +314,11 @@ export class MeshRenderer {
 		if ( ! b || b.size < conv.byteLength ) {
 
 			if ( b ) b.buffer.destroy();
-			b = { buffer: GPU.device.createBuffer( { label: attr.name || 'attribute', size: Math.max( 16, align4( conv.byteLength ) ), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST } ), size: conv.byteLength, version: - 1 };
+			const buffer = createGeometryBuffer( attr.name || 'attribute', GPUBufferUsage.VERTEX, conv );
+			b = { buffer, size: conv.byteLength, version, array: src.array };
 			g.buffers.set( src, b );
+			src.clearUpdateRanges?.();
+			return buffer;
 
 		}
 
@@ -356,12 +359,11 @@ export class MeshRenderer {
 		if ( ! g.index || g.index.size < arr.byteLength ) {
 
 			if ( g.index ) g.index.buffer.destroy();
-			g.index = { buffer: GPU.device.createBuffer( { label: 'index', size: Math.max( 16, align4( arr.byteLength ) ), usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST } ), size: arr.byteLength };
-			g.indexVersion = - 1;
+			g.index = { buffer: createGeometryBuffer( 'index', GPUBufferUsage.INDEX, arr ), size: arr.byteLength };
+			index.clearUpdateRanges?.();
+			g.indexVersion = index.version ?? 0;
 
-		}
-
-		if ( g.indexVersion !== ( index.version ?? 0 ) || g.indexSrc !== index.array ) {
+		} else if ( g.indexVersion !== ( index.version ?? 0 ) || g.indexSrc !== index.array ) {
 			const ranges = g.indexVersion >= 0 && g.indexSrc === index.array && arr instanceof Uint32Array ? index.updateRanges : null;
 			if ( ranges?.length ) {
 				for ( const r of ranges ) GPU.queue.writeBuffer( g.index.buffer, r.start * 4, arr.buffer, arr.byteOffset + r.start * 4, r.count * 4 );
@@ -1557,6 +1559,39 @@ function _drawnInstances( r ) {
 function align4( n ) {
 
 	return Math.ceil( n / 4 ) * 4;
+
+}
+
+// New city tiles arrive in bursts. Fill large vertex and index allocations
+// once in the creation mapping. Later partial writes still use COPY_DST.
+// Bound synchronous mappings and keep the small dynamic path inexpensive.
+function createGeometryBuffer( label, usage, arr ) {
+
+	const size = Math.max( 16, align4( arr.byteLength ) );
+	const desc = { label, size, usage: usage | GPUBufferUsage.COPY_DST };
+	if ( size >= 65536 && size <= 8 * 1024 * 1024 ) {
+
+		let mapped;
+		try {
+
+			mapped = GPU.device.createBuffer( { ...desc, mappedAtCreation: true } );
+			const bytes = new Uint8Array( mapped.getMappedRange() );
+			bytes.set( new Uint8Array( arr.buffer, arr.byteOffset, arr.byteLength ) );
+			mapped.unmap();
+			return mapped;
+
+		} catch ( error ) {
+
+			mapped?.destroy();
+			// A creation mapping can fail under host memory pressure.
+			if ( ! ( error instanceof RangeError ) ) throw error;
+
+		}
+
+	}
+	const buffer = GPU.device.createBuffer( desc );
+	writePadded( buffer, arr );
+	return buffer;
 
 }
 
