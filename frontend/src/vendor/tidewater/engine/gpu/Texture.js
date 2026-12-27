@@ -22,6 +22,8 @@ export class Texture {
 		this.depth = Math.max( 1, o.depth || ( o.dimension === 'cube' ? 6 : 1 ) );
 		this.dimension = o.dimension || '2d';
 		this.format = o.format || 'rgba8unorm';
+		// Optional alternate view for bit-preserving uploads into linear storage.
+		this.viewFormats = o.viewFormats;
 		this.mipsOption = o.mips ?? false;
 		this.sampleCount = o.sampleCount || 1;
 		const u = o.usage || [ 'sample', 'copyDst' ];
@@ -103,6 +105,7 @@ export class Texture {
 			size: { width: this.width, height: this.height, depthOrArrayLayers: this.depth },
 			dimension: dim,
 			format: this.format,
+			viewFormats: this.viewFormats,
 			mipLevelCount: this.mipLevelCount,
 			sampleCount: this.sampleCount,
 			usage: this.usage,
@@ -127,7 +130,7 @@ export class Texture {
 		let v = this._views.get( key );
 		if ( ! v ) {
 
-			v = g.createView( { label: this.label + key, dimension: o?.dimension || this.defaultViewDimension, ...( o || {} ) } );
+			v = g.createView( { format: this.viewFormats ? this.format : undefined, label: this.label + key, dimension: o?.dimension || this.defaultViewDimension, ...( o || {} ) } );
 			this._views.set( key, v );
 
 		}

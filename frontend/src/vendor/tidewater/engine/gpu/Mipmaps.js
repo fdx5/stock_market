@@ -66,7 +66,7 @@ const _chains = new WeakMap();
 function chainFor( texture, g, pipeline ) {
 
 	let c = _chains.get( texture );
-	if ( c && c.gpu === g ) return c;
+	if ( c && c.gpu === g && c.pipeline === pipeline ) return c;
 	const levels = texture.mipLevelCount;
 	const layers = texture.dimension === '3d' ? 1 : texture.depth;
 	const steps = [];
@@ -75,8 +75,8 @@ function chainFor( texture, g, pipeline ) {
 
 		for ( let m = 1; m < levels; m ++ ) {
 
-			const src = g.createView( { dimension: '2d', baseMipLevel: m - 1, mipLevelCount: 1, baseArrayLayer: layer, arrayLayerCount: 1 } );
-			const dst = g.createView( { dimension: '2d', baseMipLevel: m, mipLevelCount: 1, baseArrayLayer: layer, arrayLayerCount: 1 } );
+			const src = g.createView( { format: texture.format, dimension: '2d', baseMipLevel: m - 1, mipLevelCount: 1, baseArrayLayer: layer, arrayLayerCount: 1 } );
+			const dst = g.createView( { format: texture.format, dimension: '2d', baseMipLevel: m, mipLevelCount: 1, baseArrayLayer: layer, arrayLayerCount: 1 } );
 			const bg = GPU.device.createBindGroup( { label: 'mipmap ' + texture.label, layout, entries: [ { binding: 0, resource: src }, { binding: 1, resource: GPU.samplers.linearClamp } ] } );
 			steps.push( { bg, desc: { label: 'mipmap', colorAttachments: [ { view: dst, loadOp: 'clear', storeOp: 'store', clearValue: [ 0, 0, 0, 0 ] } ] } } );
 

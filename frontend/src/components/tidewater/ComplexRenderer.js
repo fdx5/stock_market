@@ -1846,7 +1846,11 @@ export class ComplexRenderer {
     let st = this.stagings.get(source);
     if (st && st.version !== source.version) { st.tex.destroy(); st = null; }   // (repainted meanwhile: again)
     if (!st) {
-      st = { tex: new Texture({ label: 'staged canvas', width: w, height: h, format: 'rgba8unorm', mips: true, usage: ['sample', 'render', 'copySrc', 'copyDst'] }), y: 0, version: source.version, at: this.frameNo };
+      // Keep the original linear bitmap transfer, including transparent pixel rounding.
+      // One-shot colour maps can use the same storage through an sRGB view.
+      const viewFormats = source.colorSpace === 'srgb' && (source.userData?.releaseAfterUpload || source.userData?.immutableKey)
+        ? ['rgba8unorm-srgb'] : undefined;
+      st = { tex: new Texture({ label: 'staged canvas', viewFormats, width: w, height: h, format: 'rgba8unorm', mips: true, usage: ['sample', 'render', 'copySrc', 'copyDst'] }), y: 0, version: source.version, at: this.frameNo };
       this.stagings.set(source, st);
     }
     if (st.y < h) {
@@ -1973,8 +1977,16 @@ export class ComplexRenderer {
       this.release(source);
       return tex;
     }
-    const tex = new Texture({ width: img.width, height: img.height, format: source.colorSpace === 'srgb' ? 'rgba8unorm-srgb' : 'rgba8unorm', mips: true, usage: ['sample', 'render', 'copyDst'] });
-    if (st) this.fromStaged(source, st, tex);
+    const format = source.colorSpace === 'srgb' ? 'rgba8unorm-srgb' : 'rgba8unorm';
+    // A finished first upload has no live bindings. Keep its allocation and build
+    // the full mip chain once. Repaints still go through the bound texture.
+    const reuse = st && (st.format === format || st.viewFormats?.includes(format));
+    const tex = reuse ? st : new Texture({ width: img.width, height: img.height, format, mips: true, usage: ['sample', 'render', 'copyDst'] });
+    if (reuse) {
+      this.stagings.delete(source);
+      tex.format = format;
+      generateMipmaps(tex);
+    } else if (st) this.fromStaged(source, st, tex);
     else {
       if (img.data) tex.upload(img.data);
       else GPU.queue.copyExternalImageToTexture({ source: img, flipY: source.flipY }, { texture: tex.getGPU() }, [img.width, img.height]);
