@@ -1524,15 +1524,16 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     out[0]=heightAhead(c,reach,c.x+c.hx*reach,c.y+c.hy*reach);
     out[1]=heightAhead(c,-reach,c.x-c.hx*reach,c.y-c.hy*reach);
   };
-  const drawCar = (c: Car) => {
+  const drawCar = (c: Car,heightOnly=false) => {
     if (c.manual) { c.road=vehicleRoad(paths,terrain,c); }
     // On the terrain, pitched to the slope under its wheelbase.
     const reach = c.length * 0.35;
     let hf:number,hb:number;
     if(terrain.heightRevision&&!c.manual){heightCar=c;const h=wheelbaseHeights.read(c,terrain.heightRevision(),computeWheelbase);hf=h[0];hb=h[1];}
     else{hf=heightAhead(c,reach,c.x+c.hx*reach,c.y+c.hy*reach);hb=heightAhead(c,-reach,c.x-c.hx*reach,c.y-c.hy*reach);}
-    const yaw=Math.atan2(c.hx,-c.hy),pitch=-Math.atan2(hf-hb,2*reach);
     c.z = (hf + hb) / 2 + surfaceGeometry.surfaceLift;
+    if(heightOnly)return;
+    const yaw=Math.atan2(c.hx,-c.hy),pitch=-Math.atan2(hf-hb,2*reach);
     const suppressed = c.hide || group.userData.traffic?.placementFilter?.(c) === false;
     const scale=suppressed?0:1;
     instanceBatches?.[c.type].set(c.slot,c.x,c.z+.02,-c.y,yaw,pitch,scale,scale,scale);
@@ -1548,10 +1549,10 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   const network={paths,cars,signals,clusters,laneCounts,laneWidths};
   const motion=streetMotion(network,heightAhead,drawCar);
   const place=(c:Car)=>{if(!c.manual)motion.position(c); drawCar(c);};
+  cars.forEach(place);
   const driver=streetDriver(network,motion,
     (road,forward,lane,random)=>connector(road,forward,lane,choose(road,forward,lane,random)),
     drawCar,{peek,commit:n=>future.splice(0,n)});
-  cars.forEach(place);
   meshes.forEach(m => { m.instanceMatrix.needsUpdate = true; });
 
   // ---- Signal heads: Korean 4-colour horizontal (적·황·좌회전 화살표·녹), one per

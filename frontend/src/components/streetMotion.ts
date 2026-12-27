@@ -72,7 +72,11 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
     draw?:(c:Car)=>void) {
   const {paths,cars,signals,clusters,laneCounts,laneWidths}=network;
   const lanesOf=(i:number)=>laneCounts[i],laneWidth=(i:number)=>laneWidths[i];
-  let clock=0;
+  let clock=0, sampledGrade=false;
+  const grade=(c:Car,d:number,x:number,y:number)=>{
+    sampledGrade=true;
+    return heightAhead(c,d,x,y);
+  };
   const lightAt=(ci:number,key:string)=>signalAt(signals,clock,ci,key);
   function position(c:Car){
     if (c.inConn) {
@@ -174,7 +178,7 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
       pose.x = samples[k]; pose.y = samples[k + 1]; pose.hx = samples[k + 2]; pose.hy = samples[k + 3];
       if (overlap(pose.x, pose.y, pose.hx, pose.hy, c.length, c.width + 0.3, o)) {
         // A road/deck height cannot affect a pair separated in XY.
-        if(multi && Math.abs(heightAhead(c,d,pose.x,pose.y)-o.z!)>3.5)continue;
+        if(multi && Math.abs(grade(c,d,pose.x,pose.y)-o.z!)>3.5)continue;
         // touching already: only what is ahead of it holds it (one beside or behind pulls clear)
         if (d === 0 && (o.x - c.x) * c.hx + (o.y - c.y) * c.hy <= 0) return Infinity;
         return d;
@@ -218,7 +222,7 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
     swept.x=pose.x;swept.y=pose.y;swept.hx=pose.hx;swept.hy=pose.hy;
     return swept;
   };
-  const sampleHeight=(d:number)=>heightAhead(sweepCar,d,swept.x,swept.y);
+  const sampleHeight=(d:number)=>grade(sweepCar,d,swept.x,swept.y);
   const push = <K,>(m: VehicleBuckets<K,Car>, k: K, c: Car) => m.push(k,c);
   const connCars: Car[] = [], driven: Car[] = [];
   const compareS=(a:Car,b:Car)=>a.s-b.s, compareU=(a:Car,b:Car)=>a.u-b.u;
@@ -287,6 +291,7 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
   function* step(dt:number,time:number):Generator<Car,void,Conn> {
     clock=time;
     for(const queue of occupied)queue.length=0;
+    sampledGrade=false;
     occupied.length=0;
     lanes.clear(); onConn.clear(); intoLane.clear(); boxes.clear(); connCars.length = 0; driven.length = 0; bodies.clear();
     for (const c of cars) {
@@ -434,5 +439,5 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
     return cars.length;
   }
 
-  return {position,step,stats:stoppedPathHits.stats};
+  return {position,step,stats:stoppedPathHits.stats, needsGrade:()=>sampledGrade};
 }

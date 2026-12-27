@@ -49,7 +49,9 @@ function fixture(enabled,layered=false,miss=false){
    Object.assign(cars[5],{inConn:true,u:44.999,x:98,y:132.999});
  }
  const network={cars,paths,clusters,signals,laneCounts:paths.map(()=>1),laneWidths:paths.map(()=>4)};
- const motion=streetMotion(network,()=>0);
+ let grades=0;
+ if(layered==='unknown')cars[0].z=undefined;
+ const motion=streetMotion(network,c=>{grades++;return paths[c.road].layer*8;});
  let decisions=0;
  const next=i=>(i*127%251)/251;
  const driver=streetDriver(network,motion,(i,_forward,_lane,random)=>{
@@ -58,7 +60,7 @@ function fixture(enabled,layered=false,miss=false){
  },()=>{},{peek:i=>next(decisions+i),commit:n=>decisions+=n});
  const drain=()=>{while(pending.length)pending.shift()();};
  drain();
- return {cars,driver,drain,worker,decisions:()=>decisions,advance:ms=>now+=ms,
+ return {cars,driver,drain,worker,grades:()=>grades,decisions:()=>decisions,advance:ms=>now+=ms,
    snapshot:()=>cars.map(c=>[c.x,c.y,c.hx,c.hy,c.speed,c.s,c.u,c.road,c.inConn,c.go,c.wheelDistance,c.why,c.bodyBy?.id,c.conn.key,c.arrive?.node])};
 }
 test('departure traffic retains lane, connector, red-light and collision state under delayed replies',()=>{
@@ -87,8 +89,8 @@ test('a predicted exit that stops does not consume a later turn choice',()=>{
  assert.deepEqual(remote.snapshot(),local.snapshot());
  remote.driver.stop();
 });
-test('roads at different levels use the live height sampler',()=>{
- const f=fixture(true,true);
+test('uninitialised wheel heights never enable a mixed-level solver',()=>{
+ const f=fixture(true,'unknown');
  f.driver.update(.03);assert.equal(f.worker,undefined);
  assert.equal(f.driver.stats.mode,'local');
 });
@@ -116,4 +118,45 @@ test('T joins consult the current target road in both directions and forget depa
   f.driver.update(.01);assert.notEqual(waiting.why,'tjoin');
   f.driver.stop();
  }
+});
+
+
+test('separated multi-level traffic advances on the worker unchanged',()=>{
+ const local=fixture(false,true),remote=fixture(true,true);
+ for(let i=0;i<42;i++){
+   const dt=i%2?.022:.018;
+   local.driver.update(dt);remote.driver.update(dt);remote.drain();
+   assert.deepEqual(remote.snapshot(),local.snapshot());
+ }
+ assert.equal(remote.driver.stats.steps,42);
+ assert.equal(remote.driver.stats.replays,0);
+ remote.driver.stop();
+});
+
+test('mixed grade overlap replays the entire tentative step with the live sampler and recovers',()=>{
+ const local=fixture(false,true),remote=fixture(true,true);
+ for(const f of [local,remote]){
+   // Opposite directions on overlapping approaches, different levels.
+   Object.assign(f.cars[2],{x:46,y:-2,hx:-1,hy:0,z:8});
+ }
+ const start=remote.snapshot();
+ const dt=.031;
+ local.driver.update(dt);remote.driver.update(dt);remote.drain();
+ assert.equal(remote.driver.stats.replays,1);
+ assert.deepEqual(remote.snapshot(),start);
+ assert.equal(remote.decisions(),0);
+ assert.ok(local.grades()>0);
+ remote.driver.update(.014);remote.drain();
+ assert.equal(remote.grades(),local.grades());
+ assert.deepEqual(remote.snapshot(),local.snapshot());
+ assert.equal(remote.driver.stats.mode,'grade');
+ for(let i=0;i<60;i++){
+   local.driver.update(.014);remote.driver.update(.014);remote.drain();
+   assert.deepEqual(remote.snapshot(),local.snapshot());
+ }
+ local.driver.update(.014);local.driver.update(.014);remote.driver.update(.014);remote.drain();
+ assert.deepEqual(remote.snapshot(),local.snapshot());
+ assert.equal(remote.driver.stats.mode,'worker');
+ assert.equal(remote.decisions(),local.decisions());
+ remote.driver.stop();
 });

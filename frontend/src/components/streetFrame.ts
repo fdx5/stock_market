@@ -1,6 +1,6 @@
 import type {Car, Conn, Network} from './streetMotion';
 
-export type RoadInput = {line:[number,number][];width:number;lanes:number;oneway?:boolean;len:number;cum:number[]};
+export type RoadInput = {layer:number;line:[number,number][];width:number;lanes:number;oneway?:boolean;len:number;cum:number[]};
 export type TurnPlan={id:number;conn:Conn;offset:number;draws:number};
 export type StreetInput =
   | {type:'init'; network:Omit<Network,'paths'|'cars'>; roads:RoadInput[]}
@@ -9,6 +9,7 @@ export type StreetInput =
   | {type:'route'; plan:TurnPlan};
 export type StreetOutput =
   | {type:'ready'}
+  | {type:'grade'; buffer:Float64Array}
   | {type:'route'; id:number; road:number; forward:boolean; lane:number; offset:number}
   | {type:'frame'; buffer:Float64Array; used:number[]; draws:number};
 

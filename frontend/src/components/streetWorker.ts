@@ -11,6 +11,7 @@ const scope=self as unknown as {
 let network:Network, motion:ReturnType<typeof streetMotion>;
 let iterator:Generator<Car,void,Conn>, buffer:Float64Array;
 const turns=new Map<string,Conn>();
+const needsGrade=Symbol('live grade');
 
 let plans:TurnPlan[]=[], used:number[]=[], draws=0;
 function take(plan:TurnPlan) {
@@ -34,6 +35,17 @@ function resume(result:IteratorResult<Car,void>){
   scope.postMessage({type:'frame',buffer,used,draws},[buffer.buffer]);
 }
 
+// No worker result can be applied if a height could change a collision.
+// Abort the entire tentative step, including any turns. The host still
+// owns the last complete simulation state and the unconsumed random stream.
+function advance(turn?:Conn) {
+  try {
+    resume(turn ? iterator.next(turn) : iterator.next());
+  } catch (err) {
+    if(err!==needsGrade)throw err;
+    scope.postMessage({type:'grade',buffer},[buffer.buffer]);
+  }
+}
 scope.onmessage=({data:m})=>{
   switch(m.type){
     case 'init':
@@ -42,17 +54,18 @@ scope.onmessage=({data:m})=>{
       scope.postMessage({type:'ready'});
       break;
     case 'start':
+      turns.clear();
       network.cars=m.cars;
       for(const c of network.cars)turns.set(c.conn.key,c.conn);
-      motion=streetMotion(network,()=>{throw Error('Grade requires a local sampler');});
+      motion=streetMotion(network,()=>{throw needsGrade;});
       break;
     case 'step':
       buffer=m.buffer;plans=m.plans;used=[];draws=0;
       iterator=motion.step(m.dt,m.time);
-      resume(iterator.next());
+      advance();
       break;
     case 'route': {
-      resume(iterator.next(take(m.plan)));
+      advance(take(m.plan));
       break;
     }
   }
