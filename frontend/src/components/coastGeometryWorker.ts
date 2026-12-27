@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import {rasterRoof,type RoofPart,type RoofGrid} from './surveyRoofRaster';
 import * as THREE from 'three';
 import {seaOutsideBox} from './coastGeometry';
 import {sinkSeaGeometry,waterOutsideCoast} from './seaGroundGeometry';
@@ -9,13 +10,22 @@ import {syncGroundRelief} from './roadDrape';
 type ReliefJob={kind:'relief';grid:{xs:Float64Array;ys:Float64Array};ground:Float32Array;normals:Float32Array;
   position:Float32Array;normal:Float32Array};
 type BedJob={kind:'bed';field:FieldData;grid:HeightGrid;offset:number;position:Float32Array;index:Uint32Array};
-export type CoastGeometryJob = ReliefJob | BedJob | {kind:'cut';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;box:[number,number,number,number];matrix:number[];inside:boolean;coast?:CoastData;skirtDepth?:number} | {kind:'sink';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;coast:CoastData;heightOffset:number} | {kind:'normals';position:Float32Array;index:Uint32Array};
-export type CoastGeometryResult = {id:number;attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;sphere:{x:number;y:number;z:number;radius:number};error?:boolean};
+export type CoastGeometryJob = {kind:'roofs';grid:HeightGrid;parts:RoofPart[]} | ReliefJob | BedJob | {kind:'cut';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;box:[number,number,number,number];matrix:number[];inside:boolean;coast?:CoastData;skirtDepth?:number} | {kind:'sink';attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;coast:CoastData;heightOffset:number} | {kind:'normals';position:Float32Array;index:Uint32Array};
+export type CoastGeometryResult = {id:number;roofs?:RoofGrid|null;attributes:Record<string,{array:Float32Array;size:number;normalized:boolean}>;index:Uint32Array;sphere:{x:number;y:number;z:number;radius:number};error?:boolean};
 const scope=self as unknown as DedicatedWorkerGlobalScope;
 scope.onmessage=async(e:MessageEvent<CoastGeometryJob&{id:number}>)=>{
   let source:THREE.BufferGeometry|null=null,result:THREE.BufferGeometry|null=null;
   try{
     const j=e.data;source=new THREE.BufferGeometry();
+    if(j.kind==='roofs'){
+      const scan=rasterRoof(j.parts,gridAt(j.grid));
+      let step=scan.next();
+      while(!step.done)step=scan.next();
+      const roofs=step.value;
+      const reply:CoastGeometryResult={id:j.id,roofs,attributes:{},index:new Uint32Array(0),sphere:{x:0,y:0,z:0,radius:-1}};
+      scope.postMessage(reply,roofs?[roofs.h.buffer]:[]);
+      return;
+    }
     if(j.kind==='bed'){
       const field=fieldFrom(j.field,gridAt(j.grid));
       const changed=lowerDepartureBed(j.position,field,j.offset);

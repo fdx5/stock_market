@@ -72,13 +72,13 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
   const manualZoom=useRef(false),autoFitted=useRef(false);
   const [cameras,setCameras]=useState({total:0,visible:0});
   const cameraCounts=useRef(cameras);
-  const fitCameras=()=>{
+  const fitCameras=(width?:number)=>{
     const w=where(),c=cv.current;if(!w||!c)return;
     const kx=Math.cos(origin.lat*Math.PI/180)*111320;
     const dx=(w.lon-origin.lon)*kx,dy=(w.lat-origin.lat)*110540;
     const distances=signs.all().filter(s=>s.camera).map(s=>Math.hypot(s.x-dx,s.y-dy));
     if(!distances.length)return;
-    const z=cameraRadarZoom(w.lat,c.clientWidth,distances);
+    const z=cameraRadarZoom(w.lat,width??c.clientWidth,distances);
     zoomRef.current=z;setZoom(z);autoFitted.current=true;
   };
 
@@ -99,6 +99,15 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
   // The map, about 15 times a second (it follows the flight; a full frame rate is not needed).
   useEffect(() => {
     let raf = 0, at = 0, hud = 0;
+    // Reading clientWidth after moving hundreds of label anchors forced
+    // a synchronous document layout on the flight frame. The radar's
+    // square follows CSS. Observe the result of the browser's own layout.
+    const canvas=cv.current;
+    let observed:number|undefined;
+    const sizes=canvas && typeof ResizeObserver!=='undefined'
+      ? new ResizeObserver(([box])=>{if(box)observed=Math.round(box.contentRect.width);})
+      : null;
+    if(canvas&&sizes)sizes.observe(canvas);
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       if (now - at < 66) return;
@@ -106,12 +115,13 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
       const c = cv.current, w = where();
       if (!c || !w) return;
       if (now - hud > 250) { hud = now; setPos(w); }
-      const css = c.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1), S = Math.round(css * dpr);
+      const css = observed??c.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1), S = Math.round(css * dpr);
+      if (S<2*dpr)return;
       if (c.width !== S) { c.width = c.height = S; }
       const ctx = c.getContext("2d");
       if (!ctx) return;
       const allSigns=signs.all();
-      if(!autoFitted.current&&!manualZoom.current&&allSigns.some(s=>s.camera))fitCameras();
+      if(!autoFitted.current&&!manualZoom.current&&allSigns.some(s=>s.camera))fitCameras(css);
       const z = zoomRef.current, n = 2 ** z * TILE;
       // the drone in global pixels at this zoom
       const sin = Math.sin((w.lat * Math.PI) / 180);
@@ -194,7 +204,7 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
       ctx.beginPath(); ctx.arc(R, R, R - dpr, 0, Math.PI * 2); ctx.stroke();
     };
     raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return () => {cancelAnimationFrame(raf);sizes?.disconnect();};
   }, [vkey, where, signs, origin, big]);
 
   const zoomBy = (d: number) => {manualZoom.current=true;setZoom(z => Math.max(7, Math.min(18, z + d)));};
@@ -224,7 +234,7 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
         <button type="button" onClick={() => setNorthUp(v => !v)} aria-pressed={northUp} title={northUp ? "진행 방향을 위로" : "북쪽을 위로"}>{northUp ? "N↑" : "⬆"}</button>
         <button type="button" onClick={() => setBig(v => !v)} aria-pressed={big} title={big ? "레이더 작게" : "레이더 크게"}>{big ? "⤡" : "⤢"}</button>
       </div>
-      {cameras.total>0&&<button type="button" className="re-drone-radar-cctv" onClick={fitCameras} title="조회된 CCTV 위치를 지도 안에 모두 표시">
+      {cameras.total>0&&<button type="button" className="re-drone-radar-cctv" onClick={()=>fitCameras()} title="조회된 CCTV 위치를 지도 안에 모두 표시">
         <span>CCTV {cameras.visible}/{cameras.total}곳</span><small>위치 모두 보기</small>
       </button>}
       <div className="re-drone-radar-where">

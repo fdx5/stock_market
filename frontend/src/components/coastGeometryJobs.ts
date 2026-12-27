@@ -1,3 +1,4 @@
+import type {RoofPart} from './surveyRoofRaster';
 import * as THREE from 'three';
 import {SceneWorkerPool} from './sceneWorkerPool';
 import type {CoastGeometryJob,CoastGeometryResult} from './coastGeometryWorker';
@@ -65,6 +66,15 @@ export class CoastGeometryJobs{
     geo.boundingSphere=new THREE.Sphere(new THREE.Vector3(x,y,z),radius);
     geo.boundingBox=null;
     return 'ready';
+  }
+  async roofs(parts:RoofPart[],grid:HeightGrid,signal:AbortSignal){
+    const transfer:Transferable[]=[];
+    for(const p of parts){
+      transfer.push(p.position.buffer);
+      if(p.index)transfer.push(p.index.buffer);
+    }
+    const reply=await this.pool.run({kind:'roofs',parts,grid},signal,transfer,100);
+    return !reply||reply.error||signal.aborted?undefined:reply.roofs;
   }
   async normals(position:Float32Array,index:Uint32Array,signal:AbortSignal){
     const res=await this.pool.run({kind:'normals',position,index},signal,[position.buffer,index.buffer]);

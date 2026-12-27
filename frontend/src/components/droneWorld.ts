@@ -9,6 +9,7 @@ import { SceneWorkerPool } from "./sceneWorkerPool";
 import type {TerrainGridJob} from './terrainGrid';
 import {anchoredTerrainHeight} from './terrainGrid';
 import type {TerrainGridResult} from './terrainGridWorker';
+import {copyRoofParts,rasterRoof,roofParts,type RoofGrid} from './surveyRoofRaster';
 import { CoastGeometryJobs } from './coastGeometryJobs';
 import {staticSceneTransforms} from './staticSceneTransforms';
 import type { RealEstateBuildingsResponse, RealEstateParcel } from "../api/client";
@@ -363,51 +364,47 @@ export class DroneWorld {
    * triangles above 1.2 m rasterized to a 1 m grid of their tops (view frame). The models are
    * shapes of their own, not the registered outlines, and nothing else held them. */
   private surveyRoofs = new Map<string, { x0: number; y0: number; nx: number; ny: number; h: Float32Array }>();
-  private async rasterSurvey(key: string, group: THREE.Group) {
+  private surveySignature(g:THREE.Group){
+    return g.children.map(m=>{
+      const geo=(m as THREE.Mesh).geometry;
+      if(!geo)return '-';
+      return [geo.id,geo.index?.count,geo.index?.version,(geo.attributes.position as THREE.BufferAttribute)?.version,
+        geo.drawRange.start,geo.drawRange.count,...m.matrixWorld.elements].join(':');
+    }).join('|');
+  }
+  private async rasterSurvey(t:Tile, group:THREE.Group, sig:string) {
+    const signal=t.stop.signal;
+    const current=()=>!this.disposed&&!signal.aborted&&!!group.parent&&t.surveyGroup===group;
     try {
-      // (the triangles actually drawn — index and draw range — over 1.2 m above the ground, in view
-      // frame: a store's spare, zero-filled vertices would stretch a bounding box across the city)
-      const tri: number[] = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, budget = performance.now() + 4;
-      for (const o of [...group.children]) {
-        const m = o as THREE.Mesh, geo = m.geometry, pos = geo?.getAttribute("position"); if (!pos) continue;
-        const idx = geo.index, first = geo.drawRange.start, count = Math.min(geo.drawRange.count, idx ? idx.count : pos.count) - (geo.drawRange.count === Infinity ? 0 : 0), mw = m.matrixWorld;
-        const n = Math.floor((Number.isFinite(count) ? count : (idx ? idx.count : pos.count)) / 3);
-        for (let t = 0; t < n; t++) {
-          if (performance.now() > budget) { if (!(await this.pace(true))) return; budget = performance.now() + 4; }
-          const k = first + t * 3, i0 = idx ? idx.getX(k) : k, i1 = idx ? idx.getX(k + 1) : k + 1, i2 = idx ? idx.getX(k + 2) : k + 2;
-          if (i0 === i1 && i1 === i2) continue;   // (a hidden triangle: its indices zeroed)
-          a.fromBufferAttribute(pos, i0).applyMatrix4(mw); b.fromBufferAttribute(pos, i1).applyMatrix4(mw); c.fromBufferAttribute(pos, i2).applyMatrix4(mw);
-          const top = Math.max(a.y, b.y, c.y), cx = (a.x + b.x + c.x) / 3, cy = -(a.z + b.z + c.z) / 3;
-          if (top < this.o.terrain.at(cx, cy) + 1.2) continue;
-          tri.push(a.x, -a.z, b.x, -b.z, c.x, -c.z, top);
-          x0 = Math.min(x0, a.x, b.x, c.x); x1 = Math.max(x1, a.x, b.x, c.x); y0 = Math.min(y0, -a.z, -b.z, -c.z); y1 = Math.max(y1, -a.z, -b.z, -c.z);
-        }
+      if(!current())return;
+      const parts=roofParts(group);
+      if(!parts)return;
+      const grid=this.o.terrain.grid;
+      let result:RoofGrid|null|undefined;
+      if(grid&&parts.length){
+        const job=await copyRoofParts(parts,async()=>current()&&await this.pace(true));
+        if(!current())return;
+        if(job)result=await this.coastJobs.roofs(job,grid,signal);
       }
-      if (!tri.length || this.disposed) return;
-      x0 = Math.floor(x0); y0 = Math.floor(y0);
-      const nx = Math.ceil(x1) - x0 + 1, ny = Math.ceil(y1) - y0 + 1;
-      if (nx * ny > 6_000_000) return;
-      const h = new Float32Array(nx * ny).fill(-1e4);
-      for (let q = 0; q < tri.length; q += 7) {
-        if (performance.now() > budget) { if (!(await this.pace(true))) return; budget = performance.now() + 4; }
-        const ax = tri[q], ay = tri[q + 1], bx = tri[q + 2], by = tri[q + 3], cx = tri[q + 4], cy = tri[q + 5], top = tri[q + 6];
-        const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx) - x0)), maxX = Math.min(nx - 1, Math.floor(Math.max(ax, bx, cx) - x0));
-        const minY = Math.max(0, Math.floor(Math.min(ay, by, cy) - y0)), maxY = Math.min(ny - 1, Math.floor(Math.max(ay, by, cy) - y0));
-        const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-        for (let j = minY; j <= maxY; j++) for (let i = minX; i <= maxX; i++) {
-          const px = x0 + i + 0.5, py = y0 + j + 0.5;
-          // (inside the triangle seen from above; a wall's edge-on triangle marks only the cells its line
-          // runs through — not its whole bounding box, which for a diagonal wall is a wide rectangle)
-          let inside: boolean;
-          if (Math.abs(den) < 1e-4) inside = Math.min(segDist(px, py, ax, ay, bx, by), segDist(px, py, bx, by, cx, cy), segDist(px, py, cx, cy, ax, ay)) < 0.72;
-          else { const l1 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den, l2 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den; inside = l1 >= -0.05 && l2 >= -0.05 && 1 - l1 - l2 >= -0.05; }
-          if (inside && top > h[j * nx + i]) h[j * nx + i] = top;
+      if(!current())return;
+      if(result===undefined){
+        // A gridless view, unsupported worker or oversized snapshot still
+        // gets the exact same scan, cooperatively paced on live attributes.
+        const iter=rasterRoof(parts,this.o.terrain.at);
+        let step=iter.next(),until=performance.now()+1;
+        while(!step.done){
+          if(performance.now()>until){
+            if(!current()||!await this.pace(true))return;
+            until=performance.now()+1;
+          }
+          step=iter.next();
         }
+        result=step.value;
       }
-      if (this.disposed) return;
-      this.surveyRoofs.set(key, { x0, y0, nx, ny, h });
-    } catch (error) { if (typeof location !== "undefined" && location.search.includes("dronedebug=1")) console.warn("survey collision raster", key, error); }
+      if(!current()||sig!==this.surveySignature(group))return;
+      if(result)this.surveyRoofs.set(t.key,result);else this.surveyRoofs.delete(t.key);
+      this.surveySigs.set(t.key,sig);
+    } catch (error) { if (typeof location !== "undefined" && location.search.includes("dronedebug=1")) console.warn("survey collision raster", t.key, error); }
   }
   private surveyCheckAt = 0; private surveySigs = new Map<string, string>(); private rastering = new Set<string>();
   /** one at a time, the tile nearest the walker first: several at once each got a sliver of a frame
@@ -418,14 +415,14 @@ export class DroneWorld {
     for (const t of [...this.tiles.values(), ...this.viewTiles.values()]) {
       const g = t.surveyGroup; if (!g || !g.parent) continue;
       const d = Math.hypot(t.cx - x, t.cy - y); if (d > 700) continue;
-      const sig = g.children.map(m => { const geo = (m as THREE.Mesh).geometry; return `${geo?.id}:${geo?.index?.count ?? 0}:${geo?.drawRange.count}`; }).join("|");
-      if (this.surveySigs.get(t.key) === sig && this.surveyRoofs.has(t.key)) continue;
+      const sig=this.surveySignature(g);
+      if(this.surveySigs.get(t.key)===sig)continue;
       if (!next || d < next.d) next = { t, sig, d };
     }
     if (!next) return;
     const { t, sig } = next;
     this.rastering.add(t.key);
-    void this.rasterSurvey(t.key, t.surveyGroup!).finally(() => { this.rastering.delete(t.key); this.surveySigs.set(t.key, sig); this.surveyCheckAt = 0; });
+    void this.rasterSurvey(t,t.surveyGroup!,sig).finally(() => { this.rastering.delete(t.key); this.surveyCheckAt = 0; });
   }
   private surveyRoofAt(x: number, y: number) {
     let top = -1e4;
@@ -1999,11 +1996,6 @@ function inRingXY(x: number, y: number, r: [number, number][]) {
   let h = false;
   for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) h = !h; }
   return h;
-}
-
-function segDist(x: number, y: number, ax: number, ay: number, bx: number, by: number) {
-  const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
 
 /** (x, y) inside the ring or within `pad` of its edge — a bounding box first */
