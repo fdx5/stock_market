@@ -268,3 +268,23 @@ test('a low-rise downpipe requires a continuous solid strip beneath a real roof 
  strip(0,1.5);assert.equal(pipe().length,0);
  deck.dispose();wall.dispose();
 });
+
+
+test('earth shoulder wash is bounded, repeatable, independent and grade selective',()=>{
+ const {dustVerge}=load('components/parcelFinish');
+ const paint=road=>{
+  const points=[],strokes=[];
+  const ctx={save(){},restore(){},beginPath(){},lineTo:(...p)=>points.push(p),moveTo:(...p)=>points.push(p),stroke(){strokes.push(this.lineWidth)}};
+  dustVerge(ctx,[{line:[[-12,0],[12,0]],width:3,pvqt:'RDQ005',...road}],32,128);
+  return {points,strokes,mode:ctx.globalCompositeOperation};
+ };
+ const a=paint({});
+ assert.deepEqual(a,paint({}));
+ assert.equal(a.mode,'source-atop');
+ assert.equal(a.strokes.length,6);
+ assert.ok(a.points.every(([x,y])=>x>=40&&x<=88&&Math.abs(Math.abs(y-64)-3)<.7));
+ assert.ok(new Set(a.points.map(p=>p[1])).size>10);
+ for(const road of [{layer:1},{structure:'bridge'},{structure:'underpass'},{pvqt:'RDQ006'},{pvqt:''},{width:0}]){
+  assert.equal(paint(road).strokes.length,0);
+ }
+});

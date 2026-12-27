@@ -174,3 +174,51 @@ export function vergeTufts(roads:readonly {pvqt?:string;width:number;line:[numbe
   }
   return out;
 }
+
+
+/** Feather fine sediment just outside mapped earth roads on the existing
+ * colour raster. The line itself, lane width and walk/collision surfaces
+ * never move. This function also runs inside the isolated far-map worker. */
+export function dustVerge(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D,
+  roads:readonly {line:[number,number][];width:number;pvqt?:string;structure?:string;layer?:number}[],
+  half:number,size:number) {
+  const scale=size/(2*half);
+  if(!(scale>0))return;
+  ctx.save();
+  ctx.globalCompositeOperation='source-atop';
+  ctx.lineJoin=ctx.lineCap='round';
+  let remaining=24576;
+  const jitter=(x:number,y:number)=>{
+    let h=Math.imul(Math.floor(x*5),0x45d9f3b)^Math.imul(Math.floor(y*5),0x1b873593);
+    h=Math.imul(h^(h>>>16),0x7feb352d);
+    return ((h^(h>>>15))>>>0)/4294967296;
+  };
+  for(const road of roads) {
+    if(road.pvqt!=='RDQ005'||!(road.width>.2&&road.width<32)||road.layer||
+       /^(bridge|elevated|underpass|tunnel)$/.test(road.structure??''))continue;
+    for(let i=1;i<road.line.length&&remaining>0;i++){
+      const [x,y]=road.line[i-1],[u,v]=road.line[i];
+      const length=Math.hypot(u-x,v-y);
+      if(!(length>.35&&length<=4*half))continue;
+      const dx=(u-x)/length,dy=(v-y)/length;
+      const steps=Math.ceil(length/1.22);
+      for(const side of [-1,1]){
+        if(steps>remaining)break;
+        remaining-=steps;
+        const across=side*(road.width*.5-.08);
+        const bx=x-dy*across,by=y+dx*across;
+        ctx.beginPath();
+        for(let j=0;j<=steps;j++){
+          const t=j*length/steps,px=bx+t*dx,py=by+t*dy;
+          const spread=(jitter(px,py)-.39)*.44*side;
+          const a=(px-dy*spread+half)*scale,b=(half-py-dx*spread)*scale;
+          if(j)ctx.lineTo(a,b);else ctx.moveTo(a,b);
+        }
+        ctx.lineWidth=1.13*scale;ctx.strokeStyle='rgba(132,113,83,.29)';ctx.stroke();
+        ctx.lineWidth=.63*scale;ctx.strokeStyle='rgba(134,109,78,.47)';ctx.stroke();
+        ctx.lineWidth=.27*scale;ctx.strokeStyle='rgba(109,94,65,.49)';ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+}

@@ -1,4 +1,4 @@
-import { parcelFinish, vergeTufts } from "./parcelFinish";
+import { parcelFinish, vergeTufts, dustVerge } from "./parcelFinish";
 import * as THREE from "three";
 import {streetSelection} from './streetSelection';
 import {builtParcel} from './builtParcel';
@@ -1238,6 +1238,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
         path(ctx,b.rings[0]);ctx.stroke();
       });
     }
+    if(ctx===cg&&landscape)dustVerge(ctx,roads,T,S);
     // Roads last, at their surveyed width with the sidewalk each side (raised in 3D by
     // sceneSidewalk.ts): a road that crosses the parcel is real and stays paved.
     ctx.strokeStyle = c.walk;

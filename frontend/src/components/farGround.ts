@@ -1,4 +1,4 @@
-import { parcelFinish } from "./parcelFinish";
+import { parcelFinish, dustVerge } from "./parcelFinish";
 import {builtParcel} from './builtParcel';
 import { sceneWorkerFresh } from "./sceneWorkerPool";
 import type { RealEstateBuildingsResponse } from "../api/client";
@@ -48,7 +48,7 @@ type FarJob = {
 /** A sea work (OpenStreetMap man_made=breakwater, groyne, pier; the site's bundled copy). */
 export type SeaWork = { kind: string; closed: boolean; pts: [number, number][] };
 
-function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFinish) {
+function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFinish,dust:typeof dustVerge) {
   self.onmessage = async (e: MessageEvent<FarJob>) => {
     const t0 = performance.now();
     const job = e.data, { lat, lon, half, size: S } = job;
@@ -448,6 +448,7 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       for (let x = 0; x < S; x++) for (let k = 0; k < B; k++) { copy((k * S + x) * 4, (B * S + x) * 4); copy(((S - 1 - k) * S + x) * 4, ((S - 1 - B) * S + x) * 4); }
       ctx.putImageData(img, 0, 0);
     }
+    if(job.landscape)dust(ctx,job.roads,half,S);
     // Contact shade in the same coordinates as the surveyed base. Two
     // narrow bands soften the wall/ground junction without a per-frame pass.
     if(job.landscape&&job.footprints.length){
@@ -498,7 +499,7 @@ export function farGround(data: RealEstateBuildingsResponse, terrain: Terrain, o
     size: "1000", page: String(i + 1), format: "json", callback: "farCb",
   }));
   // (one Blob URL for the page's lifetime: the drone makes these tile after tile)
-  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()})`], { type: "text/javascript" }));
+  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()},${dustVerge.toString()})`], { type: "text/javascript" }));
 
   const job: FarJob = { urls, lat, lon, half: H, size: opts.size, grid: terrain.grid ? { ...terrain.grid, h: terrain.grid.h.slice() } : null, lawn: opts.lawn, paddy: opts.paddy, landscape:opts.landscape,nearHalf:opts.nearHalf??H,footprints:opts.footprints??[],roads:data.roads??[],flowers:WOODLAND_FLOWERS,gardens:palaceGardens(lat,lon,H),waterSurface:opts.waterSurface,
     riverUrls: opts.rivers ? Array.from({ length: 3 }, (_, i) => "https://api.vworld.kr/req/data?" + new URLSearchParams({

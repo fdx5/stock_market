@@ -1175,7 +1175,10 @@ const LANE_WEAR = /* wgsl */`{
     let aggregate = (clod-.5)*fine;
     let soil = mix(vec3f(.353,.256,.166),vec3f(.172,.116,.071),smoothstep(.22,.86,moisture));
     let dust = mix(soil,vec3f(.475,.376,.259),rut*(.49+.32*variation));
-    let verge = mix(vec3f(.157,.113,.066),vec3f(.075,.145,.043),smoothstep(.26,.61,n+.4*silt+variation*.24-.23));
+    // Break up the tyre shoulder into gravel, pale sediment and isolated
+    // clumps. At the surveyed edge pick up the ground wash around it.
+    let weed = smoothstep(.46,.73,n*.48+silt*.31+variation*.33+aggregate*.36);
+    let verge = mix(vec3f(.183,.129,.079),vec3f(.072,.135,.04),weed);
     s.albedo = mix(dust,verge,shoulder*.84);
     s.albedo *= (1.+(n-.5)*.48*mid+.54*aggregate+.27*grit*fine+(silt-.5)*.24*mid)*(1.-.2*rut*moisture);
     s.albedo += vec3f(.114,.091,.067)*chips*(1.-.68*rut);
