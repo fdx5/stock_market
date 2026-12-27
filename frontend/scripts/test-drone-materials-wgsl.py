@@ -20,7 +20,7 @@ def snippet(name):
 
 PRELUDE = snippet("ATMOSPHERE_NOISE") + """
 fn luminance(a:vec3f)->f32 {return dot(a, vec3f(.2126,.7152,.0722));}
-struct Frame {cameraPos:vec3f,sunDir:vec3f,night:f32}
+struct Frame {cameraPos:vec3f,sunDir:vec3f,night:f32,debug:vec4f,horizonColor:vec3f,windDir:vec2f}
 struct Material {emissive:vec3f,scanA:f32,scanB:f32}
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var<uniform> mat:Material;
@@ -54,6 +54,8 @@ def main():
     shaders["green"] = shaders["paved"].replace("// GREEN_SCAN", snippet("GREEN_SCAN"))
     shaders["streets"] = PRELUDE + snippet("STREET_SURFACE") + snippet("LANE_WEAR").replace(
         "// STREET_SCAN", snippet("STREET_SCAN")) + END
+    shaders["relief"] = (snippet("VALLEY_AIR") + "struct Output {color:vec4f}\n" + PRELUDE +
+        "var r:Output;" + snippet("REGIONAL_RELIEF") + "return r.color;}")
     shaders["pack"] = snippet("SCAN_PACK")
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio", "--disable-speech-api", "--enable-gpu"])

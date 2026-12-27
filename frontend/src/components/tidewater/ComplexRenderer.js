@@ -250,7 +250,39 @@ fn terrainNoise(p:vec2f)->f32 {
 }
 `;
 const DRONE_SKY_SUN_U = '0.600', DRONE_SKY_SUN_E = '0.855', DRONE_SKY_TURN = '1.0', DRONE_SKY_GAIN = '1.0';
-const atmosphere = new ShaderModule({ name: 'complex daylight atmosphere', code: ATMOSPHERE_NOISE + /* wgsl */`
+// Both DEMs meet at the same tinted distance layer. Keep its coordinates in
+// metres so that moving the centre of the regional mesh never slides the hills.
+const VALLEY_AIR = /* wgsl */`
+fn valleyAir(p:vec3f, haze:vec3f, daylight:f32)->vec3f {
+  let valley=terrainNoise(p.xz*.0057);
+  let high=smoothstep(-35.,125.,p.y);
+  let tint=mix(vec3f(.55,.645,.71),vec3f(.341,.473,.518),.18+.55*high+.25*valley);
+  return haze*mix(vec3f(1.),tint,daylight);
+}
+`;
+const REGIONAL_RELIEF = /* wgsl */`
+  let distXZ=length(in.P.xz-frame.cameraPos.xz);
+  if(distXZ < frame.windDir.y || distXZ > 8000.){ discard; }
+  let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
+  let air=valleyAir(in.P,frame.horizonColor,daylight);
+  let appear=smoothstep(frame.windDir.y,frame.windDir.y+395.,distXZ);
+  let falloff=1.-smoothstep(3950.,8000.,distXZ);
+  let valley=terrainNoise(in.P.xz*.006+in.P.y*.002);
+  let canopy=terrainNoise(in.P.xz*.042+valley);
+  let small=terrainNoise(in.P.xz*.158+vec2f(canopy,valley)*.68);
+  let altitude=smoothstep(-30.,175.,in.P.y);
+  let rock=1.-smoothstep(.67,.955,in.N.y);
+  let woods=mix(vec3f(.136,.225,.17),vec3f(.33,.418,.26),valley);
+  let cover=mix(woods,vec3f(.54,.51,.457),rock);
+  let sunSide=clamp(dot(in.N,frame.sunDir),0.,1.);
+  let slopes=frame.horizonColor*cover*(.49+.59*sunSide+.19*canopy+.12*small);
+  let massif=mix(r.color.rgb,slopes,.8);
+  let strength=appear*daylight*(.46+.31*altitude);
+  let haze=1.-exp(-.00037*max(0.,distXZ-frame.windDir.y));
+  let peak=mix(air,massif,strength);
+  r.color=vec4f(mix(frame.horizonColor,peak,(1.-haze)*falloff),1.);
+`;
+const atmosphere = new ShaderModule({ name: 'complex daylight atmosphere', code: ATMOSPHERE_NOISE + VALLEY_AIR + /* wgsl */`
 fn panoramaUV(ray:vec3f, sunE:f32) -> vec2f {
   let e = asin(clamp(ray.y, 0.0, 1.0));
   let eImg = ${DRONE_SKY_SUN_E};
@@ -886,12 +918,9 @@ const GROUND_DETAIL = /* wgsl */`{
     alb = mix(alb,stratum,clamp(hillside*(.45+.47*face),0.,1.));
     if (mid>.01) {
       let silt = terrainNoise(xz*2.25+f);
-      let scale = xz*vec2f(8.,13.)+vec2f(silt,f);
-      let id = terrainHash(floor(scale));
-      let jitter = vec2f(id,terrainHash(floor(scale)+13.7))-.5;
-      let chipXY = fract(scale)-.5-jitter*.37;
-      let flake = smoothstep(.32,.395,.52-length(chipXY*vec2f(.64,1.2))) * smoothstep(.68,.76,id);
-      alb *= 1.+hillside*mid*((silt-.5)*.57+(grain-.5)*.54*fine+flake*fine*.89);
+      // Specks follow an irregular soil field, with no repeated cell centres.
+      let specks = smoothstep(.61,.91,terrainNoise(xz*16.1+vec2f(f,silt)*1.7));
+      alb *= 1.+hillside*mid*((silt-.5)*.57+(grain-.5)*.54*fine+specks*fine*.42);
       s.normal = normalize(s.normal+vec3f(silt-.5,.0,f-.5)*hillside*mid*.24);
     }
     s.roughness=mix(s.roughness,.93-.14*face,hillside);
@@ -2201,24 +2230,7 @@ export class ComplexRenderer {
       // (atmosphere: skyFbm for the puddles and the snow's patchiness)
       modules: [atmosphere], textures, surface,
       attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:{},vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':'',
-      output: source.userData.sky ? '' : source.userData.terrainHorizon ? `
-        let distXZ=length(in.P.xz-frame.cameraPos.xz);
-        // Keep the near ground and the streaming city's depth authoritative.
-        if(distXZ < frame.windDir.y || distXZ > 8000.0){ discard; }
-        let appear=smoothstep(frame.windDir.y,frame.windDir.y+480.0,distXZ);
-        let falloff=(1.0-smoothstep(5200.0,8000.0,distXZ))*exp(-.00015*distXZ);
-        let altitude=smoothstep(-14.0,195.0,in.P.y);
-        // Ease out of the same valley haze as the last loaded blocks.
-        let visible=appear*falloff*(.105+.72*altitude)*(1.0-.67*frame.debug.x);
-        let valley=skyNoise(in.P.xz*.008+in.P.y*.003);
-        let woodland=skyNoise(in.P.xz*.043+valley);
-        let rock=1.0-smoothstep(.67,.96,in.N.y);
-        let vegetation=mix(vec3f(.33,.53,.53),vec3f(.57,.67,.64),valley);
-        let cover=mix(vegetation,vec3f(.76,.74,.70),rock);
-        let sunSide=clamp(dot(in.N,frame.sunDir),0.0,1.0);
-        let slopes=frame.horizonColor*cover*(.64+.32*sunSide+.21*woodland);
-        let massif=mix(r.color.rgb,slopes,.68);
-        r.color=vec4f(mix(frame.horizonColor,massif,visible),1.0);` : `// (never a NaN or an overflow into the half-float target: one such pixel, spread by the
+      output: source.userData.sky ? '' : source.userData.terrainHorizon ? REGIONAL_RELIEF : `// (never a NaN or an overflow into the half-float target: one such pixel, spread by the
         // bloom, would flash the whole frame black or white)
         r.color = vec4f(select(min(r.color.rgb, vec3f(30000.0)), vec3f(0.0), r.color.rgb != r.color.rgb), r.color.a);
         let fog = 1.0 - exp(-length(in.P - frame.cameraPos) * mat.haze * mat.hazeScale);
@@ -2227,8 +2239,11 @@ export class ComplexRenderer {
         let wall = frame.cameraWaterHeight * smoothstep(frame.windDir.x, frame.windDir.y, length((in.P - frame.cameraPos).xz));
         // Fade the distant skyline into the blue-grey of the surrounding
         // slopes. Keep the shoreline and the close city at their original tint.
-        let ridge = smoothstep(20.,130.,in.P.y)*wall*(1.-frame.debug.x)*(1.-frame.night);
-        let air = frame.horizonColor * (vec3f(1.) - vec3f(.17,.12,.075)*ridge);
+        var air=frame.horizonColor;
+        if (wall>.0001) {
+          let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
+          air=mix(air,valleyAir(in.P,frame.horizonColor,daylight),wall);
+        }
         r.color = vec4f(mix(r.color.rgb, air, max(clamp(fog, 0.0, 0.9), wall)), r.color.a);${source.userData.edgeFade ? `
         // Past the painted (surveyed) ground, uv leaves 0..1: fade into the horizon haze (past the
         // 1 km land use once it is in).
