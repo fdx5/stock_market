@@ -43,7 +43,7 @@ export class TerrainScans {
     this.device = GPU.device;
     this.maps = names.map(slot);
     this.roads = this.maps.slice(0, 2);
-    this.land = this.maps.slice(2);
+    this.land = [this.maps[2],this.maps[3],this.maps[1]]; // same soil as unpaved roads
     this.status = {ready: [], failed: [], attempts: 0};
     this.done = this.load().catch(() => {
       if (this.live()) this.status.failed = this.maps.filter(m => m.readyAt == null).map(m => m.name);
@@ -120,10 +120,15 @@ export class TerrainScans {
 
 // The same wall clock for every material, including newly streamed tiles.
 export function fadeScans(mat, now) {
-  const [a,b] = mat.userData.scans;
+  const [a,b,soil] = mat.userData.scans;
   const first = a.readyAt === null ? 0 : Math.min(1, Math.max(0, (now-a.readyAt)/850));
   const second = b.readyAt === null ? 0 : Math.min(1, Math.max(0, (now-b.readyAt)/850));
   mat.set('scanA', first);
   mat.set('scanB', second);
+  if (soil) {
+    const factor=soil.readyAt===null ? 0 : Math.min(1,Math.max(0,(now-soil.readyAt)/850));
+    mat.set('soilLevel',factor);
+    if(factor<1) return;
+  }
   if (first===1 && second===1) mat.userData.scans = null;
 }

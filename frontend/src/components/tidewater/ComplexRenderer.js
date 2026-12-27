@@ -856,7 +856,11 @@ const GROUND_DETAIL = /* wgsl */`{
   if (fine > 0.0) { grain = terrainNoise(xz * 3.1) * 0.5 + terrainNoise(xz * 7.3 + 1.3) * 0.5; }
   let grass = smoothstep(0.015, 0.06, a.g - max(a.r, a.b));
   let tar = (1.0 - grass) * (1.0 - smoothstep(0.05, 0.13, lum)) * (1.0 - smoothstep(0.15, 0.35, chroma));
-  let pave = (1.0 - grass) * smoothstep(0.13, 0.28, lum) * (1.0 - smoothstep(0.2, 0.4, chroma));
+  // Warm cultivated soil or exposed sandy ground. The damped neutral
+  // boundary keeps paving joints out of harvested winter paddies.
+  let loam=(1.-grass)*smoothstep(.009,.043,a.g-a.b)*smoothstep(.006,.031,a.r-a.g)
+           *smoothstep(.052,.11,lum)*(1.-smoothstep(.32,.51,lum));
+  let pave = (1.0 - grass) * (1.-loam) * smoothstep(0.13, 0.28, lum) * (1.0 - smoothstep(0.2, 0.4, chroma));
   var alb = a;
   // grass
   // (lawns read olive rather than paint-green; clumps and worn patches break them up)
@@ -925,6 +929,15 @@ const GROUND_DETAIL = /* wgsl */`{
     }
     s.roughness=mix(s.roughness,.93-.14*face,hillside);
   }
+  if (loam>.01) {
+    let soilMoisture=terrainNoise(xz*.058+vec2f(broad*.78,.17));
+    let bare=vec3f(1.055,1.,.86);
+    let damp=vec3f(.61,.642,.626);
+    let wetArea=smoothstep(.28,.81,soilMoisture*.58+broad*.42);
+    let shade=mix(bare,damp,wetArea)*(.83+.35*broad);
+    alb=mix(alb,alb*shade*(1.+.57*(grain-.46)*fine),loam);
+    s.roughness=mix(s.roughness,.92-.27*wetArea,loam);
+  }
   // paving blocks
   let bw = vec2f(0.2, 0.1);
   var q = xz / bw; q.x += 0.5 * step(0.5, fract(q.y * 0.5));
@@ -975,6 +988,17 @@ const GROUND_SCAN = /* wgsl */`
 // Tangent normals follow the same transform as the diffuse photograph.
 const GREEN_SCAN = /* wgsl */`
   let dx=dpdx(xz); let dy=dpdy(xz);
+  let farm=mat.soilLevel*loam*(1.-smoothstep(.06,.35,px));
+  if(farm>.002) {
+    let tint=textureSampleGrad(soilMap,smpAnisoRepeat,xz*.25,dx*.25,dy*.25);
+    let turn=mat2x2f(.8,.6,-.6,.8);
+    let off=textureSampleGrad(soilMap,smpAnisoRepeat,turn*xz*.157,turn*dx*.157,turn*dy*.157);
+    let w=smoothstep(.2,.75,broad)*.76;
+    let bumps=mix(tint.rg-.5,transpose(turn)*(off.rg-.5),w);
+    alb*=clamp(1.+(mix(tint.b,off.b,w)-.396)*2.6*farm,.38,1.73);
+    s.normal=normalize(s.normal+vec3f(bumps.x,0.,-bumps.y)*farm*1.85);
+    s.roughness=mix(s.roughness,mix(tint.a,off.a,w),farm*.43);
+  }
   let under=clamp(wooded+.54*bank,0.,1.);
   let nearby=grass*(1.-smoothstep(.06,.36,px));
   let lawn=nearby*(1.-under)*mat.scanA;
@@ -2073,6 +2097,10 @@ export class ComplexRenderer {
       scans = source.userData.groundDetail ? terrainScans.land : terrainScans.roads;
       textures.scanMapA = scans[0].tex;
       textures.scanMapB = scans[1].tex;
+      if (scans[2]) {
+        textures.soilMap = scans[2].tex;
+        extra.soilLevel = ['f32', 0];
+      }
       extra.scanA = ['f32', 0];
       extra.scanB = ['f32', 0];
     }

@@ -195,6 +195,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let joint = (1.-smoothstep(.009-footprint.x,.009+footprint.x,gap))*min(1.,.019/footprint.x);
       paint=in.color.rgb*(1.-.58*joint);
       rough=select(.36,.72,ridge)+.21*joint;metal=select(.62,.05,ridge);
+      if (f.x==66.) {
+        let pitch=abs(fract((in.uv.y-.47)/1.82+.5)-.5)*1.82;
+        let band=(1.-smoothstep(.016-footprint.y,.031+footprint.y,pitch))*min(1.,.042/footprint.y);
+        let shoe=1.-smoothstep(.12-footprint.y,.15+footprint.y,in.uv.y);
+        paint=in.color.rgb*(1.-.62*band-.26*shoe);
+        rough=.46+.18*shoe;
+        metal=.37+.38*band;
+      }
     }
     s.normal = normalize(s.normal-bump*select(1.,0.,coping));
     s.albedo = paint;

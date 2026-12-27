@@ -63,6 +63,35 @@ export function parcelFinish(
       }
     }
   } else if(crop) {
+    // Keep continuous raised field margins on the real boundary. Tone is
+    // keyed to the shape, not the canvas origin or the order of API pages.
+    const shape=(Math.round(len*5)*137 ^ Math.round(Math.sqrt(area)*17)*227)>>>0;
+    const wash=['#574638','#8a7147','#b8a572','#796143','#544a32','#c8ac74','#51472b','#938145'];
+    ctx.fillStyle=wash[shape&7];
+    ctx.globalAlpha=.16+((shape>>>5)&3)*.035;
+    ctx.fillRect(firstX,firstY,lastX-firstX,lastY-firstY);
+    ctx.lineJoin='round';
+    ctx.globalAlpha=.71;
+    ctx.lineWidth=kind==='답'?2.6:1.7;
+    ctx.strokeStyle='#51422d';ctx.stroke();
+    ctx.globalAlpha=.84;
+    ctx.lineWidth=kind==='답'?1.55:.98;
+    ctx.strokeStyle=(shape&16)?'#867d4b':'#6e6e39';ctx.stroke();
+    // Stubble and uneven moisture in strips at the scale of machinery.
+    // Clip every pass to the parcel, including the return on the headland.
+    const stride=kind==='답'?4.6:kind==='전'?3.3:4.8;
+    for(let i=Math.floor((firstY-top)/stride),k=0;top+i*stride<=lastY&&k<480;i++,k++) {
+      const y=top+i*stride;
+      let n=Math.imul(i+shape,0x45d9f3b); n^=n>>>16;
+      ctx.fillStyle=n&1?'#402f1e':'#bba56a';
+      ctx.globalAlpha=.036+((n>>>2)&15)*.005;
+      ctx.fillRect(firstX,y,lastX-firstX,stride*.88);
+      if(kind==='답'&&(n&7)<4) {
+        ctx.fillStyle='#493621';ctx.globalAlpha=.21;
+        ctx.fillRect(firstX,y+.54,lastX-firstX,.26);
+        ctx.fillRect(firstX,y+2.26,lastX-firstX,.26);
+      }
+    }
     // Long-axis furrows, paddy bunds or orchard rows.
     const spacing=kind==='전'?1.65:kind==='답'?12:4.8;
     ctx.strokeStyle=kind==='답'?'#645336':'#514331';
@@ -110,4 +139,38 @@ export function parcelFinish(
     ctx.stroke();
   }
   ctx.restore();
+}
+
+
+/** Scatter short tufts beside confirmed at-grade earth roads, in the
+ * existing meadow mesh. Accept only dry vegetated points outside the
+ * road, footprint and crop masks. Limits include rejected candidates. */
+export function vergeTufts(roads:readonly {pvqt?:string;width:number;line:[number,number][]}[],
+  free:(x:number,y:number)=>boolean, half:number, seed:number) {
+  let state=seed|0;
+  const next=()=>((state=(Math.imul(state,1664525)+1013904223)|0)>>>0)/4294967296;
+  const out:[number,number][]=[];
+  let attempts=0;
+  for (const road of roads) {
+    if (road.pvqt!=='RDQ005'||!(road.width>.2)) continue;
+    for (let i=1;i<road.line.length;i++) {
+      const [x,y]=road.line[i-1],[u,v]=road.line[i];
+      const length=Math.hypot(u-x,v-y);
+      if(length<.8 || !Number.isFinite(length))continue;
+      const dx=(u-x)/length,dy=(v-y)/length;
+      for(let s=next()*3;s<length;s+=1.2+next()*4.8) {
+        if(++attempts>4500||out.length>=2800)return out;
+        const across=(next()<.5?-1:1)*(road.width*.5+.68+next()*.9);
+        const px=x+s*dx-dy*across,py=y+s*dy+dx*across;
+        if(Math.abs(px)>=half-1||Math.abs(py)>=half-1||!free(px,py))continue;
+        out.push([px,py]);
+        for(let k=0;k<3 && out.length<2800;k++) {
+          const along=next()*1.3-.65,apart=(next()-.5)*.47;
+          const tx=px+dx*along-dy*apart,ty=py+dy*along+dx*apart;
+          if(free(tx,ty))out.push([tx,ty]);
+        }
+      }
+    }
+  }
+  return out;
 }

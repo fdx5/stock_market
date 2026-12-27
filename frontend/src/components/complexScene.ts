@@ -1,4 +1,4 @@
-import { parcelFinish } from "./parcelFinish";
+import { parcelFinish, vergeTufts } from "./parcelFinish";
 import * as THREE from "three";
 import {streetSelection} from './streetSelection';
 import {builtParcel} from './builtParcel';
@@ -918,7 +918,9 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   rings.forEach(r => { mpath(r); mg.fill(); mg.stroke(); });
   roads.forEach(r => { mg.lineWidth = (r.width + 2 * verge(r) + 1) * mk; mpath(r.line, false); mg.stroke(); });
   if (landscape) (data.parcels ?? []).forEach(p => {
-    if (hardParcels.has(p.kind)) { mpath(p.ring); mg.fill(); }
+    // Summer paddies can be as green as parks. Keep park trees and
+    // woodland fallback off cultivated ground regardless of its colour.
+    if (hardParcels.has(p.kind) || p.kind==='전' || p.kind==='답' || p.kind==='과') { mpath(p.ring); mg.fill(); }
   });
   // (read in four strips, a pause between: the whole 1024² at once was one ~15 ms piece)
   const md = new Uint8ClampedArray(M * M * 4);
@@ -1239,7 +1241,10 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
     // Roads last, at their surveyed width with the sidewalk each side (raised in 3D by
     // sceneSidewalk.ts): a road that crosses the parcel is real and stays paved.
     ctx.strokeStyle = c.walk;
-    roads.forEach(r => { ctx.lineWidth = m(r.width + 2 * verge(r)); line(ctx, r.line); ctx.stroke(); });
+    roads.forEach(r => {
+      if (r.pvqt==='RDQ005') return;
+      ctx.lineWidth = m(r.width + 2 * verge(r)); line(ctx, r.line); ctx.stroke();
+    });
     roads.forEach(r => {
       ctx.strokeStyle = r.pvqt==='RDQ005' ? (ctx===cg?'#937b5b':'rgb(0,234,0)') : c.asphalt;
       ctx.lineWidth = m(r.width); line(ctx, r.line); ctx.stroke();
@@ -1275,6 +1280,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
       }
       planting.groves!.push(...fallback.values());
     }
+    const edges=vergeTufts(roads,(x,y)=>free(x,y)&&green(x,y),T,seed);
     const woodland=woodlandBeds(planting.groves??[],(x,y)=>free(x,y)&&green(x,y),seed,WOODLAND_FLOWERS);
     planting.groves=woodland.groves;planting.woodlandFlowers=woodland.beds;
     for(let y=-T+10;y<T;y+=16){
@@ -1298,6 +1304,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
       cg.globalAlpha=.12;cg.fillStyle=i%7===0?'#876a45':i%2?'#699654':'#315d3c';cg.beginPath();cg.ellipse(X(x),Y(y),m(1+rnd()*3),m(.6+rnd()*2),rnd()*Math.PI,0,Math.PI*2);cg.fill();
     }
     cg.globalAlpha=1;
+    planting.grass!.push(...edges);
   }
   yield;
   yield* layout(rg, { base: "rgb(0,190,0)", walk: "rgb(0,150,0)", asphalt: "rgb(0,120,0)", lawn: "rgb(0,245,0)", path: "rgb(0,140,0)", apron: "rgb(0,125,0)", bed: "rgb(0,250,0)" });

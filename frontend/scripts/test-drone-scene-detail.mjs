@@ -227,3 +227,44 @@ test('parcel finishes preserve mapped boundaries, metre pitch and the caller sta
  assert.deepEqual(trace('임',ring.map(([x,y])=>[x+200,y])),[]);
  assert.ok(trace('임',ring.map(([x,y])=>[x*5000,y*5000])).length<9500);
 });
+
+test('earth road verges follow both shoulders, remain out of blocked land and preserve a bounded mesh',()=>{
+  const {vergeTufts}=load('components/parcelFinish');
+  const road={pvqt:'RDQ005',width:4,line:[[-200,0],[200,0]]};
+  const ok=(x,y)=>x<40 && Math.abs(y)>2.5;
+  const pts=vergeTufts([road],ok,125,87);
+  assert.ok(pts.length>20);
+  assert.ok(pts.every(([x,y])=>ok(x,y) && Math.abs(x)<125 && Math.abs(y)<4));
+  assert.ok(pts.some(([,y])=>y<0) && pts.some(([,y])=>y>0));
+  assert.deepEqual(pts,vergeTufts([road],ok,125,87));
+  assert.equal(vergeTufts([{...road,pvqt:'RDQ006'}],ok,125,87).length,0);
+  assert.equal(vergeTufts([road],()=>false,125,87).length,0);
+  assert.ok(vergeTufts(Array(1000).fill(road),ok,125,87).length<=2800);
+});
+
+test('a low-rise downpipe requires a continuous solid strip beneath a real roof edge',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const deck=new THREE.BufferGeometry(),wall=new THREE.BufferGeometry();
+ deck.setAttribute('position',new THREE.Float32BufferAttribute([0,0,8, 9,0,8, 9,6,8],3));
+ const strip=(z,off)=>{
+   wall.setAttribute('position',new THREE.Float32BufferAttribute([0,0,8, 9,0,8, 0,0,z, 0,0,z, 9,0,8, 9,0,z],3));
+   wall.setAttribute('uv',new THREE.Float32BufferAttribute([off,8,9+off,8,off,z,off,z,9+off,8,9+off,z],2));
+ };
+ const spec={style:'villa',variant:0,finish:1,floors:3,bay:3};
+ const pipe=(p=spec)=>{
+   const g=surveyRoofEdges(deck,0,p,[wall]);
+   const points=[];
+   for(let i=0;i<g.attributes.facade.count;i++)if(g.attributes.facade.getX(i)===66){
+     const v=new THREE.Vector3().fromBufferAttribute(g.attributes.position,i);
+     assert.ok(v.y>-.181 && v.y<.03 && v.z>=.2 && v.z<8);
+     points.push(v);
+   }
+   g.dispose();return points;
+ };
+ strip(0,0);assert.equal(pipe().length,108);
+ assert.equal(pipe({...spec,floors:6}).length,0);
+ assert.equal(pipe({...spec,style:'office'}).length,0);
+ strip(2,0);assert.equal(pipe().length,0);
+ strip(0,1.5);assert.equal(pipe().length,0);
+ deck.dispose();wall.dispose();
+});

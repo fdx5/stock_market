@@ -41,10 +41,12 @@ test('scans use a single set of textures, close staging and fade new bindings to
   const mat={userData:{scans:pool.land},set(k,v){this[k]=v}};
   pool.land[0].readyAt=0;
   pool.land[1].readyAt=425;
+  assert.equal(pool.land[2],pool.roads[1]);
+  pool.roads[1].readyAt=300;
   fadeScans(mat,425);
   assert.equal(mat.scanA,.5);assert.equal(mat.scanB,0);
   fadeScans(mat,1275);
-  assert.equal(mat.scanB,1);assert.equal(mat.userData.scans,null);
+  assert.equal(mat.scanB,1);assert.equal(mat.soilLevel,1);assert.equal(mat.userData.scans,null);
   pool.dispose();
   assert.deepEqual(counts,{created:12,released:12,submitted:4,opened:12,closed:12,destroyed:4,mip:4});
 });

@@ -71,6 +71,7 @@ export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:B
   }
   const xyz:number[]=[],uv:number[]=[],col:number[]=[],facade:number[]=[];
   const tint=p.finish===1?[.30,.24,.195]:p.variant%3===0?[.245,.273,.292]:[.38,.395,.397];
+  let frontage:{a:number;tx:number;ty:number;len:number;eave:boolean}|undefined;
   for(const {a,b,count,grade,opposite} of edges.values()){
     const ridge=count===2&&grade<-.12&&opposite!==undefined&&opposite<-.12;
     const eave=count===1&&grade>.12;
@@ -80,6 +81,9 @@ export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:B
     // 18 cm inward sill, with a folded lip dropping 9 cm down the
     // fascia. Break the specular edge at the bend, keep both windings.
     const nx=dy/len,ny=-dx/len;
+    if(!ridge && sides && small && p.style==='villa' && p.finish<4 && len>(frontage?.len??3.6)) {
+      frontage={a,tx:dx/len,ty:dy/len,len,eave};
+    }
     function emit(i:number,d:number,h:number,shade:number){
       xyz.push(pos!.getX(i)+nx*d,pos!.getY(i)+ny*d,pos!.getZ(i)+h);
       uv.push(i===a?0:len,h);
@@ -100,9 +104,87 @@ export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:B
     // Skip the trim as a unit on complex roofs. The source is still used.
     if(xyz.length>36*96)return null;
   }
+  if(frontage && sides && xyz.length<36*92) {
+    addDownpipe(frontage,pos,sides,p,ground,xyz,uv,col,facade);
+  }
   if(!xyz.length)return null;
   const g=new THREE.BufferGeometry();
   for(const [key,values,n]of [['position',xyz,3],['uv',uv,2],['color',col,3],['facade',facade,4]] as const)
     g.setAttribute(key,new THREE.Float32BufferAttribute(values,n));
   g.computeVertexNormals();return g;
+}
+
+
+/** One inferred downpipe per simple, low residential roof at most. Check a
+ * vertical section of the original survey, including openings and setbacks,
+ * before connecting the folded lip to the base. Remain in the trim batch. */
+function addDownpipe(edge:{a:number;tx:number;ty:number;len:number;eave:boolean},
+  roof:THREE.BufferAttribute|THREE.InterleavedBufferAttribute,sides:readonly (THREE.BufferGeometry|null)[],
+  p:BuildingAppearance,ground:number,xyz:number[],uv:number[],col:number[],facade:number[]) {
+  const {a,tx,ty,len,eave}=edge,nx=ty,ny=-tx;
+  const top=roof.getZ(a)-(eave?.081:.045),bottom=ground+.21;
+  if(top-bottom<2 || top-bottom>19 || !(p.bay>0))return;
+  const x=roof.getX(a),y=roof.getY(a);
+  // Seek a continuous strip of masonry near a corner. Wall U is still
+  // in metres before applyBuildingAppearance normalises it by bay width.
+  const margin=.24+.035*(p.variant%4);
+  const stations=p.variant%2?[margin,len-margin]:[len-margin,margin];
+  for(const along of stations) {
+    const bx=x+tx*along,by=y+ty*along;
+    const intervals:[number,number][]=[];
+    let obstructed=false;
+    for(let face=0;face<sides.length;face++) {
+      const side=sides[face],v=side?.getAttribute('position'),u=side?.getAttribute('uv');
+      if(!side || !v)continue;
+      if(side.index || v.count>2048)return;
+      for(let i=0;i+2<v.count;i+=3) {
+        const dist=(j:number)=>(v.getX(j)-bx)*nx+(v.getY(j)-by)*ny;
+        if(Math.abs(dist(i))>.04||Math.abs(dist(i+1))>.04||Math.abs(dist(i+2))>.04)continue;
+        let low=Infinity,high=-Infinity;
+        for(let k=0;k<3;k++){
+          const j=i+k,l=i+(k+1)%3;
+          const da=(v.getX(j)-bx)*tx+(v.getY(j)-by)*ty;
+          const db=(v.getX(l)-bx)*tx+(v.getY(l)-by)*ty;
+          if((da>0)===(db>0))continue;
+          const t=da/(da-db);
+          const z=v.getZ(j)+(v.getZ(l)-v.getZ(j))*t;
+          low=Math.min(low,z);high=Math.max(high,z);
+          if(face===0) {
+            if(!u)return;
+            const col=(u.getX(j)+(u.getX(l)-u.getX(j))*t)/p.bay;
+            if(Math.abs(col-Math.round(col))>.105)obstructed=true;
+          }
+        }
+        if(high>low)intervals.push([low,high]);
+      }
+    }
+    if(obstructed)continue;
+    intervals.sort((a,b)=>a[0]-b[0]);
+    let covered=bottom;
+    for(const [lo,hi] of intervals) {
+      if(lo>covered+.04)break;
+      covered=Math.max(covered,hi);
+    }
+    if(covered<top-.04)continue;
+    const shade=p.variant%3===0?[.125,.118,.105]:[.32,.305,.281];
+    const emit=(i:number,z:number,out:number,r:number)=>{
+      const angle=i*Math.PI/3;
+      const u=Math.cos(angle)*r,v=out+Math.sin(angle)*r;
+      xyz.push(bx+tx*u+nx*v,by+ty*u+ny*v,z);
+      uv.push(i/6,z-bottom);
+      col.push(shade[0],shade[1],shade[2]);
+      facade.push(66,p.variant,1,1);
+    };
+    // Recessed spigot at the fascia and a short outward shoe at grade.
+    // The shoe tip stays within 18 cm of the wall.
+    const rings=[[bottom,.125,.052],[bottom+.14,.069,.052],[top-.09,.069,.052],[top,eave?.067:.038,.063]];
+    for(let row=0;row<3;row++){
+      const [lo,d0,r0]=rings[row],[hi,d1,r1]=rings[row+1];
+      for(let i=0;i<6;i++){
+        emit(i,lo,d0,r0);emit(i,hi,d1,r1);emit(i+1,hi,d1,r1);
+        emit(i,lo,d0,r0);emit(i+1,hi,d1,r1);emit(i+1,lo,d0,r0);
+      }
+    }
+    return;
+  }
 }

@@ -159,7 +159,12 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
           }
           if(job.landscape)finish(ctx,kind,ring,half,S);
           pmc.beginPath(); ring.forEach(([x, y], k) => (k ? pmc.lineTo(X(x), Y(y)) : pmc.moveTo(X(x), Y(y)))); pmc.closePath(); pmc.fill();
-          if(job.landscape && kind==='임'){fc.beginPath();ring.forEach(([x,y],k)=>k?fc.lineTo(X(x),Y(y)):fc.moveTo(X(x),Y(y)));fc.closePath();fc.fill();}
+          // Forest and cultivated land use separate channels of the same
+          // occupancy raster. Summer crop colour alone never plants a park.
+          if(job.landscape && (kind==='임'||kind==='답'||kind==='전'||kind==='과')){
+            fc.fillStyle=kind==='임'?'#ff0000':'#00ff00';
+            fc.beginPath();ring.forEach(([x,y],k)=>k?fc.lineTo(X(x),Y(y)):fc.moveTo(X(x),Y(y)));fc.closePath();fc.fill();
+          }
           if (WATER.has(kind)) { water.push(ring); keepWater(ring, poly.slice(1).map(r => r.map(([x, y]) => [(x - lon) * kx, (y - lat) * ky]))); }
           const garden = job.gardens.length ? gardenHelpers.palaceParcelGarden(kind, poly.map(r => r.map(([x,y]) => [(x-lon)*kx, (y-lat)*ky] as [number,number])), job.gardens) : null;
           if (garden) {
@@ -404,10 +409,10 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       for(const road of job.roads){mc.beginPath();road.line.forEach(([x,y],i)=>i?mc.lineTo(X(x),Y(y)):mc.moveTo(X(x),Y(y)));mc.lineWidth=(road.width+6)*S/(2*half);mc.stroke();}
       const blocked=mc.getImageData(0,0,S,S).data,paint=ctx.getImageData(0,0,S,S).data,forest=fc.getImageData(0,0,S,S).data;
       let seed=7919;const rnd=()=>{seed=(seed*16807)%2147483647;return(seed-1)/2147483646;};
-      const green=(x:number,y:number)=>{const px=Math.floor(X(x)),py=Math.floor(Y(y));if(px<0||py<0||px>=S||py>=S||inGarden(x,y))return false;const o=(py*S+px)*4;return blocked[o+3]<128 && paint[o+3]>200 && paint[o+1]>paint[o]*1.18 && paint[o+1]>paint[o+2]*1.18;};
+      const green=(x:number,y:number)=>{const px=Math.floor(X(x)),py=Math.floor(Y(y));if(px<0||py<0||px>=S||py>=S||inGarden(x,y))return false;const o=(py*S+px)*4;return forest[o+1]<128 && blocked[o+3]<128 && paint[o+3]>200 && paint[o+1]>paint[o]*1.18 && paint[o+1]>paint[o+2]*1.18;};
       const groves=new Map<string,{pattern:number;points:[number,number][]}>();let parkSeen=0;
       const woodlandOriginX=job.lon*111320*Math.cos(37.5*Math.PI/180),woodlandOriginY=job.lat*110540;
-      const wooded=(x:number,y:number)=>forest[(Math.floor(Y(y))*S+Math.floor(X(x)))*4+3]>127 || (self as unknown as {woodedTerrain:typeof woodedTerrain}).woodedTerrain(job.grid,x,y);
+      const wooded=(x:number,y:number)=>forest[(Math.floor(Y(y))*S+Math.floor(X(x)))*4]>127 || (self as unknown as {woodedTerrain:typeof woodedTerrain}).woodedTerrain(job.grid,x,y);
       for(let y=-half+8;y<half;y+=5.5)for(let x=-half+8;x<half;x+=5.5){
         const scatter=wooded(x,y)?5.1:2.5,px=x+(rnd()-.5)*scatter,py=y+(rnd()-.5)*scatter;
         if(Math.abs(px)<job.nearHalf && Math.abs(py)<job.nearHalf || !green(px,py))continue;
