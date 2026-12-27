@@ -11,6 +11,8 @@ WALL = (ROOT / "buildingAppearanceShader.js").read_text(encoding="utf-8")
 
 def snippet(name):
     text = WALL if name == "BUILDING_APPEARANCE_WGSL" else RENDER
+    if name == "INLAND_BANK":
+        text = (ROOT / "ComplexWater.js").read_text(encoding="utf-8")
     if name == "SCAN_PACK":
         text = (ROOT / "terrainScans.js").read_text(encoding="utf-8")
     match = re.search(r"const " + name + r" = /\* wgsl \*/`(.*?)`;", text, re.S)
@@ -60,6 +62,11 @@ def main():
     shaders["relief"] = (snippet("VALLEY_AIR") + "struct Output {color:vec4f}\n" + PRELUDE +
         "var r:Output;" + snippet("REGIONAL_RELIEF") + "return r.color;}")
     shaders["pack"] = snippet("SCAN_PACK")
+    shaders["farBank"] = PRELUDE + "let ft=in.color;" + snippet("FAR_BANK") + END
+    shaders["inlandBank"] = ("fn waterNoise(q:vec2f)->f32{return terrainNoise(q);}" +
+        PRELUDE + "let sea=in.color.r;let shore=in.uv.x;let P=in.P;let footprint=length(fwidth(in.uv));"
+        "let shoreAA=fwidth(shore);let ground=s.albedo;let shallowSand=s.albedo;var col=s.albedo;" +
+        snippet("INLAND_BANK") + "s.albedo=col;" + END)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio", "--disable-speech-api", "--enable-gpu"])
         page = browser.new_page()

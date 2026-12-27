@@ -841,6 +841,33 @@ export const INTERIOR_WGSL = /* wgsl */`
   s.roughness = mix(s.roughness, 0.05, roomOpen);
   s.specularIntensity = mix(s.specularIntensity, 3.3, roomOpen);`;
 
+// A half-alpha texel is covered by water, a full texel is dry. Blend
+// through the filtered coverage of the map rather than thresholding it:
+// a narrow diagonal ditch is only a few texels across even at full size.
+const FAR_BANK = /* wgsl */`{
+  s.roughness = .95;
+  if (ft.a < .999) {
+    let p = in.P.xz;
+    let cover = clamp((1.-ft.a)*(255./127.), 0., 1.);
+    let farD = length(in.P-frame.cameraPos);
+    let r = smoothstep(65.,320.,farD);
+    let wet = smoothstep(.015,.98,cover);
+    let silt = 4.*cover*(1.-cover);
+    let shoal = terrainNoise(p*.32);
+    let pool = mix(vec3f(.016,.062,.085),vec3f(.024,.085,.10),skyNoise(p*.02));
+    let rim = mix(vec3f(.067,.058,.032),vec3f(.105,.099,.063),shoal);
+    s.albedo = mix(mix(ft.rgb,pool,wet),rim,.47*silt);
+    let rough = mix(.38,.5,smoothstep(250.,2500.,farD));
+    s.roughness = mix(.95,rough,wet);
+    var ripple = vec2f(0.);
+    if (r<1.) {
+      ripple = (vec2f(terrainNoise(p*vec2f(.8,2.1)),terrainNoise(p*vec2f(2.7,1.3)+19.))-.5)*(.046*(1.-r));
+    }
+    let waterN = vec3f(ripple.x,1.,ripple.y);
+    s.normal = normalize(mix(s.normal,waterN,wet)+vec3f(0.,.0001,0.));
+  }
+}`;
+
 // Surface detail in world space, from noise alone (no textures to load): what a painted
 // canvas cannot hold up close, faded out by the pixel's footprint so nothing shimmers far
 // away. Each reads the albedo already sampled (s.albedo, linear).
@@ -2136,15 +2163,7 @@ export class ComplexRenderer {
         if (all(fuv > vec2f(0.0)) && all(fuv < vec2f(1.0))) {
           let ft = textureSample(farMap, smpAnisoClamp, fuv);
           s.albedo = ft.rgb; s.metalness = 0.0; s.emissive = vec3f(0.0);
-          s.roughness = select(0.95, 0.07, ft.a < 0.75);
-          if (ft.a < 0.75) {
-            // (its water — under the sea surfaces that come over it, or past them: a calm distant
-            // sea, matte enough not to mirror the sky in streaks)
-            let farD = length(in.P - frame.cameraPos);
-            s.normal = vec3f(0.0, 1.0, 0.0);
-            s.roughness = mix(0.38, 0.5, smoothstep(250.0, 2500.0, farD));
-            s.albedo = mix(vec3f(0.016, 0.062, 0.085), vec3f(0.024, 0.085, 0.1), skyNoise(in.P.xz * 0.02));
-          }
+          ${FAR_BANK}
         }
       }\n`;
     }

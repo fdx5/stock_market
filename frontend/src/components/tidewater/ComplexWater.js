@@ -227,6 +227,25 @@ export function waterMaterial({ atmosphere, scene, quality }) {
   return mat;
 }
 
+// The bank is part of the same opaque pass. Use a stationary bed pattern
+// in world metres so a passing wave never changes the channel outline.
+const INLAND_BANK = /* wgsl */`{
+  if (sea < .5 && shore < 1.6) {
+    let resolved = 1.-smoothstep(.12,.49,footprint);
+    let mottling = waterNoise(P.xz*.83);
+    var sand = .5;
+    if (resolved>0.) { sand = mix(.5,waterNoise(P.xz*3.31),resolved); }
+    let fringe = .65 + .28*(mottling-.5) + .13*(sand-.5);
+    let spread = min(.31,shoreAA*.58);
+    let wet = smoothstep(.0,fringe+spread,shore);
+    let mud = mix(vec3f(.74,.68,.52),vec3f(.9,.85,.70),sand);
+    let bank = ground*mix(vec3f(.9),mud,smoothstep(0.,.16,shore));
+    col = mix(bank,col,wet);
+  } else {
+    col = mix(shallowSand*.85,col,smoothstep(0.,.65,shore));
+  }
+}`;
+
 const WATER_OUTPUT = /* wgsl */`
   let P = in.P;
   let screenUV = in.pixel * frame.invResolution;
@@ -423,8 +442,7 @@ const WATER_OUTPUT = /* wgsl */`
   let ground = textureSampleLevel(waterSceneColor, smpLinearClamp, screenUV, 0.0).rgb;
   // Sea shallows meet damp sand. Sampling lawn-painted terrain here leaked green
   // triangles into the surf, especially when coarse shore distance became zero.
-  let edgeBed = mix(ground * 0.8, shallowSand * 0.85, sea);
-  col = mix(edgeBed, col, smoothstep(0.0, 0.65, shore));
+  ${INLAND_BANK}
   // The light path through air ends at exactly the same distance as
   // the riverbank, bridges and terrain, including the last wet pixels.
   let rangeXZ=length(toCam.xz);
