@@ -25,8 +25,13 @@ export async function assembleBudgetForest(variants:Map<string,Built[]>,plants:B
    const tint=name==='crowns'&&p.crownTint?p.crownTint:p.tint;
    for(let i=0;i<P.count;i++){
     point.fromBufferAttribute(P,i).applyMatrix4(matrix);nn.fromBufferAttribute(N,i).applyMatrix3(nm).normalize();
-    position.set([point.x,point.y,point.z],(vertex+i)*3);normal.set([nn.x,nn.y,nn.z],(vertex+i)*3);
-    color.set([C.getX(i)*tint[0],C.getY(i)*tint[1],C.getZ(i)*tint[2]],(vertex+i)*3);uv.set([U.getX(i),U.getY(i)],(vertex+i)*2);
+    // Write final float slots directly. A street block used to allocate
+    // four short arrays per vertex in both the worker and page fallback.
+    const dst=(vertex+i)*3,tex=(vertex+i)*2;
+    position[dst]=point.x;position[dst+1]=point.y;position[dst+2]=point.z;
+    normal[dst]=nn.x;normal[dst+1]=nn.y;normal[dst+2]=nn.z;
+    color[dst]=C.getX(i)*tint[0];color[dst+1]=C.getY(i)*tint[1];color[dst+2]=C.getZ(i)*tint[2];
+    uv[tex]=U.getX(i);uv[tex+1]=U.getY(i);
    }
    for(let i=0;i<g.index!.count;i++)index[offset+i]=vertex+g.index!.getX(i);
    vertex+=P.count;offset+=g.index!.count;

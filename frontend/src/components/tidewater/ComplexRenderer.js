@@ -886,7 +886,12 @@ const GROUND_DETAIL = /* wgsl */`{
   // Keep all visible frequencies; a zero footprint weight needs no noise.
   var grain = 0.0;
   if (fine > 0.0) { grain = terrainNoise(xz * 3.1) * 0.5 + terrainNoise(xz * 7.3 + 1.3) * 0.5; }
-  let grass = smoothstep(0.015, 0.06, a.g - max(a.r, a.b));
+  // The footprint contact bands darken all three channels. Absolute
+  // green alone loses the lawn there, leaving a blurred ribbon of paint.
+  let greenExcess=a.g-max(a.r,a.b);
+  let greenShare=greenExcess/max(.04,hi);
+  let turf=smoothstep(.043,.205,greenShare)*smoothstep(.019,.072,hi);
+  let grass=max(smoothstep(.015,.06,greenExcess),turf*mid);
   let tar = (1.0 - grass) * (1.0 - smoothstep(0.05, 0.13, lum)) * (1.0 - smoothstep(0.15, 0.35, chroma));
   // Warm cultivated soil or exposed sandy ground. The damped neutral
   // boundary keeps paving joints out of harvested winter paddies.
@@ -1016,6 +1021,59 @@ const GROUND_DETAIL = /* wgsl */`{
   }
   // GROUND_SCAN
   // GREEN_SCAN
+  // Fill the dry contact zone between hard landscaping and planted soil.
+  // Only the existing ground surface is shaded. Cool water and the
+  // separate kerb / lane geometry must not acquire grains or leaf litter.
+  let closeGround=1.-smoothstep(.042,.245,px);
+  let dryGround=max(tar,smoothstep(-.006,.018,a.g-a.b)*(1.-smoothstep(.01,.042,a.b-a.r)));
+  let parcelWeight=1.; // DRY_PARCEL
+  if(closeGround>.001 && dryGround>.001 && parcelWeight>.001){
+    let parcelBase=alb;
+    let exposed=clamp(1.-max(max(grass,loam),max(tar,pave)),0.,1.);
+    let fringe=smoothstep(.012,.19,greenShare)*(1.-smoothstep(.24,.46,greenShare));
+    let earthShare=max(exposed,.72*fringe)*dryGround*closeGround;
+    let bed=terrainNoise(xz*5.4+vec2f(.23,1.2)*broad);
+    let nearGrain=1.-smoothstep(.014,.056,px);
+    var grit=0.;
+    if(nearGrain>0.){grit=terrainNoise(xz*29.4+vec2f(bed,.35)*1.72)-.5;}
+    let earthTone=mix(vec3f(.091,.062,.041),vec3f(.235,.19,.134),bed);
+    let mineral=mix(earthTone,vec3f(.112,.143,.047),smoothstep(.39,.74,bed+.2*grass));
+    alb=mix(alb,mineral*(.66+.63*broad),.77*earthShare);
+    let stone=tar+.58*pave;
+    // Dark, achromatic contact bands in the parcel imagery represent
+    // compacted mineral fill. Retain shade and lift the grey stone chips.
+    let base=tar*closeGround*(1.-smoothstep(.05,.13,lum));
+    alb=mix(alb,vec3f(.113,.101,.087)*(.62+.66*bed),.54*base);
+    let gravel=clamp(earthShare+.65*loam+stone,0.,1.)*nearGrain;
+    let fleck=smoothstep(.27,.45,grit)-.35*smoothstep(.15,.42,-grit);
+    alb*=1.+gravel*(.67*grit+.48*fleck)+stone*closeGround*(bed-.5)*.47;
+    // A blade and its narrow occlusion are anchored in the same cell.
+    // Fade the whole pair, including the normal, before it can shimmer.
+    let lawn=grass*nearGrain*(1.-.83*hillside);
+    if(lawn>.01){
+      let pos=xz*vec2f(10.,12.);
+      let root=floor(pos);
+      let seed=terrainHash(root);
+      let dir=normalize(vec2f(seed-.51,.37-abs(seed-.46)*1.43)+vec2f(.001));
+      let side=vec2f(-dir.y,dir.x);
+      let jitter=fract(seed*vec2f(7.13,17.41))-.5;
+      let p=fract(pos)-.5-jitter*.185;
+      let u=dot(p,dir);
+      let v=dot(p,side)-.31*u*u;
+      let antialias=max(.015,px*6.);
+      let blade=(1.-smoothstep(.028-antialias,.048+antialias,abs(v)+.051*u))
+        *(1.-smoothstep(.18,.38,abs(u)))*min(1.,.012/px);
+      let shade=(1.-smoothstep(.014,.094+antialias,abs(v-.075)))
+        *(1.-smoothstep(.16,.36,abs(u)));
+      let tip=mix(vec3f(.14,.203,.049),vec3f(.42,.315,.108),smoothstep(.64,.93,seed));
+      alb=mix(alb*(1.-lawn*.29*shade),tip*(.91+u),blade*lawn*.86);
+      s.normal=normalize(s.normal+vec3f(side.x,.06,side.y)*sign(v)*blade*lawn*.44*parcelWeight);
+    }
+    let sky=smoothstep(.01,.29,frame.sunDir.y)*(1.-frame.night);
+    let bounce=max(max(grass,loam),max(stone,earthShare));
+    alb=mix(parcelBase,alb,parcelWeight);
+    s.emissive+=alb*vec3f(.24,.217,.17)*sky*dryGround*closeGround*clamp(bounce,0.,1.)*parcelWeight;
+  }
   s.albedo = alb;
   s.roughness = s.roughness * mix(1.0, mix(0.86, 1.08, grain), fine);
 }`;
@@ -1410,13 +1468,35 @@ const TWIG_SPRAY = /* wgsl */`{
     let stem = smoothstep(.87,1.19,spray.r/max(.009,spray.g))*open;
     // Let the coarse mips keep coverage. A fixed alpha threshold would
     // erase fine pine needles and pop entire branches on yaw.
-    let gate = (.08+.23*fringe)*resolved - .20*(1.-fringe);
+    // Keep the coarser atlas coverage at distance. At arm's length
+    // cut through the centre too, so neighbouring sprigs separate.
+    let closeSpray=1.-smoothstep(.009,.047,pixel);
+    let gate=mix((.08+.23*fringe)*resolved-.20*(1.-fringe),
+      .172+.16*fringe,closeSpray);
     if (spray.a < gate) { discard; }
     let wood = luminance(s.albedo)*vec3f(1.13,.76,.46);
     s.albedo = mix(s.albedo,wood,stem*resolved*.75);
     let filtered = .59 + open*(.47+.47*(vein-1.));
     s.albedo *= mix(1.,filtered,resolved);
-    s.normal = normalize(s.normal + vec3f(twig.x*.37,.28+open*.43,twig.y*.4)*resolved);
+    let fan=vec3f(twig.x*.37,.28+open*.43,twig.y*.4);
+    var curl=vec3f(0.);
+    if(closeSpray>.001){
+      // One neighbouring texel along each atlas axis estimates the
+      // raised veins and curved leaf margins without a second normal map.
+      let stepUV=1./vec2f(textureDimensions(sprayMap));
+      let x=textureSampleGrad(sprayMap,smpLinearClamp,uv+vec2f(stepUV.x,0.),gx,gy);
+      let y=textureSampleGrad(sprayMap,smpLinearClamp,uv+vec2f(0.,stepUV.y),gx,gy);
+      let value=luminance(spray.rgb);
+      let slope=vec2f(luminance(x.rgb),luminance(y.rgb))-value;
+      let rim=vec2f(x.a,y.a)-spray.a;
+      let offset=clamp(slope*2.38+rim*.49,vec2f(-.53),vec2f(.53))*closeSpray;
+      curl=vec3f(offset.x,offset.y,-.45*(offset.x+offset.y));
+      let back=smoothstep(.09,.72,-dot(s.normal,frame.sunDir));
+      let sun=smoothstep(.02,.31,frame.sunDir.y)*(1.-frame.night);
+      let thin=(1.-stem)*(.35+.65*open)*(.41+.59*back);
+      s.emissive+=sun*closeSpray*s.albedo*thin*vec3f(.56,.66,.24);
+    }
+    s.normal=normalize(s.normal+(fan+curl)*resolved);
   }
   s.translucency = s.albedo*vec3f(.28,.37,.15);
 }`;
@@ -2272,11 +2352,13 @@ export class ComplexRenderer {
       extra.farT = ['vec4f', [far.half, far.on ? 1 : 0, 0, 0]];
       // (farB: the square the near land use covers, in x and z; past it, the picture)
       extra.farB = ['vec4f', far.box ?? [-1e9, -1e9, 1e9, 1e9]];
-      surface += `let pz = vec2f(in.P.x, in.P.z);
+      surface += `var dryParcel=1.;
+      let pz = vec2f(in.P.x, in.P.z);
       if (mat.farT.y > 0.5 && (any(in.uv < vec2f(0.0)) || any(in.uv > vec2f(1.0)) || any(pz < mat.farB.xy) || any(pz > mat.farB.zw))) {
         let fuv = vec2f(in.P.x, in.P.z) / (2.0 * mat.farT.x) + 0.5;
         if (all(fuv > vec2f(0.0)) && all(fuv < vec2f(1.0))) {
           let ft = textureSample(farMap, smpAnisoClamp, fuv);
+          dryParcel=smoothstep(.87,.999,ft.a);
           s.albedo = ft.rgb; s.metalness = 0.0; s.emissive = vec3f(0.0);
           ${FAR_BANK}
         }
@@ -2301,6 +2383,7 @@ export class ComplexRenderer {
         textures.detailMap = details.concrete.tex;
         ground = ground.replace('// GROUND_SCAN', GROUND_SCAN.replace('GROUND_METRES',details.concrete.metres.toFixed(3)));
       }
+      if (far?.map) ground=ground.replace('1.; // DRY_PARCEL','dryParcel;');
       surface += ground.replace('// GREEN_SCAN', GREEN_SCAN) + '\n';
     }
     if (source.userData.asphalt) surface += STREET_SURFACE;

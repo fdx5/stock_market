@@ -384,12 +384,12 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
         const x=b.p[i]+(b.p[i+3]-b.p[i])*t,y=b.p[i+1]+(b.p[i+4]-b.p[i+1])*t;
         const nx=b.n[i],ny=b.n[i+1];
         const metal=profile.variant<3?[.096,.074,.052]:[.129,.156,.18];
-        const box=(left:number,right:number,lo:number,hi:number,out:number,code=69)=>{
+        const box=(left:number,right:number,lo:number,hi:number,out:number,code=69,back=-.012)=>{
           const tint=code===70?[.31,.29,.255]:metal;
           const face=(ids:number[],a:number,d:number,h:number,tone:number)=>{
             const start=b.p.length/3;
             for(const k of ids){
-              const u=k&1?right:left,z=k&2?hi:lo,r=k&4?out:-.012;
+              const u=k&1?right:left,z=k&2?hi:lo,r=k&4?out:back;
               b.p.push(x-ny*u+nx*r,y+nx*u+ny*r,ground+z);
               b.n.push(-ny*a+nx*d,nx*a+ny*d,h);
               // Signed distance to the nosing, positive on top and
@@ -417,6 +417,17 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
         }
         const threshold=Math.min(.41,Math.max(.27,high-ground+.135));
         box(-.805*scale,.805*scale,low-ground-.12,threshold,.37,70);
+        // A tall plinth needs an intermediate tread. Check both outer
+        // corners against the same DEM before adding it. The return ends
+        // inside the riser, never on its face or over a steep drop.
+        const reach=.69;
+        const l=at(x+ny*.836*scale+nx*reach,y-nx*.836*scale+ny*reach);
+        const r=at(x-ny*.836*scale+nx*reach,y+nx*.836*scale+ny*reach);
+        const upper=Math.max(high,l,r)-ground,lower=Math.min(low,l,r)-ground;
+        const tread=threshold-.134;
+        if(tread-upper>.044&&tread-lower<.235){
+          box(-.836*scale,.836*scale,lower-.085,tread,reach,70,.359);
+        }
         box(-.696*scale,-.59*scale,threshold,2.465,.092);
         box(.59*scale,.696*scale,threshold,2.465,.092);
         box(-.89*scale,.89*scale,2.465,Math.min(2.548,depth-.012),.48+.09*(profile.variant%4));

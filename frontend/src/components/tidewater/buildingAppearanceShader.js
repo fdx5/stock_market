@@ -285,6 +285,13 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let mortar=1.-smoothstep(.003-px,.008+px,abs(run+.048));
         let face=1.-up;
         s.albedo *= (1.+.57*(aggregate-.5)*micro)*(.95+.44*lip-.69*grip-.52*mortar*face);
+        // Tread edges and the joint below the overhang retain a small
+        // contact shadow. Unlike a fixed screen line it moves with the stone.
+        let seamX=abs(fract((in.uv.x+.27)/.54+.5)-.5)*.54;
+        let grout=(1.-smoothstep(.002-footprint.x,.005+footprint.x,seamX))
+          *min(1.,.009/footprint.x);
+        let seat=smoothstep(.234,.348,run)*up;
+        s.albedo*=1.-.44*grout-.32*seat;
         s.roughness=.72+.16*grip-.27*lip;
         s.emissive+=s.albedo*vec3f(.173,.157,.128)*smoothstep(.02,.3,frame.sunDir.y);
         s.metalness=0.;
@@ -934,7 +941,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let framed=mix(trimLeaf,framePaint*.55,max(mullion,gasket));
       let contact=smoothstep(0.,.085,min(inset.x,inset.y));
       let door=mix(mix(framed,glazingTint,frost),brushed,steel)*(.62+.38*contact);
-      let reveal=mix(surround,door,deep*(1.-jamb));
+      // The lower folded sheet catches a thin highlight above the
+      // gasket. Keep both in the recessed leaf's plane at oblique angles.
+      let kickY=innerP.y+1.097;
+      let kick=smoothstep(.033-span.y,.045+span.y,kickY)*
+        (1.-smoothstep(.13-span.y,.144+span.y,kickY));
+      let glint=1.-smoothstep(.002,.009+span.y,abs(kickY-.133));
+      let sheet=mix(vec3f(.131,.128,.119),vec3f(.263,.286,.29),.45+.43*longGrain);
+      let base=mix(door,sheet*(.81+.42*contact),kick)+vec3f(.22)*glint*min(1.,.012/span.y);
+      let reveal=mix(surround,base,deep*(1.-jamb));
       let head=1.-smoothstep(2.22,2.48,h);
       // Recess shadow on the adjacent masonry follows the fixed opening,
       // not the parallax of the leaf. No overlapping geometry at grazing angles.

@@ -72,10 +72,15 @@ export function roadSurfaceHeight(geometry:THREE.BufferGeometry,index?:RoadTrian
  // Tessellated asphalt can contain many small triangles. Two-metre cells avoid
  // rescanning unrelated triangles for every moving tyre; the source planes,
  // level/profile filters and reference-height tie order remain identical.
- const cells=new Map<string,Cell>(),bins=new Map<string,number[]>(),vertices=new Map<number,Triangle|null>(),cell=2;
+ // Local road coordinates stay in a compact integer range. Keep an
+ // unambiguous fallback for projected or out-of-region coordinates.
+ type CellKey=number|string;
+ const cellKey=(i:number,j:number):CellKey=>i>=-16384&&i<16384&&j>=-16384&&j<16384
+   ?(i+16384)*32768+j+16384:i+':'+j;
+ const cells=new Map<CellKey,Cell>(),bins=new Map<CellKey,number[]>(),vertices=new Map<number,Triangle|null>(),cell=2;
  // Keep FIFO order separately. Restarting a Map iterator on each eviction
  // revisits all its previously vacated entries on long routes.
- const capacity=16384,order:string[]=[];
+ const capacity=16384,order:CellKey[]=[];
  let first=0;
  const stats=typeof location!=='undefined'&&new URLSearchParams(location.search).get('dronedebug')==='1'?{samples:0,candidates:0,queries:0,fineBuilds:0,evictions:0}:null;
  if(stats)geometry.userData.roadSampling=stats;
@@ -89,7 +94,7 @@ export function roadSurfaceHeight(geometry:THREE.BufferGeometry,index?:RoadTrian
   if(!index)for(let k=0;k<p.count;k+=3){
    const ax=p.getX(k),bx=p.getX(k+1),cx=p.getX(k+2),ay=-p.getZ(k),by=-p.getZ(k+1),cy=-p.getZ(k+2);
    for(let i=Math.floor(Math.min(ax,bx,cx)/cell);i<=Math.floor(Math.max(ax,bx,cx)/cell);i++)for(let j=Math.floor(Math.min(ay,by,cy)/cell);j<=Math.floor(Math.max(ay,by,cy)/cell);j++){
-    const key=i+':'+j,l=bins.get(key);if(l)l.push(k);else bins.set(key,[k]);
+    const key=cellKey(i,j),l=bins.get(key);if(l)l.push(k);else bins.set(key,[k]);
    }
   }
  };
@@ -100,7 +105,7 @@ export function roadSurfaceHeight(geometry:THREE.BufferGeometry,index?:RoadTrian
   // A tyre can use its own visible asphalt directly. Missing ownership must
   // fall back to the analytic road, never to a crossing or neighbouring slab.
   if(requireProfile&&(profileId===undefined||!profiles))return undefined;
-  const i=Math.floor(x/cell),j=Math.floor(y/cell),key=i+':'+j;let entry=cells.get(key);
+  const i=Math.floor(x/cell),j=Math.floor(y/cell),key=cellKey(i,j);let entry=cells.get(key);
   if(!entry){
    if(stats)stats.queries++;
    const triangles:Triangle[]=[];

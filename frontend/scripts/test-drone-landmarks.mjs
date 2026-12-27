@@ -44,6 +44,13 @@ test('an outline-only house includes its threshold, canopy and lamp in the wall 
  const {styles}=renderTile(23,0,0);
  const g=Object.values(styles).find(g=>g.facade.some((f,i)=>i%4===0&&f<0));
  assert.ok(g);
+ const tops=new Set();
+ for(const i of g.index)if(g.facade[4*i]===70&&g.normal[3*i+2]>.99){
+   tops.add(Math.round(1000*g.position[3*i+2]));
+ }
+ const heights=[...tops].sort((a,b)=>a-b);
+ assert.equal(heights.length,2);
+ assert.equal(heights[1]-heights[0],134);
  for(const code of [69,70,71]){
    const vertices=Array.from(g.index).filter(i=>g.facade[i*4]===code);
    assert.ok(vertices.length>=6);

@@ -57,6 +57,10 @@ def main():
     shaders["paved"] = shaders["GROUND_DETAIL"].replace(
         "// GROUND_SCAN", snippet("GROUND_SCAN").replace("GROUND_METRES", "2.000"))
     shaders["green"] = shaders["paved"].replace("// GREEN_SCAN", snippet("GREEN_SCAN"))
+    shaders["parcel_edge"] = shaders["green"].replace(
+        PRELUDE, PRELUDE + "let dryParcel=smoothstep(.87,.999,in.color.a);"
+    ).replace("1.; // DRY_PARCEL", "dryParcel;")
+    assert "let parcelWeight=dryParcel;" in shaders["parcel_edge"]
     shaders["streets"] = PRELUDE + snippet("STREET_SURFACE") + snippet("LANE_WEAR").replace(
         "// STREET_SCAN", snippet("STREET_SCAN")) + END
     shaders["relief"] = (snippet("VALLEY_AIR") + "struct Output {color:vec4f}\n" + PRELUDE +

@@ -137,3 +137,12 @@ test('road cell FIFO wraps twice without losing live cells or retaining an earli
  assert.ok(Math.abs(at(.2,.2)-7)<1e-6);assert.equal(queries,33002);
  g.dispose();
 });
+
+test('tyre grid keys keep negative cells and both edges of the compact range distinct',()=>{
+ const coords=[[-16384,-16384],[-16385,16384],[-1,0],[0,-32768],[0,0],[1,-32768],[16383,16383],[16384,-16385]];
+ const g=geometry(coords.flatMap(([i,j],k)=>[2*i,k,-2*j,2*i+1,k,-2*j,2*i,k,-2*j-1]));
+ for(const index of [undefined,{query:()=>coords.map((_,k)=>3*k)}]){
+  const at=roadSurfaceHeight(g,index);
+  for(let run=0;run<3;run++)coords.forEach(([i,j],k)=>assert.equal(at(i*2+.25,j*2+.25),k));
+ }
+});
