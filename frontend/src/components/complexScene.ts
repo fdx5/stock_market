@@ -1,4 +1,4 @@
-import { parcelFinish, vergeTufts, dustVerge } from "./parcelFinish";
+import { parcelPath, parcelFinish, vergeTufts, dustVerge } from "./parcelFinish";
 import * as THREE from "three";
 import {streetSelection} from './streetSelection';
 import {builtParcel} from './builtParcel';
@@ -920,7 +920,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   if (landscape) (data.parcels ?? []).forEach(p => {
     // Summer paddies can be as green as parks. Keep park trees and
     // woodland fallback off cultivated ground regardless of its colour.
-    if (hardParcels.has(p.kind) || p.kind==='전' || p.kind==='답' || p.kind==='과') { mpath(p.ring); mg.fill(); }
+    if (hardParcels.has(p.kind) || p.kind==='전' || p.kind==='답' || p.kind==='과') { parcelPath(mg,p.ring,p.holes,MX,MY); mg.fill('evenodd'); }
   });
   // (read in four strips, a pause between: the whole 1024² at once was one ~15 ms piece)
   const md = new Uint8ClampedArray(M * M * 4);
@@ -1028,10 +1028,10 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   // lighter, beaten patch in the middle.
   // (generators: the painting pauses between pieces — a school's tufts, a few hundred parcels —
   // the whole layout at once was a 50-70 ms step)
-  const schoolGround = function* (ctx: CanvasRenderingContext2D, ring: Ring, i: number): Generator<void, void> {
+  const schoolGround = function* (ctx: CanvasRenderingContext2D, ring: Ring, i: number, holes?: Ring[]): Generator<void, void> {
     const r = rng(seed * 7 + i * 13 + 1);
     ctx.save();
-    path(ctx, ring); ctx.clip();
+    parcelPath(ctx,ring,holes,X,Y); ctx.clip('evenodd');
     path(ctx, ring); ctx.fillStyle = "#b99a70"; ctx.fill();
     // Grass band along the edge, feathered into the dirt.
     ctx.strokeStyle = lawn; ctx.lineJoin = "round";
@@ -1077,21 +1077,21 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
       const p = parcels[i];
       if (hardOnly && !hardParcels.has(p.kind)) continue;
       if (i && i % 250 === 0) yield;
-      if (p.kind === "학" && !rough) { yield* schoolGround(ctx, p.ring, i); continue; }
+      if (p.kind === "학" && !rough) { yield* schoolGround(ctx, p.ring, i, p.holes); continue; }
       const spec = (WATER_KINDS.has(p.kind) && covered[i] ? LAND.도 : LAND[p.kind]) ?? LAND.대;
-      path(ctx, p.ring);
+      parcelPath(ctx,p.ring,p.holes,X,Y);
       if(landscape&&p.kind==='대'){
         const site=builtParcel(p.ring,lotTones);
         const stone=rough?'rgb(0,203,0)':site.paving;
         if(site.court){
-          ctx.fillStyle=rough?'rgb(0,245,0)':lawn;ctx.fill();
-          ctx.save();ctx.clip();ctx.strokeStyle=stone;ctx.lineWidth=m(8);ctx.stroke();ctx.restore();
-        }else{ctx.fillStyle=stone;ctx.fill();}
+          ctx.fillStyle=rough?'rgb(0,245,0)':lawn;ctx.fill('evenodd');
+          ctx.save();ctx.clip('evenodd');ctx.strokeStyle=stone;ctx.lineWidth=m(8);ctx.stroke();ctx.restore();
+        }else{ctx.fillStyle=stone;ctx.fill('evenodd');}
         if(!rough)parcelFinish(ctx,p.kind,p.ring,T,S);
         continue;
       }
       ctx.fillStyle = rough ? `rgb(0,${spec.r},0)` : typeof spec.c === "function" ? spec.c(i) : spec.c;
-      ctx.fill();
+      ctx.fill('evenodd');
       if(landscape&&!rough)parcelFinish(ctx,p.kind,p.ring,T,S);
     }
   };
@@ -1116,7 +1116,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
         const nx = (-(by - ay) / len) * inward * inset, ny = ((bx - ax) / len) * inward * inset;
         for (let t = step / 2; t < len - step / 3; t += step) {
           const k = t / len, jx = ax + (bx - ax) * k + nx + (rnd() - 0.5) * 1.2, jy = ay + (by - ay) * k + ny + (rnd() - 0.5) * 1.2;
-          if (Math.abs(jx) < T && Math.abs(jy) < T && free(jx, jy) && inRing([jx, jy], ring) && !inSite(jx, jy) && spaced(landTrees, jx, jy, step * 0.7)) landTrees.push([jx, jy]);
+          if (Math.abs(jx) < T && Math.abs(jy) < T && free(jx, jy) && inRing([jx, jy], ring) && !p.holes?.some(h=>inRing([jx,jy],h)) && !inSite(jx, jy) && spaced(landTrees, jx, jy, step * 0.7)) landTrees.push([jx, jy]);
         }
       }
       yield;
@@ -1133,7 +1133,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
       for (let x = x0 + gap / 2 + ((y / gap) % 2) * gap / 2; x < x1 && landTrees.length < (landscape ? 1500 : 900); x += gap) {
         const scatter=p.kind==='임'?.94:.5;
         const jx = x + (rnd() - 0.5) * gap * scatter, jy = y + (rnd() - 0.5) * gap * scatter;
-        if (free(jx, jy) && inRing([jx, jy], p.ring) && !inSite(jx, jy)) {
+        if (free(jx, jy) && inRing([jx, jy], p.ring) && !p.holes?.some(h=>inRing([jx,jy],h)) && !inSite(jx, jy)) {
           if(landscape && p.kind==='임'){
             const gx=Math.floor(jx/24),gy=Math.floor(jy/24),key=`${gx}:${gy}`;
             const patch=groveCells.get(key)??{pattern:woodlandPatchPattern(gx*24+woodlandOriginX,gy*24+woodlandOriginY),points:[]};

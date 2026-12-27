@@ -1,3 +1,22 @@
+/** Cadastral roads and forests may enclose entire blocks. Preserve their
+ * inner rings in every raster, regardless of winding or paint order.
+ * Call fill/clip with evenodd afterwards. Also used in a classic worker. */
+export function parcelPath(
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  outer: number[][], holes: number[][][] | undefined,
+  X: (x:number)=>number, Y: (y:number)=>number,
+) {
+  ctx.beginPath();
+  const trace = (ring: number[][]) => {
+    if (ring.length<3) return;
+    ctx.moveTo(X(ring[0][0]),Y(ring[0][1]));
+    for (let i=1;i<ring.length;i++) ctx.lineTo(X(ring[i][0]),Y(ring[i][1]));
+    ctx.closePath();
+  };
+  trace(outer);
+  if (holes) for (const hole of holes) trace(hole);
+}
+
 /** Draw a finish in the parcel path already on the land-use canvas.
  * Boundaries and uses are surveyed. The internal patterns are illustrative,
  * never roads, collision shapes or parking availability. Self-contained for
@@ -24,7 +43,7 @@ export function parcelFinish(
   // Leave the centre of a landscaped complex unpaved.
   if(kind==='대') {
     if(area<48)return;
-    ctx.save();ctx.clip();
+    ctx.save();ctx.clip('evenodd');
     ctx.strokeStyle='rgba(51,44,37,.28)';ctx.lineWidth=Math.min(1.6,Math.sqrt(area)*.07)*scale;
     ctx.lineJoin='round';ctx.stroke();
     ctx.restore();return;
@@ -44,7 +63,7 @@ export function parcelFinish(
   const firstX=Math.max(left,ox-extent),lastX=Math.min(right,ox+extent);
   const firstY=Math.max(top,oy-extent),lastY=Math.min(bottom,oy+extent);
   if(firstX>=lastX||firstY>=lastY)return;
-  ctx.save();ctx.clip();
+  ctx.save();ctx.clip('evenodd');
   ctx.translate((half+cx)*scale,(half-cy)*scale);
   ctx.rotate(-Math.atan2(dy,dx));ctx.scale(scale,scale);
   if(woods) {

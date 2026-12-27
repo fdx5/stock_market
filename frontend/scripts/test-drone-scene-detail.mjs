@@ -211,7 +211,7 @@ test('parcel finishes preserve mapped boundaries, metre pitch and the caller sta
  for(const kind of ['천','구','도','공','해','철','양'])assert.deepEqual(trace(kind,ring),[]);
  for(const kind of ['임','전','답','과','대','장','주','창','차']){
    const a=trace(kind,ring);
-   assert.deepEqual(a.slice(0,2),[['save'],['clip']]);assert.deepEqual(a.at(-1),['restore']);
+   assert.deepEqual(a.slice(0,2),[['save'],['clip','evenodd']]);assert.deepEqual(a.at(-1),['restore']);
    assert.ok(a.flat().every(v=>typeof v!=='number'||Number.isFinite(v)));
    if(kind!=='대'){
      assert.deepEqual(a.filter(v=>v[0]!=='translate'),
@@ -287,4 +287,16 @@ test('earth shoulder wash is bounded, repeatable, independent and grade selectiv
  for(const road of [{layer:1},{structure:'bridge'},{structure:'underpass'},{pvqt:'RDQ006'},{pvqt:''},{width:0}]){
   assert.equal(paint(road).strokes.length,0);
  }
+});
+
+
+test('a road parcel enclosing a courtyard retains all inner paths on both axes',()=>{
+ const {parcelPath}=load('components/parcelFinish');
+ const ring=[[0,0],[12,0],[12,15],[0,15]], holes=[[[1,1],[6,1],[6,8],[1,8]],[[8,3],[8,5],[11,5],[11,3]],[]];
+ const calls=[],ctx=new Proxy({},{get:(_,name)=>(...args)=>calls.push([name,...args])});
+ parcelPath(ctx,ring,holes,x=>x+2,y=>17-y);
+ assert.deepEqual(calls.filter(c=>c[0]==='moveTo'),[['moveTo',2,17],['moveTo',3,16],['moveTo',10,14]]);
+ assert.equal(calls.filter(c=>c[0]==='beginPath').length,1);
+ assert.equal(calls.filter(c=>c[0]==='closePath').length,3);
+ assert.equal(calls.filter(c=>c[0]==='lineTo').length,9);
 });

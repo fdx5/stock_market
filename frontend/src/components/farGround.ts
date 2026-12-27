@@ -1,4 +1,4 @@
-import { parcelFinish, dustVerge } from "./parcelFinish";
+import { parcelPath, parcelFinish, dustVerge } from "./parcelFinish";
 import {builtParcel} from './builtParcel';
 import { sceneWorkerFresh } from "./sceneWorkerPool";
 import type { RealEstateBuildingsResponse } from "../api/client";
@@ -48,7 +48,7 @@ type FarJob = {
 /** A sea work (OpenStreetMap man_made=breakwater, groyne, pier; the site's bundled copy). */
 export type SeaWork = { kind: string; closed: boolean; pts: [number, number][] };
 
-function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFinish,dust:typeof dustVerge) {
+function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFinish,dust:typeof dustVerge, outline:typeof parcelPath) {
   self.onmessage = async (e: MessageEvent<FarJob>) => {
     const t0 = performance.now();
     const job = e.data, { lat, lon, half, size: S } = job;
@@ -93,7 +93,7 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       }
       ctx.restore();
     }
-    const water: number[][][] = [];
+    const water: { ring:number[][]; holes?:number[][][] }[] = [];
     // The open water's outlines for the drone's water surface (the page's sceneWater): the water
     // parcels and the stream network's areas, cut to the picture (its edges no shore there).
     const waterOut: { ring: number[][]; holes: number[][][] }[] = [];
@@ -143,29 +143,28 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
         for (const poly of polys) {
           const ring = poly[0].map(([x, y]) => [(x - lon) * kx, (y - lat) * ky]);
           if (ring.length < 3) continue;
-          ctx.beginPath();
-          ring.forEach(([x, y], k) => (k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
-          ctx.closePath();
+          const holes = poly.length>1 ? poly.slice(1).map(r => r.map(([x, y]) => [(x - lon) * kx, (y - lat) * ky])) : undefined;
+          outline(ctx,ring,holes,X,Y);
           if(job.landscape&&kind==='대'){
             const site=parcelSurface(ring,lots);
-            ctx.fillStyle=site.court?job.lawn:site.paving;ctx.fill();
+            ctx.fillStyle=site.court?job.lawn:site.paving;ctx.fill('evenodd');
             if(site.court){
-              ctx.save();ctx.clip();ctx.strokeStyle=site.paving;
+              ctx.save();ctx.clip('evenodd');ctx.strokeStyle=site.paving;
               ctx.lineWidth=8*S/(2*half);ctx.stroke();ctx.restore();
             }
           }else{
             ctx.fillStyle = LAND[kind] ?? lots[i++ % lots.length];
-            ctx.fill();
+            ctx.fill('evenodd');
           }
           if(job.landscape)finish(ctx,kind,ring,half,S);
-          pmc.beginPath(); ring.forEach(([x, y], k) => (k ? pmc.lineTo(X(x), Y(y)) : pmc.moveTo(X(x), Y(y)))); pmc.closePath(); pmc.fill();
+          outline(pmc,ring,holes,X,Y); pmc.fill('evenodd');
           // Forest and cultivated land use separate channels of the same
           // occupancy raster. Summer crop colour alone never plants a park.
           if(job.landscape && (kind==='임'||kind==='답'||kind==='전'||kind==='과')){
             fc.fillStyle=kind==='임'?'#ff0000':'#00ff00';
-            fc.beginPath();ring.forEach(([x,y],k)=>k?fc.lineTo(X(x),Y(y)):fc.moveTo(X(x),Y(y)));fc.closePath();fc.fill();
+            outline(fc,ring,holes,X,Y);fc.fill('evenodd');
           }
-          if (WATER.has(kind)) { water.push(ring); keepWater(ring, poly.slice(1).map(r => r.map(([x, y]) => [(x - lon) * kx, (y - lat) * ky]))); }
+          if (WATER.has(kind)) { water.push({ ring, holes }); keepWater(ring, holes ?? []); }
           const garden = job.gardens.length ? gardenHelpers.palaceParcelGarden(kind, poly.map(r => r.map(([x,y]) => [(x-lon)*kx, (y-lat)*ky] as [number,number])), job.gardens) : null;
           if (garden) {
             let entry = gardens.get(garden.id);
@@ -178,7 +177,7 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
             for (const r of poly) { r.forEach(([x,y],j) => j ? entry!.ctx.lineTo(X((x-lon)*kx),Y((y-lat)*ky)) : entry!.ctx.moveTo(X((x-lon)*kx),Y((y-lat)*ky))); entry.ctx.closePath(); }
             entry.ctx.fill('evenodd');
           }
-          if (job.gardens.length && hardKinds.has(kind)) { hc.beginPath(); ring.forEach(([x,y],j) => j ? hc.lineTo(X(x),Y(y)) : hc.moveTo(X(x),Y(y))); hc.closePath(); hc.fill(); }
+          if (job.gardens.length && hardKinds.has(kind)) { outline(hc,ring,holes,X,Y); hc.fill('evenodd'); }
           parcels++;
         }
       }
@@ -201,7 +200,7 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       mctx.fillStyle = "#fff";
       const paint = (o: number) => { if (job.waterSurface) { d[o * 4] = 92; d[o * 4 + 1] = 88; d[o * 4 + 2] = 70; d[o * 4 + 3] = 255; } else { d[o * 4] = 31; d[o * 4 + 1] = 61; d[o * 4 + 2] = 73; d[o * 4 + 3] = 128; } };
       const all = new Uint8Array(S * S), wet = new Uint8Array(S * S), unknown = new Uint8Array(S * S);
-      for (const ring of water) {
+      for (const {ring, holes} of water) {
         let area = 0;
         for (let k = 0; k < ring.length; k++) { const [x1, y1] = ring[k], [x2, y2] = ring[(k + 1) % ring.length]; area += x1 * y2 - x2 * y1; }
         if (Math.abs(area / 2) < 1) continue;
@@ -213,9 +212,8 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
         const bw = px1 - px0 + 1, bh = py1 - py0 + 1;
         if (bw < 1 || bh < 1) continue;
         mctx.clearRect(0, 0, bw, bh);
-        mctx.beginPath();
-        ring.forEach(([x, y], k) => (k ? mctx.lineTo(X(x) - px0, Y(y) - py0) : mctx.moveTo(X(x) - px0, Y(y) - py0)));
-        mctx.closePath(); mctx.fill();
+        outline(mctx,ring,holes,x=>X(x)-px0,y=>Y(y)-py0);
+        mctx.fill('evenodd');
         const md = mctx.getImageData(0, 0, bw, bh).data;
         const cells: number[] = [];
         let low = Infinity;
@@ -276,11 +274,11 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       }
       // (with a water surface over it: the water parcels on the same mask, under the same rule as the
       // surface's own — sceneWater/waterCore — so the bed is painted where the water is)
-      if (job.waterSurface) for (const ring of water) {
+      if (job.waterSurface) for (const {ring, holes} of water) {
         let area = 0;
         for (let k = 0; k < ring.length; k++) { const [x1, y1] = ring[k], [x2, y2] = ring[(k + 1) % ring.length]; area += x1 * y2 - x2 * y1; }
         if (Math.abs(area / 2) < 300) continue;
-        mc.beginPath(); ring.forEach(([x, y], k) => (k ? mc.lineTo(X(x), Y(y)) : mc.moveTo(X(x), Y(y)))); mc.closePath(); mc.fill(); any = true;
+        outline(mc,ring,holes,X,Y); mc.fill('evenodd'); any = true;
       }
       for (const url of job.riverUrls ?? []) {
         let body: any = null;
@@ -499,7 +497,7 @@ export function farGround(data: RealEstateBuildingsResponse, terrain: Terrain, o
     size: "1000", page: String(i + 1), format: "json", callback: "farCb",
   }));
   // (one Blob URL for the page's lifetime: the drone makes these tile after tile)
-  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()},${dustVerge.toString()})`], { type: "text/javascript" }));
+  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()},${dustVerge.toString()},${parcelPath.toString()})`], { type: "text/javascript" }));
 
   const job: FarJob = { urls, lat, lon, half: H, size: opts.size, grid: terrain.grid ? { ...terrain.grid, h: terrain.grid.h.slice() } : null, lawn: opts.lawn, paddy: opts.paddy, landscape:opts.landscape,nearHalf:opts.nearHalf??H,footprints:opts.footprints??[],roads:data.roads??[],flowers:WOODLAND_FLOWERS,gardens:palaceGardens(lat,lon,H),waterSurface:opts.waterSurface,
     riverUrls: opts.rivers ? Array.from({ length: 3 }, (_, i) => "https://api.vworld.kr/req/data?" + new URLSearchParams({

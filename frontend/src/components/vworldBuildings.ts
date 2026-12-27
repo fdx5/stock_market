@@ -536,7 +536,9 @@ async function fetchParcels(data: RealEstateBuildingsResponse, key: string, doma
     const kind = (f.properties.jibun ?? "").trim().slice(-1);
     for (const poly of polygons(f.geometry)) {
       const ring = clean(poly[0].map(project));
-      if (ring) out.push({ ring, kind });
+      if (!ring) continue;
+      const holes = poly.slice(1).map(r => clean(r.map(project))).filter((h): h is Ring => !!h);
+      out.push(holes.length ? { ring, kind, holes } : { ring, kind });
     }
   }
   const streets: [number, number][][] = [];
