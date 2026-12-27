@@ -21,3 +21,16 @@ test('144 Hz at 72, 240 Hz at 60',()=>{assert.ok(Math.abs(run(144,4).fps-72)<1);
 test('60 Hz and 90 Hz are drawn at every refresh',()=>{assert.ok(Math.abs(run(60,4).fps-60)<1);assert.ok(Math.abs(run(90,4).fps-90)<1.5);});
 test('a heavy frame on 120 Hz still gives the next refresh after it',()=>{const r=run(120,12);assert.ok(r.fps>59,JSON.stringify(r));});
 test('a phone dropping from 120 Hz to 60 Hz is drawn at every refresh again',()=>{const r=run(120,4,8,60);assert.ok(r.fps>55,JSON.stringify(r));});
+
+test('active desktop flight draws every available refresh and forgets the prior divisor',()=>{
+  const p=createFramePace();
+  let t=0;
+  for(let i=0;i<90;i++)p.draw(t+=1000/144);
+  assert.equal(p.every,2);
+  for(const dt of [4,8,20,5,11,23,4,8,16.7,6,16,5,7,9,60]){
+    assert.equal(p.draw(t+=dt,true),true);
+    assert.equal(p.every,1);
+  }
+  for(let i=0;i<90;i++)p.draw(t+=1000/120);
+  assert.equal(p.every,2,'the normal pacing policy returns after flight');
+});

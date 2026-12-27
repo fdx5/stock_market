@@ -173,7 +173,7 @@ test('animated instance updates keep stationary uniforms and parent motion inval
  const Adapter=vm.runInNewContext('(class Adapter{'+source.slice(begin,end)+'})',{sameMatrix,identityMatrix});
  const r=new Adapter();r.frameNo=12;
  const obj={isInstancedMesh:true,count:55,instanceMatrix:{version:12},matrixWorld:{x:0}};
- const mesh={matrix:{x:0,copy(m){this.x=m.x;}},count:55,castShadow:true,instVersion:11,worldTransformVersion:3,worldInstances:true};
+ const mesh={matrix:{x:0,copy(m){this.x=m.x;}},matrixWorld:{x:0,copy(m){this.x=m.x;}},count:55,castShadow:true,instVersion:11,worldTransformVersion:3,worldInstances:true};
  r._moved(obj,mesh);
  assert.equal(mesh.instVersion,12);
  assert.ok(mesh.moving&&r.castersChanged);
@@ -183,9 +183,12 @@ test('animated instance updates keep stationary uniforms and parent motion inval
  assert.equal(mesh.count,49);assert.equal(mesh.worldTransformVersion,3);
  obj.matrixWorld.x=8;r._moved(obj,mesh);
  assert.equal(mesh.matrix.x,8);assert.equal(mesh.worldTransformVersion,4);
+ assert.equal(mesh.matrixWorld.x,8,'world matrix is ready before any shadow collection');
+ assert.equal(mesh.matrixWorldNeedsUpdate,false);
  assert.equal(mesh.worldInstances,false);
  obj.matrixWorld.x=0;r._moved(obj,mesh);
  assert.equal(mesh.worldInstances,true);assert.equal(mesh.worldTransformVersion,5);
+ assert.equal(mesh.matrixWorld.x,0);
 });
 
 
@@ -225,4 +228,24 @@ test('equal-size tile swaps still release the displaced mesh and ignore duplicat
  f.adapter.meshes[Symbol.iterator]=()=>{throw Error('redundant removal walk');};
  f.run();
  f.adapter.meshes[Symbol.iterator]=entries;
+});
+
+test('align steady city audits between cascades without delaying requested swaps',()=>{
+ const f=fixture(1),r=f.adapter;
+ Object.assign(r,{droneSky:1,syncShort:false,simulationMs:2});
+ const walks=[];
+ for(let frame=1;frame<=10;frame++){
+   r.shadowFrame=frame+1;
+   f.run(16);r.ready=true;
+   if(r.longAt===frame)walks.push(frame);
+ }
+ assert.deepEqual(walks,[1,5,8]);
+ r.needsAdmission=true;
+ const next=f.objects[0].geometry={};
+ r.shadowFrame=11;f.run(16);
+ assert.equal(r.longAt,11);
+ assert.equal(r.meshes.get(f.objects[0]).geometry,next);
+ r.simulationMs=8;
+ for(let frame=12;frame<=15;frame++){r.shadowFrame=frame; r.ready=true; f.run(16);}
+ assert.equal(r.longAt,15);
 });

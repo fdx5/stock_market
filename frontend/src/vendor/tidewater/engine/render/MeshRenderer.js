@@ -406,6 +406,9 @@ export class MeshRenderer {
 		const names = [ 'position', 'normal', 'uv', 'color', ...Object.keys( material.attributes ) ];
 		e = { geometry, version: material.version, attrsVersion: geometry.attributesVersion, instanceMatrix: object.instanceMatrix, instanceColor: object.instanceColor, worldInstances: !! object.worldInstances, names, refs: names.map( ( n ) => geometry.attributes[ n ] ), vl };
 		vl.sourceNames = names; vl.sourceRefs = e.refs;
+		// The first four names always use the same slots, including
+		// absent attributes. Direct loads avoid a keyed lookup per field.
+		vl.standardSources = true;
 		vl.pipelines = new Map();
 		byMat.set( mkey, e );
 		return vl;
@@ -564,9 +567,12 @@ export class MeshRenderer {
 			m.instanceMatrix === o.instanceMatrix && m.instanceColor === o.instanceColor &&
 			!! m.vl.worldInstances === !! o.worldInstances && m.vl.sourceNames ) {
 			const names = m.vl.sourceNames, refs = m.vl.sourceRefs;
-			let i = 0;
-			while ( i < names.length && geo.attributes[ names[ i ] ] === refs[ i ] ) i ++;
-			if ( i === names.length ) vl = m.vl;
+			const a = geo.attributes;
+			if ( ! m.vl.standardSources || ( a.position === refs[ 0 ] && a.normal === refs[ 1 ] && a.uv === refs[ 2 ] && a.color === refs[ 3 ] ) ) {
+				let i = m.vl.standardSources ? 4 : 0;
+				while ( i < names.length && a[ names[ i ] ] === refs[ i ] ) i ++;
+				if ( i === names.length ) vl = m.vl;
+			}
 		}
 		vl ??= this._cachedLayout( o, geo, material );
 		// Resolve the owner once, including on initial admission. The same
@@ -584,34 +590,27 @@ export class MeshRenderer {
 			}
 		}
 		const reuse = m && m.material === material && m.geo === geo && m.owner === this && m.vl === vl && m.epoch === ( this.geometryEpoch ?? 0 ) && m.gpuState === state && m.bufferEpoch === ( state?.bufferEpoch ?? 0 );
-		// Avoid rewriting the complete cache row on every static draw.
-		// Layout identity above includes missing and replaced attributes.
-		if ( reuse && m.indexSrc === geo.index && m.indexArray === geo.index?.array &&
-			m.indexVersion === ( geo.index?.version ?? 0 ) && m.vbs.length === vl.buffers.length ) {
-			let i = 0;
-			for ( ; i < vl.buffers.length; i ++ ) {
-				const a = vl.buffers[ i ].attr;
-				const src = a.isInterleavedBufferAttribute ? a.data : a;
-				if ( src.gpuBuffer || m.refs[ i ] !== src || m.versions[ i ] !== ( src.version ?? 0 ) || m.arrays[ i ] !== src.array ) break;
-			}
-			if ( i === vl.buffers.length ) { m.frame = GPU.frame; return m; }
-		}
+		// Walk each attribute once. Moving instances usually change the
+		// final buffer, after a long prefix of unchanged vertex data.
 		if ( ! reuse ) m = { material, geo, owner: this, vl, vbs: [], refs: [], versions: [], arrays: [] };
-		m.vbs.length = vl.buffers.length;
-		for ( let i = 0; i < vl.buffers.length; i ++ ) {
-			const attr = vl.buffers[ i ].attr;
+		const buffers = vl.buffers;
+		if ( m.vbs.length !== buffers.length ) m.vbs.length = buffers.length;
+		for ( let i = 0; i < buffers.length; i ++ ) {
+			const attr = buffers[ i ].attr;
 			const src = attr.isInterleavedBufferAttribute ? attr.data : attr;
-			if ( ! reuse || src.gpuBuffer || m.refs[ i ] !== src || m.versions[ i ] !== ( src.version ?? 0 ) || m.arrays[ i ] !== src.array ) {
-				m.vbs[ i ] = this._attributeBuffer( geo, attr, state );
-				m.refs[ i ] = src; m.versions[ i ] = src.version ?? 0; m.arrays[ i ] = src.array;
-			}
+			const version = src.version ?? 0;
+			if ( ! src.gpuBuffer && m.refs[ i ] === src && m.versions[ i ] === version && m.arrays[ i ] === src.array ) continue;
+			m.vbs[ i ] = this._attributeBuffer( geo, attr, state );
+			m.refs[ i ] = src; m.versions[ i ] = version; m.arrays[ i ] = src.array;
 		}
 		const index = geo.index;
 		if ( ! reuse || m.indexSrc !== index || m.indexArray !== index?.array || m.indexVersion !== ( index?.version ?? 0 ) ) {
 			m.index = this._indexBuffer( geo );
 			m.indexSrc = index; m.indexArray = index?.array; m.indexVersion = index?.version ?? 0;
 		}
-		m.epoch = this.geometryEpoch ?? 0; m.frame = GPU.frame;
+		m.frame = GPU.frame;
+		if ( reuse ) return m;
+		m.epoch = this.geometryEpoch ?? 0;
 		m.materialVersion = material.version; m.attrsVersion = geo.attributesVersion;
 		m.instanceMatrix = o.instanceMatrix; m.instanceColor = o.instanceColor;
 		m.gpuState = state; m.bufferEpoch = state.bufferEpoch ?? 0;
@@ -1039,9 +1038,12 @@ export class MeshRenderer {
 		// after checking its source identities, including absent attributes.
 		let vl;
 		if ( row && !! row.vl.worldInstances === !! object.worldInstances && row.owner === this && row.geo === geo && row.material === material && row.materialVersion === material.version && row.attrsVersion === geo.attributesVersion && row.instanceMatrix === object.instanceMatrix && row.instanceColor === object.instanceColor && row.vl.sourceNames ) {
-			let same = true;
-			for ( let i = 0; i < row.vl.sourceNames.length; i ++ ) if ( geo.attributes[ row.vl.sourceNames[ i ] ] !== row.vl.sourceRefs[ i ] ) { same = false; break; }
-			if ( same ) vl = row.vl;
+			const a = geo.attributes, names = row.vl.sourceNames, refs = row.vl.sourceRefs;
+			if ( ! row.vl.standardSources || ( a.position === refs[ 0 ] && a.normal === refs[ 1 ] && a.uv === refs[ 2 ] && a.color === refs[ 3 ] ) ) {
+				let i = row.vl.standardSources ? 4 : 0;
+				while ( i < names.length && a[ names[ i ] ] === refs[ i ] ) i ++;
+				if ( i === names.length ) vl = row.vl;
+			}
 		}
 		vl ??= this._cachedLayout( object, geo, material );
 		const reuse = row && row.owner === this && row.geo === geo && row.material === material && row.vl === vl && row.gpuState === state && row.epoch === ( this.geometryEpoch ?? 0 ) && row.bufferEpoch === ( state.bufferEpoch ?? 0 );

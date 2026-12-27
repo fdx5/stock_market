@@ -305,3 +305,36 @@ test('bounded survey selection matches the stable full ranking across equal scor
  };
  await w.surveyTile(t);assert.deepEqual(selected,expected);
 });
+
+test('roof signatures reuse unchanged snapshots and detect small parent motions and late index changes',()=>{
+ const scope={};
+ vm.runInNewContext(transformSync('class W{'+method('surveySignature')+'};globalThis.W=W;',{loader:'ts'}).code,scope);
+ const w=new scope.W(),g=new THREE.Group(),a=new THREE.Mesh(new THREE.BoxGeometry()),b=new THREE.Mesh(new THREE.BoxGeometry());
+ g.add(a,b);
+ let sig=w.surveySignature(g);
+ const changed=()=>{
+   const next=w.surveySignature(g,sig);
+   assert.notEqual(next,sig);
+   assert.equal(w.surveySignature(g,next),next);
+   sig=next;
+ };
+ assert.equal(w.surveySignature(g,sig),sig);
+ for(let i=0;i<16;i++){b.matrixWorld.elements[i]+=1e-12;changed();}
+ a.geometry.index.needsUpdate=true;changed();
+ a.geometry.attributes.position.needsUpdate=true;changed();
+ a.geometry.setDrawRange(3,3);changed();
+ g.remove(a);changed();
+ g.add(a);changed();
+ g.children.reverse();changed();
+});
+test('ready tiles skip distance checks while incomplete tiles still limit the flight corridor',()=>{
+ let checks=0;
+ const scope={distToBox:(x,y,box)=>{checks++;return box[0];}};
+ vm.runInNewContext(transformSync('class W{'+['shown','nearestUnready','clearAhead'].map(method).join('\n')+'};globalThis.W=W;',{loader:'ts'}).code,scope);
+ const w=new scope.W();w.radius=900;w.tileAt=()=>true;
+ w.tiles=new Map([[1,{box:[10,0,20,40],state:'ready'}],[2,{box:[47,0,70,40],state:'placed'}]]);
+ assert.equal(w.nearestUnready(0,0,800),47);
+ assert.equal(w.clearAhead(0,0,1,0,800),47);
+ assert.equal(w.clearAhead(0,0,-1,0,800),800);
+ assert.equal(checks,3);
+});

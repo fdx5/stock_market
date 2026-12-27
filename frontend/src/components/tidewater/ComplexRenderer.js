@@ -1608,8 +1608,12 @@ function identityMatrix(m) {
 }
 function sameMatrix(a, b) {
   const x = a.elements, y = b.elements;
-  for (let i = 0; i < 16; i++) if (x[i] !== y[i]) return false;
-  return true;
+  // Moving parents usually differ first in the translation column.
+  // Compare the remaining entries exactly, including shear and scale.
+  return x[12]===y[12] && x[13]===y[13] && x[14]===y[14] && x[15]===y[15] &&
+    x[0]===y[0] && x[1]===y[1] && x[2]===y[2] && x[3]===y[3] &&
+    x[4]===y[4] && x[5]===y[5] && x[6]===y[6] && x[7]===y[7] &&
+    x[8]===y[8] && x[9]===y[9] && x[10]===y[10] && x[11]===y[11];
 }
 
 export class ComplexRenderer {
@@ -2453,7 +2457,10 @@ export class ComplexRenderer {
       // draw uniforms (including the previous transform) in that case.
       if (transformChanged) {
         mesh.matrix.copy(obj.matrixWorld);
-        mesh.matrixWorldNeedsUpdate = true;
+        // The proxy is a direct child of the fixed identity root. The
+        // source world transform already includes all moving parents.
+        mesh.matrixWorld?.copy(obj.matrixWorld);
+        mesh.matrixWorldNeedsUpdate = !mesh.matrixWorld;
         mesh.worldTransformVersion++;
         // Also refresh this on the short sync if a parent transform changed.
         mesh.worldInstances = !!obj.isInstancedMesh && identityMatrix(obj.matrixWorld);
@@ -2512,7 +2519,15 @@ export class ComplexRenderer {
     // An unusually expensive simulation tick (e.g. new survey requests)
     // can collide with a full static audit. Move that audit by at most one
     // refresh. Handovers, removals, motion and actual draws are not deferred.
-    const cruiseFrames = flightIdle && !this.pending && this.ready ? (this.simulationMs > 4 ? 3 : 2) : 1;
+    // The middle and outer shadow maps refresh on phases 2/3 and
+    // 4/6. A three-frame audit can otherwise collide with the same
+    // cascade indefinitely. Aim for phase zero, moving a steady audit
+    // by at most one tick inside the existing four-frame upper bound.
+    // No change to shadow cadence, draw list quality or pending admissions.
+    const steady = flightIdle && !this.pending && this.ready;
+    const phase = this.shadowFrame % 3;
+    const early = age === 2 && phase === 0 && this.simulationMs <= 3.5;
+    const cruiseFrames = !steady ? 1 : early ? 1 : phase === 2 || this.simulationMs > 4 ? 3 : 2;
     if ((this.halfSync || this.droneSky) && this.shown &&
         ((short && age === 1) || (flightIdle && age >= 1 && age <= cruiseFrames))) {
       // (their world matrices too, each on its own: the parents of what moves stand still)
@@ -2676,7 +2691,9 @@ export class ComplexRenderer {
         this.ready = false;
         // A new caster joins the cached shadows (as still, until it moves).
         if (mesh.castShadow) this.castersChanged = true;
-        mesh.matrix.copy(obj.matrixWorld); mesh.matrixWorldNeedsUpdate = true;
+        mesh.matrix.copy(obj.matrixWorld);
+        mesh.matrixWorld?.copy(obj.matrixWorld);
+        mesh.matrixWorldNeedsUpdate = !mesh.matrixWorld;
         mesh.worldTransformVersion++;
         mesh.count = obj.count ?? 1;
         mesh.instVersion = obj.instanceMatrix?.version;
@@ -2855,7 +2872,11 @@ export class ComplexRenderer {
       retireUnusedMaterials(this.retired, this.meshes.values(), m => { this.renderer.forgetMaterial(m); m.dispose(); m.uniformBlock.buffer?.destroy(); });
       if (!this.retired.length) this.sweep = 119;
     }
+    this.shadowFrame = shadows.frame + 1;
     this.sync(source,camera);
+    // sync writes both matrices of every new or moved native proxy.
+    // The root has no transform and the proxy scene has no subtrees.
+    this.scene.__mwFrame = GPU.frame;
     this.refreshTextures();
     const c = this.camera;
     c.position.copy(camera.position); c.quaternion.copy(camera.quaternion);

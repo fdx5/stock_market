@@ -1176,8 +1176,10 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       if (document.hidden || !inView || pausedRef.current) { native?.suspendTargets(); return; }
       raf = requestAnimationFrame(loop);
       if (glLost) return;
-      // (a fast display drawn at every Nth refresh, near 60 a second: see framePace)
-      if (!pace.draw(stamp)) return;
+      // Keep phone and background-view pacing. Desktop drone flight
+      // follows the available display callbacks, including variable refresh.
+      const fullRate = !!stage.drone && !!native?.shown && hq && !droneTouch;
+      if (!pace.draw(stamp, fullRate)) return;
       sceneFrameStarted(stamp);
       const nowMs = performance.now();
       const dt = nowMs - last;

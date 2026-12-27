@@ -18,7 +18,17 @@ export function createFramePace() {
   let last = -1, lastDrawn = -Infinity, interval = 16.7, every = 1, n = 0;
   return {
     /** Whether the display refresh stamped `stamp` (a requestAnimationFrame time) is drawn. */
-    draw(stamp: number): boolean {
+    draw(stamp: number, fullRate = false): boolean {
+      // An active desktop WebGPU flight can use every refresh. On variable
+      // refresh displays, estimating a fixed divisor from the fastest fifth
+      // of callbacks can discard the first available frame after a stall.
+      if (fullRate) {
+        if (gaps.length) gaps.length = 0;
+        every = 1;
+        n = 0;
+        last = lastDrawn = stamp;
+        return true;
+      }
       if (last >= 0) {
         const gap = stamp - last;
         if (gap > 0.5 && gap < 100) { gaps.push(gap); if (gaps.length > WINDOW) gaps.shift(); }

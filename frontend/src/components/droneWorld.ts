@@ -364,15 +364,37 @@ export class DroneWorld {
    * triangles above 1.2 m rasterized to a 1 m grid of their tops (view frame). The models are
    * shapes of their own, not the registered outlines, and nothing else held them. */
   private surveyRoofs = new Map<string, { x0: number; y0: number; nx: number; ny: number; h: Float32Array }>();
-  private surveySignature(g:THREE.Group){
-    return g.children.map(m=>{
-      const geo=(m as THREE.Mesh).geometry;
-      if(!geo)return '-';
-      return [geo.id,geo.index?.count,geo.index?.version,(geo.attributes.position as THREE.BufferAttribute)?.version,
-        geo.drawRange.start,geo.drawRange.count,...m.matrixWorld.elements].join(':');
-    }).join('|');
+  // A scan can finish on any frame. Retain only numeric fields, never
+  // the group's geometry or attribute arrays. Compare all sixteen matrix
+  // entries without serialising thousands of floats on the flight thread.
+  private surveySignature(g:THREE.Group,previous?:Float64Array) {
+    const stride=22, length=g.children.length*stride;
+    if(previous?.length===length){
+      let same=true;
+      for(let i=0;i<g.children.length&&same;i++){
+        const m=g.children[i],geo=(m as THREE.Mesh).geometry,k=i*stride;
+        if(!geo){same=previous[k]===-1;continue;}
+        if(previous[k]!==geo.id || previous[k+1]!== (geo.index?.count??-1) ||
+           previous[k+2]!== (geo.index?.version??-1) ||
+           previous[k+3]!== ((geo.attributes.position as THREE.BufferAttribute)?.version??-1) ||
+           previous[k+4]!==geo.drawRange.start || previous[k+5]!==geo.drawRange.count){same=false;break;}
+        const e=m.matrixWorld.elements;
+        for(let j=0;j<16;j++)if(previous[k+6+j]!==e[j]){same=false;break;}
+      }
+      if(same)return previous;
+    }
+    const values=new Float64Array(length);
+    for(let i=0;i<g.children.length;i++){
+      const m=g.children[i],geo=(m as THREE.Mesh).geometry,k=i*stride;
+      if(!geo){values[k]=-1;continue;}
+      values[k]=geo.id;values[k+1]=geo.index?.count??-1;values[k+2]=geo.index?.version??-1;
+      values[k+3]=(geo.attributes.position as THREE.BufferAttribute)?.version??-1;
+      values[k+4]=geo.drawRange.start;values[k+5]=geo.drawRange.count;
+      values.set(m.matrixWorld.elements,k+6);
+    }
+    return values;
   }
-  private async rasterSurvey(t:Tile, group:THREE.Group, sig:string) {
+  private async rasterSurvey(t:Tile, group:THREE.Group, sig:Float64Array) {
     const signal=t.stop.signal;
     const current=()=>!this.disposed&&!signal.aborted&&!!group.parent&&t.surveyGroup===group;
     try {
@@ -401,22 +423,24 @@ export class DroneWorld {
         }
         result=step.value;
       }
-      if(!current()||sig!==this.surveySignature(group))return;
+      if(!current()||sig!==this.surveySignature(group,sig))return;
       if(result)this.surveyRoofs.set(t.key,result);else this.surveyRoofs.delete(t.key);
       this.surveySigs.set(t.key,sig);
     } catch (error) { if (typeof location !== "undefined" && location.search.includes("dronedebug=1")) console.warn("survey collision raster", t.key, error); }
   }
-  private surveyCheckAt = 0; private surveySigs = new Map<string, string>(); private rastering = new Set<string>();
+  private surveyCheckAt = 0; private surveySigs = new Map<string, Float64Array>(); private rastering = new Set<string>();
   /** one at a time, the tile nearest the walker first: several at once each got a sliver of a frame
    * and the one underfoot was the last to finish */
   private ensureSurveyRasters(x: number, y: number) {
     if (this.rastering.size) return;
-    let next: { t: Tile; sig: string; d: number } | null = null;
+    let next: { t: Tile; sig: Float64Array; d: number } | null = null;
     for (const t of [...this.tiles.values(), ...this.viewTiles.values()]) {
       const g = t.surveyGroup; if (!g || !g.parent) continue;
       const d = Math.hypot(t.cx - x, t.cy - y); if (d > 700) continue;
-      const sig=this.surveySignature(g);
-      if(this.surveySigs.get(t.key)===sig)continue;
+      if(next && d>=next.d)continue;
+      const previous=this.surveySigs.get(t.key);
+      const sig=this.surveySignature(g,previous);
+      if(previous===sig)continue;
       if (!next || d < next.d) next = { t, sig, d };
     }
     if (!next) return;
@@ -444,7 +468,7 @@ export class DroneWorld {
   }
   /** Whether a tile `d` m from the drone is fully on screen: its buildings and ground, and near
    * the drone its trees too. */
-  private shown(t: Tile, _d: number) {
+  private shown(t: Tile) {
     // (what holds the drone back: the tile's buildings, ground, roads and lane paint. The trees and
     // the towers' surveyed shapes come in over it as it flies, nearest first.)
     return t.state === "ready";
@@ -452,7 +476,7 @@ export class DroneWorld {
   /** The distance from (x, y) to the nearest tile not yet fully on screen within `max` (m). */
   nearestUnready(x: number, y: number, max: number): number {
     let d = max;
-    for (const t of this.tiles.values()) { const b = distToBox(x, y, t.box); if (!this.shown(t, b)) d = Math.min(d, b); }
+    for (const t of this.tiles.values()) if (!this.shown(t)) d = Math.min(d, distToBox(x, y, t.box));
     // (tiles not even made yet: anything past the loading radius)
     return Math.min(d, this.radius);
   }
@@ -462,8 +486,9 @@ export class DroneWorld {
   clearAhead(x: number, y: number, dx: number, dy: number, max: number): number {
     let d = Math.min(max, this.radius);
     for (const t of this.tiles.values()) {
+      if (this.shown(t)) continue;
       const b = distToBox(x, y, t.box);
-      if (b >= d || this.shown(t, b)) continue;
+      if (b >= d) continue;
       // (in front: any part of the tile past the line through the drone across its flight)
       const ahead = Math.max((t.box[0] - x) * dx, (t.box[2] - x) * dx) + Math.max((t.box[1] - y) * dy, (t.box[3] - y) * dy);
       if (ahead < 0) continue;
@@ -803,7 +828,7 @@ export class DroneWorld {
     if (surveyDue) this.surveyRankAt = now;
     if (surveyDue) for (const t of [...this.tiles.values(), ...this.viewTiles.values()]) {
       if(t.survey==='unavailable'&&now>=(t.surveyRetryAt??0))t.survey='none';
-      if (!this.buildingReady(t) || t.survey !== "none" || now < (t.surveyRetryAt ?? 0) || !t.towers?.length) continue;
+      if (t.survey !== "none" || now < (t.surveyRetryAt ?? 0) || !t.towers?.length || !this.buildingReady(t)) continue;
       if(OFF.includes('survey'))continue;
       const priority=this.surveyPriority(t,x,y,ax,ay,lx,ly,look,now);
       if(Number.isFinite(priority))surveyWant.push([priority,t]);

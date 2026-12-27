@@ -207,3 +207,17 @@ test('a tile departing in one batch visits pooled rows once and preserves live g
  assert.ok(items.slice(0,-1).every(r=>!r.geometry&&!r.object&&!r.material));
  assert.equal(items.at(-1).geometry,live);
 });
+
+test('a moving last attribute reads a stationary prefix only once and updates the draw',()=>{
+ const f=fixture(),row=f.draw();
+ const last=f.geometry.attributes.color;
+ const first=row.vl.buffers[0].attr;
+ let reads=0;
+ Object.defineProperty(row.vl.buffers[0],'attr',{get(){reads++;return first;}});
+ last.setXYZ(0,0.5,1,0);last.needsUpdate=true;
+ const next=f.draw();
+ assert.equal(next,row);
+ assert.equal(reads,1);
+ assert.equal(next.vbs[1].data[0],.5);
+ assert.equal(f.count().uploads,4);
+});
