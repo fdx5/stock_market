@@ -1747,6 +1747,80 @@ const LANE_WEAR = /* wgsl */`{
   let grad = (dpdx(relief)*A+dpdy(relief)*B)*sign(det)/max(abs(det),.000004);
   s.normal = normalize(s.normal-grad*min(.68,.33/max(length(grad),.001)));
 }`;
+// One UV frame in metres for cap, vertical return and gutter. Tree
+// grates share this draw with their local origin at (0,2).
+const KERB_STONE = /* wgsl */`{
+  let uv=in.uv;
+  let px=max(fwidth(uv),vec2f(.0001));
+  let aa=min(.052,max(px.x,px.y)*.52);
+  let near=1.-smoothstep(.008,.052,max(px.x,px.y));
+  let grain=(terrainNoise(uv*84.)-.5)*near;
+  let stain=terrainNoise(in.P.xz*2.6+in.P.y*.38);
+  var relief=0.;
+  if(uv.y>1.){
+    let q=abs(uv-vec2f(0.,2.));
+    let outside=max(q.x,q.y);
+    let r=length(q);
+    let seat=smoothstep(.49-aa,.50+aa,outside);
+    let hole=1.-smoothstep(.208-aa,.217+aa,r);
+    let split=1.-smoothstep(.003-aa,.007+aa,min(q.x,q.y));
+    let vents=smoothstep(.246-aa,.252+aa,r)*(1.-smoothstep(.463-aa,.475+aa,outside));
+    // Long slots with a solid cruciform rib and diagonal corner braces.
+    let along=outside;
+    let across=min(q.x,q.y);
+    let phase=abs(fract(across/.065)-.5)*.065;
+    let slot=(1.-smoothstep(.012-aa,.017+aa,phase))*smoothstep(.012-aa,.022+aa,along-across);
+    let ribs=1.-smoothstep(.008-aa,.013+aa,abs(along-.357));
+    let recess=vents*mix(.36,slot*(1.-ribs),near);
+    let rust=smoothstep(.55,.85,stain+grain*.31);
+    let iron=mix(vec3f(.17,.159,.138),vec3f(.15,.10,.063),rust*.72);
+    let dirt=vec3f(.062,.036,.018)*(.65+stain+.7*grain)*smoothstep(.09,.22,r);
+    let lip=1.-smoothstep(.003-aa,.009+aa,abs(r-.224));
+    let rim=smoothstep(.523-aa,.54+aa,outside);
+    s.albedo=mix(iron*(.84+.34*stain+.39*grain+.58*lip),vec3f(.245,.231,.209),seat);
+    s.albedo=mix(s.albedo*(1.-.92*recess)*(1.-.64*max(split,rim)*near),dirt,hole);
+    // The sky reflection is occluded in the recessed openings.
+    let cavity=max(hole,recess);
+    s.metalness=.36*(1.-max(hole,seat))*(1.-recess);
+    s.specularIntensity*=.58*(1.-.91*cavity);
+    s.envIntensity*=.55*(1.-.93*cavity);
+    s.roughness=mix(.64+.14*rust,.94,max(seat,cavity));
+    relief=(.003*lip-.008*hole-.006*recess-.003*split)*near;
+  }else{
+    let d=abs(fract(uv.x+.5)-.5);
+    let cut=(1.-smoothstep(.003-aa,.009+aa,d))*min(1.,.019/px.x);
+    let radius=abs(uv.y);
+    let crown=1.-smoothstep(.002-aa,.014+aa,radius);
+    let base=smoothstep(.046,.166,-uv.y);
+    let block=terrainHash(vec2f(floor(uv.x),17.));
+    let aged=base*(.26+.36*stain);
+    s.albedo*=(.73+.17*block+.17*stain+.35*grain)*(1.-.7*cut)*(1.-aged);
+    s.albedo+=vec3f(.064)*near*crown;
+    s.roughness=clamp(.65+.17*stain+.17*base-.14*crown,.4,.97);
+    relief=(.001*grain-.004*cut-.003*crown)*near;
+  }
+  let n=normalize(in.N);
+  let a=cross(dpdy(in.P),n);
+  let b=cross(n,dpdx(in.P));
+  let det=dot(dpdx(in.P),a);
+  let grad=(dpdx(relief)*a+dpdy(relief)*b)*sign(det)/max(abs(det),.000004);
+  s.normal=normalize(s.normal-grad*min(.74,.42/max(length(grad),.001)));
+}`;
+const WALK_FINISH = /* wgsl */`{
+  let p=in.P.xz;
+  let near=1.-smoothstep(.014,.115,length(fwidth(p)));
+  let grit=(terrainNoise(p*73.)-.5)*near;
+  let patina=terrainNoise(p*.82+terrainNoise(p*.22)*.73);
+  let worn=smoothstep(.48,.91,patina+.21*grit);
+  s.albedo*=vec3f(.95,.945,.93)*(.90+.26*patina+.32*grit);
+  s.roughness=clamp(s.roughness+.07-.19*worn+.13*grit,.46,.96);
+  let gradient=vec2f(dpdx(grit),dpdy(grit));
+  let dx=dpdx(p);
+  let dy=dpdy(p);
+  let det=dx.x*dy.y-dy.x*dx.y;
+  let bump=(gradient.x*vec2f(dy.y,-dy.x)+gradient.y*vec2f(-dx.y,dx.x))*sign(det)/max(abs(det),.00001);
+  s.normal=normalize(s.normal-vec3f(bump.x,0.,bump.y)*.0016);
+}`;
 const STRIPE = /* wgsl */`{
   let visibility = 1.0 - smoothstep(0.025,0.16,length(fwidth(in.P.xz)));
   let weathering = terrainNoise(in.P.xz * 0.92);
@@ -1783,12 +1857,15 @@ const TWIG_SPRAY = /* wgsl */`{
     // Keep the coarser atlas coverage at distance. At arm's length
     // cut through the centre too, so neighbouring sprigs separate.
     let closeSpray=1.-smoothstep(.009,.047,pixel);
+    // The two outside edges of each folded branch meet along a
+    // diamond. Break that outline up with the atlas alpha at street level.
+    let tip=smoothstep(.70,.99,abs(twig.x)+abs(twig.y));
     let gate=mix((.045+.27*fringe)*resolved-.12*(1.-fringe),
-      .091+.19*fringe,closeSpray);
+      .16+.24*fringe+.38*tip,closeSpray);
     if (spray.a < gate) { discard; }
     let wood = luminance(s.albedo)*vec3f(1.13,.76,.46);
     s.albedo = mix(s.albedo,wood,stem*resolved*.75);
-    let filtered = .59 + open*(.47+.47*(vein-1.));
+    let filtered = .59 + open*(.47+.47*(vein-1.)+.12*closeSpray);
     s.albedo *= mix(1.,filtered,resolved);
     let fan=vec3f(twig.x*.37,.28+open*.43,twig.y*.4);
     var curl=vec3f(0.);
@@ -1874,7 +1951,11 @@ const BARK = /* wgsl */`{
     let fissure=(1.-smoothstep(.027,.111,abs(flake-.41)))*smoothstep(.21,.64,crossGrain)*detail;
     let scar=1.-smoothstep(.16,.37,crossGrain+.19*groove);
     let lichen=smoothstep(.54,.8,warp*.53+crossGrain*.31+groove*.16)*.54;
-    let wood=mix(s.albedo,vec3f(.147,.151,.091),lichen);
+    // Stretched trunk UVs span the whole tree. Use metre-scale flakes
+    // to break up the repeated stripes without a second bark texture.
+    let mineral=smoothstep(.41,.75,crossGrain*.7+.3*flake);
+    let fibreTone=mix(vec3f(.075,.043,.024),vec3f(.245,.207,.154),mineral);
+    let wood=mix(mix(s.albedo,fibreTone,.47*detail),vec3f(.147,.151,.091),lichen);
     let plate=.84+.35*groove-.40*dark+.33*scar+(.29*(splinter-.5)-.49*fissure)*detail;
     s.albedo=mix(s.albedo,wood*plate,close);
     s.roughness=mix(s.roughness,.97-.15*groove,close);
@@ -2818,6 +2899,8 @@ export class ComplexRenderer {
       if (far?.map) ground=ground.replace('1.; // DRY_PARCEL','dryParcel;');
       surface += ground.replace('// GREEN_SCAN', GREEN_SCAN) + '\n';
     }
+    if (source.userData.kerbStone) surface += KERB_STONE;
+    if (source.userData.walkFinish) surface += WALK_FINISH;
     if (source.userData.asphalt) surface += STREET_SURFACE;
     if (source.userData.laneWear) surface += scans ? LANE_WEAR.replace('// STREET_SCAN', STREET_SCAN) : LANE_WEAR;
     if (source.userData.civilConcrete) surface += CIVIL_CONCRETE;

@@ -89,3 +89,27 @@ test('stand variation preserves the previous crown area budget, tree geometry an
   built.dispose();
  }
 });
+
+test('six-sided stems and three tapering limbs fit the shared 24-vertex bark slice',()=>{
+ const {treeMeshModel}=grove(false);
+ for(let species=0;species<5;species++){
+  const g=treeMeshModel(species),{leafVertices,leafTriangles}=g.userData.treeModel;
+  const {position,normal}=g.attributes,ids=g.index.array.slice(leafTriangles*3);
+  assert.equal(position.count-leafVertices,24);
+  assert.equal(ids.length,96);
+  assert.equal(new Set(ids.slice(0,60)).size,12);
+  const edges=new Map();
+  for(let i=0;i<ids.length;i+=3){
+   const [a,b,c]=ids.slice(i,i+3);
+   for(const [u,v] of [[a,b],[b,c],[c,a]]){
+    const key=Math.min(u,v)+':'+Math.max(u,v);
+    edges.set(key,(edges.get(key)??0)+1);
+   }
+   const pt=v=>new THREE.Vector3().fromBufferAttribute(position,v);
+   const n=[a,b,c].reduce((sum,v)=>sum.add(new THREE.Vector3().fromBufferAttribute(normal,v)),new THREE.Vector3());
+   assert.ok(pt(b).sub(pt(a)).cross(pt(c).sub(pt(a))).dot(n)>0);
+  }
+  assert.ok([...edges.values()].every(v=>v===2));
+  g.dispose();
+ }
+});

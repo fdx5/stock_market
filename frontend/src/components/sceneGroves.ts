@@ -26,18 +26,33 @@ export function woodlandCluster(x:number,y:number){
 }
 type Buffers={position:number[];normal:number[];uv:number[];color:number[];index:number[]};
 type Root={x:number;y:number;floor:number;pattern:number;priority:number};
-/** Eight-triangle closed tube. Bark shares atlas cell 20 with the crowns. */
+/** Keep the same 24 vertices and 32 closed faces per tree. Spend 20
+ * faces on the exposed trunk and taper each limb to a point inside the
+ * crown (four faces). Bark shares atlas cell 20 with the crowns. */
 function tube(out:Buffers,start:THREE.Vector3,end:THREE.Vector3,r0:number,r1:number,angle:number){
  const base=out.position.length/3,axis=end.clone().sub(start).normalize();
  const u=new THREE.Vector3(0,0,1).cross(axis).normalize(),v=axis.clone().cross(u).normalize();
- for(let ring=0;ring<2;ring++)for(let j=0;j<3;j++){
-  const a=angle+j*Math.PI*2/3,n=u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v,Math.sin(a));
+ const sides=r1>0?6:3;
+ for(let ring=0;ring<(r1>0?2:1);ring++)for(let j=0;j<sides;j++){
+  const a=angle+j*Math.PI*2/sides,n=u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v,Math.sin(a));
   const p=(ring?end:start).clone().addScaledVector(n,ring?r1:r0);
   out.position.push(...p.toArray());out.normal.push(...n.addScaledVector(axis,ring?.1:-.1).normalize().toArray());out.color.push(.90,.86,.79);
   out.uv.push(.5+(j%2?124:4)/1024,4/576+(ring?184:0)/576);
  }
- for(let j=0;j<3;j++){const a=base+j,b=base+(j+1)%3,c=a+3,d=b+3;out.index.push(a,b,d,a,d,c);}
- out.index.push(base,base+2,base+1,base+3,base+4,base+5);
+ const top=base+sides;
+ if(!r1){
+  out.position.push(...end.toArray());out.normal.push(...axis.toArray());out.color.push(.9,.86,.79);
+  out.uv.push(.5+64/1024,188/576);
+ }
+ for(let j=0;j<sides;j++){
+  const a=base+j,b=base+(j+1)%sides;
+  if(r1)out.index.push(a,b,b+sides,a,b+sides,a+sides);
+  else out.index.push(a,b,top);
+ }
+ for(let j=1;j<sides-1;j++){
+  out.index.push(base,base+j+1,base+j);
+  if(r1)out.index.push(top,top+j,top+j+1);
+ }
 }
 export const TREE_LEAVES=192,TREE_LEAF_TRIANGLES=TREE_LEAVES*4,TREE_TRIANGLES=TREE_LEAF_TRIANGLES+32;
 /** Closed sprays with a raised, off-centre vein. Matching corner UVs are
@@ -83,8 +98,8 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
   }
  }
  const leafVertices=out.position.length/3;let low=Infinity;for(let i=1;i<out.position.length;i+=3)low=Math.min(low,out.position[i]);
- tube(out,new THREE.Vector3(0,-.06,0),new THREE.Vector3(.10,height*.78,.08),.28+height*.009,.14,.23);
- for(let k=0;k<3;k++){const a=k*Math.PI*2/3+.4;tube(out,new THREE.Vector3(0,height*(.36+k*.09),0),new THREE.Vector3(Math.cos(a)*radius*.65,cy+(k-1)*ry*.25,Math.sin(a)*radius*.65),.19,.045,a);}
+ tube(out,new THREE.Vector3(0,-.06,0),new THREE.Vector3(.10,height*.78,.08),.24+height*.008,.132,.23);
+ for(let k=0;k<3;k++){const a=k*Math.PI*2/3+.4;tube(out,new THREE.Vector3(0,height*(.36+k*.09),0),new THREE.Vector3(Math.cos(a)*radius*.65,cy+(k-1)*ry*.25,Math.sin(a)*radius*.65),.22,0,a);}
  const geo=new THREE.BufferGeometry();for(const[name,values,size]of [['position',out.position,3],['normal',out.normal,3],['uv',out.uv,2],['color',out.color,3]]as const)geo.setAttribute(name,new THREE.Float32BufferAttribute(values,size));
  geo.setIndex(out.index);geo.computeBoundingBox();geo.computeBoundingSphere();geo.userData.treeModel={height,radius,leafVertices,leafTriangles:leafCount*4,treeTriangles:leafCount*4+32,exposedTrunk:low};return geo;
 }

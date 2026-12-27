@@ -3514,7 +3514,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         const stop=new AbortController();walkStop=stop;
         const stale=()=>!alive||stop.signal.aborted;
         street=streetOf();
-        const pits=street.map(([x,y])=>[x,y] as [number,number]);
+        const pits=street;
         const grid=groundGeo.userData.grid,deck=asphaltAt?surface?.group.geometry:null;
         const active=asphaltAt,waterAtStart=waterRevision;
         let fresh:typeof walks=null;

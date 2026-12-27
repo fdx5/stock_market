@@ -122,9 +122,11 @@ export function sidewalkRuns(roads: RealEstateRoad[], footprints: Ring[],visual=
   return runs;
 }
 
+export type TreePit = [x:number, y:number, road:number];
+
 /** Raised sidewalks with a granite kerb along each run, and tree pits. One draw for the
  * paving, one for kerbs and pits. */
-export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: [number, number][],pause:()=>Promise<void>=()=>frameSlice()) {
+export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: TreePit[],pause:()=>Promise<void>=()=>frameSlice()) {
   // Adjacent paving/guide quads repeatedly ask for the same exact point. Keep
   // these heights only for this build; no stale water/road revision survives it.
   const heights=new Map<RealEstateRoad,Map<string,number>>();
@@ -142,16 +144,23 @@ export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: [num
   const tPos: number[] = [], tUv: number[] = [], tNor: number[] = [];
   const styleOf = (road: number) => { const h = ((road * 2654435761) >>> 0) % 100; return h < 42 ? 0 : h < 66 ? 1 : h < 86 ? 2 : 3; };
   let pos: number[] = styled[0].pos, uv: number[] = styled[0].uv, nor: number[] = styled[0].nor;
-  const kPos: number[] = [], kNor: number[] = [], kCol: number[] = [], kIdx: number[] = [];
+  const kUv: number[] = [], kPos: number[] = [], kNor: number[] = [], kCol: number[] = [], kIdx: number[] = [];
   // (kerb faces, bands and pits as indexed quads: four vertices each, not six)
-  const kQuad = (q: number[][], nx: number, ny: number, nz: number, r: number, g: number, b: number, order: number[]) => {
+  const kQuad = (q: number[][], nx: number, ny: number, nz: number, r: number, g: number, b: number, order: number[], u0:number, u1:number, v0:number, v1:number) => {
     const v = kPos.length / 3;
     for (const p of q) { push(kPos, p[0], p[1], p[2]); push(kNor, nx, ny, nz); push(kCol, r, g, b);kLevels.push(currentLevel); }
+    kUv.push(u0,v0,u1,v0,u1,v1,u0,v1);
     for (const k of order) kIdx.push(v + k);
   };
-  const kerb = new THREE.Color("#b9b6ae"), pit = new THREE.Color("#3a3129"), grate = new THREE.Color("#2b2d2f");
+  const kerb = new THREE.Color("#b9b6ae"), grate = new THREE.Color("#43413d");
   const granite = new THREE.Color("#e2e0da"), gutterC = new THREE.Color("#9a9b98");
   const push = (arr: number[], ...v: number[]) => { for (const x of v) arr.push(x); };
+  const byRoad=new Map<number,TreePit[]>();
+  for(const pit of pits){
+    let list=byRoad.get(pit[2]);
+    if(!list)byRoad.set(pit[2],list=[]);
+    list.push(pit);
+  }
   // (a few ms at a time: all the runs at once held the page ~45 ms)
   let slice = performance.now();
   for (const r of runs) {
@@ -159,6 +168,9 @@ export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: [num
     if (performance.now() - slice > 4) { await pause(); slice = performance.now(); }
     const n = r.cum.length;
     ({ pos, uv, nor } = styled[styleOf(r.road)]);
+    // Actor runs are split at crossings. Match each root to its own visual
+    // run by position, not by distance from a possibly different start.
+    const roots=currentLevel===0?projectTreePits(r,byRoad.get(r.road)):null;
     // the guide strip: 30 cm, a little past the middle of a pavement 2.6 m or wider
     if (r.width >= 2.6) {
       const o0 = r.half + r.width * 0.55, o1 = o0 + 0.3;
@@ -194,11 +206,15 @@ export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: [num
       const ua = r.cum[i] / 2, ub = r.cum[i + 1] / 2, v1 = r.width / 2;
       tri([W(a0, ya0), W(b0, yb0), W(b1, yb1)], [[ua, 0], [ub, 0], [ub, v1]]);
       tri([W(a0, ya0), W(b1, yb1), W(a1, ya1)], [[ua, 0], [ub, v1], [ua, v1]]);
-      // Kerb face toward the road, and the low outer edge: vertical quads.
-      for (const [p, q, yp, yq, drop, out] of [[a0, b0, ya0, yb0, KERB_H + 0.08, -1], [a1, b1, ya1, yb1, KERB_H + 0.08, 1]] as const) {
+      // The front face sits 12 mm behind the nosing. A face exactly on
+      // the asphalt boundary is intermittently cut away when Float32 road
+      // vertices meet double-precision exclusions, even on straight roads.
+      const lip0=runPt(r,i,r.half+.012),lip1=runPt(r,i+1,r.half+.012);
+      for (const [p, q, yp, yq, drop, out] of [[lip0, lip1, ya0+.004, yb0+.004, KERB_H + 0.084, -1], [a1, b1, ya1, yb1, KERB_H + 0.08, 1]] as const) {
         const nx = r.nx[i] * r.side * out, ny = -r.ny[i] * r.side * out;
         const quad: [number, number, number][] = [W(p, yp), W(q, yq), W(q, yq - drop), W(p, yp - drop)];
-        kQuad(quad, nx, 0, ny, kerb.r, kerb.g, kerb.b, [0, 3, 2, 0, 2, 1]);
+        kQuad(quad, nx, 0, ny, kerb.r, kerb.g, kerb.b,
+          r.side*out<0?[0,3,2,0,2,1]:[0,1,2,0,2,3], ua*2,ub*2,0,-drop);
       }
       // Kerbstone top edge: a 22 cm granite band along the road side, light against the paving —
       // and on the road at its foot a 30 cm concrete gutter (측구): the edge between road and
@@ -206,22 +222,26 @@ export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: [num
       const k0 = runPt(r, i, r.half + 0.22), k1 = runPt(r, i + 1, r.half + 0.22);
       const band: [number, number, number][] = [W(a0, ya0 + 0.004), W(b0, yb0 + 0.004), W(k1, yb0 + 0.004), W(k0, ya0 + 0.004)];
       const up = r.side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
-      kQuad(band, 0, 1, 0, granite.r, granite.g, granite.b, up);
+      kQuad(band, 0, 1, 0, granite.r, granite.g, granite.b, up, ua*2,ub*2,0,.22);
       const g0 = runPt(r, i, r.half - 0.3), g1 = runPt(r, i + 1, r.half - 0.3);
       // (just over the road's own surface, 2.5 cm up: buildRoadSurface)
       const gy0 = ya0 - KERB_H + 0.04, gy1 = yb0 - KERB_H + 0.04;
       const gutter: [number, number, number][] = [W(g0, gy0), W(g1, gy1), W(b0, gy1), W(a0, gy0)];
-      kQuad(gutter, 0, 1, 0, gutterC.r, gutterC.g, gutterC.b, up);
-    }
-  }
-  // Tree pits: 1.2 m squares, soil with a cast-iron grate frame.
-  currentLevel=0;
-  for (const [x, y] of pits) {
-    const h = terrain.at(x, y) + KERB_H + 0.006;
-    for (const [s, c] of [[0.62, grate], [0.5, pit]] as const) {
-      const lift = c === pit ? 0.002 : 0;
-      const q: [number, number, number][] = [[x - s, h + lift, -y - s], [x + s, h + lift, -y - s], [x + s, h + lift, -y + s], [x - s, h + lift, -y + s]];
-      kQuad(q, 0, 1, 0, c.r, c.g, c.b, [0, 3, 2, 0, 2, 1]);
+      kQuad(gutter, 0, 1, 0, gutterC.r, gutterC.g, gutterC.b, up, ua*2,ub*2,-1.3,-1);
+      if(roots)for(const d of roots){
+        // Fit a 1.08 m grate across adjacent segments and their actual
+        // paving triangles. UV.y around 2 identifies iron in the kerb draw.
+        const lo=Math.max(ua*2,d-.54),hi=Math.min(ub*2,d+.54);
+        if(hi-lo<.0001)continue;
+        const corner=(along:number,across:number)=>{
+          const t=(along-ua*2)/(ub*2-ua*2),f=across/r.width;
+          const sample=(a:number,b:number,c:number,e:number)=>
+            a*(1-Math.max(t,f))+b*Math.max(0,t-f)+c*Math.min(t,f)+e*Math.max(0,f-t);
+          return [sample(a0[0],b0[0],b1[0],a1[0]),sample(ya0,yb0,yb1,ya1)+.008,-sample(a0[1],b0[1],b1[1],a1[1])];
+        };
+        kQuad([corner(lo,.26),corner(hi,.26),corner(hi,1.34),corner(lo,1.34)],
+          0,1,0,grate.r,grate.g,grate.b,up,lo-d,hi-d,1.46,2.54);
+      }
     }
   }
   heights.clear();
@@ -233,13 +253,30 @@ export async function sidewalkGeometry(runs: Run[], terrain: Terrain, pits: [num
     geo.setAttribute("normal",new THREE.Float32BufferAttribute(nor,3));
     geo.setAttribute("roadLevel",new THREE.Float32BufferAttribute(levels,1));
     geo.setAttribute(index?"color":"uv",new THREE.Float32BufferAttribute(data,index?3:2));
-    if(index)geo.setIndex(index);
+    if(index){geo.setIndex(index);geo.setAttribute("uv",new THREE.Float32BufferAttribute(kUv,2));}
     parts.push({kind,geo});
   }
   styled.forEach((st,k)=>add(k,st.pos,st.nor,st.levels,st.uv));
   add(-1,tPos,tNor,tLevels,tUv);
   add(-2,kPos,kNor,kLevels,kCol,kIdx);
   return parts;
+}
+
+function projectTreePits(r:Run,pits?:TreePit[]){
+  if(!pits?.length)return null;
+  const roots:number[]=[];
+  for(const [x,y] of pits){
+    let best=.04,along=-1;
+    for(let i=0;i<r.cum.length-1;i++){
+      const [a,b]=runPt(r,i,r.half+.8),[c,d]=runPt(r,i+1,r.half+.8);
+      const dx=c-a,dy=d-b;
+      const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/Math.max(1e-8,dx*dx+dy*dy)));
+      const err=(x-a-t*dx)**2+(y-b-t*dy)**2;
+      if(err<best){best=err;along=r.cum[i]+t*(r.cum[i+1]-r.cum[i]);}
+    }
+    if(along>=0)roots.push(along);
+  }
+  return roots;
 }
 
 export type WalkPart={kind:number;geo:THREE.BufferGeometry};
@@ -260,6 +297,8 @@ export async function paintSidewalks(parts:WalkPart[]) {
       {vertexColors:true,roughness:.7,metalness:0,side:THREE.DoubleSide}:kind===-1?
       {map,roughness:.6,metalness:0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}:
       {map,roughness:kind===2?.7:.9,metalness:0});
+    if(kind===-2)mat.userData.kerbStone=true;
+    else mat.userData.walkFinish=true;
     const mesh=new THREE.Mesh(geo,mat);
     mesh.receiveShadow=true;
     mesh.name=kind===-2?"granite kerbs":kind===-1?"tactile strip":`paving ${PAVER_STYLES[kind]}`;
@@ -268,7 +307,7 @@ export async function paintSidewalks(parts:WalkPart[]) {
   return {group,dispose:()=>{for(const d of owned)d.dispose();owned.length=0;}};
 }
 
-export async function buildSidewalks(runs:Run[],terrain:Terrain,pits:[number,number][]){
+export async function buildSidewalks(runs:Run[],terrain:Terrain,pits:TreePit[]){
   return paintSidewalks(await sidewalkGeometry(runs,terrain,pits));
 }
 

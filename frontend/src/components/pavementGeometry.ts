@@ -6,7 +6,7 @@ import {roadApproachTerrain} from './roadApproaches';
 import {nearestRoadPoint,roadHeight,roadLevel,roadProfileKey} from './roadLevels';
 import {cutGroundToRoads,drapeRoadSurface,roadSurfaceHeight} from './roadDrape';
 import {buildRoadMarkings,carriagewayGeometry,type ArmLayout,type TrafficArms} from './sceneStreet';
-import {sidewalkGeometry,type Run} from './sceneSidewalk';
+import {sidewalkGeometry,type Run,type TreePit} from './sceneSidewalk';
 import {excludeSurface} from './surfaceExclusion';
 import {seaOutsideBox} from './coastGeometry';
 
@@ -15,7 +15,7 @@ export type WalkWire={
   index:Uint16Array|Uint32Array|null;
 };
 export type PavementJob=InitialRoadJob&{
-  sea?:FieldData;runs:Run[];pits:[number,number][];
+  sea?:FieldData;runs:Run[];pits:TreePit[];
   asphalt?:WalkWire&{profiles?:Map<string,number>};
 };
 export type PavementResult={

@@ -49,7 +49,7 @@ struct Surface {
 END = "return vec4f(s.albedo+s.emissive,s.alpha);}"
 MATERIALS = [
     "PANEL_SPILL", "PANEL_FACE", "BUILDING_APPEARANCE_WGSL", "GROUND_DETAIL", "STREET_SURFACE", "LANE_WEAR",
-    "TWIG_SPRAY", "TWIG_FALLBACK", "CANOPY", "BARK", "CIVIL_CONCRETE", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
+    "TWIG_SPRAY", "TWIG_FALLBACK", "CANOPY", "BARK", "CIVIL_CONCRETE", "KERB_STONE", "WALK_FINISH", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
 ]
 
 
@@ -89,6 +89,40 @@ def main():
                 errors.push([name, m.lineNum, m.message]);
           }
           if (!errors.length) {
+            // At 2 mm per pixel a slot must be darker than its two ribs.
+            // Exercise both orientations, including the negative UV quadrant.
+            const kerbCode=shaders.KERB_STONE
+              .replace("pos.xy/128.0", "(pos.xy-vec2f(256.))*.002+vec2f(0.,2.)")
+              .replace("Varying(face)", "Varying(vec4u(0u))")
+              .replace(",\\n    @location(0) @interpolate(flat) face:vec4u", "")+`
+              @vertex fn cover(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
+                let p=array<vec2f,3>(vec2f(-1.,-1.),vec2f(3.,-1.),vec2f(-1.,3.));
+                return vec4f(p[i],0.,1.);
+              }`;
+            const kerb=device.createShaderModule({code:kerbCode});
+            const renderer=await device.createRenderPipelineAsync({layout:'auto',
+              vertex:{module:kerb,entryPoint:'cover'},
+              fragment:{module:kerb,entryPoint:'main',targets:[{format:'rgba8unorm'}]}});
+            const target=device.createTexture({size:[512,512],format:'rgba8unorm',
+              usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
+            const pixels=device.createBuffer({size:512*512*4,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+            const encoder=device.createCommandEncoder();
+            const render=encoder.beginRenderPass({colorAttachments:[{view:target.createView(),
+              loadOp:'clear',clearValue:[0,0,0,0],storeOp:'store'}]});
+            render.setPipeline(renderer);render.draw(3);render.end();
+            encoder.copyTextureToBuffer({texture:target},{buffer:pixels,bytesPerRow:2048},[512,512]);
+            device.queue.submit([encoder.finish()]);
+            await pixels.mapAsync(GPUMapMode.READ);
+            const bytes=new Uint8Array(pixels.getMappedRange());
+            for(const dir of [-1,1]) for(const flip of [false,true]){
+              const sample=across=>{
+                const x=256+dir*150,y=256+dir*across;
+                return bytes[4*(flip?x*512+y:y*512+x)];
+              };
+              if(2*sample(49)>=Math.min(sample(32),sample(65)))
+                errors.push(['tree grate slot',dir,flip]);
+            }
+            pixels.unmap();pixels.destroy();target.destroy();
             // Sample high-frequency details kilometres away from the origin.
             // Check integer cell interpolation and for repeating diagonals.
             const source=shaders.LANE_WEAR.split('fn luminance')[0]+`

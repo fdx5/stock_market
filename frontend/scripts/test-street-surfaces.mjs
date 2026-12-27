@@ -295,3 +295,44 @@ test('large road tiles never truncate a high index',()=>{
  assert.equal(out.index.BYTES_PER_ELEMENT,4);
  assert.equal(out.index[2],n-1);
 });
+
+test('grates track both graded walks and the kerb survives submillimetre road clipping',async()=>{
+ const {sidewalkGeometry}=load('sceneSidewalk.ts',{
+   require:id=>{assert.equal(id,'./footprintIndex');return {};},
+   PAVER_STYLES:['grey','red','granite','basket'],roadLevel:r=>r.level,
+   roadHeight:(_road,_terrain,x)=>2+.09*x,frameSlice:async()=>{}
+ });
+ const edge=4.00000015;
+ const run={road:3,half:edge,width:3,cx:[0,2,4,6,8],cy:[0,0,0,0,0],
+   nx:[0,0,0,0,0],ny:[1,1,1,1,1],cum:[0,2,4,6,8],sourceRoad:{level:0}};
+ const parts=await sidewalkGeometry([{...run,side:1},{...run,side:-1}],
+   {at:()=>-9},[[4,edge+.8,3],[4,-edge-.8,3],[6,edge+.8,9]]);
+ const g=parts.find(p=>p.kind===-2).geo;
+ await excludeSurface(g,[rectangle(-1,-edge,9,edge),rectangle(6.5,-9,7.5,9)],go);
+ const {position:p,uv,normal}=g.attributes;
+ assert.equal(uv.count,p.count);
+ const front=[0,0],grate=[0,0];
+ for(let i=0;i<p.count;i+=3){
+   const s=p.getZ(i)>0?1:0;
+   const ix=[i,i+1,i+2];
+   if(uv.getY(i)>1){
+     for(const j of ix){
+       assert.ok(Math.abs(p.getY(j)-(2+.09*p.getX(j)+.158))<1e-5);
+       assert.ok(Math.abs(p.getX(j)-4-uv.getX(j))<1e-5,'same root and phase on either side of a segment boundary');
+       assert.ok(Math.abs(p.getZ(j))>edge+.22&&Math.abs(p.getZ(j))<edge+1.65);
+     }
+     grate[s]++;
+   }
+   if(Math.abs(normal.getZ(i))>.99&&Math.abs(p.getZ(i))<edge+.02){
+     assert.equal(Math.sign(normal.getZ(i)),s?-1:1);
+     assert.ok(ix.every(j=>p.getX(j)<=6.50001||p.getX(j)>=7.49999));
+     const a=new THREE.Vector3().fromBufferAttribute(p,i);
+     const b=new THREE.Vector3().fromBufferAttribute(p,i+1);
+     const c=new THREE.Vector3().fromBufferAttribute(p,i+2);
+     front[s]+=b.sub(a).cross(c.sub(a)).length()/2;
+   }
+ }
+ assert.deepEqual(grate,[4,4]);
+ for(const area of front)assert.ok(Math.abs(area-7*.234)<1e-4,'complete return except at the crossing');
+ parts.forEach(part=>part.geo.dispose());
+});

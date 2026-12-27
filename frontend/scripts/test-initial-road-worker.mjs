@@ -62,14 +62,18 @@ test('walk worker hands back complete bounded paving, tactile and kerb attribute
  const roads=[{line:[[-120,0],[120,0]],width:16,lanes:4}];
  const runs=sidewalkRuns(roads,[],true),before=ground.slice();
  const result=await pavementGeometry({runs,roads,terrain:{h,n,R,cell},ground,xs,ys,
-   footprints:[[[8,7],[23,7],[23,14],[8,14]]],half:100,pits:[[-34,9]]});
+   footprints:[[[8,7],[23,7],[23,14],[8,14]]],half:100,pits:[[-34,8.8,0]]});
  assert.deepEqual(ground,before);
  assert.deepEqual(result.parts.map(p=>p.kind).sort(),[-1,-2,0].sort());
  for(const part of result.parts){
   assert.ok(part.sphere.every(Number.isFinite));
   const arrays=Object.fromEntries(part.attributes.map(a=>[a.name,a.array]));
   assert.ok(arrays.normal&&arrays.roadLevel);
-  assert.ok(part.kind===-2?arrays.color:arrays.uv);
+  assert.ok(arrays.uv);
+  if(part.kind===-2){
+   assert.ok(arrays.color);
+   assert.ok(arrays.uv.some((v,i)=>i%2===1&&v>1),'tree grate UVs survive worker clipping');
+  }
   const p=arrays.position;
   for(let i=0;i<p.length;i+=3){
    assert.ok(Math.abs(p[i])<=100.001);
