@@ -3813,7 +3813,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       if(!alive||gen!==marksGen){graded?.dispose();return;}
       if(hostRef.current)hostRef.current.dataset.roadGroundMs=(performance.now()-syncAt).toFixed(1);
       if(hostRef.current)hostRef.current.dataset.asphaltWorkerMs=workerMs;
-      const f = await buildRoadSurface(arms.roads, roadTerrain, graded);mark();
+      const f = await buildRoadSurface(arms.roads, roadTerrain, graded, !!graded||textureBudgetEnabled());mark();
       await cutSceneSurface(f.group.geometry,physicalFootprints,roadPace,true);mark();
       const drape = textureBudgetEnabled() ? drapeRoadOffThread : drapeRoadSurface;
       await drape(f.group.geometry, groundGeo, roadPace);mark();

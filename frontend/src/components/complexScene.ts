@@ -1,3 +1,4 @@
+import { parcelFinish } from "./parcelFinish";
 import * as THREE from "three";
 import {streetSelection} from './streetSelection';
 import {builtParcel} from './builtParcel';
@@ -803,6 +804,7 @@ export function streetLamps(data: RealEstateBuildingsResponse): Lamp[] {
   const blocked = (x: number, y: number) => data.site.some(r => inRing([x, y], r)) || inFootprint(x, y) || onRoad(x,y) ||
     [[0,0],[.25,0],[-.25,0],[0,.25],[0,-.25]].some(([dx,dy])=>onJunction(x+dx,y+dy));
   for (const road of data.roads ?? []) {
+    if(road.pvqt==='RDQ005')continue;
     let carry = 0;
     for (let i = 0; i < road.line.length - 1; i++) {
       const [ax, ay] = road.line[i], [bx, by] = road.line[i + 1], len = Math.hypot(bx - ax, by - ay);
@@ -888,6 +890,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   const towers = data.buildings.map(b => b.rings[0]);
   const rings = [...data.context.map(b => b.rings[0]), ...towers];
   const roads = (data.roads ?? []).filter(r=>roadLevel(r)===0);
+  const verge=(r:typeof roads[number])=>r.pvqt==='RDQ005'||(r.width<5.6&&r.lanes<=1)?0:sidewalkWidth(r.width);
   // These registered surfaces remain visible inside a landscaped complex too.
   const hardParcels = new Set(["도", "차", "주", "장", "창", "철", "수", ...WATER_KINDS]);
   const covered = waterCovered(data);
@@ -913,7 +916,7 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   mg.fillStyle = mg.strokeStyle = "#00ff00";
   mg.lineWidth = 12 * mk;
   rings.forEach(r => { mpath(r); mg.fill(); mg.stroke(); });
-  roads.forEach(r => { mg.lineWidth = (r.width + 2 * sidewalkWidth(r.width) + 1) * mk; mpath(r.line, false); mg.stroke(); });
+  roads.forEach(r => { mg.lineWidth = (r.width + 2 * verge(r) + 1) * mk; mpath(r.line, false); mg.stroke(); });
   if (landscape) (data.parcels ?? []).forEach(p => {
     if (hardParcels.has(p.kind)) { mpath(p.ring); mg.fill(); }
   });
@@ -1082,10 +1085,12 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
           ctx.fillStyle=rough?'rgb(0,245,0)':lawn;ctx.fill();
           ctx.save();ctx.clip();ctx.strokeStyle=stone;ctx.lineWidth=m(8);ctx.stroke();ctx.restore();
         }else{ctx.fillStyle=stone;ctx.fill();}
+        if(!rough)parcelFinish(ctx,p.kind,p.ring,T,S);
         continue;
       }
       ctx.fillStyle = rough ? `rgb(0,${spec.r},0)` : typeof spec.c === "function" ? spec.c(i) : spec.c;
       ctx.fill();
+      if(landscape&&!rough)parcelFinish(ctx,p.kind,p.ring,T,S);
     }
   };
   yield;
@@ -1234,9 +1239,11 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
     // Roads last, at their surveyed width with the sidewalk each side (raised in 3D by
     // sceneSidewalk.ts): a road that crosses the parcel is real and stays paved.
     ctx.strokeStyle = c.walk;
-    roads.forEach(r => { ctx.lineWidth = m(r.width + 2 * sidewalkWidth(r.width)); line(ctx, r.line); ctx.stroke(); });
-    ctx.strokeStyle = c.asphalt;
-    roads.forEach(r => { ctx.lineWidth = m(r.width); line(ctx, r.line); ctx.stroke(); });
+    roads.forEach(r => { ctx.lineWidth = m(r.width + 2 * verge(r)); line(ctx, r.line); ctx.stroke(); });
+    roads.forEach(r => {
+      ctx.strokeStyle = r.pvqt==='RDQ005' ? (ctx===cg?'#937b5b':'rgb(0,234,0)') : c.asphalt;
+      ctx.lineWidth = m(r.width); line(ctx, r.line); ctx.stroke();
+    });
   };
   yield* layout(cg, { base: landscape ? "#4c7846" : "#8e8c86", walk: "#b3aea5", asphalt: "#3e4146", lawn, path: "#b9b1a2", apron: "#aea799", bed: landscape ? "#785b3b" : "#4a3d30" });
   if (landscape) {

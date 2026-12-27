@@ -48,7 +48,7 @@ import { coupangTruck, cybertruck, heroSurface, type HeroName, type HeroShape } 
  * road's edge against the paving came out in steps): each road a strip at its surveyed width,
  * each junction filled between its arms' ends; asphalt tiled in world space. On the road's
  * ground (decks too). */
-export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terrain, nativeWorker=false) {
+export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terrain, nativeWorker=false, streetUV=nativeWorker) {
   const pos: number[] = [], uv: number[] = [], levels:number[]=[],profiles:number[]=[],profileIds=roadProfiles(roads);
   const LIFT = surfaceGeometry.surfaceLift, STEP = surfaceGeometry.step, TILE = 4;
   let surfaceRoad:RealEstateRoad|undefined;
@@ -67,7 +67,7 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
   let layout=0;
   const vtx = (x:number,y:number,offset=0) => {
     pos.push(x,heightAt(x,y)+LIFT,-y);
-    if(nativeWorker)uv.push(layout?offset/surfaceRoad!.width:0,layout);
+    if(streetUV)uv.push(layout?offset/surfaceRoad!.width:0,layout);
     else uv.push(x/TILE,y/TILE);
     levels.push(surfaceRoad?roadLevel(surfaceRoad):0);
     profiles.push(surfaceRoad?profileIds.get(roadProfileKey(surfaceRoad))!:0);
@@ -86,7 +86,7 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
     if (pts.length < 2) continue;
     const h = r.width / 2;
     const lanes=roadLaneCount(r);
-    layout=r.width>=2.4?(r.oneway||lanes===1?-lanes:lanes):0;
+    layout=surfaceGeometry.streetLayout(r,r.width,lanes,r.oneway);
     const nrm = surfaceGeometry.miters(pts);
     for (let i = 1; i < pts.length; i++) {
       // (a long road's thousands of vertices in one slice held a frame 0.25 s)
@@ -116,6 +116,7 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
     const near=groupRoads.filter((_,i)=>{const b=groupBoxes[i];return cx>b[0]-60&&cx<b[2]+60&&cy>b[1]-60&&cy<b[3]+60;});
     surfaceRoad=(near.length?near:groupRoads).reduce((a,b)=>nearestRoadPoint(a.line,cx,cy).distance<=nearestRoadPoint(b.line,cx,cy).distance?a:b);
     if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
+    layout=surfaceGeometry.loose(surfaceRoad)?32*640:0;
     // (a fan, sampled along each hull edge so it follows the ground)
     for (let k = 0; k < h.length; k++) {
       const a = h[k], b = h[(k + 1) % h.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP));
@@ -155,14 +156,14 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
   return geo;
 }
 
-export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain = FLAT, prepared?:THREE.BufferGeometry) {
-  const geo=prepared??await carriagewayGeometry(roads,terrain);
+export async function buildRoadSurface(roads: RealEstateRoad[], terrain: Terrain = FLAT, prepared?:THREE.BufferGeometry, streetUV=!!prepared) {
+  const geo=prepared??await carriagewayGeometry(roads,terrain,false,streetUV);
   const map = await paintedTexture("asphalt", 1024);
   const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mat.userData.asphalt = true;
-  mat.userData.laneWear = !!prepared;
+  mat.userData.laneWear = streetUV;
   mesh.name = "road surface";
   // Driving: the asphalt at 2048 px a 4 m tile (2 mm a texel), painted in the worker meanwhile.
   let hi: THREE.Texture | null = null, want = false, dead = false;
@@ -268,7 +269,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
   for (const [ri, r] of roads.entries()) {
     if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
     const lanes = roadLaneCount(r);
-    if (r.line.length < 2 || inside?.(ri)) continue;
+    if (r.line.length < 2 || inside?.(ri) || surfaceGeometry.loose(r)) continue;
     // resampled every STEP m, with smoothed left normals
     const pts: [number, number][] = [];
     for (let i = 1; i < r.line.length; i++) {
@@ -471,9 +472,9 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
         }
       }
     }
-    // Narrow single-lane roads retain white boundaries too; only centre and
-    // interior separators depend on lane count. Intersection interiors stay clear.
-    if (r.width >= 2.4) for (const side of [1, -1]) for(const[a,b]of spans)strip(white, side * (r.width / 2 - 0.3), 0.15,a,b);
+    // Do not infer paired highway stripes in surveyed shared lanes.
+    // Keep the legacy boundary convention for generic road geometry.
+    if (r.width >= 2.4 && !(r.pvqt && surfaceGeometry.alley(r.width,lanes))) for (const side of [1, -1]) for(const[a,b]of spans)strip(white, side * (r.width / 2 - 0.3), 0.15,a,b);
     // lane lines each way: dashed white between the lanes
     for (const side of r.oneway?[1]:[1, -1]) {
       const count=r.oneway?lanes:side===1?Math.floor(lanes/2):Math.ceil(lanes/2),laneW=(r.oneway?r.width:halfW)/count;

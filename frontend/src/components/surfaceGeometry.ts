@@ -77,6 +77,22 @@ export function surfaceGeometryRules(){
       }
     }return true;
   };
-  return {miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
+  // NGII continuous topographic map, A0020000. RDQ006 says only "paved".
+  // Neither a narrow width, a missing lane count nor RDD009 implies dirt.
+  type Survey = {pvqt?:string;rddv?:string};
+  const registered=(width:number,lanes:number,s:Survey)=>
+    width>=3.5||lanes>=1||(width>=1 && (s.rddv==='RDD009'||s.pvqt==='RDQ005'||s.pvqt==='RDQ006'));
+  const loose=(s:Survey)=>s.pvqt==='RDQ005';
+  const alley=(width:number,lanes:number)=>lanes<=1 && width>0 && width<5.6;
+  // UV.x is the normalized lateral coordinate. UV.y is constant on each
+  // triangle, including clipped ones. Keep the original signed lane layout
+  // in the low five bits and use decimetres for narrow/special surfaces.
+  const streetLayout=(s:Survey,width:number,lanes:number,oneway?:boolean)=>{
+    const material=loose(s)?2:s.pvqt==='RDQ003'?3:s.pvqt==='RDQ004'?4:alley(width,lanes)?1:0;
+    const count=width>=2.4?Math.max(1,Math.min(31,Math.round(lanes))):0;
+    const tag=material?640*(material-1)+Math.max(1,Math.min(600,Math.round(width*10))):0;
+    return (oneway||count===1?-1:1)*(count+32*tag);
+  };
+  return {registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
 }
 export const surfaceGeometry=surfaceGeometryRules();

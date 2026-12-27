@@ -133,3 +133,31 @@ test('unequal dry banks keep the same non-submerged crossing through reversal an
  assert.ok(seam(left).length>0&&seam(right).length>0);
  for(const z of seam(left))near(z,seam(right)[0]);
 });
+
+test('pavement follows the national survey through terrain subdivision and tile cuts',async()=>{
+ const line=[[-150,0],[150,0]],box=[-43,-37,56,74];
+ const relief=grid((x,y)=>Math.cos(y)*Math.sin(x)*2);
+ for(const [pvqt,width,lanes,kind] of [['RDQ005',10,3,2],['RDQ005',1.6,0,2],
+    ['RDQ006',3,0,1],['RDQ003',4,1,3],['RDQ004',5,1,4],['RDQ006',14,4,0]]){
+   const {out}=await run([feature('piece',line,{pvqt,rvwd:width,rdln:lanes})],[],box,relief);
+   const {position:p,uv}=out.surface;
+   assert.equal(uv.length,p.length/3*2);
+   for(let i=0;i<p.length/3;i++){
+     const id=Math.round(Math.abs(uv[i*2+1])/32);
+     assert.equal(id?Math.floor(id/640)+1:0,kind);
+     if(kind)assert.equal(id%640,Math.round(width*10));
+     near(uv[i*2],p[i*3+1]/width);
+   }
+   if(kind===2){assert.equal(out.marks,null);assert.equal(out.walks,null);}
+   if(kind===0)assert.ok(out.marks);
+ }
+});
+
+test('dirt intersections keep their fill and do not receive road paint',async()=>{
+ const {out}=await run([[[-90,0],[0,0]],[[0,0],[0,90]],[[0,0],[90,0]]].map((line,i)=>
+  feature('s'+i,line,{pvqt:'RDQ005',rvwd:4,rdln:1})));
+ assert.ok(out.surface);assert.equal(out.marks,null);
+ const {position:p,uv}=out.surface;
+ assert.equal(uv.length,p.length/3*2);
+ for(let i=1;i<uv.length;i+=2)assert.equal(Math.floor(Math.abs(uv[i])/20480),1);
+});

@@ -225,6 +225,26 @@ fn skyNoise(p: vec2f) -> f32 {
   let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
   return mix(mix(skyHash(i), skyHash(i + vec2f(1, 0)), u.x), mix(skyHash(i + vec2f(0, 1)), skyHash(i + vec2f(1, 1)), u.x), u.y);
 }
+// Do not use sin(dot(worldCell,...)) for centimetre details. Far from the
+// local origin the large float argument quantizes adjacent samples into
+// diagonal bands. Integer cells also keep the pattern still during turns.
+fn terrainBits(x:vec4u)->vec4f {
+  var h=(x^(x>>vec4u(16u)))*0x7feb352du;
+  h=(h^(h>>vec4u(15u)))*0x846ca68bu;
+  return vec4f(h>>vec4u(8u))*(1./16777216.);
+}
+fn terrainHash(p:vec2f)->f32 {
+  let xy=bitcast<vec2u>(vec2i(floor(p)));
+  let n=xy.x*0x9e3779b9u+xy.y*0x3c6ef35fu;
+  return terrainBits(vec4u(n)).x;
+}
+fn terrainNoise(p:vec2f)->f32 {
+  let xy=bitcast<vec2u>(vec2i(floor(p)));
+  let key=xy.x*0x9e3779b9u+xy.y*0x3c6ef35fu;
+  let h=terrainBits(vec4u(key)+vec4u(0u,0x9e3779b9u,0x3c6ef35fu,0xdaa66d18u));
+  let f=fract(p);let u=f*f*(3.-2.*f);
+  return mix(mix(h.x,h.y,u.x),mix(h.z,h.w,u.x),u.y);
+}
 `;
 const DRONE_SKY_SUN_U = '0.600', DRONE_SKY_SUN_E = '0.855', DRONE_SKY_TURN = '1.0', DRONE_SKY_GAIN = '1.0';
 const atmosphere = new ShaderModule({ name: 'complex daylight atmosphere', code: ATMOSPHERE_NOISE + /* wgsl */`
@@ -795,10 +815,10 @@ const GROUND_DETAIL = /* wgsl */`{
   let px = max(length(fwidth(xz)), 1e-4);
   let fine = 1.0 - smoothstep(0.02, 0.09, px);
   let mid = 1.0 - smoothstep(0.15, 0.7, px);
-  let broad = skyNoise(xz * 0.07) * 0.6 + skyNoise(xz * 0.23 + 3.7) * 0.4;
+  let broad = terrainNoise(xz * 0.07) * 0.6 + terrainNoise(xz * 0.23 + 3.7) * 0.4;
   // Keep all visible frequencies; a zero footprint weight needs no noise.
   var grain = 0.0;
-  if (fine > 0.0) { grain = skyNoise(xz * 3.1) * 0.5 + skyNoise(xz * 7.3 + 1.3) * 0.5; }
+  if (fine > 0.0) { grain = terrainNoise(xz * 3.1) * 0.5 + terrainNoise(xz * 7.3 + 1.3) * 0.5; }
   let grass = smoothstep(0.015, 0.06, a.g - max(a.r, a.b));
   let tar = (1.0 - grass) * (1.0 - smoothstep(0.05, 0.13, lum)) * (1.0 - smoothstep(0.15, 0.35, chroma));
   let pave = (1.0 - grass) * smoothstep(0.13, 0.28, lum) * (1.0 - smoothstep(0.2, 0.4, chroma));
@@ -808,15 +828,15 @@ const GROUND_DETAIL = /* wgsl */`{
   alb = mix(alb, vec3f(luminance(alb)) * vec3f(0.95, 1.12, 0.62) + alb * 0.25, grass * 0.45);
   let clump = mix(0.7, 1.15, broad) * mix(1.0, mix(0.74, 1.2, grain), fine);
   var dry = 0.0;
-  if (grass * mid > 0.0) { dry = smoothstep(0.55, 0.8, skyNoise(xz * 0.045 + 9.1)); }
+  if (grass * mid > 0.0) { dry = smoothstep(0.55, 0.8, terrainNoise(xz * 0.045 + 9.1)); }
   let meadow = mix(vec3f(0.61,0.66,0.54),vec3f(1.02,0.95,0.77),broad);
   alb *= mix(vec3f(1.0), clump * meadow, grass);
   alb = mix(alb, alb * vec3f(1.35, 1.1, 0.7), dry * grass * 0.7 * mid);
   // Irregular tufts and exposed soil across the metre-scale gaps
   // between the land-use map and its very fine detail.
   if (grass*mid > 0.01) {
-    let tufts = skyNoise(xz*1.37 + 3.9*broad);
-    let debris = skyNoise(xz*4.2 + tufts);
+    let tufts = terrainNoise(xz*1.37 + 3.9*broad);
+    let debris = terrainNoise(xz*4.2 + tufts);
     let exposed = smoothstep(0.61,0.86,0.45*tufts+0.4*dry+0.15*debris);
     let blades = mix(tufts, debris, 1.0-smoothstep(0.05,0.24,px));
     let sod = mix(alb, vec3f(.17,.119,.073),exposed*.56);
@@ -827,20 +847,51 @@ const GROUND_DETAIL = /* wgsl */`{
   // asphalt: coarse aggregate, worn and patched (repairs a few metres across), the odd stain
   var agg = 1.0; var repair = 0.0; var stain = 0.0;
   if (tar > 0.0) {
-    if (fine > 0.0) { agg = mix(0.72, 1.25, skyHash(floor(xz * 45.0))); }
-    repair = smoothstep(0.68, 0.72, skyNoise(floor(xz * 0.4) * 0.37 + 11.0)) * 0.14;
-    if (mid > 0.0) { stain = smoothstep(0.7, 0.9, skyNoise(xz * 0.9 + 4.2)) * 0.18; }
+    if (fine > 0.0) { agg = mix(0.72, 1.25, terrainHash(floor(xz * 45.0))); }
+    repair = smoothstep(0.68, 0.72, terrainNoise(floor(xz * 0.4) * 0.37 + 11.0)) * 0.14;
+    if (mid > 0.0) { stain = smoothstep(0.7, 0.9, terrainNoise(xz * 0.9 + 4.2)) * 0.18; }
   }
   alb *= mix(1.0, mix(0.84, 1.1, broad) * (1.0 - repair - stain * mid) * mix(1.0, agg, fine * 0.7), tar);
   // (stone chips catch the sun: a jittered normal per few centimetres, only up close)
   var chip = vec2f(0.0);
-  if (fine * (tar + pave * 0.5) > 0.0) { chip = vec2f(skyHash(floor(xz * 30.0) + 1.7), skyHash(floor(xz * 30.0) + 8.3)) - 0.5; }
+  if (fine * (tar + pave * 0.5) > 0.0) { chip = vec2f(terrainHash(floor(xz * 30.0) + 1.7), terrainHash(floor(xz * 30.0) + 8.3)) - 0.5; }
   s.normal = normalize(s.normal + vec3f(chip.x, 0.0, chip.y) * 0.22 * fine * (tar + pave * 0.5));
   // Rock and soil become visible on steep terrain. Preserve the land
   // use colour and leave roads, paved areas and flat lawns untouched.
   let bank = (1.0-smoothstep(0.65,0.98,abs(in.N.y)))*grass;
   let earth = mix(vec3f(0.075,0.059,0.045),vec3f(0.22,0.19,0.145),broad);
   alb=mix(alb,earth*(0.73+0.45*grain),bank*0.68);
+  // The cadastral woodland fill has a cooler, darker green than park
+  // grass. Blend through filtered edges and the baked stand mottling.
+  // Terrain normals come from the local elevation grid, including cuts.
+  let wooded = grass * (1.-smoothstep(.42,.61,a.r/max(.01,a.g)))
+                       * smoothstep(.24,.345,a.b/max(.01,a.g));
+  let hillside = max(wooded,bank);
+  if (hillside>.015) {
+    let f = terrainNoise(xz*.39+vec2f(1.4,-1.8)*broad);
+    let lee = clamp(.5-in.N.z*.46+in.N.x*.23,.05,.95);
+    let litter = smoothstep(.29,.67,f*.57+broad*.43+.07-lee*.17);
+    let moss = mix(vec3f(.059,.082,.035),vec3f(.114,.145,.061),lee);
+    let leaves = mix(vec3f(.138,.088,.046),vec3f(.227,.164,.091),broad);
+    let bed = mix(moss,leaves,litter)*(.62+.64*f);
+    let seam = in.P.y*.63+f*.27+in.P.x*.135+in.P.z*.074;
+    let bedding = abs(fract(seam+.5)-.5);
+    let split = (1.-smoothstep(.018,.066+.5*px,bedding))*mid;
+    let face = smoothstep(.24,.88,bank+.36*(f-.5));
+    let stone = mix(vec3f(.109,.093,.076),vec3f(.328,.294,.24),clamp(.18+.48*f+.35*broad,0.,1.));
+    let stratum = mix(bed,stone*(1.-.46*split),face);
+    alb = mix(alb,stratum,clamp(hillside*(.45+.47*face),0.,1.));
+    if (mid>.01) {
+      let silt = terrainNoise(xz*2.25+f);
+      let scale = xz*vec2f(8.,13.)+vec2f(silt,f);
+      let id = terrainHash(floor(scale));
+      let chipXY = fract(scale)-.5;
+      let flake = smoothstep(.32,.395,.52-length(chipXY*vec2f(.64,1.2))) * smoothstep(.68,.76,id);
+      alb *= 1.+hillside*mid*((silt-.5)*.57+(grain-.5)*.54*fine+flake*fine*.89);
+      s.normal = normalize(s.normal+vec3f(silt-.5,.0,f-.5)*hillside*mid*.24);
+    }
+    s.roughness=mix(s.roughness,.93-.14*face,hillside);
+  }
   // paving blocks
   let bw = vec2f(0.2, 0.1);
   var q = xz / bw; q.x += 0.5 * step(0.5, fract(q.y * 0.5));
@@ -849,11 +900,14 @@ const GROUND_DETAIL = /* wgsl */`{
   let jointK = 1.0 - smoothstep(0.004, 0.011, joint);
   let fineP = 1.0 - smoothstep(0.012, 0.045, px);
   var blockTone = 1.0;
-  if (fineP * pave * mid > 0.0) { blockTone = mix(0.9, 1.08, skyHash(cellB + 3.1)); }
+  if (fineP * pave * mid > 0.0) { blockTone = mix(0.9, 1.08, terrainHash(cellB + 3.1)); }
   alb *= mix(1.0, mix(0.93, 1.04, broad) * mix(1.0, blockTone * (1.0 - 0.32 * jointK), fineP), pave * mid);
   // The grid of small paving stones becomes subpixel well before the
   // expansion joints between sections. Filter the latter by pixel area.
   let slab = pave * mid * smoothstep(.89,.99,abs(in.N.y));
+  // Differentiate monolithic apron and small paving, with a shared joint
+  // antialiasing footprint and without a uniform dark grid over the city.
+  let poured = smoothstep(.31,.7,broad*.66+lum*.98);
   if (slab > .005) {
     let run = vec2f(2.4,1.2);
     let st = xz / run;
@@ -861,8 +915,10 @@ const GROUND_DETAIL = /* wgsl */`{
     let jointDist = min(edge.x,edge.y);
     let gap = (1.-smoothstep(.006,.019+px*.54,jointDist))*min(1.,.039/px);
     let dust = (1.-smoothstep(.01,.19+px*.4,jointDist))*(.05+.10*broad);
-    let variation = skyHash(floor(st)+19.12);
-    alb *= 1.+slab*((variation-.5)*.145-gap*.46-dust);
+    let variation = terrainHash(floor(st)+19.12);
+    let bleed=smoothstep(.53,.78,broad+.22*(grain-.5)*fine)*(.11+.10*variation);
+    alb *= 1.+slab*(((variation-.5)*.12-gap*.36-dust)*(.22+.78*poured)-bleed);
+    alb *= mix(vec3f(1.),vec3f(1.027,1.,.947),slab*poured);
   }
   // GROUND_SCAN
   s.albedo = alb;
@@ -884,7 +940,7 @@ const GROUND_SCAN = /* wgsl */`
 const ROOF_DETAIL = /* wgsl */`{
   let xz = in.P.xz;
   let px = max(length(fwidth(xz)), 1e-4);
-  let m = skyNoise(xz * 0.18) * 0.6 + skyNoise(xz * 0.61 + 2.0) * 0.4;
+  let m = terrainNoise(xz * 0.18) * 0.6 + terrainNoise(xz * 0.61 + 2.0) * 0.4;
   let d = (0.5 - abs(fract(xz / 4.5) - 0.5)) * 4.5;
   let seam = (1.0 - smoothstep(0.02, 0.06, min(d.x, d.y))) * (1.0 - smoothstep(0.04, 0.2, px));
   s.albedo *= mix(0.8, 1.1, m) * (1.0 - 0.2 * seam);
@@ -897,8 +953,8 @@ const WALL_WEATHER = /* wgsl */`if (abs(in.N.y) < 0.5) {
   let px = max(length(fwidth(in.P)), 1e-4);
   let streakWeight = 1.0 - smoothstep(0.3, 1.5, px);
   var streak = 0.0;
-  if (streakWeight > 0.0) { streak = smoothstep(0.55, 0.9, skyNoise(vec2f(along * 1.7, in.P.y * 0.07))) * streakWeight; }
-  let drift = mix(0.95, 1.03, skyNoise(vec2f(along * 0.035, in.P.y * 0.02) + 5.3));
+  if (streakWeight > 0.0) { streak = smoothstep(0.55, 0.9, terrainNoise(vec2f(along * 1.7, in.P.y * 0.07))) * streakWeight; }
+  let drift = mix(0.95, 1.03, terrainNoise(vec2f(along * 0.035, in.P.y * 0.02) + 5.3));
   s.albedo *= drift * (1.0 - 0.09 * streak);
 }`;
 // Photographic detail over a painted surface: the scan's grain and relief projected in world
@@ -931,12 +987,12 @@ const STREET_SURFACE = /* wgsl */`{
   let p = in.P.xz;
   let px = max(length(fwidth(p)), 0.0001);
   let close = 1.0 - smoothstep(0.08, 0.42, px);
-  let patchTone = skyNoise(p * 0.095);
-  let wear = skyNoise(p * 0.54 + patchTone);
+  let patchTone = terrainNoise(p * 0.095);
+  let wear = terrainNoise(p * 0.54 + patchTone);
   let grain = (luminance(s.albedo) - 0.055);
   // Weathered asphalt has a diffuse aggregate response, including
   // areas in the shade. Retain the source tones for markings.
-  let gravel = skyNoise(p*2.87+wear);
+  let gravel = terrainNoise(p*2.87+wear);
   let pavementPatch = smoothstep(.43,.54,patchTone+.09*wear);
   s.albedo = mix(s.albedo,vec3f(.084,.081,.077),.32);
   s.albedo *= (.79+.39*pavementPatch)*(.8+.38*wear)*(1.0+(gravel-.5)*.43*close);
@@ -957,22 +1013,144 @@ const STREET_SURFACE = /* wgsl */`{
 // footprint clipping and terrain draping. The lane split follows paint:
 // positive side rounds down, negative side rounds up on odd two-way roads.
 const LANE_WEAR = /* wgsl */`{
-  let laneLayout = round(in.uv.y);
+  // See surfaceGeometry.streetLayout. UV.y stays integral within each
+  // triangle, UV.x follows the local miter even on a cut or draped curve.
+  let packed = round(abs(in.uv.y));
+  let tag = floor(packed/32.);
+  let material = select(0.,1.+floor(tag/640.),tag>0.);
+  let width = (tag % 640.)*.1;
+  let laneLayout = sign(in.uv.y)*(packed-32.*tag);
   let count = select(ceil(laneLayout*.5),floor(laneLayout*.5),in.uv.x>=0.);
   let lane = select((in.uv.x+.5)*abs(laneLayout),abs(in.uv.x)*2.*count,laneLayout>0.);
   let wheel = abs(abs(fract(lane)-.5)-.236);
   let px = max(fwidth(lane),.001);
+  let p = in.P.xz;
+  let m = max(length(fwidth(p)),.0001);
+  let across = in.uv.x*width;
+  let edge = (.5-abs(in.uv.x))*width;
+  let fine = 1.-smoothstep(.014,.085,m);
+  let mid = 1.-smoothstep(.10,.53,m);
+  let aa = max(.002,m*.55);
+  let variation = terrainNoise(p*.27);
   let polish = (1.-smoothstep(.028-px,.134+px,wheel))*(1.-smoothstep(.085,.31,px))
              *select(0.,1.,abs(laneLayout)>.5);
-  let wheelWear = polish*(.53+.47*skyNoise(in.P.xz*.27));
-  s.albedo *= 1.-.17*wheelWear;
-  s.roughness = max(.56,s.roughness-.082*wheelWear);
-  s.specularIntensity *= 1.+.06*wheelWear;
+  let wheelWear = polish*(.53+.47*variation);
+  let grit = terrainHash(floor(p*83.))-.5;
+  let xAxis=dpdx(p);
+  let yAxis=dpdy(p);
+  let lateral=vec2f(dpdx(across),dpdy(across));
+  let detXZ=xAxis.x*yAxis.y-xAxis.y*yAxis.x;
+  var relief = 0.;
+  if (material==2.) {
+    // Soil and crushed mineral over the existing road mesh. Wider tracks
+    // carry tyres; a footpath has a single worn centre and no car ruts.
+    let moisture = terrainNoise(p*.092+variation*.35);
+    let n = terrainNoise(p*2.9+variation);
+    let spin=vec2f(.832*p.x+.555*p.y,.832*p.y-.555*p.x);
+    let clod = terrainNoise(spin*14.8+vec2f(n,variation)*.83);
+    let silt = terrainNoise(p*vec2f(5.7,6.3)+clod*.43);
+    let wander = (variation-.5)*.37+(n-.5)*.05;
+    let track = abs(abs(across+wander)-min(.81,width*.247));
+    let rut = select(1.-smoothstep(.04,.43,abs(in.uv.x*1.12+wander*.28)),
+        1.-smoothstep(.056-aa,.285+aa,track),width>=2.45)*mid*step(.1,width);
+    let fringe = (variation-.5)*.46+(n-.5)*.38+(clod-.5)*.32*fine;
+    let shoulder = (1.-smoothstep(.06-aa,.45+aa,edge+fringe))*step(.1,width);
+    let chips = smoothstep(.69,.83,.56*clod+.27*silt+.17*grit+.12)*fine;
+    let aggregate = (clod-.5)*fine;
+    let soil = mix(vec3f(.353,.256,.166),vec3f(.172,.116,.071),smoothstep(.22,.86,moisture));
+    let dust = mix(soil,vec3f(.475,.376,.259),rut*(.49+.32*variation));
+    let verge = mix(vec3f(.157,.113,.066),vec3f(.075,.145,.043),smoothstep(.26,.61,n+.4*silt+variation*.24-.23));
+    s.albedo = mix(dust,verge,shoulder*.84);
+    s.albedo *= (1.+(n-.5)*.48*mid+.54*aggregate+.27*grit*fine+(silt-.5)*.24*mid)*(1.-.2*rut*moisture);
+    s.albedo += vec3f(.114,.091,.067)*chips*(1.-.68*rut);
+    s.roughness = clamp(.92+.08*aggregate-.19*rut*moisture,.68,1.);
+    s.specularIntensity *= .56;
+    relief = .012*aggregate+.007*chips-.021*rut+.014*n*mid+.0015*grit*fine;
+  } else {
+    s.albedo *= (1.-.18*wheelWear)*(1.+.31*grit*fine);
+    s.roughness = max(.56,s.roughness-.082*wheelWear);
+    s.specularIntensity *= 1.+.06*wheelWear;
+    relief = grit*.0011*fine;
+    if (material>=1.) {
+      let streak = terrainNoise(p*1.7+variation);
+      let mottling = terrainNoise(p*6.32+streak);
+      let glazed = smoothstep(.46,.64,variation+.07*streak);
+      let mortar = vec3f(.249,.228,.198)*(1.+.25*(streak-.5)+.32*grit*fine);
+      if(material==4.) {
+        let b = p*vec2f(5.,10.);
+        let q = vec2f(b.x+floor(b.y)*.5,b.y);
+        let d = (.5-abs(fract(q)-.5))*vec2f(.20,.10);
+        let joint = (1.-smoothstep(.002-aa,.004+aa,min(d.x,d.y)))*fine;
+        s.albedo = mix(vec3f(.142,.126,.111),mortar,terrainHash(floor(q)))*(1.-joint*.52);
+        relief -= .004*joint;
+      } else if(material==3.) {
+        let panel = abs(fract(p/3.8+.5)-.5)*3.8;
+        let seam = (1.-smoothstep(.004-aa,.012+aa,min(panel.x,panel.y)))*fine;
+        s.albedo = mortar*(.83+.21*variation)*(1.-seam*.58);
+        relief -= .006*seam;
+      } else {
+        // Worn local surfacing, scattered bedding aggregate, dark utility cuts.
+        let binder = mix(vec3f(.094,.089,.081),vec3f(.163,.146,.127),glazed);
+        s.albedo = mix(s.albedo,binder*(.74+.44*streak+.31*grit*fine),.55);
+        let trench = abs(edge-.53+(variation-.5)*.087);
+        let cut = (1.-smoothstep(.153-aa,.168+aa,trench))*smoothstep(.49,.58,variation)*mid;
+        s.albedo *= 1.-cut*.26;
+        relief -= cut*.004;
+      }
+      s.albedo *= 1.+.32*(mottling-.5)*mid-.13*wheelWear;
+      relief += .004*(mottling-.5)*mid;
+      // Poured concrete apron, tar joint and a recessed drainage groove.
+      // Fades before the smallest line drops below a screen pixel.
+      let margin = min(.218,width*.081);
+      let lip = (1.-smoothstep(margin-aa,margin+aa,edge))*mid;
+      let joint = (1.-smoothstep(.006-aa,.014+aa,abs(edge-margin)))*fine;
+      let groove = (1.-smoothstep(.012-aa,.029+aa,abs(edge-margin*.32)))*fine;
+      let grime = (1.-smoothstep(.02,.46+aa,edge))*(.39+.56*streak)*mid;
+      s.albedo = mix(s.albedo,mortar*(.77+.22*mottling),lip*.93);
+      s.albedo *= (1.-.55*joint)*(1.-.73*groove)*(1.-.48*grime);
+      s.roughness = clamp(s.roughness+.04*lip-.19*grime,.55,.98);
+      relief += .011*lip-.007*joint-.017*groove;
+    }
+  }
+  // Recessed iron covers in shared paved alleys. Select candidates in
+  // fixed world cells. Test the whole cover against the local road edge,
+  // so skinny paths don't get a half disc. No coplanar decal geometry.
+  if (material==1. && width>2.15 && m<.15) {
+    let cell=floor(p/6.);
+    let choice=terrainHash(cell);
+    let offset=p-6.*cell-vec2f(1.3+3.4*choice,1.3+3.4*terrainHash(cell+vec2f(43.,-72.)));
+    let r=length(offset);
+    if (r<.59 && abs(detXZ)>.00000001) {
+      let screen=vec2f(offset.x*yAxis.y-offset.y*yAxis.x,offset.y*xAxis.x-offset.x*xAxis.y)/detXZ;
+      let center=across-dot(screen,lateral);
+      let fit=smoothstep(.46,.62,.5*width-abs(center));
+      let presence=fit*(1.-smoothstep(.035,.15,m));
+      let seat=1.-smoothstep(.41-aa,.455+aa,r);
+      let iron=1.-smoothstep(.328-aa,.336+aa,r);
+      let rim=1.-smoothstep(.006-aa,.011+aa,abs(r-.298));
+      let rings=1.-smoothstep(.003-aa,.007+aa,abs(fract(r*14.)-.5)/14.);
+      let diamond=abs(fract(vec2f(offset.x+offset.y,offset.x-offset.y)*24.)-.5);
+      let tread=(1.-smoothstep(.08,.23,min(diamond.x,diamond.y)))*(1.-smoothstep(.007,.029,m));
+      let rust=mix(vec3f(.045,.04,.034),vec3f(.097,.074,.054),choice);
+      let steel=rust*(.91+.49*tread+.23*rings*fine+.32*grit*fine)*(1.-.85*rim*fine);
+      s.albedo=mix(s.albedo,vec3f(.09,.085,.074)*(1.+.23*grit*fine),seat*presence);
+      s.albedo=mix(s.albedo,steel,iron*presence);
+      s.metalness=mix(s.metalness,.61,iron*presence);
+      s.roughness=mix(s.roughness,.47+.19*rim,iron*presence);
+      relief+=presence*(.002*tread-.011*rim-.004)*iron;
+    }
+  }
+  let N = normalize(in.N);
+  let A = cross(dpdy(in.P),N);
+  let B = cross(N,dpdx(in.P));
+  let det = dot(dpdx(in.P),A);
+  let grad = (dpdx(relief)*A+dpdy(relief)*B)*sign(det)/max(abs(det),.000004);
+  s.normal = normalize(s.normal-grad*min(.68,.33/max(length(grad),.001)));
 }`;
 const STRIPE = /* wgsl */`{
   let visibility = 1.0 - smoothstep(0.025,0.16,length(fwidth(in.P.xz)));
-  let weathering = skyNoise(in.P.xz * 0.92);
-  let bead = skyHash(floor(in.P.xz * 38.0));
+  let weathering = terrainNoise(in.P.xz * 0.92);
+  let bead = terrainHash(floor(in.P.xz * 38.0));
   s.albedo *= (0.79 + weathering * 0.21) * (1.0 - visibility * smoothstep(0.72,0.98,bead) * 0.34);
   s.roughness = 0.57 + 0.22 * weathering;
   s.specularIntensity = 0.85 + 0.35 * visibility * bead;
@@ -981,16 +1159,41 @@ const CANOPY = /* wgsl */`{
   // Stable world-space variation shared by near clusters and distant crowns.
   let lightSide = clamp(dot(s.normal, frame.sunDir), -1.0, 1.0);
   let high = smoothstep(-0.55, 0.8, s.normal.y);
-  let tint = skyNoise(in.P.xz * 0.16 + in.P.y * 0.062);
-  let clumps = skyNoise(in.P.xz * 0.82 - in.P.y * 0.33);
+  let tint = terrainNoise(in.P.xz * 0.16 + in.P.y * 0.062);
+  let clumps = terrainNoise(in.P.xz * 0.82 - in.P.y * 0.33);
   let shade = mix(vec3f(0.56,0.68,0.69),vec3f(1.08,1.04,0.87),high);
   let warm = vec3f(0.80,0.92,0.94) + tint * vec3f(0.37,0.15,0.01);
   let close = 1.0-smoothstep(.07,.39,length(fwidth(in.P)));
-  let leaves = skyNoise(in.P.xz*4.8 + in.P.y*vec2f(3.1,-4.5));
-  let dapple = mix(1.0, .53+.88*leaves,close);
+  var dapple=1.;
+  if(close>.001){
+    let leaves = terrainNoise(in.P.xz*4.8 + in.P.y*vec2f(3.1,-4.5));
+    dapple = mix(1.0,.53+.88*leaves,close);
+  }
+  // Keep a patch's species tint, temper the bright crests and feather
+  // light through the leaves facing away from the sun.
+  let inner = smoothstep(.15,.76,.63*clumps+.37*high);
+  s.albedo = mix(s.albedo,vec3f(luminance(s.albedo))*.81,.17-.09*inner);
+  s.albedo *= mix(vec3f(.76,.83,.85),vec3f(1.04,1.,.92),inner);
   s.albedo *= shade * warm * (0.59 + 0.72 * clumps)*dapple;
   s.translucency *= warm * (0.52 + 0.78 * high) * (1.0 - 0.22 * lightSide);
   s.roughness = mix(0.91,0.63,high * clumps);
+}`;
+const BARK = /* wgsl */`{
+  let p=in.P;
+  let footprint=max(.0001,length(fwidth(p)));
+  let close=1.-smoothstep(.024,.17,footprint);
+  if(close>.001){
+    let warp=terrainNoise(p.xz*2.4+vec2f(p.y*.46,0.));
+    let fibre=p.xz*18.+vec2f(.72,-.28)*warp+p.y*vec2f(.35,.19);
+    let groove=terrainNoise(fibre);
+    let dark=1.-smoothstep(.16,.44,groove);
+    let splinter=terrainHash(floor(fibre*3.1)+floor(p.y*5.));
+    let lichen=smoothstep(.53,.81,warp*.63+groove*.37)*.38;
+    let wood=mix(s.albedo,vec3f(.147,.151,.091),lichen);
+    s.albedo=mix(s.albedo,wood*(.88+.31*groove-.43*dark+.19*(splinter-.5)),close);
+    s.roughness=mix(s.roughness,.96-.12*groove,close);
+    s.normal=normalize(s.normal+vec3f(in.N.z,0.,-in.N.x)*(.5-groove)*.39*close);
+  }
 }`;
 const CIVIL_CONCRETE = /* wgsl */`{
   let m = vec2f(dot(in.P.xz,vec2f(-in.N.z,in.N.x)),in.P.y);
@@ -1844,6 +2047,7 @@ export class ComplexRenderer {
     if (source.userData.volumeFoliage) surface += 's.translucency = s.albedo * 0.12;';
     const twigDetail = source.userData.sprayMap && this.texture(source.userData.sprayMap);
     if (twigDetail) textures.sprayMap = twigDetail;
+    if (source.userData.bark) surface += '\n#if !PASS_DEPTH\n' + BARK + '\n#endif\n';
     if (source.userData.meshLeaves) surface += `
 #if !PASS_DEPTH
     {

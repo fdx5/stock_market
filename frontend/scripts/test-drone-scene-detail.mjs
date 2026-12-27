@@ -198,3 +198,32 @@ test('two slightly different triangle normals keep a single eave coordinate at s
  }
  g.dispose();
 });
+
+test('parcel finishes preserve mapped boundaries, metre pitch and the caller state',()=>{
+ const {parcelFinish}=load('components/parcelFinish');
+ const trace=(kind,ring,size=500)=>{
+  const calls=[];
+  const ctx=new Proxy({}, {get:(_,name)=>(...args)=>calls.push([name,...args])});
+  parcelFinish(ctx,kind,ring,125,size);
+  return calls;
+ };
+ const ring=[[-25,-10],[25,-10],[25,10],[-25,10]];
+ for(const kind of ['천','구','도','공','해','철','양'])assert.deepEqual(trace(kind,ring),[]);
+ for(const kind of ['임','전','답','과','대','장','주','창','차']){
+   const a=trace(kind,ring);
+   assert.deepEqual(a.slice(0,2),[['save'],['clip']]);assert.deepEqual(a.at(-1),['restore']);
+   assert.ok(a.flat().every(v=>typeof v!=='number'||Number.isFinite(v)));
+   if(kind!=='대'){
+     assert.deepEqual(a.filter(v=>v[0]!=='translate'),
+       trace(kind,ring.map(([x,y])=>[x+12,y-30])).filter(v=>v[0]!=='translate'));
+     assert.deepEqual(a.filter(v=>!['translate','scale'].includes(v[0])),
+       trace(kind,ring,1000).filter(v=>!['translate','scale'].includes(v[0])));
+   }
+ }
+ assert.ok(trace('차',ring).some(v=>v[0]==='lineTo'));
+ assert.ok(trace('전',ring).length>trace('답',ring).length);
+ assert.ok(trace('과',ring).some(v=>v[0]==='arc'));
+ assert.ok(trace('임',ring).some(v=>v[0]==='ellipse'));
+ assert.deepEqual(trace('임',ring.map(([x,y])=>[x+200,y])),[]);
+ assert.ok(trace('임',ring.map(([x,y])=>[x*5000,y*5000])).length<9500);
+});

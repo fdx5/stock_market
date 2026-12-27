@@ -188,11 +188,12 @@ export function parseRoads(list: Feature[], project: (p: number[]) => [number, n
   for (const f of unique(list)) {
     const width = num(f.properties.rvwd) ?? 0, lanes = Math.round(num(f.properties.rdln) ?? 0);
     // Keep registered single-lane ramps and connecting roads as well as main roads.
-    if (width < 4 && lanes < 1) continue;
+    if (!surfaceGeometry.registered(width,lanes,f.properties)) continue;
+    const {pvqt,rddv}=f.properties;
     const lines = f.geometry?.type === "LineString" ? [f.geometry.coordinates] : f.geometry?.type === "MultiLineString" ? f.geometry.coordinates : [];
     for (const [part,l] of (lines as number[][][]).entries()) if (l.length > 1) {
       const id=f.id??f.properties.ufid;
-      roads.push({ id:id?`${id}:${part}`:undefined,source:'VWorld LT_L_N3A0020000',line: l.map(project), width: Math.min(60, width || lanes * 3.3), lanes: Math.max(1, lanes) });
+      roads.push({ id:id?`${id}:${part}`:undefined,source:'VWorld LT_L_N3A0020000',pvqt,rddv,line: l.map(project), width: Math.min(60, width || lanes * 3.3), lanes: Math.max(1, lanes) });
     }
   }
   return roads;

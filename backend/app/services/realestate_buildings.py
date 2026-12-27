@@ -311,13 +311,15 @@ def _from_vworld(c: dict, address: str) -> dict | None:
         road_box = f"BOX({min(lons) - rlon},{min(lats) - rlat},{max(lons) + rlon},{max(lats) + rlat})"
         for f in _features(_vworld(VWORLD_DATA, {**common, "data": "LT_L_N3A0020000", "geomFilter": road_box, "size": 1000, "page": 1})):
             width, lanes = _num(f["properties"].get("rvwd")) or 0, round(_num(f["properties"].get("rdln")) or 0)
-            if width < 4 and lanes < 1:
+            pvqt, rddv = f["properties"].get("pvqt"), f["properties"].get("rddv")
+            narrow = width >= 1 and (rddv == "RDD009" or pvqt in ("RDQ005", "RDQ006"))
+            if width < 3.5 and lanes < 1 and not narrow:
                 continue
             geom = f.get("geometry") or {}
             lines = [geom.get("coordinates")] if geom.get("type") == "LineString" else geom.get("coordinates") or []
             for line in lines:
                 if line and len(line) > 1:
-                    roads.append({"id": f.get("id") or f["properties"].get("ufid"), "source": "VWorld LT_L_N3A0020000",
+                    roads.append({"id": f.get("id") or f["properties"].get("ufid"), "source": "VWorld LT_L_N3A0020000", "pvqt": pvqt, "rddv": rddv,
                                   "line": [project(point[0], point[1]) for point in line], "width": min(60, width or lanes * 3.3), "lanes": max(1, lanes)})
     except BuildingsError:
         roads = []  # roads are setting; the buildings stand without them

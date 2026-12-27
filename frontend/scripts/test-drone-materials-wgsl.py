@@ -39,7 +39,7 @@ struct Surface {
 END = "return vec4f(s.albedo+s.emissive,s.alpha);}"
 MATERIALS = [
     "BUILDING_APPEARANCE_WGSL", "GROUND_DETAIL", "STREET_SURFACE", "LANE_WEAR",
-    "CANOPY", "CIVIL_CONCRETE", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
+    "CANOPY", "BARK", "CIVIL_CONCRETE", "STRIPE", "RAIL_CAR", "DISTANT_VEHICLE",
 ]
 
 
@@ -62,6 +62,38 @@ def main():
             const info = await mod.getCompilationInfo();
             for (const m of info.messages) if (m.type === 'error')
                 errors.push([name, m.lineNum, m.message]);
+          }
+          if (!errors.length) {
+            // Sample high-frequency details kilometres away from the origin.
+            // Check integer cell interpolation and for repeating diagonals.
+            const source=shaders.LANE_WEAR.split('fn luminance')[0]+`
+              @group(0) @binding(0) var<storage,read_write> values:array<vec2f>;
+              @compute @workgroup_size(8,8)
+              fn probe(@builtin(global_invocation_id) id:vec3u) {
+                let p=vec2f(id.xy)-vec2f(154523.,-243212.);
+                values[id.x+id.y*64u]=vec2f(terrainHash(p),terrainNoise(p));
+              }`;
+            const pipeline=await device.createComputePipelineAsync({layout:'auto',
+              compute:{module:device.createShaderModule({code:source}),entryPoint:'probe'}});
+            const size=64*64*8;
+            const output=device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+            const read=device.createBuffer({size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+            const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
+              entries:[{binding:0,resource:{buffer:output}}]});
+            const enc=device.createCommandEncoder(),pass=enc.beginComputePass();
+            pass.setPipeline(pipeline);pass.setBindGroup(0,group);pass.dispatchWorkgroups(8,8);pass.end();
+            enc.copyBufferToBuffer(output,0,read,0,size);device.queue.submit([enc.finish()]);
+            await read.mapAsync(GPUMapMode.READ);
+            const a=new Float32Array(read.getMappedRange());
+            let sum=0,diagonal=0;
+            for (let i=0;i<a.length;i+=2) {
+              if (!(a[i]>=0&&a[i]<1&&a[i]===a[i+1])) { errors.push(['terrain grid',i]);break; }
+              sum+=a[i];
+              if(i>=130)diagonal+=(a[i]-.5)*(a[i-130]-.5);
+            }
+            if (Math.abs(sum/4096-.5)>.04 || Math.abs(diagonal/4031)>.01)
+              errors.push(['terrain bands',sum,diagonal]);
+            read.unmap();read.destroy();output.destroy();
           }
           device.destroy();
           return errors;

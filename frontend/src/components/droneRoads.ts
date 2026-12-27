@@ -25,7 +25,7 @@ import {groundRoadGrade} from './roadGroundGrade';
 import {roadCorridorRules} from './roadCorridors';
 import {tunnelPortal, portalNormals, tunnelPortal as tunnelPortalShape, portalNormals as portalNormalsOf} from './tunnelPortal';
 import type {RealEstateRoad} from '../api/client';
-type Arr = { position: Float32Array; normal: Float32Array; index: Uint32Array;level?:Float32Array };
+type Arr = { uv?:Float32Array; position: Float32Array; normal: Float32Array; index: Uint32Array;level?:Float32Array };
 export type RoadTileResult = {
   surface: Arr | null;
   /** lane paint, true to size and broad (for far off) */
@@ -150,14 +150,15 @@ function roadWorkerMain() {
     };
     const linesOf = (geom: any): number[][][] => geom?.type === "LineString" ? [geom.coordinates] : geom?.type === "MultiLineString" ? geom.coordinates : [];
     const project = ([x, y]: number[]) => [(x - lon) * kx, (y - lat) * ky];
-    type Road = { line: number[][]; width: number; lanes: number; oneway?: boolean };
+    type Road = { pvqt?:string; rddv?:string; line: number[][]; width: number; lanes: number; oneway?: boolean };
     const roads: Road[] = [];
     await pages(e.data.urls, "roadCb", f => {
       const width = parseFloat(f.properties?.rvwd) || 0, lanes = Math.round(parseFloat(f.properties?.rdln) || 0);
-      if (width < 3.5 && lanes < 1) return;
+      const {pvqt,rddv}=f.properties??{};
+      if (!rules.registered(width,lanes,{pvqt,rddv})) return;
       const w = Math.min(60, width || Math.max(1, lanes) * 3.3);
       // (no lane count registered: as many 3.3 m lanes as the width holds)
-      for (const l of linesOf(f.geometry)) if (l.length > 1) roads.push({ line: l.map(project), width: w, lanes: Math.max(1, lanes || Math.floor(w / 3.3)) });
+      for (const l of linesOf(f.geometry)) if (l.length > 1) roads.push({ pvqt,rddv,line: l.map(project), width: w, lanes: Math.max(1, lanes || Math.floor(w / 3.3)) });
     });
     // The structures: 교량 / 고가도로 (raised), 터널 / 지하차도 (under), as segments on a 10 m hash.
     type Seg = { ax: number; ay: number; bx: number; by: number; kind: 0 | 1 | 2 | -1 | -2;id:string;line:number[][] };
@@ -511,7 +512,7 @@ function roadWorkerMain() {
       const fitted:Piece[]=[];
       for(const r of pieces){
         if(r.kind.some(k=>k!==0)){fitted.push(r);continue;}
-        for(const fixed of constrain([{line:r.line as [number,number][],width:r.width,lanes:r.lanes,oneway:r.oneway}],e.data.footprints)){
+        for(const fixed of constrain([{line:r.line as [number,number][],width:r.width,lanes:r.lanes,pvqt:r.pvqt,rddv:r.rddv,oneway:r.oneway}],e.data.footprints)){
           if(fixed.line===r.line){fitted.push({...r,width:fixed.width});continue;}
           const heights:number[]=[];
           let k=1;
@@ -564,13 +565,17 @@ function roadWorkerMain() {
         }
       }
     });
-    const S = { p: [] as number[], n: [] as number[], i: [] as number[],level:[] as number[] };
+    const S = { uv:[] as number[], p: [] as number[], n: [] as number[], i: [] as number[],level:[] as number[] };
     // (the junctions' asphalt goes with the roads': one mesh)
     const Jn = S;
     const streetTrees: number[] = [], clear: number[] = [];
     // the junctions' asphalt: a disc the widest road's half width round each, over the bands
     for (const c of clusters.values()) {
       const cx = c.x / c.n, cy = c.y / c.n, cz = c.z / c.n, R = c.r + 1.5, base = Jn.p.length / 3;
+      // Do not put an asphalt disk at the meeting of two dirt tracks.
+      const earth=!!c.roads?.size && [...c.roads.keys()].every(id=>rules.loose(roads[id]));
+      const fill=earth?32*640:0; // width zero = untracked junction infill
+      for(let v=0;v<22;v++)Jn.uv.push(0,fill);
       // (a little under the roads' own surfaces and well under their paint)
       Jn.p.push(cx, cy, (c.elevated?cz:ground(cx,cy)) + rules.surfaceLift-.01); Jn.n.push(0, 0, 1);Jn.level.push(c.elevated?1:0);
       for (let q = 0; q <= 20; q++) { const a = (q / 20) * Math.PI * 2, x = cx + Math.cos(a) * R, y = cy + Math.sin(a) * R; Jn.p.push(x, y, (c.elevated?cz:ground(x,y)) + rules.surfaceLift-.01); Jn.n.push(0, 0, 1);Jn.level.push(c.elevated?1:0); }
@@ -670,6 +675,7 @@ function roadWorkerMain() {
           quadAt(A0, at(ss[q + 1]));
         }
       };
+      const layout=out===S?rules.streetLayout(r,r.width,r.lanes,r.oneway):0;
       const quadAt = (A: ReturnType<typeof at>, B: ReturnType<typeof at>) => {
         {
           const across=out===S?Math.max(1,Math.ceil(w/rules.step)):1;
@@ -680,6 +686,7 @@ function roadWorkerMain() {
               const offset=off-w/2+w*side/across,px=P.x+P.nx*offset,py=P.y+P.ny*offset;
               const h=col?pavedAt(P.s,offset):heightAt(P,offset);
               out.p.push(px,py,h+lift);
+              if(out===S)S.uv.push(offset/r.width,layout);
               out.level?.push(r.kind[P.k]>0?1:0);
               out.n.push(0, 0, 1);
               if (out.c && col) out.c.push(col[0], col[1], col[2]);
@@ -742,7 +749,7 @@ function roadWorkerMain() {
       // (true to size: 15 cm lines, 3 m dashes in 8 m; broad, for a camera 300 m to 2 km off where a
       // metre is about a pixel: a 1.2 m double centre line, 1 m lane lines in 6 m dashes every 20 m)
       // (true to size only: the broad far-off paint is gone — Mf stays empty)
-      for (const [out, k] of [[Mk, 1]] as const) {
+      if(!rules.loose(r))for (const [out, k] of [[Mk, 1]] as const) {
         const lift = rules.paintLift + (k > 1 ? 0.02 : 0), far = k > 1;
         if (twoWay && w >= 6) {
           if (far) band(r, 0, 1.2, lift, out, YELLOW, 0, paintSkip);
@@ -757,7 +764,7 @@ function roadWorkerMain() {
       // the slab and parapets outside them, as the view's own bridges have them.)
       // (the view's sidewalk width — sceneSidewalk.sidewalkWidth — so a road or a bridge is the same
       // inside the view's square and out of it; a deck always has its sidewalks, as the view's)
-      const sw = w >= 8 || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0;
+      const sw = (!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0;
       if (r.kind.some(k => k >= 0)) { clear.push(r.line.length, w / 2 + sw + 1); for (const p of r.line) clear.push(p[0], p[1]); }
       // Each side's parapet: none where its edge lies on another road's lanes (the ramp merging
       // there, the deck alongside — the roads run on into one another, open), nor a stub under
@@ -905,7 +912,7 @@ function roadWorkerMain() {
       // the line's middle alone lay on the median, and one half was left bare)
       let hit = 0;
       for (const r of pieces) {
-        if (r.width < 5) continue;
+        if (r.width < 5 || rules.loose(r)) continue;
         for (let k = 1; k < r.line.length; k++) {
           if (r.kind[k] !== 0 || r.kind[k - 1] !== 0) continue;
           const A = r.line[k - 1], B = r.line[k];
@@ -931,7 +938,7 @@ function roadWorkerMain() {
       // the road it crosses: the nearest centre line within its half width (and 3 m)
       let best: { r: Piece; k: number; t: number; d: number } | null = null;
       for (const r of pieces) {
-        if (r.width < 5) continue;
+        if (r.width < 5 || rules.loose(r)) continue;
         for (let k = 1; k < r.line.length; k++) {
           if (r.kind[k] !== 0 || r.kind[k - 1] !== 0) continue;
           const a = r.line[k - 1], b = r.line[k], ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey || 1;
@@ -983,6 +990,7 @@ function roadWorkerMain() {
     const arr = (o: { p: number[]; n: number[]; i: number[]; c?: number[];level?:number[] }) => {
       if (!o.i.length) return null;
       const a: any = { position: new Float32Array(o.p), normal: new Float32Array(o.n), index: new Uint32Array(o.i) };
+      if (o===S) a.uv=new Float32Array(S.uv);
       if (o.c) a.color = new Float32Array(o.c);
       if(o.level)a.level=new Float32Array(o.level);
       return a;
@@ -994,7 +1002,7 @@ function roadWorkerMain() {
     {
       const G = g, n = G.n, x0 = G.ox - G.R, y0 = G.oy - G.R;
       for (const r of pieces) {
-        const w = r.width, sw = w >= 8 || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0, half = w / 2 + sw + 0.5;
+        const w = r.width, sw = (!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0, half = w / 2 + sw + 0.5;
         for (let k = 1; k < r.line.length; k++) {
           if (r.kind[k - 1] !== 0 || r.kind[k] !== 0) continue;
           const a = r.line[k - 1], b = r.line[k], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1;

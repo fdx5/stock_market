@@ -3,7 +3,7 @@ import {excludeSurface} from './surfaceExclusion';
 import {packRings,type PackedRings} from './nearBuildingTargets';
 type Ring=[number,number][];
 
-export type StreetArrays={position:Float32Array;normal:Float32Array;index:Uint32Array;level?:Float32Array;color?:Float32Array};
+export type StreetArrays={position:Float32Array;normal:Float32Array;index:Uint32Array;level?:Float32Array;uv?:Float32Array;color?:Float32Array};
 export type TileStreetsArgs={surface:StreetArrays|null;marks:StreetArrays|null;marksFar:StreetArrays|null;walks:StreetArrays|null;buildings:Ring[]};
 /** ground: the ground asphalt's triangles, packed (thousands of little arrays were a long clone on the page) */
 export type TileStreetsResult={surface:StreetArrays|null;marks:StreetArrays|null;marksFar:StreetArrays|null;walks:StreetArrays|null;ground:PackedRings};
@@ -17,12 +17,14 @@ export async function cutTileStreets(a:TileStreetsArgs,pace:()=>Promise<boolean>
   if(!s)return null;
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(s.position,3));g.setAttribute('normal',new THREE.BufferAttribute(s.normal,3));
+  if(s.uv)g.setAttribute('uv',new THREE.BufferAttribute(s.uv,2));
   if(s.color)g.setAttribute('color',new THREE.BufferAttribute(s.color,3));
   if(s.level)g.setAttribute('roadLevel',new THREE.BufferAttribute(s.level,1));
   g.setIndex(new THREE.BufferAttribute(s.index,1));
   await excludeSurface(g,rings,pace,true);
   const position=g.getAttribute('position').array as Float32Array,out:StreetArrays={position,normal:g.getAttribute('normal').array as Float32Array,
    index:g.index?new Uint32Array(g.index.array):Uint32Array.from({length:position.length/3},(_,i)=>i)};
+  if(s.uv)out.uv=g.getAttribute('uv').array as Float32Array;
   if(s.color)out.color=g.getAttribute('color').array as Float32Array;
   if(s.level)out.level=g.getAttribute('roadLevel').array as Float32Array;
   g.dispose();
@@ -45,6 +47,6 @@ export async function cutTileStreets(a:TileStreetsArgs,pace:()=>Promise<boolean>
 /** Each array's own buffer, to hand over rather than copy (each once: a shared buffer is copied). */
 export function streetTransfer(sets:(StreetArrays|null)[]):Transferable[]{
  const seen=new Set<ArrayBufferLike>(),out:Transferable[]=[];
- for(const s of sets)if(s)for(const v of [s.position,s.normal,s.index,s.level,s.color])if(v&&v.byteOffset===0&&v.byteLength===v.buffer.byteLength&&!seen.has(v.buffer)&&Object.prototype.toString.call(v.buffer)==='[object ArrayBuffer]'){seen.add(v.buffer);out.push(v.buffer);}
+ for(const s of sets)if(s)for(const v of [s.position,s.normal,s.index,s.level,s.uv,s.color])if(v&&v.byteOffset===0&&v.byteLength===v.buffer.byteLength&&!seen.has(v.buffer)&&Object.prototype.toString.call(v.buffer)==='[object ArrayBuffer]'){seen.add(v.buffer);out.push(v.buffer);}
  return out;
 }

@@ -160,3 +160,19 @@ test('worker grades irregular clipped triangles without changing indices, UVs or
  assert.equal(p.getZ(0),-8);
  source.dispose();visible.dispose();
 });
+
+test('a fitted street keeps UV material IDs and lateral metres after a building cut',async()=>{
+ const base=surface(-20,-4,20,4),tag=-32*720-1;
+ const uv=new Float32Array(base.position.length/3*2);
+ for(let i=0;i<uv.length/2;i++){uv[2*i]=base.position[3*i+1]/8;uv[2*i+1]=tag;}
+ const roads={surface:{...base,uv},walks:null,marks:null,marksFar:null};
+ assert.ok(streetTransfer([roads.surface]).includes(uv.buffer));
+ assert.ok(await fitTileStreetSurfaces(roads,[rectangle(-2,-1,2,1)],go));
+ const fitted=roads.surface;
+ assert.equal(fitted.uv.length,fitted.position.length/3*2);
+ assert.ok(fitted.uv.length>uv.length);
+ for(let i=0;i<fitted.uv.length/2;i++){
+  assert.equal(fitted.uv[2*i+1],tag);
+  assert.ok(Math.abs(fitted.uv[2*i]-fitted.position[3*i+1]/8)<1e-6);
+ }
+});

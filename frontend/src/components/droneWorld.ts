@@ -276,6 +276,7 @@ export class DroneWorld {
     this.root.matrixAutoUpdate = false;
     // (WebGPU: the same asphalt grain as the view's road surfaces)
     this.asphalt.userData.asphalt = true;
+    this.asphalt.userData.laneWear = true;
     this.concrete.userData.civilConcrete = true;
     this.paint.userData.lanePaint = true;
     void paintedTexture('asphalt',1024).then(map=>{if(this.disposed){map.dispose();return;}this.asphaltMap=map;this.asphalt.map=map;this.asphalt.color.set('#ffffff');this.asphalt.needsUpdate=true;});
@@ -1122,13 +1123,9 @@ export class DroneWorld {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute("position", new THREE.BufferAttribute(roads.surface.position, 3));
         geo.setAttribute("normal", new THREE.BufferAttribute(roads.surface.normal, 3));
-        // Tiles are Z-up and already in the departure site's metre coordinates.
-        // Match buildRoadSurface's 4 m asphalt repeat across every boundary.
-        const xyz = roads.surface.position, uv = new Float32Array(xyz.length / 3 * 2);
-        for (let i = 0, j = 0; i < xyz.length; i += 3) {
-          uv[j++] = xyz[i] * 0.25; uv[j++] = xyz[i + 1] * 0.25;
-        }
-        geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+        // World-space texture repeat is in the shader. Reuse the fitted worker
+        // buffer directly, retaining the transverse coordinate and surface code.
+        if(roads.surface.uv)geo.setAttribute("uv",new THREE.BufferAttribute(roads.surface.uv,2));
         if(roads.surface.level)geo.setAttribute('roadLevel',new THREE.BufferAttribute(roads.surface.level,1));
         geo.setIndex(new THREE.BufferAttribute(roads.surface.index, 1));
         geo.computeBoundingSphere();

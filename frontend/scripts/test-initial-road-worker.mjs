@@ -170,3 +170,19 @@ test('worker paint preserves fitted junctions, stop bars, mid-block zebras, road
  }
  foreground.dispose();result.dispose();
 });
+
+test('departure roads distinguish narrow paved routes, dirt, concrete and blocks',async()=>{
+ const n=7,R=60,cell=20,h=new Float32Array(n*n);
+ for (const [pvqt,width,kind] of [['RDQ005',8,2],['RDQ006',3,1],['RDQ003',3.8,3],['RDQ004',4,4]]){
+   const roads=[{line:[[-40,0],[40,0]],width,lanes:1,pvqt}];
+   const geo=unpackWalk(await asphaltGeometry({terrain:{n,R,h,cell},roads,carriageways:roads}));
+   const {uv,position}=geo.attributes;
+   assert.ok(uv.count>0);
+   for(let i=0;i<uv.count;i++){
+     assert.equal(1+Math.floor(Math.abs(uv.getY(i))/20480),kind);
+     assert.ok(Math.abs(uv.getX(i)+position.getZ(i)/width)<1e-5);
+   }
+   assert.equal(sidewalkRuns(roads,[],true).length,0);
+   geo.dispose();
+ }
+});

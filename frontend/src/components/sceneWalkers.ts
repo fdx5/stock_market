@@ -1,3 +1,4 @@
+import {textureBudgetEnabled} from './textureBudget';
 import { frameSlice, mapInSlices } from "./frameSlice";
 import {flushInstanceAttribute,setInstanceMatrix} from './instanceDirty';
 import { walkerJoint } from "./walkerJoint";
@@ -160,7 +161,7 @@ const colored = (g: THREE.BufferGeometry, color: string) => {
 const HIP_Y = 0.92, HIP_X = 0.092, THIGH = 0.43, SHIN = 0.41, SHOULDER_Y = 1.41, SHOULDER_X = 0.2, UPPER = 0.29, FORE = 0.25;
 const NECK_Y = 1.47;
 
-let partsCache: ReturnType<typeof partGeometries> | null = null;
+const partsCache=new Map<boolean,ReturnType<typeof partGeometries>>();
 function partGeometries() {
   const torso: Record<Top, THREE.BufferGeometry> = {
     shirt: lathe([[0, 0.86], [0.14, 0.87], [0.155, 0.96], [0.142, 1.08], [0.155, 1.22], [0.178, 1.35], [0.172, 1.42], [0.11, 1.47], [0.05, 1.49], [0, 1.49]]),
@@ -183,10 +184,20 @@ function partGeometries() {
   const upper = limb(0.054, 0.045, UPPER, 10), fore = limb(0.044, 0.035, FORE, 10);
   const hand = merge([ellipsoid(0.03, 0.05, 0.02, 0, -FORE - 0.045, 0, 8), ellipsoid(0.012, 0.03, 0.012, 0.022, -FORE - 0.035, 0.012, 6)]);
   // Head (in the neck frame): skull, jaw, nose, ears, neck.
-  const head = merge([
+  const skull = merge([
     ellipsoid(0.094, 0.11, 0.1, 0, 0.13, 0.006, 12), ellipsoid(0.075, 0.06, 0.08, 0, 0.075, 0.022, 12),
     ellipsoid(0.016, 0.024, 0.02, 0, 0.12, 0.103, 6), ellipsoid(0.014, 0.026, 0.012, 0.094, 0.125, 0, 6), ellipsoid(0.014, 0.026, 0.012, -0.094, 0.125, 0, 6),
     new THREE.CylinderGeometry(0.046, 0.05, 0.1, 10).translate(0, 0.03, 0),
+  ]);
+  // Vertex colour multiplies each walker's skin tone. Eyes and mouth
+  // travel with the existing head joint, without extra draw calls.
+  const head = merge([
+    colored(skull,'#ffffff'),
+    ...[-1,1].flatMap(side=>[
+      colored(ellipsoid(.012,.0045,.0045,side*.034,.134,.1,6),'#49352b'),
+      colored(ellipsoid(.017,.003,.004,side*.034,.15,.099,6),'#684939'),
+    ]),
+    colored(ellipsoid(.019,.0035,.005,0,.081,.102,6),'#b76f67'),
   ]);
   const cap = (rx: number, ry: number, rz: number, y: number, z: number, theta: number) => {
     const g = new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, theta);
@@ -236,10 +247,9 @@ function partGeometries() {
   return { torso, hips, skirt, thigh, shin, shoe, upper, fore, hand, head, hair, acc, detail };
 }
 
-/* Block figures (the default, as the walk's own people are — walkmode/player/blocky.ts): a rounded
+/* Block figures (outside the realistic scene, as the walk's own people are — walkmode/player/blocky.ts): a rounded
  * cube of a head with its face (eyes, brows, a smile) baked in black vertex colour, box torsos by
  * the clothes, box limbs, chunky hair and hats. The same joints, so the same walk. */
-const BLOCKY = true;
 function blockyGeometries(): ReturnType<typeof partGeometries> {
   const rb = (w: number, h: number, d: number, r = 0.025) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2 - 1e-3, h / 2 - 1e-3, d / 2 - 1e-3));
   const white = (g: THREE.BufferGeometry) => colored(g.index ? g.toNonIndexed() : g, "#ffffff");
@@ -431,7 +441,11 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
   const rnd = rng(seed + 97);
   // (the body parts are the same for every crowd: made once, kept for the session — each
   // crowd made them again, ~20 ms of a frame)
-  const parts = partsCache ??= BLOCKY ? blockyGeometries() : partGeometries();
+  // The drone reuses the anatomical kit already in this scene. Share its
+  // single head batch instead of eight separate cartoon expressions.
+  const BLOCKY=!textureBudgetEnabled();
+  const parts=partsCache.get(BLOCKY)??(BLOCKY?blockyGeometries():partGeometries());
+  partsCache.set(BLOCKY,parts);
   // (block figures: their faces in vertex colour, so every material reads it — all white elsewhere)
   const vc = BLOCKY;
   const cloth = new THREE.MeshStandardMaterial({ roughness: vc ? 0.55 : 0.86, metalness: 0, vertexColors: vc });
@@ -476,7 +490,7 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
       const sleeve = kind.top === "vest" ? pick(["#e8e4dc", "#5a6470"]) : top;
       const slots: [number, number][] = [
         slot("torso:" + kind.top, parts.torso[kind.top], cloth, top, true),
-        (() => { const hs = (parts as { heads?: THREE.BufferGeometry[] }).heads, v = Math.floor(rnd() * 8); return hs ? slot("head:" + v, hs[v], skin, skinC, true) : slot("head", parts.head, skin, skinC, true); })(),
+        (() => { const hs = (parts as { heads?: THREE.BufferGeometry[] }).heads, v = Math.floor(rnd() * 8); return hs ? slot("head:" + v, hs[v], skin, skinC, true) : slot("head", parts.head, baked, skinC, true); })(),
         slot("hair:" + kind.hair, parts.hair[kind.hair], kind.hair === "cap" || kind.hair === "helmet" || kind.hair === "sunhat" ? cloth : hairMat, hairC),
         slot("thigh", parts.thigh, cloth, thighC, true), slot("thigh", parts.thigh, cloth, thighC, true),
         slot(legC === skinC ? "shin:skin" : "shin", parts.shin, legC === skinC ? skin : cloth, legC, true),
@@ -526,7 +540,10 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
     return im;
   };
   const meshes = await mapInSlices(entries, e => newMesh(e.geo, e.mat, e.colors.length, e.shadow));
-  const box = (w: number, h: number, d: number, y: number) => { const g = new THREE.BoxGeometry(w, h, d).translate(0, y, 0); return BLOCKY ? colored(g, "#ffffff") : g; };
+  const box = (w: number, h: number, d: number, y: number) => {
+    if(BLOCKY)return colored(new THREE.BoxGeometry(w,h,d).translate(0,y,0),'#ffffff');
+    return new THREE.CylinderGeometry(.49,.41,1,6).scale(w,h,d).translate(0,y,0);
+  };
   const farGeos = [box(0.4, SHOULDER_Y - HIP_Y + 0.1, 0.24, (HIP_Y + SHOULDER_Y) / 2), box(0.3, HIP_Y, 0.2, HIP_Y / 2), box(0.2, 0.24, 0.22, NECK_Y + 0.12)];
   const farMeshes = farGeos.map(g => newMesh(g, cloth, walkers.length, false));
   // What each packed position holds (colour index / walker), to re-upload only changes.

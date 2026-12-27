@@ -154,6 +154,12 @@ export class Forest {
       const material=new THREE.MeshStandardMaterial({map:bark?this.kit.bark.get('shared'):name==='crowns'?this.kit.twigs:this.kit.texture,
         vertexColors:true,roughness:bark?.95:.8,metalness:0,alphaTest:name==='flowers'?.35:0,side:name==='flowers'?THREE.DoubleSide:THREE.FrontSide});
       material.userData[bark?'bark':name==='crowns'?'volumeFoliage':'leafCluster']=true;materials.push(material);
+      // Compact shrubs use the same 8 x 3 twig atlas as the roadside
+      // trees. Resolve leaf edges on their low-poly shells at street level.
+      if(name==='crowns'){
+        material.userData.meshLeaves=true;
+        material.userData.sprayMap=this.kit.twigs.userData.sprayMap;
+      }
       const mesh=new THREE.Mesh(geometry,material);mesh.name='budget '+name;mesh.receiveShadow=true;
       // The whole forest has one cheap, static crown shadow caster, rather than
       // hundreds of individual twig meshes. Flower heads don't cast shadows.

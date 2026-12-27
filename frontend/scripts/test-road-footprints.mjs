@@ -50,3 +50,20 @@ test('exact clipping removes a building footprint and preserves UV interpolation
 test('a boundary touch retains the original indexed mesh and avoids geometry growth',async()=>{
  const g=new THREE.PlaneGeometry(10,10).rotateX(-Math.PI/2),idx=g.index,pos=g.getAttribute('position');await excludeSurface(g,[rectangle(5,-2,9,2)],async()=>true);assert.equal(g.index,idx);assert.equal(g.getAttribute('position'),pos);g.dispose();
 });
+
+test('a surveyed alley beside a house keeps a continuous narrow strip without moving the wall',()=>{
+ const line=[[-18,0],[24,0]],wall=rectangle(-8,1.47,5,9);
+ for(const pvqt of ['RDQ005','RDQ006']){
+  const [road]=constrainRoadCorridors([{line,width:4,lanes:1,pvqt}],[wall]);
+  assert.equal(road.line,line);
+  assert.ok(Math.abs(road.width-2.44)<1e-6);
+ }
+});
+test('a blocked alley retains both clear ends and cannot jump a thin building footprint',()=>{
+ const out=constrainRoadCorridors([{line:[[-17,0],[17,0]],width:3.1,lanes:1,pvqt:'RDQ006'}],
+  [rectangle(.07,-3,.12,3),rectangle(-12,1.45,-8,5)]);
+ assert.equal(out.length,2);
+ assert.ok(out[0].line.every(([x])=>x<.07-.25-out[0].width/2+.0001));
+ assert.ok(out[1].line.every(([x])=>x>.12+.25+out[1].width/2-.0001));
+ assert.ok(out[0].width<=2.4);
+});

@@ -1462,6 +1462,8 @@ export interface RealEstateRoad {
   line: [number, number][]; width: number; lanes: number;
   id?: string; source?: string;
   structure?: 'ground' | 'bridge' | 'elevated' | 'underpass' | 'tunnel' | 'unknown';
+  /** National topographic map PVQT (pavement) and RDDV (road class), when supplied. */
+  pvqt?: string; rddv?: string;
   /** Ordinal road level, never metres of measured elevation. */
   layer?: number; link_id?: string; structure_source?: string;
   /** Full official link, used to interpolate DEM bank heights consistently across fragments. */

@@ -243,3 +243,14 @@ test('paint clears the real asphalt interior ridge without adding triangles',asy
  const original=Float32Array.from(paint.attributes.position.array);await raiseRoadPaint(paint,asphalt,async()=>true);assert.deepEqual([...paint.attributes.position.array],[...original]);
  asphalt.dispose();paint.dispose();
 });
+
+test('a change in registered surfacing survives stitching and suppresses inferred paint',async()=>{
+ const first={line:[[0,0],[35,0]],width:8,lanes:2,pvqt:'RDQ006'};
+ const second={...first,line:[[35,0],[80,0]],pvqt:'RDQ005'};
+ const roads=street.stitchedRoads([first,second]);
+ assert.equal(roads.length,2);
+ const marks=await street.buildRoadMarkings(roads,flat);
+ assert.ok(marks.group.children.some(m=>contains(m,12,0)));
+ assert.ok(marks.group.children.every(m=>!contains(m,55,0)&&!contains(m,55,3.7)));
+ marks.dispose();
+});

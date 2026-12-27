@@ -3,7 +3,7 @@
  * the maximum of the two planes then clears the whole overlap, not just corners. */
 export function terrainSurfaceClearance(){
  type P=[number,number];
- type Surface={position:Float32Array;normal:Float32Array;index:Uint32Array;color?:Float32Array;level?:Float32Array};
+ type Surface={position:Float32Array;normal:Float32Array;index:Uint32Array;uv?:Float32Array;color?:Float32Array;level?:Float32Array};
  type Grid={h:Float32Array;n:number;R:number;cell:number;ox:number;oy:number};
  const cross=(a:P,b:P,c:P)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
  const clip=(input:P[],triangle:P[])=>{
@@ -20,14 +20,39 @@ export function terrainSurfaceClearance(){
  const clipBox=(input:Surface|null,box:readonly number[]):Surface|null=>{
   if(!input)return null;
   const p:number[]=[],n:number[]=[],c:number[]=[],l:number[]=[],idx:number[]=[],originals=new Map<number,number>();let changed=false;
-  const vertex=(id:number)=>[...input.position.subarray(id*3,id*3+3),...input.normal.subarray(id*3,id*3+3),...(input.color?Array.from(input.color.subarray(id*3,id*3+3)):[])];
-  const emit=(v:number[],level:number)=>{const id=p.length/3;p.push(v[0],v[1],v[2]);n.push(v[3],v[4],v[5]);if(input.color)c.push(v[6],v[7],v[8]);if(input.level)l.push(level);idx.push(id);};
-  for(let k=0;k<input.index.length;k+=3){const ids=Array.from(input.index.subarray(k,k+3)),level=input.level?.[ids[0]]??0;
-   let poly=ids.map(vertex);
-   if(poly.every(v=>v[0]>=box[0]-1e-7&&v[0]<=box[2]+1e-7&&v[1]>=box[1]-1e-7&&v[1]<=box[3]+1e-7)){
-    for(const id of ids){const old=originals.get(id);if(old!==undefined)idx.push(old);else{originals.set(id,p.length/3);emit(vertex(id),level);}}continue;
-   }
+  const uv:number[]=[];
+  const xyz=input.position, normals=input.normal, colour=input.color, data=input.uv;
+  const inside=(i:number)=>xyz[i*3]>=box[0]-1e-7&&xyz[i*3]<=box[2]+1e-7&&
+    xyz[i*3+1]>=box[1]-1e-7&&xyz[i*3+1]<=box[3]+1e-7;
+  // Interior triangles dominate. Copy unique vertices once, without
+  // allocating subarray views and polygon arrays per triangle.
+  const copy=(id:number,level:number)=>{
+   const old=originals.get(id);
+   if(old!==undefined){idx.push(old);return;}
+   const b=id*3,next=p.length/3;
+   originals.set(id,next);idx.push(next);
+   p.push(xyz[b],xyz[b+1],xyz[b+2]);n.push(normals[b],normals[b+1],normals[b+2]);
+   if(colour)c.push(colour[b],colour[b+1],colour[b+2]);
+   if(data)uv.push(data[2*id],data[2*id+1]);
+   if(input.level)l.push(level);
+  };
+  const vertex=(id:number)=>{
+   const b=id*3,v=[xyz[b],xyz[b+1],xyz[b+2],normals[b],normals[b+1],normals[b+2]];
+   if(colour)v.push(colour[b],colour[b+1],colour[b+2]);
+   if(data)v.push(data[id*2],data[id*2+1]);
+   return v;
+  };
+  const emit=(v:number[],level:number)=>{
+   idx.push(p.length/3);p.push(v[0],v[1],v[2]);n.push(v[3],v[4],v[5]);
+   if(colour)c.push(v[6],v[7],v[8]);
+   if(data)uv.push(v[v.length-2],v[v.length-1]);
+   if(input.level)l.push(level);
+  };
+  for(let k=0;k<input.index.length;k+=3){
+   const a=input.index[k],b=input.index[k+1],d=input.index[k+2],level=input.level?.[a]??0;
+   if(inside(a)&&inside(b)&&inside(d)){copy(a,level);copy(b,level);copy(d,level);continue;}
    changed=true;
+   let poly=[vertex(a),vertex(b),vertex(d)];
    for(const [axis,bound,sign]of [[0,box[0],1],[0,box[2],-1],[1,box[1],1],[1,box[3],-1]]){
     const out:number[][]=[];for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length],da=(a[axis]-bound)*sign,db=(b[axis]-bound)*sign;
      if(da>=0)out.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db);out.push(a.map((v,j)=>v+(b[j]-v)*t));}}
@@ -38,12 +63,13 @@ export function terrainSurfaceClearance(){
     for(const q of [a,b,c])emit(q,level);
    }
   }
-  return changed?{position:new Float32Array(p),normal:new Float32Array(n),index:new Uint32Array(idx),...(input.color?{color:new Float32Array(c)}:{}),...(input.level?{level:new Float32Array(l)}:{})}:input;
+  return changed?{position:new Float32Array(p),normal:new Float32Array(n),index:new Uint32Array(idx),...(input.uv?{uv:new Float32Array(uv)}:{}),...(input.color?{color:new Float32Array(c)}:{}),...(input.level?{level:new Float32Array(l)}:{})}:input;
  };
  const drape=(input:Surface|null,g:Grid,lift=.02):Surface|null=>{
   if(!input)return null;
+  const uv:number[]=[];
   const positions:number[]=[],normals:number[]=[],colours:number[]=[],levels:number[]=[],indices:number[]=[],originals=new Map<number,number>(),p=input.position,x0=g.ox-g.R,y0=g.oy-g.R;let changed=false;
-  const emit=(q:P,z:number,w:number[],ids:number[])=>{const k=positions.length/3;positions.push(q[0],q[1],z);for(let n=0;n<3;n++){normals.push(ids.reduce((s,id,i)=>s+input.normal[id*3+n]*w[i],0));if(input.color)colours.push(ids.reduce((s,id,i)=>s+input.color![id*3+n]*w[i],0));}if(input.level)levels.push(input.level[ids[0]]);indices.push(k);};
+  const emit=(q:P,z:number,w:number[],ids:number[])=>{const k=positions.length/3;positions.push(q[0],q[1],z);for(let n=0;n<3;n++){normals.push(ids.reduce((s,id,i)=>s+input.normal[id*3+n]*w[i],0));if(input.color)colours.push(ids.reduce((s,id,i)=>s+input.color![id*3+n]*w[i],0));}if(input.uv)uv.push(ids.reduce((s,id,i)=>s+input.uv![id*2]*w[i],0),input.uv[ids[0]*2+1]);if(input.level)levels.push(input.level[ids[0]]);indices.push(k);};
   for(let k=0;k<input.index.length;k+=3){
    const ids=Array.from(input.index.subarray(k,k+3)),triangle:P[]=ids.map(id=>[p[id*3],p[id*3+1]]),heights=ids.map(id=>p[id*3+2]);
    if(Math.abs(cross(triangle[0],triangle[1],triangle[2]))<1e-9)continue;
@@ -81,7 +107,7 @@ export function terrainSurfaceClearance(){
    // outside a supplied grid rather than treating an absent overlap as a hole.
    if(positions.length===start)for(let i=0;i<3;i++)emit(triangle[i],heights[i],i===0?[1,0,0]:i===1?[0,1,0]:[0,0,1],ids);
   }
-  return changed?{position:new Float32Array(positions),normal:new Float32Array(normals),index:new Uint32Array(indices),...(input.color?{color:new Float32Array(colours)}:{}),...(input.level?{level:new Float32Array(levels)}:{})}:input;
+  return changed?{position:new Float32Array(positions),normal:new Float32Array(normals),index:new Uint32Array(indices),...(input.uv?{uv:new Float32Array(uv)}:{}),...(input.color?{color:new Float32Array(colours)}:{}),...(input.level?{level:new Float32Array(levels)}:{})}:input;
  };
  const index=(surface:Surface)=>{
   const bins=new Map<string,number[]>(),p=surface.position,size=8;

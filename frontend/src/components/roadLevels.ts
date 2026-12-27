@@ -53,6 +53,9 @@ export function stitchRoadSegments(input:RealEstateRoad[]):RealEstateRoad[]{
    if(a.i===b.i||used.has(a.i)||used.has(b.i)||distance(a.p,b.p)>cell)continue;
    const ra=roads[a.i],rb=roads[b.i],level=roadLevel(ra);
    if(ra.lanes!==rb.lanes||Math.abs(ra.width-rb.width)>4)continue;
+   // Do not broaden a lane into the adjoining street or smear a change of pavement.
+   if(ra.pvqt!==rb.pvqt || (ra.width<5.6)!==(rb.width<5.6))continue;
+   if(ra.pvqt && ra.width<5.6 && Math.abs(ra.width-rb.width)>.01)continue;
    if(!!ra.oneway!==!!rb.oneway||ra.oneway&&a.start===b.start)continue;
    if((ra.profile_z||rb.profile_z)&&ra.profile_line!==rb.profile_line)continue;
    if(level!==0&&(ra.structure!==rb.structure||roadProfileKey(ra)!==roadProfileKey(rb)))continue;
