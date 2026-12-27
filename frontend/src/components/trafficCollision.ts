@@ -81,9 +81,23 @@ export class VehiclePathHitCache<T extends TravelState & VehicleBody>{
 /** Clamp a movement along its actual lane/turn curve before any other body.
  * Short sweep samples prevent a thin vehicle being crossed between frames;
  * binary refinement stops at the last safe pose instead of allowing penetration. */
-export function collisionFreeTravel(distance:number,poseAt:(d:number)=>VehicleBody,others:readonly VehicleBody[],self:VehicleBody){
+export function collisionFreeTravel(distance:number,poseAt:(d:number)=>VehicleBody,others:readonly VehicleBody[],self:VehicleBody,heightAt?:(d:number)=>number){
   if(distance<=0)return 0;
-  const free=(d:number)=>{const p=poseAt(d);return !others.some(o=>o!==self&&!(p.z!==undefined&&o.z!==undefined&&Math.abs(p.z-o.z)>3.5)&&vehicleOverlap(p.x,p.y,p.hx,p.hy,p.length+.06,p.width+.06,o));};
+  const free=(d:number)=>{
+    const p=poseAt(d);
+    let z=p.z;
+    for(let i=0;i<others.length;i++){
+      const o=others[i];
+      if(o===self||!vehicleOverlap(p.x,p.y,p.hx,p.hy,p.length+.06,p.width+.06,o))continue;
+      // Sample the current DEM/deck once, only if bodies touch in XY.
+      if(o.z!==undefined){
+        if(z===undefined&&heightAt)z=heightAt(d);
+        if(z!==undefined&&Math.abs(z-o.z)>3.5)continue;
+      }
+      return false;
+    }
+    return true;
+  };
   let safe=0;
   for(let d=Math.min(.25,distance);;d=Math.min(distance,d+.25)){
     if(!free(d)){

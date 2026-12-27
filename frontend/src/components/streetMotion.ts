@@ -167,11 +167,14 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
     const sweep = trajectories.sweep(c, reach, pose, poseAhead, c.length, c.width + .3);
     if (missesTrajectory(sweep, o)) return Infinity;
     const samples = sweep.values;
+    const multi=o.z!==undefined&&(!sameRoadLevel(paths[c.road],paths[o.road])||
+      !sameRoadLevel(paths[c.road],paths[c.conn.link.road]));
     for (let d = 0; d <= reach; d += 1) {
       const k = d * 4;
       pose.x = samples[k]; pose.y = samples[k + 1]; pose.hx = samples[k + 2]; pose.hy = samples[k + 3];
-      if(o.z!==undefined&&(!sameRoadLevel(paths[c.road],paths[o.road])||!sameRoadLevel(paths[c.road],paths[c.conn.link.road]))&&Math.abs(heightAhead(c,d,pose.x,pose.y)-o.z)>3.5)continue;
       if (overlap(pose.x, pose.y, pose.hx, pose.hy, c.length, c.width + 0.3, o)) {
+        // A road/deck height cannot affect a pair separated in XY.
+        if(multi && Math.abs(heightAhead(c,d,pose.x,pose.y)-o.z!)>3.5)continue;
         // touching already: only what is ahead of it holds it (one beside or behind pulls clear)
         if (d === 0 && (o.x - c.x) * c.hx + (o.y - c.y) * c.hy <= 0) return Infinity;
         return d;
@@ -205,6 +208,17 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
 
   const lanes = new VehicleBuckets<string,Car>(cars.length), onConn = new VehicleBuckets<string,Car>(cars.length), intoLane = new VehicleBuckets<string,Car>(cars.length);
   const boxes = new VehicleBuckets<number,Car>(cars.length);
+  // T joins need only their target road, in either direction. Keep a
+  // frame-local index from the same snapshot used to populate the lanes.
+  const byRoad:Car[][]=[],occupied:Car[][]=[];
+  const swept={x:0,y:0,hx:0,hy:0,length:0,width:0};
+  let sweepCar:Car;
+  const samplePose=(d:number)=>{
+    poseAhead(sweepCar,d);
+    swept.x=pose.x;swept.y=pose.y;swept.hx=pose.hx;swept.hy=pose.hy;
+    return swept;
+  };
+  const sampleHeight=(d:number)=>heightAhead(sweepCar,d,swept.x,swept.y);
   const push = <K,>(m: VehicleBuckets<K,Car>, k: K, c: Car) => m.push(k,c);
   const connCars: Car[] = [], driven: Car[] = [];
   const compareS=(a:Car,b:Car)=>a.s-b.s, compareU=(a:Car,b:Car)=>a.u-b.u;
@@ -255,12 +269,9 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
     } else if (cn.tJoin) {
       // A side road joins mid-block: wait for a gap in the through traffic, both ways.
       const p = paths[cn.link.road], j = cn.link.forward ? cn.link.s0 : p.len - cn.link.s0;
-      for (const [k, list] of lanes) {
-        if (!k.startsWith(`${cn.link.road}|`)) continue;
-        for (const o of list) {
-          const pos = o.forward ? o.s : p.len - o.s, toward = o.forward ? j - pos : pos - j;
-          if (toward > -8 && toward < 22) { c.why = "tjoin"; return false; }
-        }
+      for (const o of byRoad[cn.link.road]??noCars) {
+        const pos = o.forward ? o.s : p.len - o.s, toward = o.forward ? j - pos : pos - j;
+        if (toward > -8 && toward < 22) { c.why = "tjoin"; return false; }
       }
     }
     // 꼬리물기 금지: enter only with room to leave the box on the other side.
@@ -275,6 +286,8 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
    * approach at a time), so nothing overlaps and nothing locks up. */
   function* step(dt:number,time:number):Generator<Car,void,Conn> {
     clock=time;
+    for(const queue of occupied)queue.length=0;
+    occupied.length=0;
     lanes.clear(); onConn.clear(); intoLane.clear(); boxes.clear(); connCars.length = 0; driven.length = 0; bodies.clear();
     for (const c of cars) {
       if (!c.manual) bodies.push(nearKey(c.x,c.y),c);
@@ -284,6 +297,9 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
         if (c.conn.cluster >= 0) push(boxes, c.conn.cluster, c);
       } else {
         push(lanes, c.conn.fromKey, c);
+        const queue=byRoad[c.road]??=[];
+        if(!queue.length)occupied.push(queue);
+        queue.push(c);
         if(c.go)push(intoLane,c.conn.toKey,c);
         // In a box: cleared across its stop line, or rear not yet out of the last one.
         if (c.conn.cluster >= 0 && c.go) { c.arrive = null; push(boxes, c.conn.cluster, c); }
@@ -389,10 +405,14 @@ export function streetMotion(network:Network, heightAhead:(c:Car,d:number,x:numb
           const bucket=bodies.get(i*4096+j);
           if(bucket)for(const o of bucket)if(o!==c&&(!envelope||!missesTrajectory(envelope,o)))nearby.push(o);
         }
-        const heightAware=!sameRoadLevel(paths[c.road],paths[c.conn.link.road])||nearby.some(o=>!sameRoadLevel(paths[c.road],paths[o.road]));
-
-        const swept={x:0,y:0,z:undefined as number|undefined,hx:0,hy:0,length:c.length,width:c.width};
-        adv=nearby.length?collisionFreeTravel(proposed,d=>{poseAhead(c,d);swept.x=pose.x;swept.y=pose.y;swept.hx=pose.hx;swept.hy=pose.hy;swept.z=heightAware?heightAhead(c,d,pose.x,pose.y):undefined;return swept;},nearby,c):proposed;
+        adv=proposed;
+        if(nearby.length){
+          let heightAware=!sameRoadLevel(paths[c.road],paths[c.conn.link.road]);
+          for(let i=0;!heightAware&&i<nearby.length;i++)
+            heightAware=!sameRoadLevel(paths[c.road],paths[nearby[i].road]);
+          sweepCar=c;swept.length=c.length;swept.width=c.width;
+          adv=collisionFreeTravel(proposed,samplePose,nearby,c,heightAware?sampleHeight:undefined);
+        }
       }
       if(adv+1e-6<proposed){c.speed=Math.min(c.speed,adv/Math.max(dt,.001));c.why='collision';}
       c.wheelDistance=(c.wheelDistance??0)+adv;

@@ -71,7 +71,7 @@ test('one-way bridge collision bounds retain obstacles in every centred lane',as
 test('actual road arms are prepared even while vehicle downloads never resolve',async()=>{
   let arms,kitCalls=0,failure;
   const context={...net,performance,Math,Map,Set,Float32Array,console,FLAT:{at:()=>0},frameSlice:async()=>{},loadKit:()=>{kitCalls++;return new Promise(()=>{});}};
-  vm.runInNewContext(transformSync(fn('complexScene','rng')+'\n'+fn('sceneStreet','stitchRoads')+'\n'+fn('sceneStreet','buildTraffic')+'\nglobalThis.build=buildTraffic;',{loader:'ts'}).code,context);
+  vm.runInNewContext(transformSync(fn('complexScene','rng')+'\n'+fn('frameSlice','filterInSlices')+'\n'+fn('sceneStreet','stitchRoads')+'\n'+fn('sceneStreet','buildTraffic')+'\nglobalThis.build=buildTraffic;',{loader:'ts'}).code,context);
   context.build([{width:12,line:[[-100,0],[100,0]],layer:0},{width:8,line:[[0,-100],[0,0]],layer:0}],1,true,{at:()=>0},[],a=>arms=a).catch(e=>failure=e);
   for(let i=0;i<100&&!arms;i++)await Promise.resolve();
   assert.equal(failure,undefined);assert.ok(arms?.roads.length>=3);assert.equal(kitCalls,1);assert.ok(arms.roads.every(r=>r.cum.length===r.line.length));
@@ -128,20 +128,23 @@ test('near view updates do not batch several frames of simulation at ordinary dr
   assert.equal(values.length,10);assert.ok(values.every(dt=>dt===.0167));
 });
 test('tile failure cancels sibling jobs, releases an unclaimed ground bitmap and frees its loading slot',async()=>{
-  let closed=0,cancelled=0,cleared=0;
+  let closed=0,cancelled=0,cleared=0,roadStarts=0;
   const context={performance,AbortController,OFF:['sea'],DTRACE:false,TILE_M:340,CONTEXT_FLOOR_M:{},gridAt:()=>()=>0,textureBudgetEnabled:()=>false,
-    roadTile:(...a)=>new Promise(resolve=>a[7].addEventListener('abort',()=>{cancelled++;resolve(null);})),
-    farGround:()=>Promise.resolve({bitmap:{close:()=>closed++}}),ringTile:()=>new Promise(r=>setTimeout(()=>r(null),10)),structureChains:()=>Promise.resolve([])};
+    // The deck query starts alongside footprints. Road geometry must
+    // wait until both succeed and must never run on the failed tile.
+    structureChains:(...a)=>new Promise(resolve=>a[6].addEventListener('abort',()=>{cancelled++;resolve(null);})),
+    roadTile:()=>{roadStarts++;return Promise.resolve(null);},
+    farGround:()=>Promise.resolve({bitmap:{close:()=>closed++}}),ringTile:()=>new Promise(r=>setTimeout(()=>r(null),10))};
   vm.runInNewContext(transformSync('class W {'+worldMethod('load')+'};globalThis.W=W;',{loader:'ts'}).code,context);
   const w=new context.W();Object.assign(w,{o:{data:{center:{lat:37,lon:127},vworld_key:'synthetic'},hq:true,seed:1,extent:{ring:600}},loading:0,disposed:false,kx:1,ky:1,season:{lawn:'',paddy:''},tileGrid:async()=>({grid:{},wide:null}),roadExtras:()=>({}),baseHeight:async()=>0,clear:()=>cleared++});
   const t={key:'test',tries:0,cx:0,cy:0,i:0,j:0,box:[0,0,340,340],inner:false};
   await w.load(t);await Promise.resolve();
-  assert.equal(t.state,'failed');assert.equal(w.loading,0);assert.equal(cancelled,1);assert.equal(closed,1);assert.equal(cleared,1);assert.ok(t.retryAt>performance.now());
+  assert.equal(t.state,'failed');assert.equal(w.loading,0);assert.equal(cancelled,1);assert.equal(roadStarts,0);assert.equal(closed,1);assert.equal(cleared,1);assert.ok(t.retryAt>performance.now());
 });
 test('tile resource cleanup removes stale detail state and large arrays exactly once',()=>{
   let disposed=0;
   const context={Set};vm.runInNewContext(transformSync('class W {'+worldMethod('clear')+'};globalThis.W=W;',{loader:'ts'}).code,context);
-  const w=new context.W();Object.assign(w,{unplant(){},traffic:{removeTile(){}},o:{},root:{remove(){}}});
+  const w=new context.W();Object.assign(w,{unplant(){},traffic:{removeTile(){}},o:{},root:{remove(){}},surveyRoofs:new Map([['test',{}]]),surveySigs:new Map([['test',{}]]),placeFootprints:{remove(){}}});
   const t={key:'test',zup:{},yup:{},materials:[],dispose:[()=>disposed++],survey:'ready',colour:'done',towers:new Float32Array(10000),spans:new Float32Array(10000),spanRings:[[[]]],planting:{},local:{},marks:[{}],fine:[{}],walkPaths:new Float32Array(10000)};
-  w.clear(t);w.clear(t);assert.equal(disposed,1);assert.equal(t.survey,'none');assert.equal(t.towers,null);assert.equal(t.spans,undefined);assert.equal(t.fine,undefined);assert.equal(t.colour,undefined);
+  w.clear(t);w.clear(t);assert.equal(w.surveyRoofs.size,0);assert.equal(w.surveySigs.size,0);assert.equal(disposed,1);assert.equal(t.survey,'none');assert.equal(t.towers,null);assert.equal(t.spans,undefined);assert.equal(t.fine,undefined);assert.equal(t.colour,undefined);
 });

@@ -104,3 +104,16 @@ for(const mode of ['timeout','error','manual','dispose']){
    assert.equal(f.driver.stats.steps,0);
  });
 }
+
+test('T joins consult the current target road in both directions and forget departed traffic',()=>{
+ for(const forward of [true,false]){
+  const f=fixture(false),waiting=f.cars[1],target=f.cars[2];
+  waiting.conn={...waiting.conn,node:-1,tJoin:true,link:{...waiting.conn.link,s0:45,forward:true}};
+  target.forward=forward;target.s=forward?40:60;
+  target.conn={...target.conn,fromKey:'1|'+Number(forward)+'|0'};
+  f.driver.update(.01);assert.equal(waiting.why,'tjoin');
+  target.s=forward?5:95;
+  f.driver.update(.01);assert.notEqual(waiting.why,'tjoin');
+  f.driver.stop();
+ }
+});

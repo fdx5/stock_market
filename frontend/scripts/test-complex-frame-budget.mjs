@@ -19,7 +19,7 @@ const load = async name => {
   const { code } = transformSync(readFileSync(new URL('../src/components/' + name + '.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'esm' });
   return import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 };
-const { vehicleOverlap, VehicleTrajectoryCache } = await load('trafficCollision');
+const { vehicleOverlap, VehicleTrajectoryCache, collisionFreeTravel } = await load('trafficCollision');
 const { walkerJoint } = await load('walkerJoint');
 test('an expired shader worker cannot terminate or reject a replacement worker', async () => {
   const workers=[],timers=[];
@@ -134,4 +134,20 @@ test('hidden documents drain without waiting for a suspended animation clock', a
   s.slice().then(() => completed++); s.slice().then(() => completed++);
   for (let i = 0; i < 2; i++) { s.tasks.shift()(); await Promise.resolve(); await Promise.resolve(); }
   assert.equal(completed, 2); assert.equal(s.frames.length, 0);
+});
+
+test('multi-level collision sweeps defer elevation until the same XY footprint and sample it once',()=>{
+ const car={x:0,y:0,hx:1,hy:0,length:4,width:1.85};
+ const others=[{...car,x:6,z:0},{...car,x:6,z:24}];
+ let reads=0;
+ const move=d=>({...car,x:d});
+ assert.equal(collisionFreeTravel(1,move,others,car,()=>{reads++;return 0;}),1);
+ assert.equal(reads,0);
+ const samples=new Set();
+ assert.equal(collisionFreeTravel(5,move,others,car,d=>{assert.ok(!samples.has(d));samples.add(d);return 12;}),5);
+ assert.ok(samples.size>0);
+ const height=d=>10-2*d;
+ const old=collisionFreeTravel(5,d=>({...move(d),z:height(d)}),others,car);
+ assert.ok(old>3&&old<3.5);
+ assert.equal(collisionFreeTravel(5,move,others,car,height),old);
 });
