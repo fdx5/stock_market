@@ -76,7 +76,7 @@ export function sidewalkRuns(roads: RealEstateRoad[], footprints: Ring[],visual=
   const runs: Run[] = [];
   roads.forEach((road, ri) => {
     // Shared alleys and dirt tracks have no room for two inferred 2.25 m pavements.
-    if (road.pvqt==='RDQ005'||(road.width<5.6 && road.lanes<=1 && !road.layer)) return;
+    if (road.motorway||road.pvqt==='RDQ005'||(road.width<5.6 && road.lanes<=1 && !road.layer)) return;
     const half = road.width / 2, width = sidewalkWidth(road.width);
     // Resample the centreline every STEP metres with smoothed normals.
     const pts: [number, number, number, number][] = [];

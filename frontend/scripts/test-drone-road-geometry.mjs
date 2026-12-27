@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {transformSync} from 'esbuild';
 function functionSource(file,name){const text=readFileSync(new URL('../src/components/'+file,import.meta.url),'utf8'),ast=ts.createSourceFile(file,text,ts.ScriptTarget.Latest,true);return ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText(ast).replace(/^export /,'');}
-const source=functionSource('streetCrosswalks.ts','crossingMatcher')+'\n'+functionSource('roadCorridors.ts','roadCorridorRules')+'\n'+functionSource('surfaceGeometry.ts','surfaceGeometryRules')+'\n'+functionSource('roadGroundGrade.ts','groundRoadGrade')+'\n'+functionSource('bridgeDecks.ts','chainDeckRoads')+'\n'+functionSource('roadApproaches.ts','roadApproachHeight')+'\n'+functionSource('terrainSurfaceClearance.ts','terrainSurfaceClearance')+'\n'+functionSource('roadLinkFallback.ts','linkFallbackRoads')+'\n'+functionSource('droneRoads.ts','roadWorkerMain');
+const source=functionSource('expresswayDecks.ts','supplementExpresswayDecks')+'\n'+functionSource('streetCrosswalks.ts','crossingMatcher')+'\n'+functionSource('roadCorridors.ts','roadCorridorRules')+'\n'+functionSource('surfaceGeometry.ts','surfaceGeometryRules')+'\n'+functionSource('roadGroundGrade.ts','groundRoadGrade')+'\n'+functionSource('bridgeDecks.ts','chainDeckRoads')+'\n'+functionSource('roadApproaches.ts','roadApproachHeight')+'\n'+functionSource('terrainSurfaceClearance.ts','terrainSurfaceClearance')+'\n'+functionSource('roadLinkFallback.ts','linkFallbackRoads')+'\n'+functionSource('droneRoads.ts','roadWorkerMain');
 const lat=37,lon=127,kx=111320*Math.cos(lat*Math.PI/180),ky=110540;
 const feature=(id,line,props)=>({id,properties:props,geometry:{type:'LineString',coordinates:line.map(([x,y])=>[lon+x/kx,lat+y/ky])}});
 const road=(line,width=12)=>feature('road',line,{rvwd:width,rdln:Math.floor(width/3.3)});
@@ -14,7 +14,7 @@ const grid=(height=()=>0)=>{const n=251,R=500,cell=4;return {n,R,cell,ox:0,oy:0,
 async function run(roads,links=[],box=[-100,-100,100,100],g=grid(),options={}){
   let out,calls=0;const self={__roadRules:null,postMessage:v=>out=v};
   const scope={self,performance,setTimeout,AbortSignal,fetch:async()=>({ok:true,json:async()=>options.osm??({crossings:[]})}),importScripts:url=>{calls++;if(options.fail)throw Error('unavailable');const cb=url==='roads'?'roadCb':url==='rivers'?'riverCb':'linkCb';self[cb]({response:{status:options.rejectFirst&&calls===1?'ERROR':'OK',result:{featureCollection:{features:url==='roads'?roads:url==='rivers'?(options.riverFeatures??[]):links}}}});}};
-  vm.runInNewContext(transformSync(source+'\nself.__crossingMatcher=crossingMatcher;self.__corridors=roadCorridorRules();self.__roadRules=surfaceGeometryRules();self.__groundGrade=groundRoadGrade();self.__chainDecks=chainDeckRoads;self.__approachHeight=roadApproachHeight;self.__terrainClearance=terrainSurfaceClearance();self.__linkFallback=linkFallbackRoads;roadWorkerMain();',{loader:'ts'}).code,scope);
+  vm.runInNewContext(transformSync(source+'\nself.__motorway=supplementExpresswayDecks;self.__crossingMatcher=crossingMatcher;self.__corridors=roadCorridorRules();self.__roadRules=surfaceGeometryRules();self.__groundGrade=groundRoadGrade();self.__chainDecks=chainDeckRoads;self.__approachHeight=roadApproachHeight;self.__terrainClearance=terrainSurfaceClearance();self.__linkFallback=linkFallbackRoads;roadWorkerMain();',{loader:'ts'}).code,scope);
   // A real Worker receives a structured clone. Its terrain cutting must not
   // mutate the caller's fixture or the next direction/tile's input DEM.
   await self.onmessage({data:structuredClone({urls:['roads'],linkUrls:['links'],riverUrls:options.riverFeatures?['rivers']:[],lat,lon,box,grid:g,wide:g,...options})});return {out,calls};
@@ -176,4 +176,17 @@ test('register adds full-width bars only on an eligible surface, never implies v
   const dirt=road(line);
   dirt.properties.pvqt='RDQ005';
   assert.equal(getCount(await read({register:[row]},[dirt])),getCount(await read({},[dirt])));
+});
+
+test('mapped motorway bridge remains continuous across a perpendicular road and a tile seam',async()=>{
+ const line=[[-160,0],[160,0]],r=feature('m',line,{rvwd:16,rdln:4,rddv:'RDD001'});
+ const motorways=[{way:1,ramp:false,level:1,line:[[-125,0],[125,0]]}];
+ for(const box of [[-160,-80,0,80],[0,-80,160,80]]){
+  const {out}=await run([r,road([[0,-90],[0,90]],9)],[],box,grid(),{motorways});
+  assert.ok(out.structure?.position?.length);
+  const p=out.surface.position,heights=[];
+  for(let i=0;i<p.length;i+=3)if(Math.abs(p[i])<.01)heights.push(p[i+2]);
+  assert.ok(Math.max(...heights)>6.3);
+  assert.ok(Math.min(...heights)<.2);
+ }
 });

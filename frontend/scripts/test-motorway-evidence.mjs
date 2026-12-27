@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
+const root=fileURLToPath(new URL('../src/components/',import.meta.url));
+const bundled=await build({stdin:{contents:"export * from './expresswayDecks';export * from './roadGroundGrade';",resolveDir:root},bundle:true,format:'esm',write:false,platform:'node'});
+const {supplementExpresswayDecks:apply,groundRoadHeight:grade,nearbyExpresswayDecks:near}=await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+const road=(opts={})=>({id:'a',rddv:'RDD001',width:16,lanes:4,line:Array.from({length:61},(_,k)=>[k*5-150,0]),...opts});
+const main={way:1,level:1,ramp:false,line:[[-120,0],[120,0]]};
+const flat=()=>0;
+test('local ODbL evidence loads near both interchanges, independently of remote requests',async()=>{
+ const old=globalThis.fetch;
+ try{
+  globalThis.fetch=async f=>({ok:true,json:async()=>JSON.parse(readFileSync(new URL('../public'+f,import.meta.url)))});
+  for(const [lat,lon] of [[37.70709,127.04132],[37.696039,127.05038]]){
+   const e=await near(lat,lon,600);
+   assert.ok(e.some(w=>w.ramp)&&e.some(w=>!w.ramp));
+   assert.equal(new Set(e.map(w=>w.way)).size,e.length);
+  }
+ }finally{globalThis.fetch=old;}
+});
+test('unrelated local, parallel and perpendicular streets never inherit a motorway bridge',()=>{
+ const roads=[road({rddv:'RDD000'}),road({line:[[0,-50],[0,50]]}),road({line:road().line.map(([x])=>[x,24])}),road({structure:'tunnel',layer:-1}),road({profile_z:[2,4],layer:1})];
+ assert.deepEqual(apply(roads,[main],flat,grade),roads);
+ assert.equal(apply(roads,[],flat,grade),roads);
+});
+test('bank endpoints share exact survey coordinates and a median retains both directions',()=>{
+ const r=road({width:43,lanes:8}),initial=structuredClone(r);
+ const parts=apply([r],[{...main,line:[[120,12],[-120,12]]}],flat,grade);
+ assert.equal(parts.length,3);
+ assert.ok(parts.every(p=>!p.oneway));
+ for(let i=1;i<parts.length;i++)assert.deepEqual(parts[i].line[0],parts[i-1].line.at(-1));
+ assert.equal(parts[1].profile_z[0],0);assert.equal(parts[1].profile_z.at(-1),0);
+ assert.deepEqual(r,initial);
+});
+test('two surveyed decks keep their relative order and both remain above a crossing service road',()=>{
+ const a=road(),b=road({width:8,id:'b',lanes:2,line:a.line.map(([x])=>[0,x])});
+ const service=road({rddv:'RDD000',line:[[-1,-30],[-1,30]],lanes:1,width:4});
+ const spans=apply([a,b,service],[main,{way:2,level:2,ramp:true,line:[[0,120],[0,-120]]}],flat,grade).filter(r=>r.profile_z);
+ assert.equal(spans.length,2);
+ const z=spans.map(r=>r.profile_z[r.line.findIndex(p=>p[0]===0&&p[1]===0)]);
+ assert.ok(z[0]>6&&z[1]-z[0]>6,JSON.stringify(z));
+ assert.ok(spans[1].line[0][1]>spans[1].line.at(-1)[1]);
+});
+test('profile constraints at a width change leave no height jump at the seam',()=>{
+ const a=road({width:9,lanes:2,line:road().line.slice(0,31)});
+ const b=road({id:'b',width:11,lanes:2,line:road().line.slice(30)});
+ const parts=apply([a,b],[{...main,ramp:true,line:[[-150,0],[150,0]]}],(x)=>.012*x,grade);
+ assert.equal(parts.length,2);assert.equal(parts[0].profile_z.at(-1),parts[1].profile_z[0]);
+ assert.ok(parts.every(r=>r.profile_z.every(Number.isFinite)));
+});
+test('a short ramp can span the two verified banks but a branch onto a ground street stays open',()=>{
+ const segment=(id,x0,x1)=>road({id,width:9,lanes:2,line:Array.from({length:(x1-x0)/5+1},(_,i)=>[x0+5*i,0])});
+ const links=[segment('in',-125,-15),segment('gap',-15,15),segment('out',15,125)];
+ const evidence=[{way:11,layer:2,level:2,ramp:true,line:[[-125,0],[-15,0]]},{way:12,level:2,ramp:true,line:[[15,0],[125,0]]}];
+ const all=apply(links,evidence,flat,grade);
+ assert.ok(all[1].structure_source.endsWith('inferred connection'));
+ assert.equal(all[1].profile_z[0],all[0].profile_z.at(-1));
+ assert.equal(all[1].profile_z.at(-1),all[2].profile_z[0]);
+ const street=road({rddv:'RDD000',line:[[-15,0],[-15,50]]});
+ const open=apply([...links,street],evidence,flat,grade);
+ assert.equal(open[1].structure,undefined);
+});
+test('motorway approach samples uphill road edges, not only its centre',()=>{
+ const gradeAt=(_x,y)=>Math.abs(y)>6?5:0;
+ const [deck]=apply([road()],[{...main,line:[[-150,0],[150,0]]}],gradeAt,grade);
+ assert.ok(deck.profile_z.some(z=>z>=5.45));
+ assert.equal(deck.profile_z[0],0);
+ assert.equal(deck.profile_z.at(-1),0);
+});

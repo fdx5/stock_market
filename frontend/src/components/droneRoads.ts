@@ -17,6 +17,7 @@ import { sceneWorkerFresh } from "./sceneWorkerPool";
  * VWorld answers only JSONP: all of it in a worker (importScripts), as the ring's buildings. One
  * self-contained function (a Blob worker): no imports inside. */
 
+import {nearbyExpresswayDecks,supplementExpresswayDecks,type DeckEvidence} from './expresswayDecks';
 import {surfaceGeometryRules} from './surfaceGeometry';
 import {roadApproachHeight} from './roadApproaches';
 import {terrainSurfaceClearance} from './terrainSurfaceClearance';
@@ -63,6 +64,7 @@ export type RoadTileResult = {
 };
 type Grid = { h: Float32Array; n: number; R: number; cell: number; ox: number; oy: number };
 type RoadJob = {
+  motorways?:DeckEvidence[];
   urls: string[]; linkUrls: string[]; riverUrls: string[]; lat: number; lon: number; box: [number, number, number, number];
   grid: Grid;
   footprints?:[number,number][][];
@@ -150,7 +152,7 @@ function roadWorkerMain() {
     };
     const linesOf = (geom: any): number[][][] => geom?.type === "LineString" ? [geom.coordinates] : geom?.type === "MultiLineString" ? geom.coordinates : [];
     const project = ([x, y]: number[]) => [(x - lon) * kx, (y - lat) * ky];
-    type Road = { pvqt?:string; rddv?:string; line: number[][]; width: number; lanes: number; oneway?: boolean };
+    type Road = { motorway?:boolean; level?:number; pvqt?:string; rddv?:string; line: number[][]; width: number; lanes: number; oneway?: boolean };
     const roads: Road[] = [];
     await pages(e.data.urls, "roadCb", f => {
       const width = parseFloat(f.properties?.rvwd) || 0, lanes = Math.round(parseFloat(f.properties?.rdln) || 0);
@@ -382,6 +384,35 @@ function roadWorkerMain() {
     }
     const insideRing=(ring:number[][],x:number,y:number)=>{let odd=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])odd=!odd;}return odd;};
     const waterAtEarly=(x:number,y:number)=>Number.isFinite(e.data.seaLevel)&&(e.data.sea??[]).some(r=>insideRing(r,x,y))&&!(e.data.seaHoles??[]).some(r=>insideRing(r,x,y))?e.data.seaLevel!:null;
+    // Resolve entire survey lines before clipping, so a profile has the
+    // same banks on either side of a tile edge. Never displace a supplied
+    // bridge, tunnel or elevated link.
+    if(e.data.motorways?.length){
+      const eligible=prepared.filter(a=>a.r.rddv==='RDD001'&&a.kind.every(k=>k===0));
+      const supplement=(self as unknown as {__motorway:typeof supplementExpresswayDecks}).__motorway;
+      if(eligible.length&&supplement){
+        const input=eligible.map(({r,pts},i)=>({...r,id:String(i),line:pts as [number,number][]}));
+        const context=eligible.length?prepared.filter(a=>a.r.rddv!=='RDD001'&&a.kind.every(k=>k===0))
+          .map(({r,pts})=>({...r,line:pts as [number,number][]})):[];
+        const resolved=supplement(input,e.data.motorways,ground,groundGrade,context);
+        const replaced=new Set<typeof eligible[number]>(),next:typeof prepared=[];
+        for(const m of resolved){
+          if(!m.motorway)continue;
+          const record=eligible[Number(m.id!.split(':')[0])];
+          replaced.add(record);
+          const pts=m.line,deck=m.structure==='bridge',r:Road={...record.r,line:pts,oneway:m.oneway,motorway:true,level:m.layer};
+          const a=pts[0],b=pts[pts.length-1],id='motorway:'+m.id;
+          const seg:Seg={ax:a[0],ay:a[1],bx:b[0],by:b[1],kind:deck?1:0,id,line:pts};
+          if(deck){
+            (e.data.chains??=[]).push({ids:[id],line:pts,s:m.profile_s!,z:m.profile_z!});
+            bankPoints.push(...a,...b);
+          }
+          roads.push(r);
+          next.push({r,pts,kind:pts.map(()=>seg.kind),owners:pts.map(()=>seg)});
+        }
+        if(next.length)prepared.splice(0,prepared.length,...prepared.filter(a=>!replaced.has(a)),...next);
+      }
+    }
     const approachRoads:RealEstateRoad[]=[];
     for(const {r,pts,owners} of prepared){
       let start=0;
@@ -551,7 +582,7 @@ function roadWorkerMain() {
         const [x, y] = r.line[k];
         for (const [qi, qk] of segAt.get(Math.floor(x / 15) + "," + Math.floor(y / 15)) ?? []) {
           const q = pieces[qi];
-          if (q.id === r.id || (q.kind[qk] > 0) !== (r.kind[k] > 0) || q.kind[qk] < 0 || r.kind[k] < 0) continue;
+          if (q.id === r.id || ((q.motorway||r.motorway)&&(q.level??Number(q.kind[qk]>0))!==(r.level??Number(r.kind[k]>0))) || (q.kind[qk] > 0) !== (r.kind[k] > 0) || q.kind[qk] < 0 || r.kind[k] < 0) continue;
           const a = q.line[qk - 1], b = q.line[qk], ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey || 1;
           const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / l2));
           if(r.kind[k]>0&&Math.abs(r.z[k]-(q.z[qk-1]+(q.z[qk]-q.z[qk-1])*t))>1)continue;
@@ -735,8 +766,8 @@ function roadWorkerMain() {
     };
     const PIER_SPAN = 45;
     // (a point on a road's carriageway at ground level, kerb included)
-    const onCarriageway = (x: number, y: number, m: number) => (segAt.get(Math.floor(x / 15) + "," + Math.floor(y / 15)) ?? []).some(([qi, qk]) => {
-      const q = pieces[qi]; if (q.kind[qk] !== 0 || q.kind[qk - 1] !== 0) return false;
+    const onCarriageway = (self:Piece,x: number, y: number, m: number,top:number) => (segAt.get(Math.floor(x / 15) + "," + Math.floor(y / 15)) ?? []).some(([qi, qk]) => {
+      const q = pieces[qi]; if (q===self||q.kind[qk]<0||q.kind[qk-1]<0||Math.min(q.z[qk],q.z[qk-1])>top+1.4) return false;
       const a = q.line[qk - 1], b = q.line[qk], ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / l2));
       return Math.hypot(a[0] + ex * t - x, a[1] + ey * t - y) < q.width / 2 + m;
     });
@@ -769,7 +800,7 @@ function roadWorkerMain() {
       // the slab and parapets outside them, as the view's own bridges have them.)
       // (the view's sidewalk width — sceneSidewalk.sidewalkWidth — so a road or a bridge is the same
       // inside the view's square and out of it; a deck always has its sidewalks, as the view's)
-      const sw = (!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0;
+      const sw = r.motorway?0:(!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0;
       if (r.kind.some(k => k >= 0)) { clear.push(r.line.length, w / 2 + sw + 1); for (const p of r.line) clear.push(p[0], p[1]); }
       // Each side's parapet: none where its edge lies on another road's lanes (the ramp merging
       // there, the deck alongside — the roads run on into one another, open), nor a stub under
@@ -828,7 +859,7 @@ function roadWorkerMain() {
           const cols = w > 14 ? [-w / 4, w / 4] : [0];
           for (const c of cols) {
             const cx = px + pn[0] * c, cy = py + pn[1] * c, gz = ground(cx, cy);
-            if (pz - 1.4 - gz > 2.5 && !onCarriageway(cx, cy, 1.4)) {
+            if (pz - 1.4 - gz > 2.5 && !onCarriageway(r,cx,cy,1.4,pz-1.4)) {
               const slabs:number[][][]=[];
               const edge=(i:number,d:number)=>{
                 const n=normalAt(r.line,i),p=r.line[i];
@@ -1033,7 +1064,7 @@ function roadWorkerMain() {
     {
       const G = g, n = G.n, x0 = G.ox - G.R, y0 = G.oy - G.R;
       for (const r of pieces) {
-        const w = r.width, sw = (!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0, half = w / 2 + sw + 0.5;
+        const w = r.width, sw = r.motorway?0:(!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0, half = w / 2 + sw + 0.5;
         for (let k = 1; k < r.line.length; k++) {
           if (r.kind[k - 1] !== 0 || r.kind[k] !== 0) continue;
           const a = r.line[k - 1], b = r.line[k], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1;
@@ -1244,7 +1275,7 @@ export const LIVE_TRAFFIC_BANDS = false;
 /** (one Blob URL for the page's lifetime) */
 let roadUrl: string | null = null;
 /** One tile's roads (box in the view's frame, metres from lat/lon), made in a worker. */
-export function roadTile(lat: number, lon: number, key: string, domain: string | null | undefined, box: [number, number, number, number],
+export async function roadTile(lat: number, lon: number, key: string, domain: string | null | undefined, box: [number, number, number, number],
   grid: RoadJob["grid"], wide: Grid | null, signal?: AbortSignal, tile?: { lat: number; lon: number },
   extra?: Pick<RoadJob, "sea" | "seaHoles" | "seaLevel" | "deck" | "chains" | "footprints">): Promise<RoadTileResult | null> {
   const kx = Math.cos((lat * Math.PI) / 180) * 111320, ky = 110540, m = 64;
@@ -1254,13 +1285,15 @@ export function roadTile(lat: number, lon: number, key: string, domain: string |
     key, domain: domain ?? "https://kospimap.com", data: layer, geomFilter: q,
     size: "1000", page: String(i + 1), format: "json", callback: cb,
   }));
-  roadUrl ??= URL.createObjectURL(new Blob([`self.__crossingMatcher=(${crossingMatcher.toString()});self.__cityCarriageway=(${cityCarriageway.toString()});self.__corridors=(${roadCorridorRules.toString()})();self.__roadRules=(${surfaceGeometryRules.toString()})();self.__groundGrade=(${groundRoadGrade.toString()})();self.__approachHeight=(${roadApproachHeight.toString()});self.__terrainClearance=(${terrainSurfaceClearance.toString()})();self.__linkFallback=(${linkFallbackRoads.toString()});self.__chainDecks=(${chainDeckRoads.toString()});self.__tunnelPortal=(${tunnelPortal.toString()});self.__portalNormals=(${portalNormals.toString()});(${roadWorkerMain.toString()})()`], { type: "text/javascript" }));
+  roadUrl ??= URL.createObjectURL(new Blob([`self.__motorway=(${supplementExpresswayDecks.toString()});self.__crossingMatcher=(${crossingMatcher.toString()});self.__cityCarriageway=(${cityCarriageway.toString()});self.__corridors=(${roadCorridorRules.toString()})();self.__roadRules=(${surfaceGeometryRules.toString()})();self.__groundGrade=(${groundRoadGrade.toString()})();self.__approachHeight=(${roadApproachHeight.toString()});self.__terrainClearance=(${terrainSurfaceClearance.toString()})();self.__linkFallback=(${linkFallbackRoads.toString()});self.__chainDecks=(${chainDeckRoads.toString()});self.__tunnelPortal=(${tunnelPortal.toString()});self.__portalNormals=(${portalNormals.toString()});(${roadWorkerMain.toString()})()`], { type: "text/javascript" }));
     // (the crossings asked about the tile's rounded centre, as the view asks: the server's cache)
     const crossings = tile && typeof location !== "undefined" ? (() => {
       const la = +tile.lat.toFixed(4), lo = +tile.lon.toFixed(4);
       return { url: `${location.origin}/api/realestate/crossings?lat=${la.toFixed(4)}&lon=${lo.toFixed(4)}&r=260&v=3`, ox: (lo - lon) * kx, oy: (la - lat) * ky };
     })() : undefined;
     const register = tile && typeof location!=="undefined" ? localCrosswalks(warmCrosswalks(tile.lat,tile.lon),lat,lon,box) : undefined;
-    const job: RoadJob = { register, traffic: LIVE_TRAFFIC_BANDS, urls: ask("LT_L_N3A0020000", "roadCb", 4), linkUrls: ask("LT_L_MOCTLINK", "linkCb", 2), riverUrls: ask("LT_C_WKMSTRM", "riverCb", 1), lat, lon, box, grid, wide, crossings, ...extra };
+    const motorways=await nearbyExpresswayDecks(lat,lon,Math.max(...box.map(Math.abs))+100).catch(()=>[]);
+    if(signal?.aborted)return null;
+    const job: RoadJob = { motorways,register, traffic: LIVE_TRAFFIC_BANDS, urls: ask("LT_L_N3A0020000", "roadCb", 4), linkUrls: ask("LT_L_MOCTLINK", "linkCb", 2), riverUrls: ask("LT_C_WKMSTRM", "riverCb", 1), lat, lon, box, grid, wide, crossings, ...extra };
     return sceneWorkerFresh<RoadTileResult>(roadUrl, () => new Worker(roadUrl!), job, signal);
 }

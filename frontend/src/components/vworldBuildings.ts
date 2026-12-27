@@ -1,3 +1,4 @@
+import {nearbyExpresswayDecks,supplementExpresswayDecks} from './expresswayDecks';
 import { RealEstateBuilding, RealEstateBuildingsResponse, RealEstateNearbyParcel, RealEstateParcel, RealEstateRoad } from "../api/client";
 import { prefetchTerrain, vworldSampler } from "./sceneTerrain";
 import {hasAboveGroundEvidence} from './buildingEvidence';
@@ -7,7 +8,7 @@ import {chainDeckRoads} from './bridgeDecks';
 import {splitRoadJunctions} from './roadTrafficNetwork';
 import {surfaceGeometry} from './surfaceGeometry';
 import {groundRoadHeight} from './roadGroundGrade';
-import {attachRoadStructures,clipRoadContextRing,clipRoadLine,nearestRoadPoint,type RoadStructureLink} from './roadLevels';
+import {stitchRoadSegments,attachRoadStructures,clipRoadContextRing,clipRoadLine,nearestRoadPoint,type RoadStructureLink} from './roadLevels';
 
 /* A complex's buildings straight from VWorld (국토교통부 GIS건물통합정보), in the
  * browser. VWorld answers Korean networks only, so the server abroad can't ask it;
@@ -351,6 +352,7 @@ export async function vworldRoadContext(data:RealEstateBuildingsResponse,roads:R
  const {lat,lon}=data.center,kx=Math.cos(lat*Math.PI/180)*111320,ky=110540;
  const project=([x,y]:number[]):[number,number]=>[(x-lon)*kx,(y-lat)*ky];
  const box=`BOX(${lon-(radius+80)/kx},${lat-(radius+80)/ky},${lon+(radius+80)/kx},${lat+(radius+80)/ky})`;
+ const evidence=roads.some(r=>r.rddv==='RDD001')?nearbyExpresswayDecks(lat,lon,radius+100).catch(()=>[]):null;
  const [linkResult,riverResult]=await roadContextAsk(box,data.vworld_key,data.vworld_domain);
  const links:RoadStructureLink[]=[],linkRanks:string[]=[],names:{name:string;line:[number,number][]}[]=[];
  if(linkResult.status==='fulfilled')for(const f of linkResult.value){
@@ -374,10 +376,19 @@ export async function vworldRoadContext(data:RealEstateBuildingsResponse,roads:R
   const outer=clipRoadContextRing(poly[0].map(project),radius+92);if(outer.length<3)return [];
   return [{id:f.id??'',name:f.properties.riv_nm??'',rings:[outer,...poly.slice(1).map(r=>clipRoadContextRing(r.map(project),radius+92)).filter(r=>r.length>=3)]}];
  })):[];
- const enriched=await withBridgeChains(data,links.length?attachRoadStructures(roads,links):roads.map(r=>r.structure_source?r:{...r,structure:'unknown' as const}),radius),matched=enriched.filter(r=>r.structure_source&&r.structure!=='unknown').length;
+ let enriched=await withBridgeChains(data,links.length?attachRoadStructures(roads,links):roads.map(r=>r.structure_source?r:{...r,structure:'unknown' as const}),radius);
+ const ways=await evidence;
+ if(ways?.length){
+  const dem=await vworldSampler(data.vworld_key,lat,lon,radius+100).catch(()=>null);
+  if(dem){
+   const origin=dem(lon,lat);
+   enriched=supplementExpresswayDecks(stitchRoadSegments(enriched),ways,(x,y)=>dem(lon+x/kx,lat+y/ky)-origin,groundRoadHeight);
+  }
+ }
+ const matched=enriched.filter(r=>r.structure_source&&r.structure!=='unknown').length;
  // (QA: dronedebug pages keep the view's roads as laid, for the checks in scripts/)
  if(typeof location!=='undefined'&&location.search.includes('dronedebug=1'))Object.assign(globalThis,{__qaViewRoads:enriched});
- return {...data,roads:enriched,road_context:{names,source:'VWorld LT_L_MOCTLINK · LT_C_WKMSTRM · deck-v3',fetched_at:new Date().toISOString(),coverage:linkResult.status==='fulfilled'&&riverResult.status==='fulfilled'&&matched===enriched.length?'complete':'partial',links:links.length,matched,total:enriched.length,rivers}};
+ return {...data,roads:enriched,road_context:{names,source:'VWorld LT_L_MOCTLINK · LT_C_WKMSTRM · '+(evidence?'motorway-v1 · ':'')+'deck-v3',fetched_at:new Date().toISOString(),coverage:linkResult.status==='fulfilled'&&riverResult.status==='fulfilled'&&matched===enriched.length?'complete':'partial',links:links.length,matched,total:enriched.length,rivers}};
 }
 
 /** Major roads for a result that came without them (kept by the server, or from

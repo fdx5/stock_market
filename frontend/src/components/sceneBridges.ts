@@ -43,7 +43,7 @@ export function findBridges(roads:RealEstateRoad[],_parcels:RealEstateParcel[],_
  const ground=roads.filter(r=>!['bridge','elevated','tunnel','underpass'].includes(r.structure??''));
  const onRoad=(x:number,y:number)=>ground.some(r=>nearestRoadPoint(r.line,x,y).distance<r.width/2+1.4);
  for(const b of out){
-  b.sw=sidewalkOf(b.road.width);const h=b.half+b.sw+DECK.margin;
+  b.sw=b.road.motorway?0:sidewalkOf(b.road.width);const h=b.half+b.sw+DECK.margin;
   // (another deck's lanes, or a road at grade the deck meets at its height: the tiles' rule)
   const onOther=(x:number,y:number,z:number)=>ground.some(r=>Math.abs(terrain.at(x,y)-z)<2.5&&nearestRoadPoint(r.line,x,y).distance<r.width/2)||out.some(o=>{if(o===b||x<o.box[0]-1||x>o.box[2]+1||y<o.box[1]-1||y>o.box[3]+1)return false;
    if(nearestRoadPoint(o.road.line,x,y).distance>=o.half)return false;let k=0,best=Infinity;for(let i=0;i<o.x.length;i++){const d=(o.x[i]-x)**2+(o.y[i]-y)**2;if(d<best){best=d;k=i;}}return Math.abs(o.h[k]-z)<2.5;});
@@ -51,6 +51,14 @@ export function findBridges(roads:RealEstateRoad[],_parcels:RealEstateParcel[],_
   b.openR=Uint8Array.from(b.x,(_,k)=>onOther(b.x[k]-b.nx[k]*h,b.y[k]-b.ny[k]*h,b.h[k])?1:0);
   // piers at fixed stations of the chain (the same in every tile), on the ground or the river bed,
   // never on a road under the deck
+  // A supporting column must miss lower ramps as well as ground roads.
+  const blocksDeck=(x:number,y:number,foot:number,top:number)=>out.some(o=>{
+   if(o===b||x<o.box[0]-1.4||x>o.box[2]+1.4||y<o.box[1]-1.4||y>o.box[3]+1.4)return false;
+   const q=nearestRoadPoint(o.road.line,x,y);
+   if(q.distance>=o.half+1.4)return false;
+   const z=roadHeight(o.road,surface,q.point[0],q.point[1]);
+   return z>foot&&z-DECK.slab<top;
+  });
   const line=b.road.profile_line??b.road.line,piers:number[]=[],segments:number[]=[],w=b.road.width;
   for(let k=1;k<b.x.length;k++){
    const sa=nearestRoadPoint(line,b.x[k-1],b.y[k-1]).along,sb=nearestRoadPoint(line,b.x[k],b.y[k]).along;
@@ -58,7 +66,7 @@ export function findBridges(roads:RealEstateRoad[],_parcels:RealEstateParcel[],_
    const f=Math.max(0,Math.min(1,(Math.max(Math.floor(sa/DECK.pierSpan),Math.floor(sb/DECK.pierSpan))*DECK.pierSpan-sa)/((sb-sa)||1)));
    const px=b.x[k-1]+(b.x[k]-b.x[k-1])*f,py=b.y[k-1]+(b.y[k]-b.y[k-1])*f,pz=b.h[k-1]+(b.h[k]-b.h[k-1])*f,nx=b.nx[k-1]+(b.nx[k]-b.nx[k-1])*f,ny=b.ny[k-1]+(b.ny[k]-b.ny[k-1])*f;
    for(const c of w>14?[-w/4,w/4]:[0]){const cx=px+nx*c,cy=py+ny*c,gz=terrain.at(cx,cy);
-    if(pz-DECK.slab-gz>2.5&&!onRoad(cx,cy)){piers.push(cx,cy,gz-2,pz-DECK.slab);segments.push(k);}}
+    if(pz-DECK.slab-gz>2.5&&!onRoad(cx,cy)&&!blocksDeck(cx,cy,gz-2,pz-DECK.slab)){piers.push(cx,cy,gz-2,pz-DECK.slab);segments.push(k);}}
   }
   b.piers=Float32Array.from(piers);b.pierSegments=Uint32Array.from(segments);
  }

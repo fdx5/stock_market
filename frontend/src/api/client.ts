@@ -1465,6 +1465,8 @@ export interface RealEstateRoad {
   structure?: 'ground' | 'bridge' | 'elevated' | 'underpass' | 'tunnel' | 'unknown';
   /** National topographic map PVQT (pavement) and RDDV (road class), when supplied. */
   pvqt?: string; rddv?: string;
+  /** Directionally matched motorway or ramp. No urban footway. */
+  motorway?: boolean;
   /** Ordinal road level, never metres of measured elevation. */
   layer?: number; link_id?: string; structure_source?: string;
   /** Full official link, used to interpolate DEM bank heights consistently across fragments. */
