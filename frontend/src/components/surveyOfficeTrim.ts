@@ -8,12 +8,18 @@ type RGB=[number,number,number];
  * return, courtyard or a missing floor interrupts the extrusion. The original
  * survey remains untouched. All trim shares the existing opaque batch. */
 export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p:BuildingAppearance){
-  if(!walls||walls.index||p.style!=='office'||p.floors<5||p.finish!==4||
-     p.layout||!(p.bay>1&&p.storey>=2.4))return null;
+  const apartments=p.style==='apt' && p.finish===0 && p.floors>=7;
+  const curtain=p.style==='office' && p.finish===4 && p.floors>=5;
+  if(!walls||walls.index||(!apartments&&!curtain)||p.layout||!(p.bay>1&&p.storey>=2.4))return null;
   const pos=walls.getAttribute('position'),normal=walls.getAttribute('normal');
   if(!pos||!normal||pos.count>6000)return null;
   const original=walls.getAttribute('uv');
-  const step=3+p.variant%3;
+  // Match the shader's packed building seed at Float32 precision. A raised
+  // pier frames the utility bay, never the centre of a glazed opening.
+  const packed=Math.fround(p.variant+(p.lightSeed??0)*.99);
+  const colour=Math.fround(Math.fround((packed-p.variant)*8192*Math.fround(.618034))+Math.fround(p.variant*.187))%1;
+  const step=apartments?(colour>.81?6:colour>.49?5:4):3+p.variant%3;
+  const phase=apartments?Math.floor(step*.5):0;
   const fins=new Map<string,Run[]>(),heads=new Map<string,Run[]>();
   const canopy=Math.min(3.75,Math.max(2.78,p.storey*.79));
   let pieces=0;
@@ -48,14 +54,15 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
       list.push({shift,nx,ny,plane,axis,lo:Math.min(...hits),hi:Math.max(...hits)});
       map.set(tag,list);pieces++;
     }
-    if(Math.min(...z)<=canopy && Math.max(...z)>canopy)cut(z,u,canopy,heads);
+    if(curtain && Math.min(...z)<=canopy && Math.max(...z)>canopy)cut(z,u,canopy,heads);
     // Same repeat and phase as the primary curtain-wall mullions.
-    const first=Math.ceil((lo/p.bay+p.variant)/step);
-    const last=Math.floor((hi/p.bay+p.variant)/step);
+    const first=Math.ceil((lo/p.bay+p.variant-phase-(apartments?1:0))/step);
+    const last=Math.floor((hi/p.bay+p.variant-phase)/step);
     if(last-first>64)return null;
     for(let k=first;k<=last;k++){
-      const x=(k*step-p.variant)*p.bay;
+      const x=(k*step-p.variant+phase)*p.bay;
       cut(u,z,x,fins);
+      if(apartments)cut(u,z,x+p.bay,fins);
     }
     if(pieces>600)return null;
   }
@@ -74,7 +81,8 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
   const xyz:number[]=[],color:number[]=[],uv:number[]=[],facade:number[]=[];
   const bronze=p.variant===2||p.variant===5;
   const graphite=p.variant===0||p.variant===7;
-  const metal:RGB=bronze?[.38,.25,.147]:graphite?[.12,.146,.163]:[.47,.49,.51];
+  const metal:RGB=apartments?
+    (colour<.21?[.124,.168,.212]:colour>.74?[.39,.315,.246]:[.48,.49,.475]):bronze?[.38,.25,.147]:graphite?[.12,.146,.163]:[.47,.49,.51];
   // A local rectangular extrusion without the buried back face. u runs
   // along the facade, h points up, d is the outward normal.
   function box(r:Run,u0:number,u1:number,h0:number,h1:number,d0:number,d1:number,canopy=false){
@@ -95,11 +103,12 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
     side(0,1,5,4,.39,canopy?68:67);
   }
   const deep=[1,4,6].includes(p.variant);
-  const half=deep ? .103 : bronze ? .076 : .041;
-  const width=deep ? .32 : bronze ? .21 : .135;
-  const pillars=runs(fins).filter(r=>r.hi-Math.max(p.storey,r.lo)>=p.storey*1.8);
-  if(pillars.length<=64)for(const r of pillars){
-    box(r,r.axis-half,r.axis+half,Math.max(p.storey,r.lo)+.042,r.hi-.042,-.013,width);
+  const half=apartments ? .085 : deep ? .103 : bronze ? .076 : .041;
+  const width=apartments ? .183+.108*colour : deep ? .32 : bronze ? .21 : .135;
+  const start=p.storey*(apartments?2:1);
+  const pillars=runs(fins).filter(r=>r.hi-Math.max(start,r.lo)>=p.storey*(apartments?3.9:1.8));
+  if(pillars.length<=(apartments?32:64))for(const r of pillars){
+    box(r,r.axis-half,r.axis+half,Math.max(start,r.lo)+.042,r.hi-.042,-.013,width);
   }
   // Only a single broad, continuous ground-storey bay gets the cantilever.
   // Leave setbacks intact and keep the soffit above pedestrian head height.

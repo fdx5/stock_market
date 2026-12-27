@@ -14,7 +14,7 @@ const {excludeSurface}=load('surfaceExclusion.ts');
 const {seaOutsideBox}=load('coastGeometry.ts');
 const {cutSceneSurface,clipSceneStreetBox}=load('surfaceCutClient.ts',{sceneWork:()=>null,excludeSurface,seaOutsideBox});
 const {packRings}=load('nearBuildingTargets.ts');
-const {cutTileStreets,streetTransfer}=load('tileStreetCut.ts',{excludeSurface,packRings});
+const {cutTileStreets,streetTransfer,packStreet}=load('tileStreetCut.ts',{excludeSurface,packRings});
 const {fitTileStreetSurfaces}=load('tileStreetSurfaces.ts',{sceneWork:()=>null,cutTileStreets,streetTransfer});
 const {anchoredTerrainHeight}=load('terrainGrid.ts');
 const go=async()=>true;
@@ -261,4 +261,37 @@ test('late bed worker cannot overwrite a fresh road grade, coast swap or cancell
  assert.equal(g.attributes.position.getZ(0),-3);assert.equal(g.boundingSphere.radius,7);
  result=request();stop.abort();answer();assert.equal(await result,'stale');
  g.dispose();
+});
+
+test('final worker packing preserves every triangle corner, deck, hard edge and paint seam bit for bit',()=>{
+ const n=180;
+ const src={position:new Float32Array(n*3),normal:new Float32Array(n*3),color:new Float32Array(n*3),
+    uv:new Float32Array(n*2),level:new Float32Array(n),index:Uint32Array.from({length:n},(_,i)=>n-1-i)};
+ for(let i=0;i<n;i++){
+  src.position.set([i%3,0,.04],3*i);
+  src.normal.set([0,0,1],3*i);
+  if(i%9===0)src.color[i*3]=.98;
+  if(i%7===0)src.uv[i*2+1]=11;
+  if(i%11===0)src.level[i]=2;
+  if(i%13===0)src.normal[i*3+2]=-1;
+  if(i%17===0)src.position[i*3+1]=-0;
+ }
+ const out=packStreet(src);
+ assert.ok(out.position.length<src.position.length/2);
+ assert.equal(out.index.length,src.index.length);
+ assert.equal(out.index.BYTES_PER_ELEMENT,2);
+ for(const [key,size] of Object.entries({position:3,normal:3,color:3,level:1,uv:2})){
+  for(let i=0;i<n;i++)for(let k=0;k<size;k++){
+   assert.equal(out[key][out.index[i]*size+k],src[key][src.index[i]*size+k]);
+  }
+ }
+ assert.equal(packStreet(null),null);
+});
+
+test('large road tiles never truncate a high index',()=>{
+ const n=66000;
+ const position=Float32Array.from({length:n*3},(_,i)=>i);
+ const out=packStreet({position,normal:new Float32Array(n*3),index:Uint32Array.of(0,65535,n-1)});
+ assert.equal(out.index.BYTES_PER_ELEMENT,4);
+ assert.equal(out.index[2],n-1);
 });

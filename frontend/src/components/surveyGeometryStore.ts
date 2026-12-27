@@ -6,7 +6,8 @@ import type {SurveyPart} from './droneSurveyWorker';
  * larger source model is retained intact in its own exact-sized chunk. */
 const CHUNK_BYTES=4*1024*1024;
 export type SurveyGeometryEntry={geo:THREE.BufferGeometry;spans:Uint32Array;material:number;vertices:number;indices:number;vertexCapacity:number;indexCapacity:number};
-type Section={geo:THREE.BufferGeometry;start:number;count:number;backup?:Uint32Array};
+type IndexArray=Uint16Array|Uint32Array;
+type Section={geo:THREE.BufferGeometry;start:number;count:number;backup?:IndexArray};
 type Shell={error:number;sections:Section[]};
 
 // Independent footprint searches can return the same surveyed shell with
@@ -16,7 +17,7 @@ const flights=new WeakMap<object, Map<string,Shell[]>>();
 function setShellVisible(shell:Shell,show:boolean){
  for(const section of shell.sections){
   // The store can grow its buffers while another tile owns this shell.
-  const index=section.geo.index!,array=index.array as Uint32Array;
+  const index=section.geo.index!,array=index.array as IndexArray;
   const {start,count}=section;
   if(show){
    if(!section.backup)continue;
@@ -86,17 +87,22 @@ export class SurveyGeometryStore{
    else if(!saved.has(e))saved.set(e,{vertices:e.vertices,indices:e.indices,spans:e.spans,box:e.geo.boundingBox!.clone(),sphere:e.geo.boundingSphere!.clone()});
    const v=e.vertices,i=e.indices,totalV=v+nv,totalI=i+ni;
    if(totalV>e.vertexCapacity||totalI>e.indexCapacity){
-    // Reserve 25%, rather than doubling every CPU/GPU attribute. Dense moving
-    // scenes retain many chunks; unused capacity must not crowd out the actual
-    // ahead models or cause GC/driver stalls. Every source vertex stays intact.
-    const scale=Math.min(1.25,CHUNK_BYTES/Math.max(1,totalV*floats*4+totalI*4));
+    // Small incoming batches still grow geometrically. On larger city
+    // blocks limit speculative storage to 128 KiB across all attributes.
+    // Keep the conservative 32-bit ceiling even when indices fit in 16 bits.
+    const used=Math.max(1,totalV*floats*4+totalI*4);
+    const scale=Math.min(1.25,1+131072/used,CHUNK_BYTES/used);
     const vc=Math.max(totalV,Math.floor(totalV*scale)),ic=Math.max(totalI,Math.floor(totalI*scale));
     for(const [name,size,src] of [['position',3,p.position],['normal',3,p.normal],['color',3,p.color],['uv',2,p.uv],['facade',4,p.facade]] as const){
      if(!src)continue;const previous=e.geo.getAttribute(name),array=new Float32Array(vc*size);
      if(previous)array.set((previous.array as Float32Array).subarray(0,v*size));
      e.geo.setAttribute(name,new THREE.BufferAttribute(array,size));
     }
-    const index=new Uint32Array(ic);if(e.geo.index)index.set((e.geo.index.array as Uint32Array).subarray(0,i));
+    // Decide on *capacity*, not live vertices. Appends cannot overflow
+    // the index type. Growth across the threshold promotes existing values
+    // and still lets a hidden owner restore its earlier, narrow backup.
+    const index=vc<=65535?new Uint16Array(ic):new Uint32Array(ic);
+    if(e.geo.index)index.set((e.geo.index.array as IndexArray).subarray(0,i));
     e.geo.setIndex(new THREE.BufferAttribute(index,1));e.vertexCapacity=vc;e.indexCapacity=ic;
    }
    for(const [name,size,src] of [['position',3,p.position],['normal',3,p.normal],['color',3,p.color],['uv',2,p.uv],['facade',4,p.facade]] as const){

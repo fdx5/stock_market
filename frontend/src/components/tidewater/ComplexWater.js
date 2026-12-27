@@ -450,7 +450,7 @@ const WATER_OUTPUT = /* wgsl */`
   var air=frame.horizonColor;
   if(aerial>.0001){
     let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
-    let landAir=valleyAir(P,frame.horizonColor,daylight);
+    let landAir=valleyAir(P,frame.horizonColor,daylight,clamp(frame.sunDir.y,0.,1.));
     let falloff=ridgeVisibility(rangeXZ,frame.windDir.y);
     air=mix(air,landAir,sqrt(aerial)*falloff);
   }

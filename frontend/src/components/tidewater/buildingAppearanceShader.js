@@ -11,6 +11,11 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let variant = floor(f.y % 8.0);
   let buildingSeed = fract(f.y) * 8192.0;
   let windowLayout = floor(f.y / 8.0);
+  // Stable mineral paint families across the main wall, service bays and
+  // blind gable. Multipliers retain the source wall colour underneath.
+  let enamel=fract(buildingSeed*.618034+variant*.187);
+  let ceramic=mix(vec3f(.49,.62,.68),vec3f(.75,.56,.43),smoothstep(.22,.79,enamel));
+  let accent=select(ceramic,vec3f(.37,.46,.54),enamel<.16);
   let q = fract(in.uv);
   let uvPixel = fwidth(in.uv);
   let footprint = max(uvPixel, vec2f(0.0001));
@@ -281,6 +286,18 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let belt=1.-smoothstep(.46-footprint.y,.46+footprint.y,abs(in.uv.y-breakAt));
         let tint=mix(vec3f(.38,.40,.43),vec3f(.54,.45,.33),fract(variant*.31));
         paint*=mix(vec3f(1.),tint,max(plinth,.47*belt));
+        // End-wall paint returns around the same podium as the main face.
+        // Do not turn these structural walls into synthetic windows.
+        if(finish<.5){
+          let span=7.+floor(5.*enamel);
+          let spine=abs(fract((in.uv.x+variant*.21)/span)-.5)*span;
+          let width=.46+enamel*.46;
+          let stripe=1.-smoothstep(width-footprint.x,width+footprint.x,spine);
+          let keyline=(1.-smoothstep(.018-footprint.x,.036+footprint.x,abs(spine-width-.093)))
+            *min(1.,.053/footprint.x);
+          let shell=1.-smoothstep(.48,1.35,footprint.x);
+          paint*=mix(vec3f(1.),accent,clamp((stripe+.87*keyline)*shell*(1.-plinth),0.,1.));
+        }
       }
       if(kind==3. && finish>3.5){
         // Ventilated cladding on the otherwise blank lift shaft, upper
@@ -466,6 +483,13 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // Only inferred glazed elevations. Preserve surveyed openings, ground
     // floors, the opaque roof enclosures and small-building window layouts.
     let tower = officeWall && finish > 3.5 && windowLayout < .5 && in.uv.y >= 1.;
+    // One coating and framing system per building, stable under camera
+    // motion and shared by both the surveyed and footprint geometries.
+    let elevation=fract(buildingSeed*.323607+variant*.217);
+    let silver=elevation<.23;
+    let champagne=elevation>.78;
+    let bronzeTrim=select(vec3f(.109,.126,.142),vec3f(.324,.237,.156),champagne);
+    let anodic=select(bronzeTrim,vec3f(.53,.556,.548),silver);
     let bayNumber = floor(in.uv.x);
     let bayGroup = floor((bayNumber+variant)/3.);
     let sectionTone = fract(sin(bayGroup*73.15+buildingSeed)*4827.4);
@@ -480,7 +504,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // Vary the structural rhythm between buildings instead of every pane.
       let flute=1.-smoothstep(.083,.132+footprint.x,abs(centrePier)*pierSpacing);
       let columnFace=smoothstep(.024,.066+footprint.x,abs(centrePier)*pierSpacing);
-      let cladding=select(vec3f(.117,.121,.13),vec3f(.43,.414,.376),variant>3.);
+      let cladding=mix(select(vec3f(.117,.121,.13),vec3f(.43,.414,.376),variant>3.),anodic,.43);
       let ribbon=1.-smoothstep(.27-footprint.y,.34+footprint.y,abs(q.y-.54));
       let rail=select(.05,.77,variant==1.||variant==4.||variant==7.);
       paint=mix(paint,cladding*.52,ribbon*rail*closeBlock);
@@ -531,6 +555,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       pier = (1.-smoothstep(-span.x,span.x,lip))*min(1.,2.*fin/span.x)*closeBlock;
       metalFinish = select(vec3f(.36,.39,.405),vec3f(.083,.107,.119),graphite);
       metalFinish = select(metalFinish,vec3f(.34,.234,.148),bronze);
+      metalFinish=mix(metalFinish,anodic,.6);
       // The back-painted spandrel masks the slab edge. Keep the sill and
       // header asymmetrical and filter seams in metres, even on oblique walls.
       let sillM = select(select(.38,.65,bronze),.235,vertical);
@@ -561,13 +586,43 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     }
     // Inferred apartment elevations: keep the same structural stacks from
     // floor to floor. Windowless faces and registered roof rooms are excluded.
+    // Ventilated spandrel modules over the opaque edge of the slab.
+    // Group them across bays without drawing over windows or street signs.
+    if(officeWall && !lobby && plain<.5 && in.uv.y>=1. && windowLayout<.5){
+      let dy=footprint.y*f.w;
+      let dx=footprint.x*f.z;
+      let h=q.y*f.w;
+      let modH=(centre.y-height)*f.w;
+      let course=1.-smoothstep(modH-dy,modH+dy,h);
+      let level=floor(in.uv.y);
+      let coursePeriod=4.+floor(3.*elevation);
+      let continuous=(level+variant)%coursePeriod==0. || level==1.;
+      let paired=fract((bayNumber+variant+.5)/5.)<.4;
+      let strength=select(select(.067,.38,paired),.93,continuous);
+      let flush=clamp(course*strength*(1.-smoothstep(.14,.66,dy)),0.,1.);
+      let alloyFinish=select(anodic,metalFinish,tower);
+      let span=abs(q.x-.5)*f.z;
+      let blade=.5+.5*cos(h*76.624)*(1.-smoothstep(.017,.058,dy));
+      let edge=1.-smoothstep(.016-dx,.044+dx,f.z*.5-span);
+      let head=1.-smoothstep(.027-dy,.081+dy,abs(h-modH+.048));
+      let returnLip=clamp(max(edge,head),0.,1.);
+      let fins=alloyFinish*(.39+.65*blade);
+      let cap=mix(fins,alloyFinish*1.41,returnLip);
+      let strip=select(alloyFinish*(.86+.41*sectionTone),cap,continuous);
+      paint=mix(paint,strip,flush);
+      rough=mix(rough,.36,flush);
+      metal=mix(metal,.53,flush);
+    }
     let house = kind > .5 && kind < 1.5 && plain < .5;
     let entrance = entryFace && house && bayNumber==entryBay && in.uv.y>=0. && in.uv.y<1.;
     if(entrance){ openings=0.; }
     let housing = kind < 0.5 && plain < 0.5 && windowLayout < 0.5 && finish < 3.5;
-    let stack = floor(fract((floor(in.uv.x)+variant)*0.25)*4.0);
-    let loggia = housing && (stack < 0.5 || stack > 2.5);
-    let utility = housing && stack == 2.0;
+    // Group multiple vertical stacks as one dwelling. Bay counts are
+    // constant through the building, never changed by the view or LOD.
+    let dwelling=select(4.,select(5.,6.,enamel>.81),enamel>.49);
+    let stack=(bayNumber+variant)%dwelling;
+    let loggia = housing && (stack < 0.5 || stack > dwelling-1.5 || (dwelling>5.5 && stack==1.));
+    let utility = housing && stack == floor(dwelling*.5);
     let stackFade = 1.0-smoothstep(0.26,1.0,footprint.x);
     if (housing) {
       let apertureWidth = select(select(0.318,0.215,utility),0.456,loggia);
@@ -578,8 +633,28 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // Recessed groups of glazed bays, rendered piers and a darker base.
       let reveal = select(0.0,1.0,loggia)*stackFade;
       let base = 1.0-smoothstep(1.9-footprint.y,1.97+footprint.y,in.uv.y);
-      let band = select(vec3f(0.52,0.57,0.61),vec3f(0.62,0.56,0.49),variant>3.5);
+      let band = mix(vec3f(.51,.54,.55),accent,.74);
       paint *= mix(vec3f(1.0),band,0.86*reveal);
+      if(finish<.5){
+        let pier=1.-smoothstep(.034-footprint.x,.058+footprint.x,min(q.x,1.-q.x));
+        let wing=select(.0,1.,utility);
+        let podium=1.-smoothstep(2.93-footprint.y,3.1+footprint.y,in.uv.y);
+        let cap=(1.-smoothstep(.051-footprint.y,.084+footprint.y,abs(in.uv.y-3.1)))*min(1.,.155/footprint.y);
+        paint*=mix(vec3f(1.),accent,max(wing*stackFade*(.78+.18*pier),podium*.66));
+        paint*=1.+.23*cap-.15*pier*stackFade;
+        if(utility && enamel>.26 && q.y<.39 && in.uv.y>=1.){
+          // Weatherproof aluminium louvres below the utility-room sill.
+          let span=footprint*f.zw;
+          let slot=abs((q-vec2f(.5,.194))*f.zw);
+          let cut=1.-smoothstep(vec2f(.57,.318)-span,vec2f(.57,.318)+span,slot);
+          let inner=1.-smoothstep(vec2f(.52,.27)-span,vec2f(.52,.27)+span,slot);
+          let ribs=(fract(q.y*f.w/.065)-.5)*(1.-smoothstep(.013,.044,span.y));
+          let fins=mix(vec3f(.36,.38,.37),vec3f(.119,.132,.141)*(.88+ribs),inner.x*inner.y);
+          let panel=cut.x*cut.y*stackFade*(1.-smoothstep(.21,.53,span.y));
+          paint=mix(paint,fins,panel);
+          metal=mix(metal,.51,panel);
+        }
+      }
       paint *= mix(vec3f(1.0),vec3f(0.54,0.56,0.57),base);
       let lip = 1.0-smoothstep(0.028-footprint.y,0.028+footprint.y,abs(q.y-0.06));
       paint *= 1.0 + 0.67*lip*reveal*(1.0-distant);
@@ -905,6 +980,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let frameMask = (box - pane) * (1.0 - distant) * clamp(1.0 - plain, 0.0, 1.0);
     var framePaint = select(vec3f(0.54, 0.55, 0.54), vec3f(0.16, 0.18, 0.19), variant % 2.0 > 0.5);
     if (tower) { framePaint=metalFinish*.84; }
+    if (business) { framePaint=mix(framePaint,anodic,select(.38,.81,lobby)); }
     let trim = clamp(frameMask - pocket, 0.0, 1.0);
     paint = mix(paint * mix(1.,revealLight,pocket), framePaint * paneShade, trim);
     s.normal = normalize(mix(s.normal,revealNormal,pocket));
@@ -921,6 +997,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // Neutral silver, blue-green and warm low-emissivity coatings.
       let tint = select(vec3f(.053,.102,.137),vec3f(.055,.133,.133),variant==1. || variant==6.);
       glass = select(tint,vec3f(.139,.122,.104),variant==2. || variant==5.);
+    }
+    if(housing){
+      let lowE=mix(vec3f(.061,.106,.127),vec3f(.072,.139,.139),enamel);
+      glass=mix(glass,lowE,select(.24,.76,loggia));
     }
     var glassRough = 0.16;
     var glassSpec = 1.35;
@@ -1074,6 +1154,18 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // Keep daylight from the room visible in the shade of other towers.
       // Exterior reflections still come from the actual environment probe.
     }
+    if(officeWall && !lobby && glazing>.001){
+      // Bronze solar-control glass, marine green, or silver reflective
+      // glazing. Tint the transmitted light, retaining reflected neighbours.
+      let skycoat=select(vec3f(.74,1.12,.98),vec3f(.85,.99,1.12),elevation>.45);
+      let smoked=select(skycoat,vec3f(1.28,1.035,.797),champagne);
+      let mineral=select(smoked,vec3f(1.17,1.138,1.065),silver);
+      let zone=fract((floor(in.uv.y)+variant)*.587+elevation);
+      let coatFade=(1.-frame.night)*(.84+.135*resolved);
+      let angleTint=clamp(.65+.35*abs(dot(in.N,normalize(frame.cameraPos-in.P))),0.,1.);
+      glass*=mix(vec3f(1.),mineral*(.925+.15*zone),coatFade*angleTint);
+      s.envIntensity*=mix(1.,select(select(.9,1.08,champagne),1.31,silver),coatFade);
+    }
     if(officeWall && !tower && !lobby && glazing>.001){
       let day=smoothstep(.03,.32,frame.sunDir.y)*(1.-frame.night);
       let specular=glazing*day*(.83+.41*sectionTone);
@@ -1099,7 +1191,16 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let posts=(1.-smoothstep(.018-pixel.x,.022+pixel.x,run))*min(1.,.042/pixel.x);
       let lower=(1.-smoothstep(.014-pixel.y,.02+pixel.y,abs(y-.115)))*min(1.,.034/pixel.y);
       let shoe=(1.-smoothstep(.043,.057+pixel.x,run))*(1.-smoothstep(.09,.122+pixel.y,y))*min(1.,.084/pixel.x);
-      let balusters=max(max(lower,shoe),max(screen,posts)*fence);
+      // The frameless variant retains its top rail and panel clips.
+      let laminated=enamel>.68;
+      let balusters=select(max(max(lower,shoe),max(screen,posts)*fence),max(shoe,posts*fence*.61),laminated);
+      if(laminated){
+        let guard=box*fence*resolved;
+        let tint=mix(vec3f(.069,.145,.145),vec3f(.183,.248,.274),enamel);
+        glass=mix(glass,tint,.39*guard);
+        glassSpec+=.42*guard;
+        glassRough=mix(glassRough,.082,guard);
+      }
       railing = clamp(max(cap,balusters)*box*resolved,0.0,1.0);
       // Occlusion is on the inner pane, offset from the rail itself.
       let shade=(1.-smoothstep(.031,.089+pixel.y,abs(y-.89)))*min(1.,.12/pixel.y);

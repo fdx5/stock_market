@@ -26,7 +26,7 @@ import {groundRoadGrade} from './roadGroundGrade';
 import {cityCarriageway,roadCorridorRules} from './roadCorridors';
 import {tunnelPortal, portalNormals, tunnelPortal as tunnelPortalShape, portalNormals as portalNormalsOf} from './tunnelPortal';
 import type {RealEstateRoad} from '../api/client';
-type Arr = { uv?:Float32Array; position: Float32Array; normal: Float32Array; index: Uint32Array;level?:Float32Array };
+type Arr = { uv?:Float32Array; position: Float32Array; normal: Float32Array; index: Uint16Array|Uint32Array;level?:Float32Array };
 export type RoadTileResult = {
   names?:{name:string;line:number[][]}[];
   surface: Arr | null;

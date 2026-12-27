@@ -246,6 +246,29 @@ export function carGeometry(kind: string, compact = false): THREE.BufferGeometry
 
 /* Detailed cars modelled in Blender (scripts/gen-cars.py): public/3d/cars.bin, same
  * proportions and palette swatches as the ones built above, which stay as the fallback. */
+/** Early copies of the model pack have outward hubs but inward rim annuli.
+ * Correct those triangles once at decode. The black spoke gaps slope 12 mm
+ * between rim rings. Tyre sidewalls slope 6 mm and need both orientations.
+ * Only edit our own index and normal arrays, never the shared download. */
+export function orientRims(pos:Float32Array,nor:Float32Array,uv:Float32Array,idx:Uint16Array){
+  for(let i=0;i<idx.length;i+=3){
+    const a=idx[i],b=idx[i+1],c=idx[i+2];
+    const part=Math.floor(uv[a*2]*16);
+    if(part!==3&&part!==9)continue;
+    const p=3*a,q=3*b,r=3*c;
+    if(part===9){
+      const width=Math.max(pos[p],pos[q],pos[r])-Math.min(pos[p],pos[q],pos[r]);
+      if(Math.abs(width-.012)>.0001)continue;
+    }
+    const faceX=(pos[q+1]-pos[p+1])*(pos[r+2]-pos[p+2])-(pos[q+2]-pos[p+2])*(pos[r+1]-pos[p+1]);
+    if(faceX*pos[p]<0){idx[i+1]=c;idx[i+2]=b;}
+    for(let j=i;j<i+3;j++){
+      const t=idx[j]*3;
+      if(nor[t]*pos[t]<0){nor[t]=-nor[t];nor[t+1]=-nor[t+1];nor[t+2]=-nor[t+2];}
+    }
+  }
+}
+
 interface CarPart { verts: number; index: number; pos: number; nor: number; uv: number; idx: number }
 let modelled: Promise<Map<string, THREE.BufferGeometry>> | null = null;
 export function loadCarModels(): Promise<Map<string, THREE.BufferGeometry>> {
@@ -259,14 +282,43 @@ export function loadCarModels(): Promise<Map<string, THREE.BufferGeometry>> {
     for (const [kind, p] of Object.entries(meta.kinds)) {
       if (performance.now() - at > 4) { await frameSlice(); at = performance.now(); }
       const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(bin, p.pos, p.verts * 3).slice(), 3));
+      const positions=new Float32Array(bin,p.pos,p.verts*3).slice();
+      g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       const n8 = new Int8Array(bin, p.nor, p.verts * 4), nor = new Float32Array(p.verts * 3);
       for (let i = 0; i < p.verts; i++) { nor[i * 3] = n8[i * 4] / 127; nor[i * 3 + 1] = n8[i * 4 + 1] / 127; nor[i * 3 + 2] = n8[i * 4 + 2] / 127; }
       g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
       const u16 = new Uint16Array(bin, p.uv, p.verts * 2), uv = new Float32Array(p.verts * 2);
-      for (let i = 0; i < uv.length; i++) uv[i] = u16[i] / 65535;
+      // The palette is exactly one texel tall. Carry passenger-car length
+      // (as a fraction of ten metres) in V for the model-space paint shader.
+      // Trucks use a different body construction and keep this channel zero.
+      const spec=CAR_SPECS[kind];
+      const lengthCode = (spec?.length ?? 0) * .1;
+      for (let i = 0; i < uv.length; i+=2) {
+        uv[i] = u16[i] / 65535;
+        uv[i+1] = lengthCode;
+        // The old kit paints a solid inner disc. Encode the wheel's
+        // own radial coordinates inside its existing nearest-filter texel.
+        // They follow the spinning wheel when the street splits it off.
+        const slot=Math.floor(uv[i]*16);
+        if(spec && slot!==3){
+          // Carry the belt height in the unused portion of the nearest
+          // swatch. This aligns the lamps and shoulder on taller bodies.
+          uv[i]=(slot+Math.min(.91,Math.max(.09,(spec.belt-.85)*2.5)))/16;
+        }
+        if(spec && slot===3){
+          const a=i/2*3,z=positions[a+2];
+          const axle=(spec.axles[z<0?0:1]-.5)*spec.length;
+          const dx=(z-axle)/spec.wheel,dy=positions[a+1]/spec.wheel-1;
+          if(dx*dx+dy*dy<.55){
+            uv[i]=(3.5+dx*.6)/16;
+            uv[i+1]=.5+dy*.6;
+          }
+        }
+      }
       g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-      g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, p.idx, p.index).slice(), 1));
+      const indices=new Uint16Array(bin,p.idx,p.index).slice();
+      orientRims(positions,nor,uv,indices);
+      g.setIndex(new THREE.BufferAttribute(indices, 1));
       g.computeBoundingSphere();
       out.set(kind, g);
     }

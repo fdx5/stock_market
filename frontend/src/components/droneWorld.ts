@@ -1228,7 +1228,7 @@ export class DroneWorld {
         zup.add(mesh);
         t.dispose.push(geo.dispose.bind(geo));
       }
-      const mesh = (a: { position: Float32Array; normal: Float32Array; index: Uint32Array; color?: Float32Array;level?:Float32Array } | null, m: THREE.Material, name: string, cast = false) => {
+      const mesh = (a: { position: Float32Array; normal: Float32Array; index: Uint16Array|Uint32Array; color?: Float32Array;level?:Float32Array } | null, m: THREE.Material, name: string, cast = false) => {
         if (!a) return null;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute("position", new THREE.BufferAttribute(a.position, 3));

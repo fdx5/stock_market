@@ -250,6 +250,29 @@ test('align steady city audits between cascades without delaying requested swaps
  assert.equal(r.longAt,15);
 });
 
+test('a stale batch link cannot blank a block while the next tile audit is pending',()=>{
+ for(const change of [b=>{b.parent=null},b=>{b.visible=false},b=>{b.userData.prepareOnly=true}]){
+  const f=fixture(2),[obj,batch]=f.objects;
+  batch.geometry.userData={tileBatch:true};
+  batch.parent={};batch.visible=true;
+  const r=f.adapter.renderer,uploaded=[];
+  r.geometryReady=()=>true;
+  r._frameBuffers=(_,g)=>uploaded.push(g);
+  f.run();
+  const mesh=f.adapter.meshes.get(obj);
+  obj.userData.batchedInto=batch;
+  f.run();
+  assert.equal(mesh.parkedBatch,batch);
+  assert.equal(mesh.visible,false);
+  change(batch);
+  r.geometryReady=m=>m!==mesh;
+  f.run();
+  assert.equal(mesh.visible,true);
+  assert.ok(!mesh.parkedBatch);
+  assert.deepEqual(uploaded,[obj.geometry]);
+ }
+});
+
 test('only a live tile parks originals and rollback prepares the replacement in the same sync',()=>{
  const f=fixture(2),[obj,batch]=f.objects;
  batch.geometry.userData={tileBatch:true};

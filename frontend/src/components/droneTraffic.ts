@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { CAR_SPECS, carModelMaterial, loadCarModels } from "./sceneCars";
 import { DIMS } from "./vehicleShapes";
+import { plateAtlasReady, plateMaterial, PLATE_WHITE, PLATE_COUNT } from "./scenePlates";
+import { vehicleContactMap } from "./vehicleContact";
 import {trafficLaneCurve,sampleLaneCurve,type LaneCurve} from './trafficLaneCurve';
 
 /* The traffic on the drone's roads (드론 mode): cars along the lanes of each tile (droneRoads.ts),
@@ -67,6 +69,11 @@ const EMERGENCY_FROM = KINDS.length - 2;
 /** each kind's length (m), for the following distances: read for every car every frame */
 const LEN = Float32Array.from(KINDS, k => k[2]);
 const CAP_BEACON = 48;
+const PLATE_CARS=192;
+// Same bumper heights and offsets as the departure area's fleet.
+const bumpers: Record<string, readonly [number,number,number,number]> = {
+  cargo:[.60,.55,.14,.05], boxtruck:[.70,.70,.14,.05], bus:[.45,.73,.18,.05],
+};
 // Korean roads' colours: white, black, grey and silver most; a few blues, reds and the rest.
 const PAINT: [string, number][] = [["#f2f2ef", 30], ["#16181b", 20], ["#8d9196", 14], ["#c4c7cb", 13], ["#1f3a6b", 6], ["#8a1c1f", 5], ["#4b5a4a", 3], ["#b8a58a", 3], ["#5f3a24", 2], ["#2f6f9a", 2], ["#d8c24a", 2]];
 const NEAR_M = 320, CAP_NEAR = 160;
@@ -170,7 +177,7 @@ export function blockGeometry() {
 
 /** One step of the traffic from its worker: the instances to draw and the cars round the camera
  * (bodies: [id, kind, x, y, z, hx, hy, v, r, g, b] each, view frame). */
-export type TrafficFrame = { far: { n: number; m: Float32Array; c: Float32Array }; near: { n: number; m: Float32Array; c: Float32Array }[];
+export type TrafficFrame = { plateCars?:number[]; far: { n: number; m: Float32Array; c: Float32Array }; near: { n: number; m: Float32Array; c: Float32Array }[];
   beaconN: number; beacons: Float32Array[]; bodies: Float32Array; cars: number; ms?: number };
 export const TRAFFIC_KINDS = KINDS.map(k => ({ name: k[0], length: k[2] }));
 export const TRAFFIC_EMERGENCY_FROM = EMERGENCY_FROM;
@@ -202,6 +209,11 @@ export class DroneTraffic {
   private far: THREE.InstancedMesh;
   private farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 });
   private nearMat: THREE.MeshStandardMaterial | null = null;
+  // The worker sends poses only. One batch in the view handles both worker
+  // and local simulation, without duplicating contact maps per make or tile.
+  private plates?:THREE.InstancedMesh<THREE.PlaneGeometry,THREE.MeshStandardMaterial>;
+  private readonly plateCars:number[]=[];
+  private contact?: THREE.InstancedMesh<THREE.PlaneGeometry,THREE.MeshBasicMaterial>;
   /** the emergency vehicles' roof lights, red and blue, flashing in turn (near only) */
   private beaconGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0);
   private beaconMats = [new THREE.MeshStandardMaterial({ color: "#ff2a2a", emissive: "#ff1a1a", emissiveIntensity: 6, roughness: .3 }),
@@ -234,6 +246,29 @@ export class DroneTraffic {
     this.nearReady = loadCarModels().then(models => {
       if (this.disposed) return;
       this.nearMat = carModelMaterial();
+      // No white swatch compensation: drone frames carry linear paint
+      // RGB directly, unlike the departure kit's white-mixed colours.
+      this.nearMat.userData.linearTrafficPaint=true;
+      const mat = new THREE.MeshBasicMaterial({color:0x070811, map:vehicleContactMap(), transparent:true, depthWrite:false});
+      const plane = new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2).translate(0,.027,0);
+      this.contact = new THREE.InstancedMesh(plane,mat,CAP_NEAR*KINDS.length);
+      this.contact.count=0;
+      this.contact.frustumCulled=false;
+      this.contact.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.contact.name='drone chassis contact';
+      this.group.add(this.contact);
+      if(typeof document!=='undefined')void plateAtlasReady().then(()=>{
+        if(this.disposed)return;
+        const g=new THREE.PlaneGeometry(.52,.11);
+        const uv=g.getAttribute('uv');
+        for(let i=0;i<uv.count;i++)uv.setY(i,1-uv.getY(i));
+        const mesh=this.plates=new THREE.InstancedMesh(g,plateMaterial(),PLATE_CARS*2);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(PLATE_CARS*6),3).setUsage(THREE.DynamicDrawUsage);
+        mesh.name='drone number plates';
+        mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
+        this.group.add(mesh);
+      }).catch(()=>{});
       KINDS.forEach(([name], i) => {
         const g = models.get(name);
         if (!g) return;
@@ -275,7 +310,7 @@ export class DroneTraffic {
       bodies.push(c.id, c.kind, c.x, c.y, c.z, c.hx, c.hy, c.v, c.colour.r, c.colour.g, c.colour.b);
     }
     const bn = this.beacons[0].count;
-    return { far: cut(this.far), near: this.near.map(cut), beaconN: bn,
+    return { plateCars:this.plateCars.slice(), far: cut(this.far), near: this.near.map(cut), beaconN: bn,
       beacons: this.beacons.map(b => (b.instanceMatrix.array as Float32Array).slice(0, bn * 16)),
       bodies: Float32Array.from(bodies), cars: this.cars.length };
   }
@@ -313,11 +348,70 @@ export class DroneTraffic {
     };
     put(this.far, f.far);
     for (let i = 0; i < this.near.length; i++) { const im = this.near[i], p = f.near[i]; if (im && p) put(im, p); }
+    this.updateContact();
+    this.updatePlates(f.plateCars);
     if (f.beaconN || this.beacons[0].count) this.beacons.forEach((b, i) => {
       const n = Math.min(f.beaconN, CAP_BEACON);
       this.applyPacked(b.instanceMatrix,f.beacons[i],n);
       b.count=n;
     });
+  }
+
+  // One draw for both faces across the whole fleet. Carry the ID alongside
+  // the matching worker frame, so sorting and repacking never swap numbers.
+  private updatePlates(list?:readonly number[]){
+    const mesh=this.plates;
+    if(!mesh)return;
+    const dst=mesh.instanceMatrix.array, rgb=mesh.instanceColor!.array;
+    let count=0;
+    if(list)for(let i=0;i+2<list.length && count<PLATE_CARS*2;i+=3){
+      const k=list[i],slot=list[i+1],id=list[i+2];
+      const car=this.near[k];
+      if(!car||slot>=car.count||slot<0)continue;
+      const src=car.instanceMatrix.array,b=slot*16;
+      const name=KINDS[k][0],spec=CAR_SPECS[name],t=bumpers[name];
+      const commercial=k<EMERGENCY_FROM&&(name==='taxi'||!!t);
+      const cell=commercial?PLATE_WHITE+id%(PLATE_COUNT-PLATE_WHITE):id%PLATE_WHITE;
+      for(let side=0;side<2;side++){
+        const sign=1-2*side,a=16*count;
+        const h=t?t[side]:(spec?.clearance??.3)+(side ? .35 : .2);
+        const z=sign*((spec?.length??LEN[k])*.5+(t?t[side+2]:.03));
+        for(let j=0;j<3;j++){
+          const up=src[b+4+j],fw=src[b+8+j];
+          dst[a+j]=src[b+j]*sign;dst[a+4+j]=up;dst[a+8+j]=fw*sign;
+          dst[a+12+j]=src[b+12+j]+up*h+fw*z;
+        }
+        dst[a+3]=dst[a+7]=dst[a+11]=0;dst[a+15]=1;
+        rgb[count*3]=(cell&255)/255;rgb[count*3+1]=(cell>>8)/255;
+        count++;
+      }
+    }
+    if(count||mesh.count){mesh.count=count;this.uploadPrefix(mesh,count);}
+  }
+
+  private updateContact(){
+    const contact=this.contact;
+    if(!contact)return;
+    let n=0;
+    const dst=contact.instanceMatrix.array;
+    for(let k=0;k<this.near.length;k++){
+      const mesh=this.near[k];
+      if(!mesh?.count)continue;
+      const src=mesh.instanceMatrix.array;
+      const width=BLOCK[k][0]*1.57,length=LEN[k]*1.26;
+      // Preserve pitch and yaw at bridges and grades. Scale along the
+      // chassis axes, never in world X/Z, and never copy unoccupied slots.
+      for(let i=0;i<mesh.count;i++){
+        const p=i*16,q=n++*16;
+        for(let j=0;j<4;j++){
+          dst[q+j]=src[p+j]*width;
+          dst[q+4+j]=src[p+4+j];
+          dst[q+8+j]=src[p+8+j]*length;
+          dst[q+12+j]=src[p+12+j];
+        }
+      }
+    }
+    if(n||contact.count){contact.count=n;this.uploadPrefix(contact,n);}
   }
 
   private cell = (x: number, y: number) => `${Math.round(x / 4)},${Math.round(y / 4)}`;
@@ -662,7 +756,8 @@ export class DroneTraffic {
 
   /** One step: every car on (gap-keeping), then the instances placed for the camera at (cx, cz). */
   update(dt: number, camera: THREE.Vector3, look?: THREE.Vector3) {
-    if (!this.cars.length) { this.far.count = 0; this.near.forEach(im => { if (im) im.count = 0; }); return; }
+    this.plateCars.length=0;
+    if (!this.cars.length) { if(this.plates)this.plates.count=0;if(this.contact)this.contact.count=0;this.far.count = 0; this.near.forEach(im => { if (im) im.count = 0; }); return; }
     dt = Math.min(dt, 0.1);
     this.clock += dt;
     const step=++this.stepNo,clock=this.clock;
@@ -763,6 +858,7 @@ export class DroneTraffic {
       const im = near ? this.near[c.kind] : null;
       if (im && counts[c.kind] < CAP_NEAR) {
         const i = counts[c.kind]++;
+        if(ddx*ddx+ddz*ddz<58*58&&this.plateCars.length<3*PLATE_CARS)this.plateCars.push(c.kind,i,c.id);
         writeMatrix(im.instanceMatrix.array as Float32Array, i, x, z, -y, cyaw, syaw, cp, sp, 1, 1, 1);
         const ca = im.instanceColor!.array as Float32Array; ca[i * 3] = c.colour.r; ca[i * 3 + 1] = c.colour.g; ca[i * 3 + 2] = c.colour.b;
         if (c.kind >= EMERGENCY_FROM && beaconN < CAP_BEACON) {
@@ -794,6 +890,8 @@ export class DroneTraffic {
       im.count = counts[i];
       this.uploadPrefix(im,counts[i]);
     }
+    this.updateContact();
+    this.updatePlates(this.plateCars);
   }
   /** The car nearest (x, y) within r (view frame): what a walker can get into. */
   nearestCar(x:number,y:number,r:number){
@@ -1024,7 +1122,7 @@ export class DroneTraffic {
     return fallback;
   }
 
-  materials(): THREE.Material[] { return [this.farMat, ...this.beaconMats, ...(this.nearMat ? [this.nearMat] : [])]; }
+  materials(): THREE.Material[] { return [this.farMat, ...this.beaconMats, ...(this.plates?[this.plates.material]:[]), ...(this.contact ? [this.contact.material] : []), ...(this.nearMat ? [this.nearMat] : [])]; }
 
   dispose() {
     this.disposed = true;
@@ -1034,6 +1132,16 @@ export class DroneTraffic {
     this.group.removeFromParent();
     this.far.geometry.dispose(); this.far.dispose();
     this.near.forEach(im => im?.dispose());
+    if(this.plates){
+      // The atlas is shared with the departure traffic.
+      this.plates.removeFromParent();
+      this.plates.geometry.dispose();this.plates.material.dispose();this.plates.dispose();this.plates=undefined;
+    }
+    if(this.contact){
+      this.contact.removeFromParent();
+      this.contact.geometry.dispose();this.contact.material.map?.dispose();
+      this.contact.material.dispose();this.contact.dispose();this.contact=undefined;
+    }
     this.farMat.dispose(); this.nearMat?.dispose();
     for (const b of this.beacons) b.dispose(); this.beaconGeo.dispose(); for (const m of this.beaconMats) m.dispose();
   }

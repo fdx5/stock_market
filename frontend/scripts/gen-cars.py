@@ -252,12 +252,12 @@ def wheel(sp, x, y, side, wdt=0.21):
     for k in range(segs):
         a0 = grid[k]; a1 = grid[(k + 1) % segs]
         for j in range(len(radii) - 1):
-            vs = [a0[j], a1[j], a1[j + 1], a0[j + 1]] if j else [a0[0], a1[1], a0[1]]
-            if j == 0:
-                vs = [a0[0], a0[1], a1[1]]
+            # Walk radially outward before turning around the hub. Otherwise
+            # every ring except the centre cap faces into the car.
+            vs = [a0[j], a0[j+1], a1[j+1], a1[j]] if j else [a0[0], a0[1], a1[1]]
             f = bm.faces.new(vs if side > 0 else vs[::-1])
             spoke = ((k + 0.5) / segs * 5) % 1.0 < 0.34
-            f.material_index = 1 if (j == 2 and not spoke) else 0
+            f.material_index = 1 if (j in (1, 2) and not spoke) else 0
     me_rim = bpy.data.meshes.new('rim'); bm.to_mesh(me_rim); bm.free()
     me_rim.materials.append(mat('rim')); me_rim.materials.append(mat('tyre'))
     rim = bpy.data.objects.new('rim', me_rim); bpy.context.scene.collection.objects.link(rim)

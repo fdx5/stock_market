@@ -346,14 +346,21 @@ const DRONE_SKY_SUN_U = '0.600', DRONE_SKY_SUN_E = '0.855', DRONE_SKY_TURN = '1.
 // Both DEMs meet at the same tinted distance layer. Keep its coordinates in
 // metres so that moving the centre of the regional mesh never slides the hills.
 const VALLEY_AIR = /* wgsl */`
-fn valleyAir(p:vec3f, haze:vec3f, daylight:f32)->vec3f {
+fn valleyAir(p:vec3f, haze:vec3f, daylight:f32, sun:f32)->vec3f {
   // The last city tiles can be in front of, behind or intersecting
   // the regional DEM. Share a muted ridge colour at their interface.
   let valley=terrainNoise(p.xz*.0057);
   let high=smoothstep(-35.,170.,p.y);
   let canopy=terrainNoise(p.xz*.042+valley);
-  let tint=mix(vec3f(.443,.49,.503),vec3f(.239,.353,.328),.15+.52*high+.28*valley);
-  return haze*mix(vec3f(1.),tint*(.88+.24*canopy),daylight);
+  // The outer ring covers both the last local tiles and the regional
+  // terrain. Use the same sunlit canopy colour at the overlap, rather
+  // than washing sharp nearby ridges into a flat blue band.
+  let ridge=smoothstep(.08,.78,.75*high+.24*valley);
+  let crowns=terrainNoise(p.xz*.145+vec2f(canopy,valley)*.68);
+  let tint=mix(vec3f(.387,.418,.423),vec3f(.194,.236,.17),ridge);
+  let grain=(.39+.16*ridge)*(canopy-.5)+(.45+.29*ridge)*(crowns-.5);
+  let shade=(1.+grain)*mix(1.,.74+.46*sun,ridge);
+  return haze*mix(vec3f(1.),tint*shade,daylight);
 }
 fn ridgeVisibility(metres:f32, seam:f32)->f32 {
   return exp(-.000215*max(0.,metres-seam))*(1.-smoothstep(5300.,8000.,metres));
@@ -363,7 +370,8 @@ const REGIONAL_RELIEF = /* wgsl */`
   let distXZ=length(in.P.xz-frame.cameraPos.xz);
   if(distXZ > 8000.){ discard; }
   let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
-  let air=valleyAir(in.P,frame.horizonColor,daylight);
+  let sunSide=clamp(dot(in.N,frame.sunDir),0.,1.);
+  let air=valleyAir(in.P,frame.horizonColor,daylight,sunSide);
   let appear=max(1.-smoothstep(frame.windDir.x,frame.windDir.y,distXZ),
     smoothstep(frame.windDir.y,frame.windDir.y+395.,distXZ));
   let visibility=ridgeVisibility(distXZ,frame.windDir.y);
@@ -372,7 +380,10 @@ const REGIONAL_RELIEF = /* wgsl */`
   let small=terrainNoise(in.P.xz*.158+vec2f(canopy,valley)*.68);
   let altitude=smoothstep(-30.,175.,in.P.y);
   let rock=1.-smoothstep(.67,.955,in.N.y);
-  let woods=mix(vec3f(.136,.225,.17),vec3f(.33,.418,.26),valley);
+  let exposure=clamp(.46+in.N.z*.59+in.N.x*.31+.32*(valley-.5),0.,1.);
+  let pine=mix(vec3f(.097,.159,.111),vec3f(.169,.24,.163),valley);
+  let oak=mix(vec3f(.196,.255,.138),vec3f(.395,.34,.188),canopy);
+  let woods=mix(oak,pine,smoothstep(.25,.8,exposure+.22*altitude));
   // Elevation and normals stay independent of the land-cover estimates.
   let valid=smoothstep(.0,.09,in.color.b);
   let canopyMask=mix(.64+.36*altitude,in.color.r,valid);
@@ -382,9 +393,10 @@ const REGIONAL_RELIEF = /* wgsl */`
   let rockBed=mix(woods,vec3f(.54,.51,.457),rock);
   let dry=mix(urban,rockBed,max(canopyMask,rock));
   let cover=mix(dry,vec3f(.118,.218,.285),water);
-  let sunSide=clamp(dot(in.N,frame.sunDir),0.,1.);
-  let grain=mix(.61,1.26,canopy*.43+small*.57);
-  let slopes=frame.horizonColor*cover*(.32+.96*sunSide)*grain;
+  let clusters=smoothstep(.19,.83,small*.61+canopy*.39);
+  let detail=1.-smoothstep(2700.,6100.,distXZ);
+  let grain=1.+(clusters-.5)*(.23+.47*detail)*(.48+.52*canopyMask)*(1.-water);
+  let slopes=frame.horizonColor*cover*(.41+.94*sunSide)*grain;
   let strength=appear*daylight*(.77+.19*altitude);
   let glow=vec3f(.049,.03,.016)*valid*(1.-water)*(1.-canopyMask)*shade*
     frame.night*appear*(.47+small);
@@ -1092,6 +1104,12 @@ const GROUND_DETAIL = /* wgsl */`{
       s.normal=normalize(s.normal+tilt);
     }
     alb = mix(alb,stratum,clamp(hillside*(.45+.47*face),0.,1.));
+    // Retain a granular stand under distant treetops, including a darker
+    // floor in gullies. Reuse the land mask and the existing noise bands.
+    let standView=wooded*(1.-face)*smoothstep(.26,1.23,px);
+    let standTone=mix(vec3f(.085,.108,.042),vec3f(.038,.083,.052),wetSlope);
+    let shadow=smoothstep(.17,.82,stand*.48+.31*broad+.21*f);
+    alb=mix(alb,standTone*(.48+1.24*shadow),.81*standView);
     if (mid>.01) {
       let silt = terrainNoise(xz*2.25+f);
       // Specks follow an irregular soil field, with no repeated cell centres.
@@ -1385,15 +1403,15 @@ const STREET_SURFACE = /* wgsl */`{
   let pavementPatch = smoothstep(.36,.69,patchTone+.09*wear);
   // A dry mineral binder scatters some light even under a tree
   // canopy. Keep the pavement texture, but soften its large cloudy patches.
-  s.albedo = mix(s.albedo,vec3f(.141,.135,.126),.64+.19*(1.-close));
+  s.albedo = mix(s.albedo,vec3f(.116,.119,.122),.59+.22*(1.-close));
   s.albedo *= (.94+.12*pavementPatch)*(.95+.10*wear)*(1.0+(gravel-.5)*.18*close);
   let skyOpen=smoothstep(.02,.31,frame.sunDir.y)*(1.-frame.night);
   s.emissive+=s.albedo*(vec3f(.19,.181,.165)*skyOpen+vec3f(.055,.046,.034)*frame.night);
   s.roughness = clamp(0.66 + 0.22 * wear + 0.12 * patchTone + grain, 0.56, 0.97);
   // A seam follows the boundaries between asphalt repairs. Filter the
   // millimetre sealant as soon as its projected width becomes sub-pixel.
-  let roadCoord = p*vec2f(0.24,0.183)+vec2f(patchTone,wear)*0.048;
-  let seamDist=abs(fract(roadCoord+0.5)-0.5)*vec2f(4.167,5.46);
+  let roadCoord = p*vec2f(0.073,0.053)+vec2f(patchTone,wear)*0.026;
+  let seamDist=abs(fract(roadCoord+0.5)-0.5)*vec2f(13.7,18.87);
   let join=(1.0-smoothstep(0.017-px,0.017+px,min(seamDist.x,seamDist.y)))
     *min(1.0,0.04/px)*smoothstep(0.5,0.75,patchTone)*close;
   s.albedo *= 1.0-0.5*join;
@@ -1582,10 +1600,14 @@ const LANE_WEAR = /* wgsl */`{
   // STREET_SCAN
   // Polished wheel paths follow actual lane coordinates. Do not
   // carry an artificial centre seam across unmarked junction fill.
-  if(material==0. && abs(laneLayout)>.5 && m<.135 && dot(uvGrad,uvGrad)>1e-13){
-    // At high altitude adjacent carriageways overlap in projection.
-    // Integrate lane-scale contrast before a row of dark bars can form.
-    let coverage=1.-smoothstep(.028,.135,m);
+  if(material==0. && abs(laneLayout)>.5 && m<1.35 && px<.22 && dot(uvGrad,uvGrad)>1e-13){
+    // At a grazing angle the long axis can span a metre while each
+    // wheel track still spans many pixels. Integrate along the road and
+    // across it separately. Preserve the old fade for an overhead view.
+    let grazing=1.-smoothstep(.07,.34,abs(normalize(in.P-frame.cameraPos).y));
+    let area=1.-smoothstep(.038,.135,m);
+    let crossFade=1.-smoothstep(.039,.155,px);
+    let coverage=mix(area,(1.-smoothstep(.34,1.35,m))*crossFade,grazing);
     // Coherent swaths left by the paver. Lane boundaries and wheel tracks
     // follow the supplied road coordinates through curves and junction cuts.
     let laneId=floor(lane);
@@ -1593,7 +1615,8 @@ const LANE_WEAR = /* wgsl */`{
     let surfaceTone=terrainHash(vec2f(laneId,sign(in.uv.x)*17.));
     s.albedo*=1.+(.21*surfaceTone-.095)*edgeBand*coverage;
     let weather=smoothstep(.29,.75,variation);
-    let stable=coverage*(.21+.79*weather)*(1.-smoothstep(.09,.25,px));
+    let age=terrainNoise(p*.037+vec2f(3.4,-6.8));
+    let stable=coverage*(.46+.32*weather+.22*age)*(1.-smoothstep(.09,.25,px));
     let roll=abs(fract(lane+.5)-.5);
     let seam=(1.-smoothstep(.003-px,.007+px,roll))*min(1.,.012/px);
     let fresh=smoothstep(.44,.78,variation);
@@ -1601,7 +1624,47 @@ const LANE_WEAR = /* wgsl */`{
     let churn=smoothstep(.09,.238,wheel)*stable;
     // Compacted aggregate responds to the incident light. No fixed
     // luminous streaks in shaded streets or across intersecting lanes.
-    s.albedo*=1.+.088*churn-.046*tyre-.32*seam*fresh*stable;
+    let aggregate=.125*churn-.152*tyre-.37*seam*fresh*stable;
+    s.albedo*=1.+aggregate;
+    s.emissive*=1.+aggregate;
+    // Fines accumulate in the low-traffic median between the two tyres.
+    let dust=(1.-smoothstep(.018,.127+px,abs(fract(lane)-.5)))*stable*age;
+    s.albedo=mix(s.albedo,vec3f(.174,.159,.145),.205*dust);
+    // Irregular resurfacing patches stop short of lane paint. Derive
+    // the long axis from the lane gradient, not the drone orientation.
+    if(abs(detXZ)>1e-9 && m<.094 && px<.09){
+      let laneGrad=vec2f(uvGrad.x*yAxis.y-uvGrad.y*xAxis.y,uvGrad.y*xAxis.x-uvGrad.x*yAxis.x)/detXZ;
+      let run=select(p.x,p.y,abs(laneGrad.x)>abs(laneGrad.y));
+      let strip=run+terrainHash(vec2f(laneId,4.*sign(in.uv.x)))*26.;
+      let sector=floor(strip/31.);
+      let seed=terrainHash(vec2f(sector,17.*sign(in.uv.x)+laneId));
+      let offset=(variation-.5)*.054+.013*grit*fine;
+      let flank=abs(fract(lane)-.5+(seed-.5)*.28+offset);
+      let extent=abs(strip-sector*31.-15.5+offset*4.);
+      let dx=flank-(.17+.156*seed);
+      let dy=extent-(1.09+3.91*seed);
+      let zone=step(.58,seed)*(1.-smoothstep(.039,.094,m));
+      let border=max(dx*3.3,dy);
+      let renewal=(1.-smoothstep(-aa,aa,border))*zone;
+      let joint=(1.-smoothstep(.009-aa,.019+aa,abs(border)))*min(1.,.033/m)*zone;
+      s.albedo*=1.-renewal*(.16+.15*variation)-joint*.38;
+      s.roughness=clamp(s.roughness-.13*renewal-.19*joint,.48,.98);
+      relief+=.005*renewal-.006*joint;
+      // A few repaired transverse fissures. Short return cracks meet
+      // the main seal and die away before reaching adjacent markings.
+      if(seed<.245){
+        let w=fract(lane)-.5;
+        let crackFade=(1.-smoothstep(.26,.44,abs(w)))*(1.-smoothstep(.036,.091,m));
+        let ragged=terrainNoise(p*5.63+vec2f(seed,variation));
+        let trunk=strip-sector*31.-9.+w*(seed*5.-.52)+(variation-.5)*.54+.063*(ragged-.5);
+        let spur=abs(trunk-.94*(w+.1))+.54*max(0.,max(-.1-w,w-.18));
+        let dist=min(abs(trunk),spur);
+        let sealant=(1.-smoothstep(.008-aa,.021+aa,dist))*min(1.,.033/m)*crackFade;
+        s.albedo*=1.-.61*sealant;
+        relief-=.003*sealant;
+        s.roughness=mix(s.roughness,.43,sealant);
+      }
+    }
     s.roughness=clamp(s.roughness-.039*tyre-.096*seam*fresh*stable,.51,.98);
     relief-=.003*tyre+.002*seam*fresh*stable;
   }
@@ -1688,7 +1751,11 @@ const STRIPE = /* wgsl */`{
   let visibility = 1.0 - smoothstep(0.025,0.16,length(fwidth(in.P.xz)));
   let weathering = terrainNoise(in.P.xz * 0.92);
   let bead = terrainHash(floor(in.P.xz * 38.0));
-  s.albedo *= (0.87 + weathering * 0.18) * (1.0 - visibility * smoothstep(0.72,0.98,bead) * 0.34);
+  let chip=visibility*smoothstep(.68,.97,bead)*smoothstep(.23,.87,weathering);
+  s.albedo *= (0.87 + weathering * 0.18) * (1.0 - chip*.64);
+  // Diffuse skylight scattered from the thermoplastic beads remains
+  // visible in building shade without turning lane paint into lamps.
+  s.emissive += s.albedo*vec3f(.132,.139,.155)*(1.-frame.night)*(1.-chip);
   s.roughness = 0.57 + 0.22 * weathering;
   s.specularIntensity = 0.85 + 0.35 * visibility * bead;
 }`;
@@ -1853,11 +1920,22 @@ const DISTANT_VEHICLE = /* wgsl */`{
     s.albedo=lampColor;s.emissive=lampColor*(.14+1.68*frame.night);s.roughness=.16;
   }
 }`;
-const CAR_MODEL = /* wgsl */`{
+const CAR_MODEL = (linearPaint=false) => /* wgsl */`{
   let part = i32(floor(in.uv.x * 16.0));
+  // Model coordinates keep seams, lenses and grille ribs fixed to a
+  // moving, turning vehicle. Filter every fine edge before it can alias.
+  let bodyP=in.vs.shell;
+  let bodyPx=max(vec3f(.0001),fwidth(bodyP));
+  let carLength=select(in.uv.y*10.,0.,part==3);
+  let rimPoint=(in.uv*vec2f(16.,1.)-vec2f(3.5,.5))/.6;
+  let rimPx=max(.001,length(fwidth(rimPoint)));
+  let belt=.85+fract(in.uv.x*16.)*.4;
+  let tall=smoothstep(.982,1.111,belt);
+  let sideX=abs(bodyP.x);
+  let fineCar=1.-smoothstep(.022,.087,max(bodyPx.x,bodyPx.y));
   var paint = vec3f(0.8);
 #if INSTANCE_COLOR
-  paint = clamp((in.color.rgb - 0.3) / 0.7, vec3f(0.0), vec3f(1.0));
+  paint = clamp(${linearPaint?'in.color.rgb':'(in.color.rgb - 0.3) / 0.7'}, vec3f(0.0), vec3f(1.0));
 #endif
   s.clearcoat = 0.0; s.metalness = 0.0; s.roughness = 0.6; s.emissive = vec3f(0.0);
   switch part {
@@ -1871,6 +1949,29 @@ const CAR_MODEL = /* wgsl */`{
       s.albedo += rim*(vec3f(.012,.019,.024)+pearl*vec3f(.026,.027,.028));
       s.clearcoat = 1.0; s.clearcoatRoughness = .085 + pearl*.018;
       s.roughness = .22+pearl*.065; s.metalness = .41-pearl*.21;
+      let bottom=1.-smoothstep(.16,.54,bodyP.y);
+      s.albedo*=1.-.38*bottom;
+      s.roughness+=.15*bottom;
+      if(carLength>3. && fineCar>.001){
+        let side=smoothstep(.68,.79,sideX);
+        let door=smoothstep(.24,.44,bodyP.y)*(1.-smoothstep(.95,1.17,bodyP.y))*side;
+        let edge=min(abs(bodyP.z+.022*carLength),abs(abs(bodyP.z)-.196*carLength));
+        let gap=(1.-smoothstep(.002-bodyPx.z,.005+bodyPx.z,edge))*min(1.,.009/bodyPx.z);
+        let shoulder=(1.-smoothstep(.006,.034+bodyPx.y,abs(bodyP.y-belt+.183+.025*bodyP.z)));
+        // The lower door moulding and stainless window reveal are tied
+        // to the body, including the longer cabin of an MPV.
+        let sideSpan=side*(1.-smoothstep(.21,.282,abs(bodyP.z/carLength)));
+        let sealDist=bodyP.y-belt+.014;
+        let seal=(1.-smoothstep(.008,.024+bodyPx.y,abs(sealDist)))*min(1.,.035/bodyPx.y);
+        let chrome=(1.-smoothstep(.004,.01+bodyPx.y,abs(sealDist+.018)))*min(1.,.017/bodyPx.y);
+        let hem=(1.-smoothstep(.008,.029+bodyPx.y,abs(bodyP.y-.291-.042*tall)));
+        let inset=seal*sideSpan*fineCar;
+        s.albedo=mix(s.albedo,vec3f(.014,.018,.023)+vec3f(.5,.52,.55)*chrome,inset);
+        s.metalness=mix(s.metalness,.85,inset);
+        s.albedo*=1.-.45*hem*sideSpan*fineCar;
+        s.albedo*=1.+fineCar*door*(.17*shoulder-.72*gap);
+        s.roughness+=.18*fineCar*door*gap;
+      }
     }
     case 1: {
       let ray = reflect(normalize(in.P-frame.cameraPos),in.N);
@@ -1879,10 +1980,33 @@ const CAR_MODEL = /* wgsl */`{
       let mirror=angle*angle*angle*angle*angle;
       s.albedo=vec3f(.007,.015,.018)+vec3f(.024,.048,.065)*skyWeight;
       s.albedo += frame.horizonColor*.13*mirror*skyWeight;
+      let band=1.-smoothstep(.92,1.31,bodyP.y);
+      s.albedo*=1.-.32*band;
       s.roughness=.071; s.specularIntensity=1.72;
+      s.clearcoat=.36;s.clearcoatRoughness=.062;
     }
-    case 2: { s.albedo = vec3f(0.03); s.roughness = 0.55; }
-    case 3: { s.albedo = vec3f(0.6, 0.61, 0.63); s.metalness = 1.0; s.roughness = 0.3; }
+    case 2: { s.albedo = vec3f(0.014); s.roughness = 0.55; }
+    case 9: {
+      s.albedo=vec3f(.014,.015,.017)*(.53+.47*smoothstep(0.,.19,bodyP.y));
+      s.roughness=.79;
+    }
+    case 3: {
+      // Five spokes meet the raised outer ring on the kit's 30 segments.
+      let r=length(rimPoint);
+      let sharp=1.-smoothstep(.065,.29,rimPx);
+      var alloy=.64;
+      if(r<.74 && sharp>.001){
+        let a=atan2(rimPoint.y,rimPoint.x+.00001);
+        let d=cos(5.*a-1.0472);
+        let window=smoothstep(.13,.19,r)*(1.-smoothstep(.58,.65,r));
+        let spoke=smoothstep(.37-rimPx*2.,.68+rimPx*2.,d);
+        alloy=mix(alloy,1.-window*(1.-spoke),sharp);
+        let stud=1.-smoothstep(.013,.029+rimPx,length(vec2f(r-.108,.08*(d-1.))));
+        alloy*=1.-.92*sharp*stud;
+      }
+      s.albedo=mix(vec3f(.023,.026,.03),vec3f(.62,.64,.67),alloy);
+      s.metalness=.49+.5*alloy;s.roughness=.48-.21*alloy;
+    }
     case 4: { s.albedo = vec3f(0.78, 0.79, 0.8); s.metalness = 1.0; s.roughness = 0.16; }
     case 5: { s.emissive=vec3f(3.4,3.25,2.8)*(1.0-smoothstep(-.08,.08,frame.sunDir.y)); s.albedo = vec3f(0.85, 0.85, 0.82); s.roughness = 0.12; s.specularIntensity = 2.0; }
     case 6: { s.albedo = vec3f(0.37, 0.009, 0.006); s.emissive = vec3f(0.55, 0.012, 0.004) * (1.0 - smoothstep(-0.06, 0.12, frame.sunDir.y)); s.roughness = 0.14; s.specularIntensity = 2.0; }
@@ -1891,6 +2015,61 @@ const CAR_MODEL = /* wgsl */`{
     case 10: { s.albedo = vec3f(0.66, 0.68, 0.7); s.metalness = 0.6; s.roughness = 0.38; }
     case 11: { s.albedo = vec3f(0.86, 0.86, 0.84); s.clearcoat = 1.0; s.clearcoatRoughness = 0.15; s.roughness = 0.35; s.metalness = 0.2; }
     default: { s.albedo = vec3f(0.018); s.roughness = 0.9; }
+  }
+  if(carLength>3. && fineCar>.001 && part!=7){
+    let t=bodyP.z/carLength;
+    let glassEdge=smoothstep(.33,.56,sideX);
+    if(part==5||part==6){
+      // Segmented reflectors, dark rubber edge and a narrow light guide.
+      let front=part==5;
+      let reflector=abs(fract(sideX/.084+.5)-.5);
+      let prism=(1.-smoothstep(.14,.33,reflector))*min(1.,.019/bodyPx.x);
+      let y=select(.667,.577,front)+select(.128,.14,front)*tall+.073*sideX;
+      let guide=(1.-smoothstep(.013-bodyPx.y,.018+bodyPx.y,abs(bodyP.y-y)))*min(1.,.036/bodyPx.y);
+      let lens=select(vec3f(.39,.006,.003),vec3f(.64,.73,.81),front);
+      let led=select(vec3f(.95,.014,.003),vec3f(.92,.964,1.),front);
+      let rim=select(.12,.05,front);
+      let projector=length(vec2f(sideX-(.618+.054*tall),bodyP.y-y-.063));
+      let bezel=(1.-smoothstep(.005,.016+bodyPx.y,abs(projector-.049)))*min(1.,.022/bodyPx.y);
+      let optic=(1.-smoothstep(.031,.039+bodyPx.y,projector));
+      let moduleLight=vec3f(.27,.31,.36)*bezel+vec3f(.106,.173,.199)*optic;
+      let turn=(1.-smoothstep(.014,.031+bodyPx.y,abs(bodyP.y-y+.047)))*
+        smoothstep(.735,.826,sideX)*(1.-smoothstep(.86,.93,sideX));
+      let detail=lens*(rim+.31*prism+.19*glassEdge)+led*guide+
+        select(vec3f(.17,.002,.001)*prism,moduleLight,front)+vec3f(.66,.196,.026)*turn;
+      s.albedo=mix(s.albedo,detail,fineCar);
+      s.emissive=mix(s.emissive,led*(.32*guide+frame.night*(.34+guide*2.55+.56*prism)),fineCar);
+      s.clearcoat=.85;
+    }
+    if(t>.465 && (part==2||part==0||part==5)){
+      let aa=max(bodyPx.x,bodyPx.y);
+      let height=bodyP.y-.49-.106*tall;
+      let shape=max(sideX-.493-.034*tall+.36*abs(height),abs(height)-.157-.068*tall);
+      let grille=(1.-smoothstep(-aa,aa,shape))*fineCar;
+      let surround=(1.-smoothstep(.006,.016+aa,abs(shape)))*min(1.,.021/aa);
+      let gap=abs(fract(bodyP.y/.043+.5)-.5)*.043;
+      let vane=(1.-smoothstep(.003-bodyPx.y,.005+bodyPx.y,gap))*min(1.,.009/bodyPx.y);
+      let column=abs(fract(sideX/.061+.5)-.5)*.061;
+      let post=(1.-smoothstep(.003,.006+bodyPx.x,column))*min(1.,.011/bodyPx.x);
+      let slats=mix(vane,max(.7*vane,post),tall);
+      let insert=vec3f(.009,.012,.016)+vec3f(.084,.091,.104)*slats+vec3f(.33)*surround;
+      // Side intakes leave painted bumper shoulders and wrap the corner.
+      let lower=bodyP.y-.327-.065*tall;
+      let intake=max(abs(sideX-.664)-.111+.3*abs(lower),abs(lower)-.058-.034*tall);
+      let vent=1.-smoothstep(-aa,aa,intake);
+      let lip=(1.-smoothstep(.003,.011+aa,abs(intake)))*min(1.,.017/aa);
+      let trim=smoothstep(.418,.534,sideX)*smoothstep(.19,.254,bodyP.y);
+      let bumper=paint*(.48+.34*smoothstep(.3,.57,bodyP.y));
+      let duct=mix(bumper,vec3f(.009)+vec3f(.052)*vane,vent)+vec3f(.28)*lip;
+      if(part!=5){
+        s.albedo=mix(s.albedo,duct,trim*fineCar);
+        s.clearcoat=mix(s.clearcoat,.78,trim*(1.-vent)*fineCar);
+      }
+      s.albedo=mix(s.albedo,insert,grille);
+      s.emissive*=1.-grille;
+      s.roughness=mix(s.roughness,.43-.24*surround,grille);
+      s.metalness=mix(s.metalness,.42+.46*surround,grille);
+    }
   }
 }`;
 
@@ -2747,7 +2926,7 @@ export class ComplexRenderer {
       surface+=PANEL_FACE;
     }
     if (car) surface += CAR_PAINT;
-    if (source.userData.carModel) surface += CAR_MODEL;
+    if (source.userData.carModel) surface += CAR_MODEL(source.userData.linearTrafficPaint);
     if (source.userData.railCar) surface += RAIL_CAR;
     if (source.userData.distantVehicle) surface += DISTANT_VEHICLE;
     const mat = new Material({ name: 'complex ' + source.id, color: source.color, roughness: source.roughness ?? 0.8,
@@ -2757,7 +2936,8 @@ export class ComplexRenderer {
       // Sky objects (the moon) sit beyond the haze.
       // (atmosphere: skyFbm for the puddles and the snow's patchiness)
       modules: [atmosphere], textures, surface,
-      attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:{},vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':source.userData.terrainHorizon?`
+      attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:source.userData.carModel?{shell:'vec3f'}:{},
+      vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':source.userData.carModel?'o.shell=v.position;':source.userData.terrainHorizon?`
         let p=(v.model*vec4f(v.position,1.)).xyz;
         let radius=length(p.xz-frame.cameraPos.xz);
         // SRTM includes rooftops. Lower the overlapping part of the
@@ -2771,14 +2951,18 @@ export class ComplexRenderer {
         // (the drone: everything fades into the horizon's haze toward the edge of the world it has
         // loaded — frame.windDir, unused by this view's water: where the fade starts and ends)
         let distanceXZ=length(in.P.xz-frame.cameraPos.xz);
-        let wall = frame.cameraWaterHeight * smoothstep(frame.windDir.x, frame.windDir.y, distanceXZ);
+        let wall = frame.cameraWaterHeight * smoothstep(frame.windDir.x, frame.windDir.y, distanceXZ)${constructed||source.userData.contextBuilding?'*.82':''};
         // Fade the distant skyline into the blue-grey of the surrounding
         // slopes. Keep the shoreline and the close city at their original tint.
         var air=frame.horizonColor;
         if (wall>.0001) {
           let daylight=(1.-.67*frame.debug.x)*(1.-.75*frame.night);
           let visibility=ridgeVisibility(distanceXZ,frame.windDir.y);
-          air=mix(air,valleyAir(in.P,frame.horizonColor,daylight),sqrt(wall)*visibility);
+          // Elevation alone cannot distinguish a rooftop from a hillside.
+          // Keep distant towers neutral and carry slope light across the DEM seam.
+          let sun=clamp(dot(in.N,frame.sunDir),0.,1.);
+          let mist=${constructed||source.userData.contextBuilding?'frame.horizonColor*mix(vec3f(1.),vec3f(.402,.425,.431),daylight)':'valleyAir(in.P,frame.horizonColor,daylight,sun)'};
+          air=mix(air,mist,sqrt(wall)*visibility);
         }
         r.color = vec4f(mix(r.color.rgb, air, max(clamp(fog, 0.0, 0.9), wall)), r.color.a);${source.userData.edgeFade ? `
         // Past the painted (surveyed) ground, uv leaves 0..1: fade into the horizon haze (past the
@@ -2818,7 +3002,7 @@ export class ComplexRenderer {
         // must wait for the exact new buffers, even if the tile still
         // has a drawable copy. Group readiness follows the live copy.
         const owner = proxy.parkedBatch;
-        if (root === obj || obj.userData.batchedInto !== owner || !owner.parent || owner.userData.prepareOnly) {
+        if (root === obj || obj.userData.batchedInto !== owner || !owner.parent || owner.visible === false || owner.userData.prepareOnly) {
           proxy.requireOriginal = true;
           ready = false;
           return;
@@ -3015,14 +3199,17 @@ export class ComplexRenderer {
       let admitted=false;
       // (a caster turned on or off — the drone's far tiles — joins or leaves the shadows)
       const batch = obj.userData.batchedInto;
-      const hidden = !!(batch || obj.userData.prepareOnly);
+      // A tile can be detached, hidden, or re-admitted between two
+      // budgeted batch audits. A stale owner reference is not a draw.
+      // Restore the originals in the very same sync that loses the copy.
+      const covered = !!(batch && batch.parent && batch.visible &&
+          !batch.userData.prepareOnly && batch.geometry.userData.tileBatch &&
+          this.meshes.get(batch)?.geometry === batch.geometry);
+      const hidden = covered || !!obj.userData.prepareOnly;
       // stepBatch only sets batchedInto after the merged copy passed
       // the GPU readiness gate. Keep CPU originals for rays and rollback.
       // Never park a prepare-only mesh or a shared instanced allocation.
-      if (batch && mesh && !mesh.requireOriginal && !obj.isInstancedMesh &&
-          !obj.userData.prepareOnly && batch.parent && batch.visible &&
-          !batch.userData.prepareOnly && batch.geometry.userData.tileBatch &&
-          this.meshes.get(batch)?.geometry === batch.geometry) {
+      if (covered && mesh && !mesh.requireOriginal && !obj.isInstancedMesh && !obj.userData.prepareOnly) {
         if (!mesh.parkedBatch) {
           mesh.visible = false;
           if (mesh.castShadow) this.castersChanged = true;

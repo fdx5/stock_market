@@ -8,6 +8,12 @@ export function surveyLedges(walls:THREE.BufferGeometry|null,ground:number,p:Bui
   if(!walls||p.floors<4||p.storey<2||p.finish>3||p.style!=='apt')return null;
   const pos=walls.getAttribute('position'),norm=walls.getAttribute('normal');
   if(!pos||!norm||walls.index)return null;
+  // Survey walls are triangulated. Neighbouring triangles on one plane
+  // usually split each strip at a diagonal, often hundreds of times per
+  // tower. Join overlapping or touching runs before emitting any vertices.
+  type Span={nx:number;ny:number;z:number;lo:number;hi:number;x0:number;y0:number;x1:number;y1:number};
+  const levels=new Map<string,Span[]>();
+  let count=0;
   const xyz:number[]=[],uv:number[]=[];
   const a=new THREE.Vector3(),b=new THREE.Vector3(),left=new THREE.Vector3(),right=new THREE.Vector3();
   const emit=(v:THREE.Vector3,nx:number,ny:number,d:number,z:number)=>{
@@ -31,6 +37,24 @@ export function surveyLedges(walls:THREE.BufferGeometry|null,ground:number,p:Bui
       }
       if(hits!==2||left.distanceToSquared(right)<.0001)continue;
       if((right.y-left.y)*nx-(right.x-left.x)*ny<0){a.copy(left);left.copy(right);right.copy(a);}
+      if(++count>1920)return null;
+      const key=j+','+Math.round(nx*1e5)+','+Math.round(ny*1e5)+','+Math.round((nx*left.x+ny*left.y)*1000);
+      let spans=levels.get(key);
+      if(!spans)levels.set(key,spans=[]);
+      spans.push({nx,ny,z,lo:-ny*left.x+nx*left.y,hi:-ny*right.x+nx*right.y,
+        x0:left.x,y0:left.y,x1:right.x,y1:right.y});
+    }
+  }
+  for(const spans of levels.values()){
+    spans.sort((a,b)=>a.lo-b.lo);
+    for(let i=0;i<spans.length;i++){
+      const run=spans[i];
+      const {nx,ny,z}=run;
+      while(i+1<spans.length&&spans[i+1].lo<=run.hi+.0005){
+        const next=spans[++i];
+        if(next.hi>run.hi){run.hi=next.hi;run.x1=next.x1;run.y1=next.y1;}
+      }
+      left.set(run.x0,run.y0,z);right.set(run.x1,run.y1,z);
       // Two chamfered faces. The upper face sheds water and the underside
       // receives its own grazing shadow, using the existing wall material.
       for(const sign of [-1,1]){

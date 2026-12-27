@@ -1029,6 +1029,13 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
   // (generators: the painting pauses between pieces — a school's tufts, a few hundred parcels —
   // the whole layout at once was a 50-70 ms step)
   const schoolGround = function* (ctx: CanvasRenderingContext2D, ring: Ring, i: number, holes?: Ring[]): Generator<void, void> {
+    // The parcel query reaches beyond this canvas. An off-tile school
+    // would produce a negative gradient radius and abort the whole land
+    // texture, including every subsequent parcel. Reject it before save().
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of ring) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    x0 = Math.max(x0, -T); y0 = Math.max(y0, -T); x1 = Math.min(x1, T); y1 = Math.min(y1, T);
+    if (!(x1 > x0 && y1 > y0)) return;
     const r = rng(seed * 7 + i * 13 + 1);
     ctx.save();
     parcelPath(ctx,ring,holes,X,Y); ctx.clip('evenodd');
@@ -1038,9 +1045,6 @@ export function* groundCanvasSteps(data: RealEstateBuildingsResponse, T: number,
     for (const [w, a] of [[18, 0.18], [14, 0.32], [11, 0.5], [8, 0.75], [5, 1]] as const) {
       ctx.globalAlpha = a; ctx.lineWidth = m(w * 2); path(ctx, ring); ctx.stroke();
     }
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const [x, y] of ring) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-    x0 = Math.max(x0, -T); y0 = Math.max(y0, -T); x1 = Math.min(x1, T); y1 = Math.min(y1, T);
     const edge = (x: number, y: number) => {
       let d = Infinity;
       for (let q = 0, n = ring.length; q < n; q++) {
