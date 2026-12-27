@@ -5,7 +5,7 @@ import type {CoastData} from './coastField';
 type Box = [number, number, number, number];
 /** Subtract a world x/north box from sea triangles only, with exact interpolated cut edges.
  * Rivers, coastline/island outlines and the source geometry are preserved. */
-export function seaOutsideBox(source: THREE.BufferGeometry, box: Box, matrix = new THREE.Matrix4(), inside = false, preserveVertical=false) {
+export function seaOutsideBox(source: THREE.BufferGeometry, box: Box, matrix = new THREE.Matrix4(), inside = false, preserveVertical=false, skirtDepth=0) {
   const pos = source.getAttribute('position'), sea = source.getAttribute('aSea'), index = source.getIndex();
   if (!pos || !index) return source.clone();
   const attrs = Object.entries(source.attributes) as [string, THREE.BufferAttribute][];
@@ -49,12 +49,28 @@ export function seaOutsideBox(source: THREE.BufferGeometry, box: Box, matrix = n
   const wx = new Float64Array(pos.count), wy = new Float64Array(pos.count), tmp = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) { tmp.fromBufferAttribute(pos, i).applyMatrix4(matrix); wx[i] = tmp.x; wy[i] = -tmp.z; }
   const at = (i: number, axis: 'x' | 'y') => axis === 'x' ? wx[i] : wy[i];
+  // The central DEM is clipped exactly to the first 16 tiles. Its edge
+  // can be above a graded neighbour whose own skirt only extends down.
+  // Give the Z-up ground the same outward-facing lip. Separate vertices
+  // prevent coast normal reconstruction from shading the top as a cliff.
+  const closeEdge=(a:Vertex,b:Vertex)=>{
+    if (Math.hypot(a.x-b.x,a.y-b.y)<1e-6) return;
+    if (!planes.some(([axis,value])=>Math.abs(a[axis]-value)<1e-6 && Math.abs(b[axis]-value)<1e-6)) return;
+    const down=(p:Vertex)=>{
+      const lower={...p,data:p.data.slice()};
+      lower.data[pOffset+2]-=skirtDepth;
+      return push(lower);
+    };
+    const topA=push(a),topB=push(b),lowA=down(a),lowB=down(b);
+    outIndex.push(topA,lowA,lowB,topA,lowB,topB);
+  };
   const fan = (ring: Vertex[]) => {
     for (let j = 1; j + 1 < ring.length; j++) {
       const a = ring[0], b = ring[j], c = ring[j + 1];
       if(preserveVertical){const u=[0,1,2].map(i=>b.data[pOffset+i]-a.data[pOffset+i]),v=[0,1,2].map(i=>c.data[pOffset+i]-a.data[pOffset+i]);if(Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0])<1e-9)continue;}
       else if (Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < 1e-8) continue;
       outIndex.push(push(a), push(b), push(c));
+      if (inside && skirtDepth>0) { closeEdge(a,b);closeEdge(b,c);closeEdge(c,a); }
     }
   };
   const planes: ['x' | 'y', number, number][] = [['x', box[0], 1], ['x', box[2], -1], ['y', box[1], 1], ['y', box[3], -1]];
@@ -62,7 +78,16 @@ export function seaOutsideBox(source: THREE.BufferGeometry, box: Box, matrix = n
     const ids = [index.getX(k), index.getX(k + 1), index.getX(k + 2)];
     if (sea && ids.some(i => sea.getX(i) < .5)) { keep(ids); continue; }
     if (planes.some(([axis, value, sign]) => ids.every(i => sign * (at(i, axis) - value) <= 0))) { if(!inside)keep(ids); continue; }
-    if (planes.every(([axis, value, sign]) => ids.every(i => sign * (at(i, axis) - value) >= 0))) { if(inside)keep(ids); continue; }
+    if (planes.every(([axis, value, sign]) => ids.every(i => sign * (at(i, axis) - value) >= 0))) { if(inside) {
+        keep(ids);
+        if(skirtDepth>0) for(const [axis,value] of planes) {
+          for(let i=0;i<3;i++) {
+            const a=ids[i],b=ids[(i+1)%3];
+            if(Math.abs(at(a,axis)-value)<1e-6 && Math.abs(at(b,axis)-value)<1e-6) closeEdge(vertex(a),vertex(b));
+          }
+        }
+      }
+      continue; }
     let ring = ids.map(vertex);
     if(inside){for(const[axis,value,sign]of planes)ring=clip(ring,axis,value,sign);fan(ring);continue;}
     for (const [axis, value, sign] of planes) { fan(clip(ring, axis, value, -sign)); ring = clip(ring, axis, value, sign); if (ring.length < 3) break; }

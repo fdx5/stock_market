@@ -176,3 +176,34 @@ test('a fitted street keeps UV material IDs and lateral metres after a building 
   assert.ok(Math.abs(fitted.uv[2*i]-fitted.position[3*i+1]/8)<1e-6);
  }
 });
+
+test('departure ground seals all four sides of its DEM only, with original UVs and outward winding',()=>{
+ const matrix=new THREE.Matrix4().makeRotationX(-Math.PI/2);
+ for(const segments of [4,5]) {
+   const g=new THREE.PlaneGeometry(40,40,segments,segments);
+   const original=g.attributes.position.array.slice();
+   const box=[-10,-10,10,10], flat=seaOutsideBox(g,box,matrix,true);
+   const cut=seaOutsideBox(g,box,matrix,true,false,4);
+   const p=cut.attributes.position,uv=cut.attributes.uv;
+   let area=0,side=0;
+   for(let i=0;i<cut.index.count;i+=3) {
+     const points=[0,1,2].map(j=>{
+       const k=cut.index.getX(i+j),v=new THREE.Vector3().fromBufferAttribute(p,k);
+       assert.ok(Math.abs((v.x+20)/40-uv.getX(k))<1e-5);
+       assert.ok(Math.abs((v.y+20)/40-uv.getY(k))<1e-5);
+       assert.ok(v.z===0 || v.z===-4);
+       return v;
+     });
+     const [a,b,c]=points;
+     const n=b.clone().sub(a).cross(c.clone().sub(a));
+     if(points.some(v=>v.z<0)){
+       assert.ok(n.x*a.x+n.y*a.y>0,'lip faces the approaching camera');
+       side+=n.length()/2;
+     }else area+=n.z/2;
+   }
+   assert.ok(Math.abs(area-400)<.001);
+   assert.ok(Math.abs(side-320)<.001);
+   assert.ok(flat.attributes.position.array.every((v,i)=>i%3!==2 || v===0));
+   assert.deepEqual(g.attributes.position.array,original);
+ }
+});

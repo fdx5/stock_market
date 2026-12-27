@@ -5,7 +5,7 @@ import type {CoastData} from './coastField';
 /** Exact coastline clipping and ground normal reconstruction off the render thread. */
 export class CoastGeometryJobs{
   private pool=new SceneWorkerPool<CoastGeometryJob,CoastGeometryResult>(()=>new Worker(new URL('./coastGeometryWorker.ts',import.meta.url),{type:'module'}),1,30000);
-  async cut(source:THREE.BufferGeometry,box:[number,number,number,number],matrix:THREE.Matrix4,inside:boolean,signal:AbortSignal,coast?:CoastData){
+  async cut(source:THREE.BufferGeometry,box:[number,number,number,number],matrix:THREE.Matrix4,inside:boolean,signal:AbortSignal,coast?:CoastData,skirtDepth=0){
     if(signal.aborted||!source.index)return null;
     const attributes:Extract<CoastGeometryJob,{kind:'cut'}>['attributes']={};
     for(const[k,a]of Object.entries(source.attributes)){
@@ -14,7 +14,7 @@ export class CoastGeometryJobs{
     }
     // Live geometry stays owned by the scene; structured cloning copies only its
     // packed arrays, avoiding hundreds of thousands of temporary vertex objects.
-    const res=await this.pool.run({kind:'cut',attributes,index:source.index.array as Uint32Array,box,matrix:Array.from(matrix.elements),inside,coast},signal);
+    const res=await this.pool.run({kind:'cut',attributes,index:source.index.array as Uint32Array,box,matrix:Array.from(matrix.elements),inside,coast,skirtDepth},signal);
     return this.geometry(res);
   }
   /** Live arrays are copied into the existing single-worker queue. Never

@@ -178,8 +178,8 @@ export class DroneSession {
     // (off the page, in the coast worker: on the page it held the drone's first frame 60 ms; the
     // ground stands uncut the moment it takes — no tile is in past the square yet)
     const source = g.geometry, box: [number, number, number, number] = [-H, -H, H, H], matrix = g.matrixWorld.clone();
-    this.groundCut = this.coastJobs.cut(source, box, matrix, true, this.cutStop.signal).catch(() => null).then(cut => {
-      const geo = cut ?? (this.ended ? null : seaOutsideBox(source, box, matrix, true));
+    this.groundCut = this.coastJobs.cut(source, box, matrix, true, this.cutStop.signal, undefined, 4).catch(() => null).then(cut => {
+      const geo = cut ?? (this.ended ? null : seaOutsideBox(source, box, matrix, true, false, 4));
       if (!geo) return;
       if (this.ended || g.geometry !== source) { geo.dispose(); return; }
       g.geometry = geo;
