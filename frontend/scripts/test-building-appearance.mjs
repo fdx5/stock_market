@@ -179,3 +179,38 @@ test('registered houses retain residential materials across fallback styles and 
  assert.equal(profile({use:'03000',style:'shop',height:6,floors:2}).style,'shop');
  assert.equal(profile({use:'02000',style:'shop',height:30,floors:10}).style,'apt');
 });
+
+
+test('exactly one complete residential wall can carry a signed entrance bay',()=>{
+ const {entryWord}=scope.module.exports;
+ const p={...profile({height:6,floors:2,use:'01000',id:'home1'}),storey:3,bay:2.4,finish:1};
+ const wall=(x,span,z=0)=>{
+   const a=[x,0,z],b=[x+span,0,z],c=[x+span,0,z+6],d=[x,0,z+6];
+   return [a,b,c,a,c,d];
+ };
+ const run=(verts,plain=false,who=p,serviceRoof)=>{
+   const g=new THREE.BufferGeometry();
+   g.setAttribute('position',new THREE.Float32BufferAttribute(verts.flat(),3));
+   g.setAttribute('uv',new THREE.Float32BufferAttribute(verts.flatMap(([x,y,z])=>[x,z]),2));
+   g.computeVertexNormals();
+   const original=g.attributes.position.array.slice();
+   apply(g,who,0,plain,serviceRoof);
+   assert.deepEqual(g.attributes.position.array,original);
+   return verts.map((_,i)=>g.attributes.facade.getX(i));
+ };
+ const full=[...wall(0,6),...wall(-32,12)];
+ const result=run(full);
+ assert.ok(result.slice(0,6).every(x=>x===9));
+ assert.equal(new Set(result.slice(6)).size,1);
+ assert.equal(result[6],entryWord(p,-32/2.4,-20/2.4));
+ assert.equal(Math.floor(-result[6]/32)-4096,-11);
+ assert.equal((-result[6])%32,9);
+ assert.ok(run(full,true).every(x=>x>32));
+ assert.ok(run(full,false,p,6).every(x=>x>=96));
+ for(const verts of [wall(0,6,1.25),wall(0,6).slice(0,3),wall(0,1.6)]){
+   assert.ok(run(verts).every(x=>x>=0));
+ }
+ for(const extra of [{style:'shop'},{style:'apt'},{floors:6},{finish:4},{storey:2.3}]){
+   assert.ok(run(full,false,{...p,...extra}).every(x=>x>=0));
+ }
+});

@@ -2,7 +2,10 @@
 // Windows and joints are antialiased with pixel derivatives; distant features
 // converge to their area coverage instead of shimmering or reducing resolution.
 export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
-  let f = bitcast<vec4f>(in.vs.facade);
+  var f = bitcast<vec4f>(in.vs.facade);
+  let entryFace=f.x<0.;
+  let entryBay=floor(-f.x/32.)-4096.;
+  if(entryFace){ f.x=(-f.x)%32.; }
   let kind = floor((f.x % 32.0) / 8.0);
   let finish = f.x % 8.0;
   let variant = floor(f.y % 8.0);
@@ -270,6 +273,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // Inferred apartment elevations: keep the same structural stacks from
     // floor to floor. Windowless faces and registered roof rooms are excluded.
     let house = kind > .5 && kind < 1.5 && plain < .5;
+    let entrance = entryFace && house && bayNumber==entryBay && in.uv.y>=0. && in.uv.y<1.;
+    if(entrance){ openings=0.; }
     let housing = kind < 0.5 && plain < 0.5 && windowLayout < 0.5 && finish < 3.5;
     let stack = floor(fract((floor(in.uv.x)+variant)*0.25)*4.0);
     let loggia = housing && (stack < 0.5 || stack > 2.5);
@@ -582,7 +587,54 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // Stable per-building, floor and room variation: no frame-dependent flicker,
     // repeated eight-building light map, extra lights, textures or draw calls.
     s.emissive = vec3f(0.);
-    if (glazing > 0. && any(mat.emissive != vec3f(0.0))) {
+    if (entrance && wallDetail>0.) {
+      // One physical-scale entry, in the existing wall pass. The view ray
+      // moves the recessed leaf behind the fixed masonry and reveal.
+      let span=footprint*f.zw;
+      let u=(q.x-.5)*f.z;
+      let h=q.y*f.w;
+      let at=vec2f(u,h-1.29);
+      let side=normalize(vec3f(-in.N.z,.0001,in.N.x));
+      let view=normalize(frame.cameraPos-in.P);
+      let reach=.107/max(.21,dot(view,in.N));
+      let innerP=at-vec2f(dot(view,side),view.y)*reach;
+      let boxS=vec2f(.641,1.172)-abs(at);
+      let outline=smoothstep(-span,span,boxS);
+      let opening=outline.x*outline.y;
+      let inset=vec2f(.563,1.097)-abs(innerP);
+      let back=smoothstep(-span,span,inset);
+      let deep=back.x*back.y;
+      let finishTint=select(vec3f(.075,.095,.111),vec3f(.161,.082,.044),variant<3.);
+      let strip=1.-smoothstep(.008-span.y,.008+span.y,
+         abs(fract((innerP.y+.18)*3.8)-.5)/3.8);
+      let enamel=finishTint*(.89+.13*variant/7.-.34*strip*min(1.,.022/span.y));
+      let transom=smoothstep(.72-span.y,.72+span.y,innerP.y);
+      let slot=abs(innerP-vec2f(-.295,.133))-vec2f(.116,.47);
+      let paneMask=1.-smoothstep(-span,span,slot);
+      let frost=max(transom,paneMask.x*paneMask.y);
+      let reflected=reflect(-view,in.N);
+      let glazingTint=mix(vec3f(.024,.044,.054),vec3f(.147,.194,.231),smoothstep(-.32,.26,reflected.y));
+      let rail=1.-smoothstep(.028-span.y,.028+span.y,abs(innerP.y-.722));
+      let handle=abs(innerP-vec2f(.404,-.067))-vec2f(.024,.218);
+      let grip=1.-smoothstep(-span,span,handle);
+      let latch=grip.x*grip.y*min(1.,.054/span.x);
+      let shoe=1.-smoothstep(-.99-span.y,-.99+span.y,innerP.y);
+      let steel=max(max(latch,shoe),rail*min(1.,.07/span.y));
+      let edgeMask=1.-smoothstep(vec2f(.053)-span,vec2f(.053)+span,boxS);
+      let jamb=max(edgeMask.x,edgeMask.y);
+      let framePaint=mix(vec3f(.044,.053,.056),vec3f(.34,.345,.33),variant/7.);
+      let surround=mix(framePaint*.37,framePaint,jamb);
+      let door=mix(mix(enamel,glazingTint,frost),vec3f(.37,.372,.355),steel);
+      let reveal=mix(surround,door,deep*(1.-jamb));
+      let head=1.-smoothstep(2.22,2.48,h);
+      let mask=opening*wallDetail;
+      s.albedo=mix(s.albedo,reveal*(.76+.24*head),mask);
+      s.roughness=mix(s.roughness,.51-.31*frost-.08*steel,mask);
+      s.metalness=mix(s.metalness,.16+.43*max(jamb,steel),mask);
+      s.specularIntensity=mix(s.specularIntensity,.73+.48*frost,mask);
+      s.emissive=mat.emissive*vec3f(.46,.329,.174)*frost*mask*deep*(1.-jamb)*(1.-steel);
+    }
+    if (!entrance && glazing > 0. && any(mat.emissive != vec3f(0.0))) {
     let cell = floor(in.uv);
     let building = fract(sin(buildingSeed * 1.71 + 3.7) * 43758.5453);
     let room = fract(sin(dot(cell, vec2f(12.9898, 78.233)) + buildingSeed) * 43758.5453);

@@ -12,12 +12,13 @@ const worker = parsed.statements.find(n => ts.isFunctionDeclaration(n) && n.name
 const appearanceSource=readFileSync(new URL('../src/components/buildingAppearance.ts',import.meta.url),'utf8');
 const ap=ts.createSourceFile('appearance.ts',appearanceSource,ts.ScriptTarget.Latest,true);
 const profile=ap.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='buildingAppearanceProfile').getText(ap).replace(/^export /,'');
+const entry=ap.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='entryWord').getText(ap).replace(/^export /,'');
 const kindSource=readFileSync(new URL('../src/components/dronePlaceLabels.ts',import.meta.url),'utf8');
 const kp=ts.createSourceFile('kind.ts',kindSource,ts.ScriptTarget.Latest,true);
 const kind=kp.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='namedBuildingKind').getText(kp).replace(/^export /,'');
 // Exercise the same string serialization after production name minification.
 const serialized={};
-vm.runInNewContext(transformSync(profile+'\n'+kind+'\n'+worker.getText(parsed)+";globalThis.workerCode='('+ringWorkerMain.toString()+')('+buildingAppearanceProfile.toString()+','+namedBuildingKind.toString()+')';",{loader:'ts',minify:true}).code,serialized);
+vm.runInNewContext(transformSync(entry+'\n'+profile+'\n'+kind+'\n'+worker.getText(parsed)+";globalThis.workerCode='('+ringWorkerMain.toString()+')('+buildingAppearanceProfile.toString()+','+namedBuildingKind.toString()+','+entryWord.toString()+')';",{loader:'ts',minify:true}).code,serialized);
 const workerCode=serialized.workerCode;
 function renderTile(seed, x, y) {
   let result;
@@ -88,7 +89,7 @@ function landmarks(loader=async()=>[]) {
   const bridgeModule={exports:{}};vm.runInNewContext(bridge,{module:bridgeModule,exports:bridgeModule.exports,require:name=>name==='three'?THREE:{}});
   const code = transformSync(readFileSync(new URL('../src/components/sceneLandmarks.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code;
   const module = {exports:{}};
-  vm.runInNewContext(code,{module,exports:module.exports,require:name=>name==='three'?THREE:name==='./bridgeDeck'?bridgeModule.exports:{photoBuildings:loader},performance,AbortController,console});
+  vm.runInNewContext(code,{module,exports:module.exports,require:name=>name==='three'?THREE:name==='./bridgeDeck'?bridgeModule.exports:{photoBuildings:loader},performance,AbortController,URLSearchParams,location:{search:''},console});
   return module.exports;
 }
 test('Gwangan double deck stays finite, reaches both approaches, and has cables, railings and markings',()=>{

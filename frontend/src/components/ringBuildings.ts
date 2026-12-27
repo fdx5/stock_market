@@ -2,7 +2,7 @@ import { sceneWorkerFresh } from "./sceneWorkerPool";
 import type { RealEstateBuildingsResponse } from "../api/client";
 import type { Terrain } from "./sceneTerrain";
 import type { ContextStyle } from "./complexScene";
-import {buildingAppearanceProfile,type BuildingAppearance} from './buildingAppearance';
+import {buildingAppearanceProfile,entryWord,type BuildingAppearance} from './buildingAppearance';
 import {namedBuildingKind} from './dronePlaceLabels';
 
 /* The neighbourhood out to 1 km, after the first frame. The view's own data reaches ~290 m round
@@ -70,7 +70,7 @@ type RingJob = {
   heightCell?: number;
 };
 
-function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, classify:typeof namedBuildingKind) {
+function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, classify:typeof namedBuildingKind, entry:typeof entryWord) {
   // The page used to scan these same vertices again while constructing every
   // streamed style. Measure exact culling bounds in this existing worker.
   function sphereOf(position:Float32Array):[number,number,number,number]{
@@ -353,6 +353,7 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
       const kv = Math.min(2, Math.max(0.5, floorM / (depth / Math.max(1, floors))));
       const b = buf(style);
       const iStart = b.i.length, vWalls = b.p.length / 3;
+      let entryAt=-1,entryCode=0,entrySpan=0;
       // walls: a quad per edge, outward normal, uv as three's world uv (along x or y) with
       // v counting storeys from the ground (ComplexHologram.extrude)
       for (let i = 0; i < ring.length; i++) {
@@ -360,11 +361,20 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
         const ex = bx - ax, ey = by - ay, el = Math.hypot(ex, ey) || 1, nx = ey / el, ny = -ex / el;
         const alongX = Math.abs(ey) < Math.abs(ex);
         const base = b.p.length / 3;
+        if(style==='villa'&&profile.floors<=5&&depth>=2.53){
+          const a=(alongX?ax:ay)/profile.bay,u=(alongX?bx:by)/profile.bay;
+          const lo=Math.min(a,u),hi=Math.max(a,u);
+          const word=entry(profile,lo,hi);
+          if(word&&hi-lo>entrySpan&&(hi-lo)*profile.bay>=.78*el&&Math.abs(at((ax+bx)/2,(ay+by)/2)-ground)<.32){
+            entryAt=base;entryCode=word;entrySpan=hi-lo;
+          }
+        }
         for (const [x, y, z] of [[ax, ay, bottom], [bx, by, bottom], [bx, by, top], [ax, ay, top]]) {
           b.p.push(x, y, z); b.n.push(nx, ny, 0); b.u.push((alongX ? x : y)/profile.bay,(z-ground)/profile.storey); b.c.push(tint[0], tint[1], tint[2]);b.f.push(...appearance);
         }
         b.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
+      if(entryAt>=0)for(let i=entryAt;i<entryAt+4;i++)b.f[i*4]=entryCode;
       // the courtyards' walls (clockwise rings: their normals face into the courtyard)
       for (const hole of holes) for (let i = 0; i < hole.length; i++) {
         const [ax, ay] = hole[i], [bx, by] = hole[(i + 1) % hole.length];
@@ -524,7 +534,7 @@ export function ringBuildings(data: RealEstateBuildingsResponse, near: Float32Ar
     key: data.vworld_key!, domain: data.vworld_domain ?? "https://kospimap.com", data: "LT_C_BLDGINFO", geomFilter: box,
     size: "1000", page: String(i + 1), format: "json", callback: "ringCb",
   }));
-  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()})`;
+  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()},${entryWord.toString()})`;
 
   const job: RingJob = {
     urls, lat, lon, inner: opts.inner ?? 0, outer, near, seed: opts.seed, roads: new Float32Array(segs), clearedSite:data.cleared_site,
@@ -550,6 +560,6 @@ export function ringTile(lat: number, lon: number, key: string, domain: string |
     urls, lat, lon, inner: opts.inner, outer: Infinity, near: new Float32Array(0), seed: opts.seed, roads: new Float32Array(0),
     grid, floorM: opts.floorM, box, heightCell: opts.heightCell ?? 2, bare: BARE_ROOFS,
   };
-  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()})`;
+  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()},${entryWord.toString()})`;
   return sceneWorkerFresh<RingResult>(ringWorkerUrl(src), () => new Worker(ringWorkerUrl(src)), job, opts.signal);
 }

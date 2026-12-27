@@ -87,6 +87,61 @@ export function observedRoofColour(p:BuildingAppearance,roof:readonly number[],p
   return roof.map(linear) as [number,number,number];
 }
 
+/** One inferred entrance on a broad, intact ground-storey wall. Encode
+ * its signed bay index in the existing flat material word. World UVs, the
+ * per-building seed and window alignment on every upper floor stay intact.
+ * Self-contained for both the ring worker and measured meshes. */
+export function entryWord(p:BuildingAppearance,lo:number,hi:number){
+  if(p.style!=='villa'||p.floors<1||p.floors>5||p.finish>=4||p.storey<2.56||!(p.bay>1.88))return 0;
+  const bay=Math.floor((lo+hi)*.5);
+  if(!(bay>-4096 && bay<4096 && lo<=bay && hi>=bay+1))return 0;
+  return -(32*(4096+bay)+8+p.finish);
+}
+
+/** Accept only pairs of triangles forming a complete wall rectangle.
+ * Shared-corner indexed walls, holes, footings and setbacks are skipped.
+ * No projected decal geometry to fight with the actual measured surface. */
+function markEntry(g:THREE.BufferGeometry,p:BuildingAppearance,ground:number,uv:Float32Array,facade:Float32Array){
+  const pos=g.getAttribute('position'),n=g.getAttribute('normal');
+  if(!n||!g.getAttribute('uv')||g.index||pos.count>768||pos.count%3||p.style!=='villa'||p.floors>5)return;
+  type Half={i:number;mask:number;bx:number;by:number};
+  const halves=new Map<string,Half>();
+  let score=0,first=-1,second=-1,word=0;
+  for(let i=0;i<pos.count;i+=3){
+    if(Math.abs(n.getZ(i))>.012)continue;
+    const a=i*2,lo=Math.min(uv[a],uv[a+2],uv[a+4]),hi=Math.max(uv[a],uv[a+2],uv[a+4]);
+    const code=entryWord(p,lo,hi);
+    if(!code||hi-lo<=score)continue;
+    const bottom=Math.min(pos.getZ(i),pos.getZ(i+1),pos.getZ(i+2));
+    const top=Math.max(pos.getZ(i),pos.getZ(i+1),pos.getZ(i+2));
+    if(bottom>ground+.36||top<ground+2.53)continue;
+    let mask=0,ax=NaN,ay=NaN,bx=NaN,by=NaN;
+    for(let j=i;j<i+3;j++){
+      const u=uv[j*2],z=pos.getZ(j),x=pos.getX(j),y=pos.getY(j);
+      if((u!==lo&&u!==hi)||(z!==bottom&&z!==top)){mask=0;break;}
+      if(u===lo){
+        if(Number.isFinite(ax)&&(x!==ax||y!==ay)){mask=0;break;}
+        ax=x;ay=y;
+      }else{
+        if(Number.isFinite(bx)&&(x!==bx||y!==by)){mask=0;break;}
+        bx=x;by=y;
+      }
+      mask|=1<<((u===lo?0:2)+(z===bottom?0:1));
+    }
+    if(![7,11,13,14].includes(mask))continue;
+    const span=(hi-lo)*p.bay,d=Math.hypot(bx-ax,by-ay);
+    if(span<.78*d||span>d+.03)continue;
+    const key=lo+'|'+hi+'|'+bottom+'|'+top+'|'+ax+'|'+ay;
+    const h=halves.get(key);
+    if(!h){halves.set(key,{i,mask,bx,by});continue;}
+    const shared=mask&h.mask;
+    if((shared!==6&&shared!==9)||h.bx!==bx||h.by!==by)continue;
+    score=hi-lo;first=h.i;second=i;word=code;
+  }
+  if(!word)return;
+  for(const i of [first,second])for(let j=i;j<i+3;j++)facade[j*4]=word;
+}
+
 /** Appearance attributes never change measured positions, indices or normals.
  * One shader reads per-building parameters: GPU sharing does not force identical
  * paint, glazing, cladding joints or window proportions. */
@@ -133,6 +188,7 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
     }
     color.set(roof?p.roof:p.wall,i*3);facade.set(params,i*4);
   }
+  if(!deck&&!plain&&serviceRoof===undefined)markEntry(geometry,p,ground,uv,facade);
   geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   geometry.setAttribute('color',new THREE.BufferAttribute(color,3));
   geometry.setAttribute('facade',new THREE.BufferAttribute(facade,4));
