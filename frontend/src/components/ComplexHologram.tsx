@@ -76,6 +76,7 @@ import { aerialColours } from "./aerial";
 import { buildBalloon, type Balloon } from "./sceneBalloon";
 import { DroneSession, type DroneHud, type DroneResume } from "./droneMode";
 import { cameraControlsPaused } from "../walkmode/viewPreferences";
+import { localCrosswalks, warmCrosswalks, type RegisteredCrosswalk } from './streetCrosswalks';
 import type { DroneViewBuildings } from './droneWorld';
 import DroneOverlay from "./DroneOverlay";
 import DronePlaceSearch from './DronePlaceSearch';
@@ -109,7 +110,7 @@ import { ringBuildings } from "./ringBuildings";
 import { farGround } from "./farGround";
 import { coverPage } from "./pageCover";
 import { bridgeHeight, buildBridges, findBridges } from "./sceneBridges";
-import { groundPlan } from "./groundClient";
+import { adoptGroundPaint, groundPlan } from "./groundClient";
 import { drawFarTreeModels } from "./dronePlantPool";
 
 /* 부동산 맵 — one complex in natural light. Footprints, heights and the parcel are the
@@ -1823,8 +1824,9 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       .then(async res => {
         if (!live) return res;
         if (res.found && res.center) {
-          if(textureBudgetEnabled()){preloadPlants();preloadTraffic();if(!res.parcels&&res.vworld_key)void vworldParcels(res,res.vworld_key,res.vworld_domain).catch(()=>{});}
+          if(textureBudgetEnabled()){preloadPlants();preloadTraffic();if(!res.parcels?.length&&res.vworld_key)void vworldParcels(res,res.vworld_key,res.vworld_domain).catch(()=>{});}
           void nearbyWater(res.center.lat, res.center.lon).catch(() => {});
+          if(textureBudgetEnabled())warmCrosswalks(res.center.lat,res.center.lon);
           void nearbyCrossings(res.center.lat, res.center.lon).catch(() => {});
         }
         const t0 = performance.now();
@@ -3218,12 +3220,14 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     // (the traffic waits for them a few seconds at most)
     let crossLines: { line: [number, number][]; layer?:number }[] = [];
     let signalLocations:{at:[number,number];layer:number}[]=[];
+    let register:RegisteredCrosswalk[]=[];
     let crossPoints:{at:[number,number];marked:boolean}[]=[];
     // (driving on into this area: nothing waits — the vehicle is coming)
     const crossingsReady: Promise<void> = new Promise<void>(resolve => beginGeography(() => {
       if (!data.center) { resolve(); return; }
       const { lat, lon } = data.center, la = +lat.toFixed(4), lo = +lon.toFixed(4);
       const ox = (lo - lon) * 111320 * Math.cos((lat * Math.PI) / 180), oy = (la - lat) * 110540;
+      const national=textureBudgetEnabled()?warmCrosswalks(lat,lon):null;
       void Promise.race([
         nearbyCrossings(la, lo).then(r => {
           if (!alive) return;
@@ -3233,7 +3237,13 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           if (hostRef.current) hostRef.current.dataset.crossings = `${r.crossings.length} mapped, ${r.signals.length} signals`;
         }).catch(() => {}),
         new Promise(r => window.setTimeout(r, 3500)),
-      ]).then(() => resolve());
+      ]).then(() => {
+        if(national && alive) {
+          register=localCrosswalks(national,lat,lon,[-FAR_HALF,-FAR_HALF,FAR_HALF,FAR_HALF]);
+          if(hostRef.current)hostRef.current.dataset.registeredCrossings=String(register.length);
+        }
+        resolve();
+      });
     }));
     /** The water parcels and OpenStreetMap's water together, each with its covered-stream flag. */
     const waterParcels = () => {
@@ -3277,7 +3287,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     // decoded alongside it, it held the first frame back by a few hundred ms)
     afterShown(() => { preloadPlants(); void vehicleShapes().catch(() => {}); });
     const landUse = async (): Promise<Planting> => {
-      if (data.parcels || !data.vworld_key) return plan.planting;
+      if (data.parcels?.length || !data.vworld_key) return plan.planting;
       const got = await Promise.race([
         vworldParcels(data, data.vworld_key, data.vworld_domain).catch(() => null),
         new Promise<null>(r => window.setTimeout(() => r(null), 12000)),
@@ -3295,14 +3305,13 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         return alive;
       }, terrain.grid);
       if (!next) return plan.planting;
-      for (const k of ["color", "rough", "glow"] as const) {
-        // The new paint swapped in (the texture takes the new canvas and uploads it again):
-        // drawn over the old one, three 2048 px copies by the CPU held a frame ~90 ms.
-        plan[k].image = next[k].image;
-        plan[k].flipY = next[k].flipY;   // (a canvas, or a bitmap from the worker already upright)
-        plan[k].userData.released = false;   // (the new canvas emptied in its turn once uploaded)
-        plan[k].needsUpdate = true;
-        next[k].dispose();
+      for (const k of ["color", "rough", "glow"] as const) adoptGroundPaint(plan[k],next[k]);
+      // The outer survey and the detailed paint can finish in either order.
+      const far=groundMat.userData.farGround;
+      const bounds=parcelBox(data);
+      if(far?.on && bounds) {
+        far.box=[bounds[0],-bounds[3],bounds[2],-bounds[1]];
+        groundMat.needsUpdate=true;
       }
       if (hostRef.current) hostRef.current.dataset.parcels = String(parcels.length);
       return next.planting;
@@ -3967,9 +3976,11 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
             tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8; tex.needsUpdate = true;
             tex.userData.releaseAfterUpload = true;
             // (the near land use reaches only the parcels' square: the picture past it, inside the
-           // painted square too; without parcels, everywhere past the painted square)
-           const pb = data.parcels?.length ? parcelBox(data) : null;
-           groundMat.userData.farGround = { map: tex, half: FAR_HALF, on: true, box: pb ? [pb[0], -pb[3], pb[2], -pb[1]] : null };
+            // painted square too. If the close survey is missing, use the
+            // outer survey in place of generic grass on free-flight terrain.)
+            const pb = data.parcels?.length ? parcelBox(data) : null;
+            const fallback = fg.parcels>0 && !data.site.length && !data.buildings.length ? [0,0,0,0] : null;
+            groundMat.userData.farGround = { map: tex, half: FAR_HALF, on: true, box: pb ? [pb[0], -pb[3], pb[2], -pb[1]] : fallback };
             groundMat.needsUpdate = true;
             if (hostRef.current) hostRef.current.dataset.farGround = `${fg.parcels} parcels in ${Math.round(fg.ms)} ms`;
             if(textureBudgetEnabled() && (fg.planting.trees.length || fg.planting.groves?.length || fg.planting.grass?.length || fg.planting.flowers.length || fg.planting.woodlandFlowers?.length)){
@@ -4086,7 +4097,11 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       disposables.push({dispose:()=>{if(stage.rail===rail)stage.rail=undefined;rail.dispose();}});
     }).catch(()=>{}));
     // Traffic (its vehicle kit decodes on first use) waits for the first frame and idle time.
-    (textureBudgetEnabled() ? (f: () => void) => f() : afterShown)(() => void nextSlice(pausedRef.current).then(() => (alive ? crossingsReady.then(() => (alive ? buildTraffic(roads, seed, stage.hq, trafficTerrain, crossLines,arms=>{preparedRoadArms=arms;void layMarks();},signalLocations,crossPoints) : null)) : null)).then(traffic => {
+    (textureBudgetEnabled() ? (f: () => void) => f() : afterShown)(() => void nextSlice(pausedRef.current).then(() => (alive ? crossingsReady.then(() => (alive ? buildTraffic(roads, seed, stage.hq, trafficTerrain, crossLines,arms=>{
+          preparedRoadArms=arms;
+          if(hostRef.current)hostRef.current.dataset.registeredMatched=String(arms.crossings?.filter(c=>c.width!=null).length??0);
+          void layMarks();
+        },signalLocations,crossPoints,register) : null)) : null)).then(traffic => {
       if (!traffic) return;
       if (!alive) { traffic.dispose(); return; }
       stage.addWarm(decor, traffic.group);

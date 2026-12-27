@@ -2,6 +2,7 @@ import {vehicleContactMap} from './vehicleContact';
 import { frameSlice, mapInSlices, filterInSlices } from "./frameSlice";
 import { float32Sliced, flatNormalsSliced } from "./slicedGeometry";
 import {trafficPathSampler} from './trafficPathSample';
+import {crossingMatcher, type RegisteredCrosswalk} from './streetCrosswalks';
 import {surfaceGeometry} from './surfaceGeometry';
 import { vehicleOverlap, VehicleHeightCache } from "./trafficCollision";
 import {streetMotion,signalAt,period as P,type Light,type Link,type Car,type Conn,type Turn} from "./streetMotion";
@@ -200,7 +201,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
   inside?: (road: number) => boolean,
   /** Mapped crossings (TrafficArms.crossings): those across a road away from its junction arms are
    * painted where they are. */
-  crossings?: readonly { line: [number, number][]; layer?: number }[],
+  crossings?: readonly { line: [number, number][]; layer?: number; width?:number }[],
   /** The first frame needs surveyed lane/centre/edge lines without waiting for
    * network crosswalks and traffic-arm layout. Those join in the detailed pass. */
   laneLinesOnly = false,
@@ -443,9 +444,10 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
             const t = ((cx0 - ax) * d2y - (cy0 - ay) * d2x) / den, u = ((cx0 - ax) * d1y - (cy0 - ay) * d1x) / den;
             if (t < 0 || t > 1 || u < 0 || u > 1) continue;
             const sv = cum[i - 1] + t * (cum[i] - cum[i - 1]);
-            if (sv < 2 || sv > total - 2 || own.some(([a, b]) => sv > a - 4 && sv < b + 4)) continue;
-            own.push([sv - 2, sv + 2]);
-            for (let off = -halfW + 0.8; off <= halfW - 0.8; off += 1.0) strip(white, off, 0.5, sv - 2, sv + 2);
+            const half=(cw.width??4)*.5;
+            if (sv < half || sv > total - half || own.some(([a, b]) => sv > a - 4 && sv < b + 4)) continue;
+            own.push([sv - half, sv + half]);
+            for (let off = -halfW + 0.8; off <= halfW - 0.8; off += 1.0) strip(white, off, 0.5, sv - half, sv + half);
           }
         }
       }
@@ -684,7 +686,7 @@ export interface ArmLayout { crossA: number; crossB: number; stopA: number; stop
 export interface TrafficArms {roads:RealEstateRoad[];at:(road:number,atStart:boolean)=>ArmLayout|null;inside:(road:number)=>boolean;
   /** every mapped crossing (ways, and the crossing nodes drawn across their road), for the zebras
    * away from the junctions */
-  crossings?:{line:[number,number][];layer?:number}[]}
+  crossings?:{line:[number,number][];layer?:number;width?:number}[]}
 
 /** Download shared traffic assets alongside the scene data, without waiting for
  * them on the building's first-frame path. */
@@ -696,7 +698,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   crossings: { line: [number, number][]; layer?:number }[] = [],onArms?:(arms:TrafficArms)=>void,signalLocations?:readonly {at:[number,number];layer:number}[],
   /** Crossings mapped as nodes on the road (OpenStreetMap highway=crossing): a marked one is a
    * crossing across the road it stands on, as a way would be. */
-  crossPoints?:readonly {at:[number,number];marked:boolean}[]) {
+  crossPoints?:readonly {at:[number,number];marked:boolean}[], register?:readonly RegisteredCrosswalk[]) {
   const usable = splitRoadJunctions(stitchRoads(roads.filter(r => r.line.length > 1)),true);
   if (!usable.length) return null;
   // (its pieces between frames: built in one go, a neighbourhood's traffic held a frame 0.4 s)
@@ -921,7 +923,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   // the stopping point follow outward from it — ArmLayout)
   const CLEAR = 0.5;
   const pathBox = paths.map(o => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of o.line) { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; } return [x0, y0, x1, y1]; });
-  const distToRoad = (x: number, y: number, o: (typeof paths)[number]) => {
+  const distToRoad = (x: number, y: number, o: Pick<(typeof paths)[number],'line'>) => {
     let best = Infinity;
     for (let i = 1; i < o.line.length; i++) {
       const [ax, ay] = o.line[i - 1], [bx, by] = o.line[i], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1;
@@ -931,7 +933,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     return best;
   };
   // (each marked crossing node: a line across the nearest road at ground level, kerb to kerb and 2 m over)
-  const mappedCrossings: { line: [number, number][]; layer?: number }[] = [...crossings];
+  const mappedCrossings: { line: [number, number][]; layer?: number; width?:number }[] = [...crossings];
   for (const cp of crossPoints ?? []) {
     if (performance.now() - slice > 4) { await frameSlice(9, true); slice = performance.now(); }
     if (!cp.marked) continue;
@@ -949,6 +951,21 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     const h = best.w / 2 + 2, [ux, uy] = best.dir;
     mappedCrossings.push({ line: [[x + uy * h, y - ux * h], [x - uy * h, y + ux * h]], layer: 0 });
   }
+  if (register?.length) {
+    const match=crossingMatcher(paths,r=>roadLevel(r)===0 && !surfaceGeometry.loose(r));
+    for (const row of register) {
+      if (performance.now()-slice>3) {await frameSlice(9,true);slice=performance.now();}
+      const fit=match(row);
+      if (!fit) continue;
+      const {cx,cy,road,ux,uy}=fit;
+      if(crossPoints?.some(p=>Math.hypot(p.at[0]-cx,p.at[1]-cy)<6))continue;
+      // Keep explicit line surveys, including divided roads, and avoid
+      // painting the same crossing twice when providers disagree slightly.
+      if(mappedCrossings.some(c=>(c.layer??0)===0 && distToRoad(cx,cy,{line:c.line})<6))continue;
+      const h=road.width*.5;
+      mappedCrossings.push({line:[[cx+uy*h,cy-ux*h],[cx-uy*h,cy+ux*h]],layer:0,width:row.width});
+    }
+  }
   const trimAt = new Map<string, number>(), layout = new Map<string, ArmLayout>();
   /** An intersection's arms, major and minor: a side street (under 8 m, or a third of the widest
    * road there) joining a road is no signalled crossroads — no lights, no zebra across the main
@@ -965,9 +982,9 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
     armInfo.push(junctionSignalPolicy(clusterEnds[ci].map(e=>({key:`${e.road}:${e.atStart}`,width:paths[e.road].width}))));
   }
   /** Where a mapped crossing crosses a road, in metres from the end `atStart` (within lo–hi), or null. */
-  const crossingOn = (road: number, atStart: boolean, lo: number, hi: number): number | null => {
+  const crossingOn = (road: number, atStart: boolean, lo: number, hi: number) => {
     const p = paths[road];
-    let best: number | null = null;
+    let best: {at:number;half:number} | null = null;
     for (const cw of mappedCrossings.filter(c=> (c.layer??0)===roadLevel(p))) for (let k = 1; k < cw.line.length; k++) {
       const [cx0, cy0] = cw.line[k - 1], [cx1, cy1] = cw.line[k];
       for (let i = 1; i < p.line.length; i++) {
@@ -977,7 +994,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
         const t = ((cx0 - ax) * d2y - (cy0 - ay) * d2x) / den, u = ((cx0 - ax) * d1y - (cy0 - ay) * d1x) / den;
         if (t < 0 || t > 1 || u < 0 || u > 1) continue;
         const along = p.cum[i - 1] + t * Math.hypot(d1x, d1y), fromEnd = atStart ? along : p.len - along;
-        if (fromEnd >= lo && fromEnd <= hi && (best === null || fromEnd < best)) best = fromEnd;
+        if (fromEnd >= lo && fromEnd <= hi && (best === null || fromEnd < best.at)) best = {at:fromEnd,half:(cw.width??4)*.5};
       }
     }
     return best;
@@ -1014,7 +1031,7 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
       // point (trim) 30 cm behind the line.
       let cA = d + 0.5, cB = d + 4.5, surveyed = false;
       const mapped = crossingOn(e.road, e.atStart, d - 3, d + 25);
-      if (mapped !== null) { cA = Math.max(d, mapped - 2); cB = mapped + 2; surveyed = true; }
+      if (mapped !== null && mapped.at+mapped.half>d+.5) { cA = Math.max(d, mapped.at-mapped.half); cB = mapped.at+mapped.half; surveyed = true; }
       const sA = cB + 1, sB = sA + 0.4, stopAt = sB + 0.3;
       const ai = armInfo[ci], key = `${e.road}:${e.atStart}`;
       // Paint only what is surveyed: a zebra where a crossing is mapped on this arm; a stop line

@@ -488,8 +488,11 @@ export async function vworldNearbyParcels(data: RealEstateBuildingsResponse, key
  * its context; its land use is painted out to here (the 1 km picture takes over past it). */
 export function parcelBox(data: RealEstateBuildingsResponse): [number, number, number, number] | null {
   const pts = [...data.site.flat(), ...data.buildings.flatMap(b => b.rings[0])];
-  if (!pts.length) return null;
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), pad = CONTEXT_M + 30;
+  const pad = CONTEXT_M + 30;
+  // A free-flight coordinate may have no host building or site. Query the
+  // neighbourhood around the actual point even on farmland or open slopes.
+  if (!pts.length) return data.center ? [-pad,-pad,pad,pad] : null;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
 }
 
@@ -508,9 +511,9 @@ async function fetchParcels(data: RealEstateBuildingsResponse, key: string, doma
   if (!data.center) return { parcels: [], streets: [] };
   const { lat, lon } = data.center;
   const kx = Math.cos((lat * Math.PI) / 180) * 111_320, ky = 110_540;
-  const pts = [...data.site.flat(), ...data.buildings.flatMap(b => b.rings[0])];
-  if (!pts.length) return { parcels: [], streets: [] };
-  const [x0, y0, x1, y1] = parcelBox(data)!;
+  const extent = parcelBox(data);
+  if (!extent) return { parcels: [], streets: [] };
+  const [x0, y0, x1, y1] = extent;
   const box = `BOX(${lon + x0 / kx},${lat + y0 / ky},${lon + x1 / kx},${lat + y1 / ky})`;
   const page = (n: number) => call(DATA, { service: "data", request: "GetFeature", crs: "EPSG:4326", geometry: "true", attribute: "true",
     key, domain, data: "LP_PA_CBND_BUBUN", geomFilter: box, size: 1000, page: n }).then(features).catch(() => [] as Feature[]);

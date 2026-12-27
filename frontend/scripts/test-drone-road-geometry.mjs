@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {transformSync} from 'esbuild';
 function functionSource(file,name){const text=readFileSync(new URL('../src/components/'+file,import.meta.url),'utf8'),ast=ts.createSourceFile(file,text,ts.ScriptTarget.Latest,true);return ast.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text===name).getText(ast).replace(/^export /,'');}
-const source=functionSource('roadCorridors.ts','roadCorridorRules')+'\n'+functionSource('surfaceGeometry.ts','surfaceGeometryRules')+'\n'+functionSource('roadGroundGrade.ts','groundRoadGrade')+'\n'+functionSource('bridgeDecks.ts','chainDeckRoads')+'\n'+functionSource('roadApproaches.ts','roadApproachHeight')+'\n'+functionSource('terrainSurfaceClearance.ts','terrainSurfaceClearance')+'\n'+functionSource('roadLinkFallback.ts','linkFallbackRoads')+'\n'+functionSource('droneRoads.ts','roadWorkerMain');
+const source=functionSource('streetCrosswalks.ts','crossingMatcher')+'\n'+functionSource('roadCorridors.ts','roadCorridorRules')+'\n'+functionSource('surfaceGeometry.ts','surfaceGeometryRules')+'\n'+functionSource('roadGroundGrade.ts','groundRoadGrade')+'\n'+functionSource('bridgeDecks.ts','chainDeckRoads')+'\n'+functionSource('roadApproaches.ts','roadApproachHeight')+'\n'+functionSource('terrainSurfaceClearance.ts','terrainSurfaceClearance')+'\n'+functionSource('roadLinkFallback.ts','linkFallbackRoads')+'\n'+functionSource('droneRoads.ts','roadWorkerMain');
 const lat=37,lon=127,kx=111320*Math.cos(lat*Math.PI/180),ky=110540;
 const feature=(id,line,props)=>({id,properties:props,geometry:{type:'LineString',coordinates:line.map(([x,y])=>[lon+x/kx,lat+y/ky])}});
 const road=(line,width=12)=>feature('road',line,{rvwd:width,rdln:Math.floor(width/3.3)});
@@ -13,8 +13,8 @@ const link=(id,line,type)=>feature(id,line,{rd_type_h:type});
 const grid=(height=()=>0)=>{const n=251,R=500,cell=4;return {n,R,cell,ox:0,oy:0,h:Float32Array.from({length:n*n},(_,k)=>height((k%n)*cell-R,Math.floor(k/n)*cell-R))};};
 async function run(roads,links=[],box=[-100,-100,100,100],g=grid(),options={}){
   let out,calls=0;const self={__roadRules:null,postMessage:v=>out=v};
-  const scope={self,performance,setTimeout,AbortSignal,fetch:async()=>({ok:true,json:async()=>({crossings:[]})}),importScripts:url=>{calls++;if(options.fail)throw Error('unavailable');const cb=url==='roads'?'roadCb':url==='rivers'?'riverCb':'linkCb';self[cb]({response:{status:options.rejectFirst&&calls===1?'ERROR':'OK',result:{featureCollection:{features:url==='roads'?roads:url==='rivers'?(options.riverFeatures??[]):links}}}});}};
-  vm.runInNewContext(transformSync(source+'\nself.__corridors=roadCorridorRules();self.__roadRules=surfaceGeometryRules();self.__groundGrade=groundRoadGrade();self.__chainDecks=chainDeckRoads;self.__approachHeight=roadApproachHeight;self.__terrainClearance=terrainSurfaceClearance();self.__linkFallback=linkFallbackRoads;roadWorkerMain();',{loader:'ts'}).code,scope);
+  const scope={self,performance,setTimeout,AbortSignal,fetch:async()=>({ok:true,json:async()=>options.osm??({crossings:[]})}),importScripts:url=>{calls++;if(options.fail)throw Error('unavailable');const cb=url==='roads'?'roadCb':url==='rivers'?'riverCb':'linkCb';self[cb]({response:{status:options.rejectFirst&&calls===1?'ERROR':'OK',result:{featureCollection:{features:url==='roads'?roads:url==='rivers'?(options.riverFeatures??[]):links}}}});}};
+  vm.runInNewContext(transformSync(source+'\nself.__crossingMatcher=crossingMatcher;self.__corridors=roadCorridorRules();self.__roadRules=surfaceGeometryRules();self.__groundGrade=groundRoadGrade();self.__chainDecks=chainDeckRoads;self.__approachHeight=roadApproachHeight;self.__terrainClearance=terrainSurfaceClearance();self.__linkFallback=linkFallbackRoads;roadWorkerMain();',{loader:'ts'}).code,scope);
   // A real Worker receives a structured clone. Its terrain cutting must not
   // mutate the caller's fixture or the next direction/tile's input DEM.
   await self.onmessage({data:structuredClone({urls:['roads'],linkUrls:['links'],riverUrls:options.riverFeatures?['rivers']:[],lat,lon,box,grid:g,wide:g,...options})});return {out,calls};
@@ -160,4 +160,20 @@ test('dirt intersections keep their fill and do not receive road paint',async()=
  const {position:p,uv}=out.surface;
  assert.equal(uv.length,p.length/3*2);
  for(let i=1;i<uv.length;i+=2)assert.equal(Math.floor(Math.abs(uv[i])/20480),1);
+});
+
+test('register adds full-width bars only on an eligible surface, never implies vehicle signals',async()=>{
+  const line=[[-140,0],[140,0]], street=road(line), row={at:[14,1],width:5.5,length:12,lanes:3,signals:true};
+  const read=async(options={},roads=[street])=>(await run(roads,[],undefined,grid(),options)).out;
+  const getCount=o=>o.marks?.index?.length??0;
+  const base=await read(), once=await read({register:[row]}), twice=await read({register:[row,row]});
+  assert.ok(getCount(once)>getCount(base));
+  assert.equal(getCount(once),getCount(twice));
+  assert.equal(once.stops.length,base.stops.length);
+  for (const x of [11.25,16.75]) assert.ok(once.marks.position.some((v,i)=>i%3===0 && Math.abs(v-x)<.005));
+  const mapped={crossings:{url:'here',ox:0,oy:0},osm:{points:[{at:[15,0],marked:true}]}};
+  assert.equal(getCount(await read({...mapped,register:[row]})),getCount(await read(mapped)));
+  const dirt=road(line);
+  dirt.properties.pvqt='RDQ005';
+  assert.equal(getCount(await read({register:[row]},[dirt])),getCount(await read({},[dirt])));
 });

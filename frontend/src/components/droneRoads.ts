@@ -1,3 +1,4 @@
+import { crossingMatcher, localCrosswalks, warmCrosswalks, type RegisteredCrosswalk } from "./streetCrosswalks";
 import { sceneWorkerFresh } from "./sceneWorkerPool";
 /* The drone's roads (드론 mode), tile by tile: the national road survey's centre lines (국가기본도
  * 도로중심선, VWorld LT_L_N3A0020000: width rvwd, lanes rdln) cut to the tile and laid on its
@@ -68,6 +69,7 @@ type RoadJob = {
   wide: Grid | null;
   /** the crossings OpenStreetMap maps round the tile (the site's /api/realestate/crossings): lines in
    * metres about the rounded point asked at, (ox, oy) that point in this frame */
+  register?: RegisteredCrosswalk[];
   crossings?: { url: string; ox: number; oy: number };
   /** Confirmed tidal water and islands. Only official bridge links use bank support. */
   sea?: number[][][]; seaHoles?: number[][][]; seaLevel?: number;
@@ -96,13 +98,11 @@ function roadWorkerMain() {
     let mapped = false;
     // (never holding the tile up: two seconds at most — the drone world asked for them ahead, when
     // the tile was queued, so the server has them by now)
-    if (e.data.crossings) {
-      const got = await fetch(e.data.crossings.url, { signal: AbortSignal.timeout(2000) }).then(r => (r.ok ? r.json() : null)).catch(() => null) as { crossings?: Crossing[]; points?: typeof crossPoints; source?: string | null } | null;
-      crossings = got?.crossings ?? [];
-      crossPoints = got?.points ?? [];
-      signalPts = ((got as { signals?: [number, number][] } | null)?.signals ?? []).filter(p => Array.isArray(p) && p.length >= 2);
-      mapped = !!got?.source;
-    }
+    // Overlap the OSM request with independent road and elevation work.
+    const crossingReply = e.data.crossings
+      ? fetch(e.data.crossings.url, {signal:AbortSignal.timeout(2000)})
+        .then(r=>r.ok?r.json():null).catch(()=>null)
+      : null;
     const cox = e.data.crossings?.ox ?? 0, coy = e.data.crossings?.oy ?? 0;
     const { lat, lon, box, grid: g, wide } = e.data;
     // The hashes below cover only the tile and 1.5 km round it (a long bridge's ends): a river's
@@ -896,6 +896,13 @@ function roadWorkerMain() {
         emit();
       }
     }
+    if (crossingReply) {
+      const got = await crossingReply as {crossings?:Crossing[]; points?:typeof crossPoints; signals?:[number,number][]; source?:string|null} | null;
+      crossings = got?.crossings ?? [];
+      crossPoints = got?.points ?? [];
+      signalPts = (got?.signals ?? []).filter(p=>Array.isArray(p) && p.length>=2);
+      mapped = !!got?.source;
+    }
     // The crossings as mapped: where a mapped crossing line meets a road (within its width), zebra
     // stripes the whole way across the carriageway — kerb to kerb, one stripe a metre — 4 m wide
     // along the road; at a signalled one, the stop lines 3 m back on the lanes coming to it.
@@ -904,7 +911,7 @@ function roadWorkerMain() {
     // the signalled cars stop at these, not somewhere of their own
     const paintedStops: { x: number; y: number; dx: number; dy: number; half: number }[] = [];
     // (mapped as ways across the road, or as nodes on it — the most of them; an unmarked one, none)
-    const marks: { mx: number; my: number; signals: boolean }[] = [];
+    const marks: { mx: number; my: number; signals: boolean; halfWidth?:number; fit?:{r:Piece;k:number;t:number;d:number} }[] = [];
     for (const c of crossings) {
       if ((c.layer ?? 0) !== 0 || c.line.length < 2) continue;
       const pts = c.line.map(([x, y]) => [x + cox, y + coy]);
@@ -931,13 +938,24 @@ function roadWorkerMain() {
       if (!hit) marks.push({ mx: pts.reduce((a, p) => a + p[0], 0) / pts.length, my: pts.reduce((a, p) => a + p[1], 0) / pts.length, signals: c.signals });
     }
     for (const p of crossPoints) if (p.marked !== false) marks.push({ mx: p.at[0] + cox, my: p.at[1] + coy, signals: p.signals });
+    if(e.data.register?.length) {
+      const match=(self as unknown as {__crossingMatcher:typeof crossingMatcher}).__crossingMatcher(pieces,r=>!rules.loose(r));
+      for(const row of e.data.register) {
+        const fit=match(row);
+        if(!fit)continue;
+        const {cx,cy,road:r,k,t}=fit;
+        if(marks.some(m=>Math.hypot(m.mx-cx,m.my-cy)<6)
+          || crossPoints.some(p=>Math.hypot(p.at[0]+cox-cx,p.at[1]+coy-cy)<6))continue;
+        marks.push({mx:cx,my:cy,signals:false,halfWidth:row.width*.5,fit:{r,k,t,d:0}});
+      }
+    }
     // (where the map has nothing for this place, nothing is painted across: no crossing is invented)
     for (const c of marks) {
       const { mx, my } = c;
       if (mx < bx0 || my < by0 || mx >= bx1 || my >= by1) continue;
       // the road it crosses: the nearest centre line within its half width (and 3 m)
-      let best: { r: Piece; k: number; t: number; d: number } | null = null;
-      for (const r of pieces) {
+      let best: { r: Piece; k: number; t: number; d: number } | null = c.fit??null;
+      if(!c.fit) for (const r of pieces) {
         if (r.width < 5 || rules.loose(r)) continue;
         for (let k = 1; k < r.line.length; k++) {
           if (r.kind[k] !== 0 || r.kind[k - 1] !== 0) continue;
@@ -975,7 +993,7 @@ function roadWorkerMain() {
         }
         return z;
       };
-      for (let o = -w / 2 + 0.5; o <= w / 2 - 0.45; o += 1.0) rect(Mk, cx - dy * o, cy + dx * o, 0, dx, dy, 2.0, 0.25, WHITE, paintZ);
+      for (let o = -w / 2 + 0.5; o <= w / 2 - 0.45; o += 1.0) rect(Mk, cx - dy * o, cy + dx * o, 0, dx, dy, c.halfWidth??2.0, 0.25, WHITE, paintZ);
       if (c.signals && w >= 7) {
         const twoWay = r.lanes >= 2;
         for (const dir of twoWay ? [1, -1] : [1]) {
@@ -1223,12 +1241,13 @@ export function roadTile(lat: number, lon: number, key: string, domain: string |
     key, domain: domain ?? "https://kospimap.com", data: layer, geomFilter: q,
     size: "1000", page: String(i + 1), format: "json", callback: cb,
   }));
-  roadUrl ??= URL.createObjectURL(new Blob([`self.__corridors=(${roadCorridorRules.toString()})();self.__roadRules=(${surfaceGeometryRules.toString()})();self.__groundGrade=(${groundRoadGrade.toString()})();self.__approachHeight=(${roadApproachHeight.toString()});self.__terrainClearance=(${terrainSurfaceClearance.toString()})();self.__linkFallback=(${linkFallbackRoads.toString()});self.__chainDecks=(${chainDeckRoads.toString()});self.__tunnelPortal=(${tunnelPortal.toString()});self.__portalNormals=(${portalNormals.toString()});(${roadWorkerMain.toString()})()`], { type: "text/javascript" }));
+  roadUrl ??= URL.createObjectURL(new Blob([`self.__crossingMatcher=(${crossingMatcher.toString()});self.__corridors=(${roadCorridorRules.toString()})();self.__roadRules=(${surfaceGeometryRules.toString()})();self.__groundGrade=(${groundRoadGrade.toString()})();self.__approachHeight=(${roadApproachHeight.toString()});self.__terrainClearance=(${terrainSurfaceClearance.toString()})();self.__linkFallback=(${linkFallbackRoads.toString()});self.__chainDecks=(${chainDeckRoads.toString()});self.__tunnelPortal=(${tunnelPortal.toString()});self.__portalNormals=(${portalNormals.toString()});(${roadWorkerMain.toString()})()`], { type: "text/javascript" }));
     // (the crossings asked about the tile's rounded centre, as the view asks: the server's cache)
     const crossings = tile && typeof location !== "undefined" ? (() => {
       const la = +tile.lat.toFixed(4), lo = +tile.lon.toFixed(4);
       return { url: `${location.origin}/api/realestate/crossings?lat=${la.toFixed(4)}&lon=${lo.toFixed(4)}&r=260&v=3`, ox: (lo - lon) * kx, oy: (la - lat) * ky };
     })() : undefined;
-    const job: RoadJob = { traffic: LIVE_TRAFFIC_BANDS, urls: ask("LT_L_N3A0020000", "roadCb", 4), linkUrls: ask("LT_L_MOCTLINK", "linkCb", 2), riverUrls: ask("LT_C_WKMSTRM", "riverCb", 1), lat, lon, box, grid, wide, crossings, ...extra };
+    const register = tile && typeof location!=="undefined" ? localCrosswalks(warmCrosswalks(tile.lat,tile.lon),lat,lon,box) : undefined;
+    const job: RoadJob = { register, traffic: LIVE_TRAFFIC_BANDS, urls: ask("LT_L_N3A0020000", "roadCb", 4), linkUrls: ask("LT_L_MOCTLINK", "linkCb", 2), riverUrls: ask("LT_C_WKMSTRM", "riverCb", 1), lat, lon, box, grid, wide, crossings, ...extra };
     return sceneWorkerFresh<RoadTileResult>(roadUrl, () => new Worker(roadUrl!), job, signal);
 }

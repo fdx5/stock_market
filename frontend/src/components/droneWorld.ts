@@ -19,6 +19,7 @@ import { Landmarks, LANDMARK_SITES, type LandmarkSite } from "./sceneLandmarks";
 import { ringTile, SURVEY_STYLES, type DroneLabel, type RingResult } from "./ringBuildings";
 import type { ColourJob, ColourResult, SurveyJob, SurveyResult } from "./droneSurveyWorker";
 import {SurveyGeometryStore} from './surveyGeometryStore';
+import { warmCrosswalks } from "./streetCrosswalks";
 import { roadTile } from "./droneRoads";
 import {fitTileStreetSurfaces} from './tileStreetSurfaces';
 import {lowerUnderRiver,type RiverLowerArgs,type RiverLowerResult} from './riverLower';
@@ -910,6 +911,7 @@ export class DroneWorld {
       this.warmed.add(key(i, j));
       const c = this.o.data.center!, la = +(c.lat + ((box[1] + box[3]) / 2) / this.ky).toFixed(4), lo = +(c.lon + ((box[0] + box[2]) / 2) / this.kx).toFixed(4);
       const q = `lat=${la.toFixed(4)}&lon=${lo.toFixed(4)}`;
+      warmCrosswalks(la,lo);
       this.warmQueue.push({ k: key(i, j), cx: (box[0] + box[2]) / 2, cy: (box[1] + box[3]) / 2,
         urls: [`${location.origin}/api/realestate/crossings?${q}&r=260&v=3`, `${location.origin}/api/realestate/water?${q}&r=${Math.round((TILE_M / 2) * 1.5)}&v=3&fast=1`] });
     }
