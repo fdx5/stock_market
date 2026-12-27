@@ -1,4 +1,4 @@
-import { parcelPath, parcelFinish, dustVerge } from "./parcelFinish";
+import { stampWaterCoverage, parcelPath, parcelFinish, dustVerge } from "./parcelFinish";
 import {builtParcel} from './builtParcel';
 import { sceneWorkerFresh } from "./sceneWorkerPool";
 import type { RealEstateBuildingsResponse } from "../api/client";
@@ -48,7 +48,7 @@ type FarJob = {
 /** A sea work (OpenStreetMap man_made=breakwater, groyne, pier; the site's bundled copy). */
 export type SeaWork = { kind: string; closed: boolean; pts: [number, number][] };
 
-function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFinish,dust:typeof dustVerge, outline:typeof parcelPath) {
+function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFinish,dust:typeof dustVerge, outline:typeof parcelPath, stampWater:typeof stampWaterCoverage) {
   self.onmessage = async (e: MessageEvent<FarJob>) => {
     const t0 = performance.now();
     const job = e.data, { lat, lon, half, size: S } = job;
@@ -198,7 +198,6 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       const img = ctx.getImageData(0, 0, S, S), d = img.data, m = 2 * half / S;
       const mask = new OffscreenCanvas(S, S), mctx = mask.getContext("2d", { willReadFrequently: true })!;
       mctx.fillStyle = "#fff";
-      const paint = (o: number) => { if (job.waterSurface) { d[o * 4] = 92; d[o * 4 + 1] = 88; d[o * 4 + 2] = 70; d[o * 4 + 3] = 255; } else { d[o * 4] = 31; d[o * 4 + 1] = 61; d[o * 4 + 2] = 73; d[o * 4 + 3] = 128; } };
       const all = new Uint8Array(S * S), wet = new Uint8Array(S * S), unknown = new Uint8Array(S * S);
       for (const {ring, holes} of water) {
         let area = 0;
@@ -218,9 +217,14 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
         const cells: number[] = [];
         let low = Infinity;
         for (let py = py0; py <= py1; py++) for (let px = px0; px <= px1; px++) {
-          if (md[((py - py0) * bw + (px - px0)) * 4 + 3] < 128) continue;
+          const coverage=md[((py-py0)*bw+px-px0)*4+3];
+          if(!coverage)continue;
           const o = py * S + px;
-          all[o] = 1;
+          // Restore the shared edge between adjacent water parcels.
+          // Keep the old 50% rule for DEM eligibility and distances.
+          const joined=all[o]+coverage;
+          all[o]=Math.min(coverage>=128||all[o]>=128?255:127,joined);
+          if(coverage<128)continue;
           const z = at(-half + (px + 0.5) * m, half - (py + 0.5) * m);
           if (!Number.isFinite(z)) { unknown[o] = 1; continue; }
           cells.push(o, z); low = Math.min(low, z);
@@ -229,7 +233,7 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       }
       // Distance (px) in from the water parcels' edge: chamfer, two passes.
       const dist = new Float32Array(S * S);
-      for (let o = 0; o < S * S; o++) dist[o] = all[o] ? 1e6 : 0;
+      for (let o = 0; o < S * S; o++) dist[o] = all[o]>=128 ? 1e6 : 0;
       for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
         const o = y * S + x; if (!dist[o]) continue;
         let v = dist[o];
@@ -249,13 +253,14 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
       const depth: number[] = [];
       let deep = 0;
       for (let o = 0; o < S * S; o++) {
-        if (!all[o]) continue;
+        if (all[o]<128) continue;
         if (dist[o] < 1e6) deep = Math.max(deep, dist[o]);
-        if (wet[o]) { paint(o); if (dist[o] < 1e6) depth.push(dist[o]); }
+        if (wet[o] && dist[o] < 1e6) depth.push(dist[o]);
       }
       depth.sort((p, q) => p - q);
       const inset = depth.length >= 40 ? depth[Math.floor(depth.length * 0.1)] : deep * 0.35;
-      for (let o = 0; o < S * S; o++) if (unknown[o] && dist[o] >= inset) paint(o);
+      for (let o = 0; o < S * S; o++) if (unknown[o] && dist[o] >= inset) wet[o]=1;
+      stampWater(d,all,wet,S);
       ctx.putImageData(img, 0, 0);
     }
     if (job.riverUrls?.length || osm?.rings?.length || (job.waterSurface && water.length)) {
@@ -351,7 +356,7 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
     if (osm?.rings?.length || osm?.works?.length) {
       const img = ctx.getImageData(0, 0, S, S), d = img.data, own = pmc.getImageData(0, 0, S, S).data, m = (2 * half) / S;
       const dist = new Float32Array(S * S);
-      for (let o = 0; o < S * S; o++) dist[o] = d[o * 4 + 3] === 128 ? 0 : 1e6;
+      for (let o = 0; o < S * S; o++) dist[o] = d[o * 4 + 3] <= 191 ? 0 : 1e6;
       for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
         const o = y * S + x; if (!dist[o]) continue;
         let v = dist[o];
@@ -497,7 +502,7 @@ export function farGround(data: RealEstateBuildingsResponse, terrain: Terrain, o
     size: "1000", page: String(i + 1), format: "json", callback: "farCb",
   }));
   // (one Blob URL for the page's lifetime: the drone makes these tile after tile)
-  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()},${dustVerge.toString()},${parcelPath.toString()})`], { type: "text/javascript" }));
+  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()},${dustVerge.toString()},${parcelPath.toString()},${stampWaterCoverage.toString()})`], { type: "text/javascript" }));
 
   const job: FarJob = { urls, lat, lon, half: H, size: opts.size, grid: terrain.grid ? { ...terrain.grid, h: terrain.grid.h.slice() } : null, lawn: opts.lawn, paddy: opts.paddy, landscape:opts.landscape,nearHalf:opts.nearHalf??H,footprints:opts.footprints??[],roads:data.roads??[],flowers:WOODLAND_FLOWERS,gardens:palaceGardens(lat,lon,H),waterSurface:opts.waterSurface,
     riverUrls: opts.rivers ? Array.from({ length: 3 }, (_, i) => "https://api.vworld.kr/req/data?" + new URLSearchParams({

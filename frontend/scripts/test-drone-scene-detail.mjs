@@ -300,3 +300,18 @@ test('a road parcel enclosing a courtyard retains all inner paths on both axes',
  assert.equal(calls.filter(c=>c[0]==='closePath').length,3);
  assert.equal(calls.filter(c=>c[0]==='lineTo').length,9);
 });
+
+
+test('a diagonal canal retains fractional coverage, with no flood over dry terraces or across rows',()=>{
+ const {stampWaterCoverage}=load('components/parcelFinish');
+ const rgba=new Uint8ClampedArray(4*15);
+ for(let i=0;i<15;i++)rgba.set([123,102,75,255],i*4);
+ const coverage=Uint8Array.of(0,0,57,255,255, 89,8,108,170,237, 0,0,90,0,0);
+ const wet=Uint8Array.of(0,0,0,1,1, 0,0,0,1,0, 0,0,0,0,0);
+ stampWaterCoverage(rgba,coverage,wet,5);
+ const alpha=Array.from(rgba).filter((_,i)=>i%4===3);
+ assert.deepEqual(alpha,[255,255,227,128,128, 255,255,201,170,255, 255,255,255,255,255]);
+ assert.deepEqual([...rgba.slice(8,11)],[123,102,75]);
+ assert.deepEqual([...rgba.slice(12,15)],[31,61,73]);
+ assert.equal(wet.reduce((a,b)=>a+b,0),3);
+});

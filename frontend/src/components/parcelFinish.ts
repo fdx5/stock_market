@@ -241,3 +241,28 @@ export function dustVerge(ctx:CanvasRenderingContext2D|OffscreenCanvasRenderingC
   }
   ctx.restore();
 }
+
+
+/** Retain the rasterizer's subpixel shoreline coverage in the land-use
+ * texture. Only the original wet cells may seed an edge. A dry terrace,
+ * a hole or an unconnected sliver cannot become a new channel. */
+export function stampWaterCoverage(d:Uint8ClampedArray,coverage:Uint8Array,wet:Uint8Array,width:number) {
+  for(let i=0;i<coverage.length;i++) {
+    const c=coverage[i];
+    if(!c)continue;
+    if(!wet[i]){
+      if(c>=128)continue;
+      const x=i%width;
+      if(!(x>0&&wet[i-1] || x+1<width&&wet[i+1] || i>=width&&wet[i-width] ||
+           i+width<wet.length&&wet[i+width]))continue;
+    }
+    const j=i*4;
+    if(c===255){
+      d[j]=31;d[j+1]=61;d[j+2]=73;d[j+3]=128;
+    }else{
+      // The ground shader blends RGB at the boundary. Keep its dry
+      // colour here, with alpha carrying the fraction of water alone.
+      d[j+3]=255-Math.round(c*127/255);
+    }
+  }
+}
