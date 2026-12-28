@@ -5,6 +5,7 @@ import { onSceneMemoryRelease } from './sceneMemory';
 import {surveySearch,surveySourceOverlaps} from './surveySearch';
 import {SurveyModelCache} from './surveyModelCache';
 import {readWallSwatch,type SurveySwatch} from './surveySwatch';
+import {surveyRepeats,type WallRepeat} from './surveyRepetition';
 import {downloadSurveyModels} from './surveyDownloads';
 import { mainRoofOf, planeKey, around, type Rhythm, type Colours, type WallPaint } from "./photoAnalysis";
 export { mainRoofOf, planeKey, type Rhythm, type Colours, type WallPaint };
@@ -32,6 +33,7 @@ export type SurveyFailure={kind:'model'|'list'|'unknown';x?:number;y?:number;box
 export interface PhotoBuilding {
   key: string;
   swatch?:SurveySwatch;
+  repeats?:WallRepeat[];
   /** Local metres (x east, y north, z up) about the complex centre; ground at z = 0. */
   geometry: THREE.BufferGeometry;
   texture: THREE.Texture | null;
@@ -179,9 +181,12 @@ async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex
   // network request, GPU texture or outgoing image data for drone models.
   const sample=!photo&&singleAtlas&&thumbnail&&swatchView&&!signal?.aborted&&
     Math.hypot(cx-swatchView[0],cy-swatchView[1])<=swatchView[2];
-  const swatch=sample&&thumbnail?await readWallSwatch(g,thumbnail,signal):undefined;
+  let repeats:WallRepeat[]|undefined;
+  const swatch=sample&&thumbnail?await readWallSwatch(g,thumbnail,signal,(pixels,size)=>{
+    repeats=surveyRepeats(g,pixels,size);
+  }):undefined;
   if(!photo&&signal?.aborted){g.dispose();throw new DOMException('Survey batch stopped','AbortError');}
-  const result={ key: e.key, geometry: g, texture, cx, cy, ground: zmin, hull: h, src: { x: e.x, y: e.y, img },swatch };
+  const result={ key: e.key, geometry: g, texture, cx, cy, ground: zmin, hull: h, src: { x: e.x, y: e.y, img },swatch,repeats };
   if(!photo)shapeCache.put(cacheKey,result);
   return result;
 }

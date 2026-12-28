@@ -171,7 +171,7 @@ function markEntry(g:THREE.BufferGeometry,p:BuildingAppearance,ground:number,uv:
       mask|=1<<((u===lo?0:2)+(z===bottom?0:1));
     }
     if(![7,11,13,14].includes(mask))continue;
-    const span=(hi-lo)*p.bay,d=Math.hypot(bx-ax,by-ay);
+    const span=(hi-lo)*facade[i*4+2],d=Math.hypot(bx-ax,by-ay);
     if(span<.78*d||span>d+.03)continue;
     const key=lo+'|'+hi+'|'+bottom+'|'+top+'|'+ax+'|'+ay;
     const h=halves.get(key);
@@ -229,6 +229,11 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
       }
     }
     color.set(roof?p.roof:p.wall,i*3);facade.set(params,i*4);
+  }
+  const widths=geometry.userData.observedWidths as ReadonlyMap<number,number>|undefined;
+  if(widths){
+    geometry.userData.observedWidths=undefined;
+    for(const [start,pitch] of widths)for(let j=start;j<start+3;j++)facade[4*j+2]=pitch;
   }
   const grid=geometry.userData.curtainGrid as ReadonlyMap<number,Elevation>|undefined;
   if(grid){

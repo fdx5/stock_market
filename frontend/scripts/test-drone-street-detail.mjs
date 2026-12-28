@@ -13,6 +13,37 @@ function load(name,globals={}){
 }
 const model=load('sceneCars');
 
+test('storefront cap follows a continuous measured fascia and keeps lamps underneath only',()=>{
+  const {shopFrontCap}=load('surveyOfficeTrim');
+  const {measuredFascia}=load('droneFascia');
+  const spec={business:{},style:'shop',storey:3.6,variant:2,finish:0};
+  const g=new THREE.BufferGeometry();
+  const rect=(l,r,b,t)=>[l,0,b,r,0,b,r,0,t,l,0,b,r,0,t,l,0,t];
+  g.setAttribute('position',new THREE.Float32BufferAttribute([
+    ...rect(0,10,0,12),...rect(10,14,0,2.4),...rect(14,20,0,12)
+  ],3));
+  g.computeVertexNormals();
+  const front=measuredFascia(g,0,spec.storey);
+  assert.ok(front&&Math.abs(front.run-9.35)<.01);
+  const cap=shopFrontCap(front,spec);
+  const {position,facade,normal}=cap.attributes;
+  assert.equal(position.count,78);
+  let lamps=0;
+  for(let i=0;i<position.count;i++){
+    assert.ok(position.getX(i)>.2&&position.getX(i)<9.8,'stop at the shop opening');
+    assert.ok(position.getZ(i)>2.6&&position.getZ(i)<3.6*.766,'keep the fascia clear');
+    assert.ok(position.getY(i)>-.28);
+    if(facade.getX(i)===77){assert.ok(normal.getZ(i)<-.999);lamps++;}
+    if(i>=42)assert.ok(i<60?normal.getX(i)<-.99:normal.getX(i)>.99);
+  }
+  assert.equal(lamps,6);
+  for(const skip of [{style:'villa'},{storey:2.7},{business:undefined}]){
+    assert.equal(shopFrontCap(front,{...spec,...skip}),null);
+  }
+  assert.equal(shopFrontCap(front,spec,[220,0,180]),null);
+  g.dispose();cap.dispose();
+});
+
 test('packed wheel heights keep all four corners distinct across negative and distant tile boundaries',()=>{
   const source=readFileSync(new URL('../src/components/sceneStreet.ts',import.meta.url),'utf8');
   const key=source.slice(source.indexOf('const roadCornerKey='),source.indexOf('const corner=(r:RealEstateRoad,memo'));

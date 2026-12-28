@@ -357,15 +357,43 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         // Height is relative to the roof deck, not the ground floor.
         // Weatherproof louvres are opaque. Their blades converge to
         // an area average before the 9 cm spacing becomes subpixel.
-        let edge=abs(vec2f(fract(alongM/4.8)*4.8-2.4,heightM-2.08));
+        let signedEdge=vec2f(fract(alongM/4.8)*4.8-2.4,heightM-2.08);
+        let edge=abs(signedEdge);
         let casing=1.-smoothstep(vec2f(.78,.26)-edgeM,vec2f(.78,.26)+edgeM,edge);
         let opening=1.-smoothstep(vec2f(.73,.21)-edgeM,vec2f(.73,.21)+edgeM,edge);
-        let vanes=.5+.5*cos(heightM*69.81317)*(1.-smoothstep(.017,.049,edgeM.y));
         let grille=opening.x*opening.y;
         let trimMask=casing.x*casing.y;
         let zinc=vec3f(.30,.32,.34);
-        paint=mix(paint,zinc,trimMask);
-        paint=mix(paint,zinc*(.42+.58*vanes),grille);
+        let seal=1.-smoothstep(-.005,.015+max(edgeM.x,edgeM.y),min(.78-edge.x,.26-edge.y));
+        paint=mix(paint,zinc*(1.-.63*seal),trimMask);
+        if(grille>.0001){
+          // Look through the recessed aperture to a stack of opaque
+          // angled blades. Their projected width and visible rear cavity
+          // change with elevation, without opening a room on this face.
+          let view=normalize(frame.cameraPos-in.P);
+          let tangent=vec3f(-in.N.z,0.,in.N.x);
+          let slope=clamp(vec2f(dot(view,tangent),view.y)/max(.15,dot(in.N,view)),vec2f(-3.),vec2f(3.));
+          let back=signedEdge-slope*.036;
+          let frameEdge=vec2f(.73,.21)-abs(back);
+          let inset=smoothstep(-edgeM,edgeM,frameEdge);
+          let contact=smoothstep(.001,.038+max(edgeM.x,edgeM.y),min(frameEdge.x,frameEdge.y));
+          let depth=.045;
+          let span=clamp(.043+depth*slope.y,-.089,.089);
+          let local=abs(fract((back.y-.5*span)/.09+.5)-.5)*.09;
+          let px=max(.0001,edgeM.y);
+          let halfSpan=.5*abs(span);
+          let fold=abs(local-halfSpan);
+          let fine=1.-smoothstep(.016,.052,px);
+          let blade=mix(.49,1.-smoothstep(halfSpan-px,halfSpan+px,local),fine);
+          let lip=(1.-smoothstep(.003-px,.003+px,fold))*min(1.,.006/px)*fine;
+          let throat=vec3f(.019,.029,.039);
+          let face=mix(throat,zinc*(.66+.42*lip),blade);
+          let wash=1.-smoothstep(.004,.045+px,.21-back.y);
+          let louvre=mix(zinc*.27,face*(.54+.46*contact)*(1.-.41*wash),inset.x*inset.y);
+          paint=mix(paint,louvre,grille);
+          let vane=normalize(in.N+vec3f(0.,1.04,0.));
+          s.normal=normalize(mix(s.normal,vane,grille*blade*fine*contact));
+        }
         rough=mix(rough,.53,trimMask);metal=mix(metal,.46,trimMask);
       }
     }
@@ -483,6 +511,29 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       s.albedo=mix(in.color.rgb*.63,coat,fade);
       s.roughness=.38+.14*edge;
       s.metalness=select(.47,.23,f.x==72.);
+    }
+    if(f.x==76. || f.x==77.){
+      // Brushed aluminium shopfront trim. Recessed circular luminaires
+      // live on the underside only, with a separate annular reflector.
+      let px=max(.0001,max(footprint.x,footprint.y));
+      let gap=abs(fract(in.uv.x/(2.*f.z)+.5)-.5)*(2.*f.z);
+      let joint=(1.-smoothstep(.003-footprint.x,.003+footprint.x,gap))*min(1.,.006/footprint.x);
+      let brushed=(skyNoise(in.uv*vec2f(5.,165.))-.5)*(1.-smoothstep(.004,.026,px));
+      s.albedo=in.color.rgb*(1.+brushed*.19-.69*joint);
+      s.metalness=.61-.39*joint;
+      s.roughness=.255+.27*joint-.145*brushed;
+      if(f.x==77.){
+        let centre=vec2f((fract(in.uv.x/f.z)-.5)*f.z,in.uv.y-.44*f.w);
+        let r=length(centre);
+        let well=(1.-smoothstep(.058-px,.058+px,r))*min(1.,.116/px);
+        let rim=(1.-smoothstep(.006-px,.006+px,abs(r-.052)))*min(1.,.012/px);
+        let lens=(1.-smoothstep(.031-px,.031+px,r))*min(1.,.062/px);
+        s.albedo=mix(s.albedo,vec3f(.016,.02,.023),well);
+        s.albedo=mix(s.albedo,vec3f(.55,.57,.59),rim);
+        s.albedo=mix(s.albedo,vec3f(.72,.705,.63),lens);
+        s.roughness=mix(s.roughness,.17,rim);
+        s.emissive=vec3f(1.,.765,.51)*lens*(.082+2.64*frame.night);
+      }
     }
     if(f.x==75.){
       let px=max(.0001,footprint.y);

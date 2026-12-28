@@ -66,8 +66,10 @@ import { buildBoats, noBoatsReason, prepareWakes } from "./sceneBoats";
 import { buildKids, schoolBorders } from "./sceneKids";
 import type { Palette } from "./complexScene";
 import { convexHull, photoBuildings, photoBuildingsNear, photoColours, photoRhythm, photoWallPaint, surveyedShape, type PhotoBuilding, type WallPaint } from "./vworld3d";
-import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings} from './surveyOfficeTrim';
+import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings,shopFrontCap} from './surveyOfficeTrim';
+import {measuredFascia} from './droneFascia';
 import {withWallSwatch} from './surveySwatch';
+import {alignObservedBays} from './surveyRepetition';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyLedges} from './surveyLedges';
 import {boardMaterial} from './droneBusinessSigns';
@@ -2779,6 +2781,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const m = sharedContextMaterial(style);
           if(realDroneAppearance){
             const profile=withWallSwatch(buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style}),ph.swatch);
+            alignObservedBays(shape.walls,profile,ph.repeats,shape.z0,dx,dy);
             const trim=surveyLedges(shape.walls,shape.z0,profile);
             if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
             put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
@@ -2833,6 +2836,11 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const b=f.owner.startsWith('b')?data.buildings[Number(f.owner.slice(1))]:neighbours[Number(f.owner.slice(1))];
           const body=shape.roofZ===null?height:shape.roofZ-shape.z0;
           const profile=withWallSwatch(surveyedAppearance(appearanceFor(b),body),ph.swatch),m=sharedContextMaterial(profile.style as ContextStyle);
+          alignObservedBays(shape.walls,profile,ph.repeats,shape.z0,dx,dy);
+          if(shape.walls&&profile.style==='shop'&&profile.business){
+            const front=measuredFascia(shape.walls,terrain.base(f.ring)-.25,profile.storey);
+            put(m,shopFrontCap(front,profile));
+          }
           const trim=surveyLedges(shape.walls,shape.z0,profile);
           if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
           put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));

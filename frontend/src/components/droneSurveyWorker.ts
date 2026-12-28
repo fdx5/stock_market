@@ -11,8 +11,9 @@ import {modelBlocksRoad} from './roadModelConflict';
 import {ringIndex} from './footprintIndex';
 import {alignSurveyWallFrames} from './surveyWallFrames';
 import {surveyRoofEdges} from './surveyRoofEdges';
-import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings} from './surveyOfficeTrim';
+import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings,shopFrontCap} from './surveyOfficeTrim';
 import {withWallSwatch} from './surveySwatch';
+import {alignObservedBays} from './surveyRepetition';
 import {surveyLedges} from './surveyLedges';
 import {measuredFascia,type Fascia} from './droneFascia';
 import {applyBuildingAppearance,surveyedAppearance,type BuildingAppearance} from './buildingAppearance';
@@ -185,8 +186,10 @@ async function survey(e: MessageEvent<SurveyJob>) {
         for(const g of [shape.walls,shape.ends,shape.cores,shape.bands])alignSurveyWallFrames(g);
       }
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
+      if(bl.appearance)alignObservedBays(shape.walls,bl.appearance,ph.repeats,shape.z0,ox,oy);
       if(bl.appearance?.business && shape.walls){
         const wall=measuredFascia(shape.walls,bl.g-.25,bl.appearance.storey);
+        put(bl.style,shopFrontCap(wall,bl.appearance,e.data.trimView),bl.c,bl,3);
         if(wall && wall.width>(fronts.get(bl.source)?.width??0)) fronts.set(bl.source,wall);
       }
       const trim=bl.appearance?surveyLedges(shape.walls,shape.z0,bl.appearance):null;

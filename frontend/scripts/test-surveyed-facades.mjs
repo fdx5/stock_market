@@ -10,6 +10,52 @@ function load(source,extra={}){const scope={module:{exports:{}},exports:{},THREE
 const {SurveyModelCache}=load(read('surveyModelCache.ts'));
 const analysis=load(read('photoAnalysis.ts')),survey=load(read('vworld3d.ts'),{...analysis,SurveyModelCache});
 
+test('two independent storey strips must agree on both repeat and phase',()=>{
+ const {repeatOf}=load(read('surveyRepetition.ts'));
+ const strip=(n,p=0,amplitude=48)=>Float32Array.from({length:64},(_,i)=>120+amplitude*Math.cos(2*Math.PI*(n*(i+.5)/64-p)));
+ const estimate=repeatOf(strip(6,.056),strip(6,.057),15);
+ assert.equal(estimate.count,6);
+ assert.ok(Math.abs(estimate.phase-.0565)<.0001);
+ for(const other of [strip(5),strip(6,.34),strip(6,0,.001),strip(6,.5)])
+  assert.equal(repeatOf(strip(6),other,15),undefined);
+ assert.equal(repeatOf(strip(9),strip(9),8),undefined);
+});
+
+test('measured window pitch survives a rotated atlas, a shifted tile, and nonuniform neighbouring bays',()=>{
+ const {surveyRepeats,alignObservedBays}=load(read('surveyRepetition.ts'));
+ const {buildingAppearanceProfile,applyBuildingAppearance}=load(read('buildingAppearance.ts'));
+ const p=buildingAppearanceProfile({height:12,floors:4,use:'03000'});
+ p.layout=0;
+ const g=new THREE.PlaneGeometry(15,12).rotateX(Math.PI/2).rotateZ(.36).translate(8,11,6);
+ const atlas=g.attributes.uv;
+ for(let i=0;i<atlas.count;i++)atlas.setXY(i,1-atlas.getY(i),atlas.getX(i));
+ const data=new Uint8ClampedArray(96*96*4);
+ for(let y=0;y<96;y++)for(let x=0;x<96;x++){
+  const lum=125+55*Math.cos((y+.5)*Math.PI/8);
+  data.set([lum,lum,lum,255],4*(y*96+x));
+ }
+ const repeats=surveyRepeats(g,data,96);
+ assert.equal(repeats?.length,1);
+ assert.equal(repeats[0].count,6);
+ assert.equal('u' in repeats[0],false);
+ const wall=g.toNonIndexed().translate(-142,87,4);
+ const neighbour=wall.clone().translate(0,1,0);
+ assert.equal(alignObservedBays(neighbour,p,repeats,4,-142,87),0);
+ assert.equal(alignObservedBays(wall,{...p,style:'apt'},repeats,4,-142,87),0);
+ assert.equal(alignObservedBays(wall,p,repeats,4,-142,87),2);
+ applyBuildingAppearance(wall,p,4);
+ const {facade,uv}=wall.attributes;
+ assert.ok(Math.abs(facade.getZ(0)-2.5)<1e-5);
+ const cells=Array.from({length:6},(_,i)=>uv.getX(i));
+ assert.ok(Math.abs(Math.max(...cells)-Math.min(...cells)-6)<.001);
+ assert.ok(Math.abs(Math.min(...cells))<.5/16,'subpixel phase in the 96px source');
+ assert.equal(wall.userData.observedWidths,undefined);
+ g.setDrawRange(0,3);
+ g.setIndex([0,2,1]);
+ assert.equal(surveyRepeats(g,data,96),undefined);
+ g.dispose();wall.dispose();neighbour.dispose();
+});
+
 test('survey swatches ignore roofs, the street, blank UVs, vegetation and sparse source pixels',()=>{
  const {wallSwatch}=load(read('surveySwatch.ts'));
  const wall=new THREE.PlaneGeometry(12,16,2,2);

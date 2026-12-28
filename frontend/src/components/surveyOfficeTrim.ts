@@ -1,8 +1,56 @@
 import * as THREE from 'three';
 import type {BuildingAppearance} from './buildingAppearance';
+import type {Fascia} from './droneFascia';
 
 type Run={shift:number;nx:number;ny:number;plane:number;axis:number;lo:number;hi:number};
 type RGB=[number,number,number];
+
+/** A bent metal return under the measured sign band. Each run is the
+ * intersection of three cross-sections of one wall, never a footprint's
+ * bounding box. No posts or ground-level collision geometry are added. */
+export function shopFrontCap(front:Fascia|undefined,p:BuildingAppearance,view:readonly number[]=[0,0,180]){
+  if(!front||!p.business||p.style!=='shop'||p.storey<3.05||p.finish===4)return null;
+  const xyz:number[]=[],uv:number[]=[],rgb:number[]=[],facade:number[]=[];
+  const coat=p.variant%3===0?[.205,.143,.099]:p.variant%3===1?[.39,.43,.46]:[.124,.154,.181];
+  for(const f of [front,...(front.sides??[])].slice(0,4)){
+    const run=f.run??f.width;
+    if(!(run>3.2&&run<=64&&Math.hypot(f.nx,f.ny)>.995))continue;
+    const away=Math.hypot(f.x-view[0],f.y-view[1])-run*.5;
+    if(away>Math.min(view[2],180))continue;
+    const reach=.206+.034*(p.variant%4);
+    const base=f.z-.106*p.storey;
+    const n=Math.max(2,Math.round(run/2.04)),spacing=run/n;
+    // Depth and height of the folded lower lip, front chamfer, upper
+    // shoulder and sloping weather face. Underside stays above headroom.
+    const profile=[[-.016,-.09],[reach-.03,-.09],[reach-.03,-.107],
+      [reach-.012,-.107],[reach,-.092],[reach,-.021],[reach-.012,-.011],[-.016,0]];
+    function vertex(end:number,k:number,tone:number,under=false){
+      const along=(end-.5)*run,[d,h]=profile[k];
+      xyz.push(f.x-f.ny*along+f.nx*d,f.y+f.nx*along+f.ny*d,base+h);
+      rgb.push(coat[0]*tone,coat[1]*tone,coat[2]*tone);
+      uv.push(end*run,under?d:h);
+      facade.push(under?77:76,p.variant,spacing,reach);
+    }
+    for(let k=0;k<profile.length-1;k++){
+      const shade=[.58,.21,.45,.68,.86,1.21,1][k];
+      vertex(0,k,shade,k===0);vertex(1,k,shade,k===0);vertex(1,k+1,shade,k===0);
+      vertex(0,k,shade,k===0);vertex(1,k+1,shade,k===0);vertex(0,k+1,shade,k===0);
+    }
+    // Split the concave section at the drip groove. A single triangle
+    // fan would cover the reveal with a backwards-facing triangle.
+    for(const end of [0,1])for(const [a,b,c] of [[0,1,7],[1,2,3],[1,3,4],[1,4,5],[1,5,6],[1,6,7]]){
+      vertex(end,a,.72);vertex(end,end?c:b,.72);vertex(end,end?b:c,.72);
+    }
+  }
+  if(!xyz.length)return null;
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+  g.setAttribute('facade',new THREE.Float32BufferAttribute(facade,4));
+  g.computeVertexNormals();
+  return g;
+}
 
 /** Local coordinates for a complete run of curtain wall. Shares only
  * physical spacing with the glass shader, never photographic UVs. */
@@ -319,7 +367,8 @@ export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:numbe
   const enamel=Math.fround(Math.fround((packed-p.variant)*8192*Math.fround(.618034))+Math.fround(p.variant*.187))%1;
   const dwelling=enamel>.81?6:enamel>.49?5:4;
   type Pt={x:number;y:number;u:number};
-  type Piece={a:Pt;b:Pt;nx:number;ny:number;h:number};
+  type Piece={a:Pt;b:Pt;nx:number;ny:number;h:number;pitch:number};
+  const observed=walls.userData.observedWidths as ReadonlyMap<number,number>|undefined;
   const levels=new Map<number,Piece[]>();
   let count=0;
   for(let i=0;i+2<pos.count;i+=3){
@@ -328,6 +377,7 @@ export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:numbe
     if(!(len>.99))continue;
     const nx=n.getX(i)/len,ny=n.getY(i)/len;
     const z=[pos.getZ(i)-ground,pos.getZ(i+1)-ground,pos.getZ(i+2)-ground];
+    const pitch=observed?.get(i)??p.bay;
     const min=Math.max(1,Math.ceil(Math.min(...z)/p.storey-sill));
     const max=Math.min(p.floors-1,Math.floor(Math.max(...z)/p.storey-sill));
     if(max-min>90)return null;
@@ -345,9 +395,9 @@ export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:numbe
       let [a,b]=cuts;
       if((b.y-a.y)*nx-(b.x-a.x)*ny<0)[a,b]=[b,a];
       const l=Math.hypot(b.x-a.x,b.y-a.y);
-      if(l<.001||Math.abs(Math.abs(b.u-a.u)-l)>.018+.023*l)continue;
+      if(l<.001||Math.abs(Math.abs(b.u-a.u)*pitch/p.bay-l)>.018+.023*l)continue;
       const slices=levels.get(k)??[];
-      slices.push({a,b,nx,ny,h});levels.set(k,slices);
+      slices.push({a,b,nx,ny,h,pitch});levels.set(k,slices);
       // A triangle can cross many storeys. Bound temporary slices
       // independently of the much smaller final draw budget below.
       if(++count>4096)return null;
@@ -358,7 +408,7 @@ export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:numbe
     // Merge triangle seams, never bridge a courtyard or a change of plane.
     if(slices.length>128)return null;
     const touch=(u:Piece,v:Piece)=>Math.hypot(u.b.x-v.a.x,u.b.y-v.a.y)<.008&&
-      Math.abs(u.b.u-v.a.u)<.012&&u.nx*v.nx+u.ny*v.ny>.999998;
+      Math.abs(u.b.u-v.a.u)<.012&&Math.abs(u.pitch-v.pitch)<.001&&u.nx*v.nx+u.ny*v.ny>.999998;
     while(slices.length){
       const r=slices.pop()!;
       for(let i=slices.length-1;i>=0;i--){
@@ -395,7 +445,7 @@ export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:numbe
     const k=[r.a.x,r.a.y,r.b.x,r.b.y].map(x=>Math.round(x*2)).join(',');
     const stack=stacks.get(k)??[];stack.push(r);stacks.set(k,stack);
   }
-  const width=(r:Piece)=>Math.abs(r.b.u-r.a.u);
+  const width=(r:Piece)=>Math.abs(r.b.u-r.a.u)*r.pitch/p.bay;
   const selected:Piece[]=[];
   for(const stack of [...stacks.values()].sort((a,b)=>width(b[0])-width(a[0]))){
     if(width(stack[0])<(housing?1.5:4.2)||stack.length+selected.length>112)continue;
@@ -408,15 +458,15 @@ export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:numbe
   // projects beyond the wall, keeping rain clear of the stone below.
   const reach=housing?.186:ribbon?.144:.111;
   const section=housing?[[-.012,-.124],[reach-.022,-.124],[reach,-.103],[reach,-.018],[reach-.018,-.007],[-.012,.002]]:[[-.018,-.064],[reach-.008,-.064],[reach,-.055],[reach,-.021],[reach-.01,-.012],[-.018,.002]];
-  for(const {a,b,nx,ny,h} of selected){
+  for(const {a,b,nx,ny,h,pitch} of selected){
     const length=Math.hypot(b.x-a.x,b.y-a.y);
     const point=(end:number,k:number,tone:number)=>{
       const t=end?1-.035/length:.035/length;
       const [d,dh]=section[k];
       xyz.push(a.x+(b.x-a.x)*t+nx*d,a.y+(b.y-a.y)*t+ny*d,ground+h+dh);
       colors.push(tint[0]*tone,tint[1]*tone,tint[2]*tone);
-      uvs.push(a.u+(b.u-a.u)*t,dh);
-      facade.push(housing?75:74,p.variant,p.bay,reach);
+      uvs.push((a.u+(b.u-a.u)*t)*pitch/p.bay,dh);
+      facade.push(housing?75:74,p.variant,pitch,reach);
     };
     for(let i=0;i<section.length-1;i++){
       const tone=[.42,.66,1,1.19,1.08][i];

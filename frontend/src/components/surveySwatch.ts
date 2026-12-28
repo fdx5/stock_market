@@ -65,7 +65,8 @@ export function wallSwatch(g:THREE.BufferGeometry,px:Uint8ClampedArray):SurveySw
 /** Only the small JPEG already carried by a single-atlas survey is used.
  * Reject oversized inputs before decoding. Do not enqueue work or retain
  * a bitmap, pixel copy, image URL or decoder if the scene is cancelled. */
-export async function readWallSwatch(g:THREE.BufferGeometry,data:ArrayBuffer,signal?:AbortSignal){
+export async function readWallSwatch(g:THREE.BufferGeometry,data:ArrayBuffer,signal?:AbortSignal,
+  analyse?:(pixels:Uint8ClampedArray,size:number)=>void){
   if(signal?.aborted||data.byteLength<250||data.byteLength>32768||!g.index||g.index.count>9000||
      typeof createImageBitmap!=='function'||typeof OffscreenCanvas==='undefined')return;
   const jpeg=new DataView(data);
@@ -92,7 +93,9 @@ export async function readWallSwatch(g:THREE.BufferGeometry,data:ArrayBuffer,sig
     if(!ctx)return;
     try{
       ctx.drawImage(bitmap,0,0,S,S);
-      return wallSwatch(g,ctx.getImageData(0,0,S,S).data);
+      const pixels=ctx.getImageData(0,0,S,S).data;
+      analyse?.(pixels,S);
+      return wallSwatch(g,pixels);
     }finally{ctx.clearRect(0,0,S,S);}
   }catch{return;}finally{bitmap?.close();}
 }
