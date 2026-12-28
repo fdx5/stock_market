@@ -510,7 +510,7 @@ function roadWorkerMain() {
       }
       // Include centrelines whose width reaches this tile. Final triangles are
       // clipped to tile bounds, so adjacent road/terrain owners meet exactly.
-      const normals=rules.miters(pts,r);
+      const normals=rules.miters(pts,r,true);
       const pad=r.width/2+(r.width>=30?5:r.width>=20?4:r.width>=12?3:2.25)+2;
       const roadBox=[box[0]-pad,box[1]-pad,box[2]+pad,box[3]+pad];
       let run:number[][]=[],runZ:number[]=[],runKind:number[]=[],runOwners:(Seg|null)[]=[],runNormals:number[][]=[];
@@ -811,15 +811,17 @@ function roadWorkerMain() {
       // inside the view's square and out of it; a deck always has its sidewalks, as the view's)
       const sw = r.motorway?0:(!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0;
       if (r.kind.some(k => k >= 0)) { clear.push(r.line.length, w / 2 + sw + 1); for (const p of r.line) clear.push(p[0], p[1]); }
+      const outerWidth=(n:number[])=>rules.deckOffset(w/2,sw+.3,n[2]);
       // Each side's parapet: none where its edge lies on another road's lanes (the ramp merging
       // there, the deck alongside — the roads run on into one another, open), nor a stub under
       // 20 m left between such places.
       const open: Record<number, boolean[]> = {};
       for (const side of [-1, 1]) {
-        const h = w / 2 + sw + 0.3, f: boolean[] = [];
+        const f: boolean[] = [];
         for (let k = 0; k < r.line.length - 1; k++) {
           const A = r.line[k], B = r.line[k + 1], na = normalAt(r.line, k), nb = normalAt(r.line, k + 1), za = r.z[k], zb = r.z[k + 1];
-          const a0 = [A[0] + na[0] * side * h, A[1] + na[1] * side * h], b0 = [B[0] + nb[0] * side * h, B[1] + nb[1] * side * h];
+          const ha=outerWidth(na)*side,hb=outerWidth(nb)*side;
+          const a0=[A[0]+na[0]*ha,A[1]+na[1]*ha],b0=[B[0]+nb[0]*hb,B[1]+nb[1]*hb];
           f.push(onOther(r, a0[0], a0[1], za) || onOther(r, b0[0], b0[1], zb) || onOther(r, (a0[0] + b0[0]) / 2, (a0[1] + b0[1]) / 2, (za + zb) / 2));
         }
         for (let k = 0; k < f.length;) {
@@ -837,14 +839,15 @@ function roadWorkerMain() {
         if (r.kind[k] <= 0 || r.kind[k + 1] <= 0 || r.kind[k] === 3 || r.kind[k + 1] === 3) continue;
         const A = r.line[k], B = r.line[k + 1], na = normalAt(r.line, k), nb = normalAt(r.line, k + 1), za = r.z[k] + rules.surfaceLift, zb = r.z[k + 1] + rules.surfaceLift;
         for (const side of [-1, 1]) {
-          const h = w / 2 + sw + 0.3;
-          const a0 = [A[0] + na[0] * side * h, A[1] + na[1] * side * h], b0 = [B[0] + nb[0] * side * h, B[1] + nb[1] * side * h];
+          const ha=outerWidth(na)*side,hb=outerWidth(nb)*side;
+          const a0=[A[0]+na[0]*ha,A[1]+na[1]*ha],b0=[B[0]+nb[0]*hb,B[1]+nb[1]*hb];
           const o = side > 0 ? [a0, b0] : [b0, a0], zo = side > 0 ? [za, zb] : [zb, za];
           if (open[side][k]) continue;
           // The outer fascia follows the banked deck, respecting open ramps.
           const outer=(k0:number,dz:number,lift:number)=>{
             const n=side>0?(k0?nb:na):(k0?na:nb);
-            return [o[k0][0]+n[0]*side*lift,o[k0][1]+n[1]*side*lift,zo[k0]+dz];
+            const offset=side*lift/(n[2]??1);
+            return [o[k0][0]+n[0]*offset,o[k0][1]+n[1]*offset,zo[k0]+dz];
           };
           quad(outer(0,-.32,0),outer(1,-.32,0),outer(1,-.26,.095),outer(0,-.26,.095));
           quad(outer(0,-.26,.095),outer(1,-.26,.095),outer(1,-.08,.095),outer(0,-.08,.095));
@@ -855,8 +858,9 @@ function roadWorkerMain() {
           quad(outer(0,1,-.3),outer(1,1,-.3),outer(1,0,-.3),outer(0,0,-.3));
         }
         // the slab's underside
-        const hw = w / 2 + sw + 0.3;
-        quad([A[0] - na[0] * hw, A[1] - na[1] * hw, za - 1.4], [B[0] - nb[0] * hw, B[1] - nb[1] * hw, zb - 1.4], [B[0] + nb[0] * hw, B[1] + nb[1] * hw, zb - 1.4], [A[0] + na[0] * hw, A[1] + na[1] * hw, za - 1.4]);
+        const ha=outerWidth(na),hb=outerWidth(nb);
+        quad([A[0]-na[0]*ha,A[1]-na[1]*ha,za-1.4],[B[0]-nb[0]*hb,B[1]-nb[1]*hb,zb-1.4],
+             [B[0]+nb[0]*hb,B[1]+nb[1]*hb,zb-1.4],[A[0]+na[0]*ha,A[1]+na[1]*ha,za-1.4]);
         // Piers at a fixed spacing along the whole official bridge (its chain: the same stations
         // in every tile), standing on the ground or the river bed — never on a road under the deck.
         const owner = r.owners[k], chain = owner && owner.kind === 1 ? chainOf.get(owner.id) : undefined, line = chain?.line ?? owner?.line;
@@ -870,13 +874,13 @@ function roadWorkerMain() {
             const cx = px + pn[0] * c, cy = py + pn[1] * c, gz = ground(cx, cy);
             if (pz - 1.4 - gz > 2.5 && !onCarriageway(r,cx,cy,1.4,pz-1.4)) {
               const slabs:number[][][]=[];
-              const edge=(i:number,d:number)=>{
-                const n=normalAt(r.line,i),p=r.line[i];
+              const edge=(i:number,side:number)=>{
+                const n=normalAt(r.line,i),p=r.line[i],d=side*outerWidth(n);
                 return [p[0]+n[0]*d,p[1]+n[1]*d,r.z[i]+rules.surfaceLift-1.4];
               };
               for(let j=Math.max(0,k-2);j<=Math.min(r.line.length-2,k+2);j++){
                 if(r.kind[j]<=0||r.kind[j+1]<=0||r.kind[j]===3||r.kind[j+1]===3)continue;
-                slabs.push([edge(j,-hw),edge(j+1,-hw),edge(j+1,hw),edge(j,hw)]);
+                slabs.push([edge(j,-1),edge(j+1,-1),edge(j+1,1),edge(j,1)]);
               }
               rules.pierShell(cx,cy,gz-2,pz-1.4,.9,na[0]+nb[0],na[1]+nb[1],slabs,quad);
             }

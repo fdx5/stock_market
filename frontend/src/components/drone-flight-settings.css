@@ -112,3 +112,29 @@
     align-content:center;gap:0;
   }
 }
+
+/* The page bars take up to half a phone in portrait. Put speed between
+   the two sticks, away from altitude and the scrollable public layers.
+   Keep the horizontal controls in immersive mode. */
+@media (orientation:portrait) and (max-width:600px) {
+  .drone-explore-page .re-holo--drone-touch:not(.re-holo--immersive):has(.re-speed-pad) .re-holo-bottom {
+    max-height:clamp(86px,calc(100dvh - var(--drone-header-height,124px) - 415px),32%);
+  }
+  .drone-explore-page .re-holo--drone-touch:not(.re-holo--immersive) .re-drone:has(.re-speed-pad) .re-drone-stick {
+    width:min(128px,calc(50vw - 70px));height:min(128px,calc(50vw - 70px));
+  }
+  .drone-explore-page .re-holo--drone-touch:not(.re-holo--immersive) .re-drone:has(.re-speed-pad) .re-drone-radar {
+    max-height:calc(100% - var(--drone-header-height,0px) - var(--drone-footer-height,0px) - 232px);
+    overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  }
+  .drone-explore-page .re-holo.re-holo--drone-touch:not(.re-holo--immersive) .re-drone .re-speed-pad {
+    display:grid;grid-template-columns:40px 40px;gap:4px;padding:4px;
+    bottom:calc(var(--drone-footer-height,0px) + 22px);
+  }
+  .drone-explore-page .re-holo--drone-touch:not(.re-holo--immersive) .re-drone .re-speed-pad span {
+    grid-area:1/1/2/3;
+  }
+  .drone-explore-page .re-holo--drone-touch:not(.re-holo--immersive) .re-drone .re-speed-pad button:last-child {
+    grid-column:1/-1;
+  }
+}

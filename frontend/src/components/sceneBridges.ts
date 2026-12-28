@@ -11,7 +11,7 @@ import {surfaceGeometry} from './surfaceGeometry';
  * available in this feed. Slabs and piers are dimensional approximations. */
 export interface Bridge {
  x:Float32Array;y:Float32Array;nx:Float32Array;ny:Float32Array;s:Float32Array;h:Float32Array;
- left_h?:Float32Array;right_h?:Float32Array;
+ left_h?:Float32Array;right_h?:Float32Array;taper?:Float32Array;
  half:number;outer:number;lanes:number;level:number;box:[number,number,number,number];road:RealEstateRoad;
  /** the sidewalk on each side; per point, an edge with no parapet (another deck's lanes there:
   * a ramp merging); the piers as [x, y, foot, top] */
@@ -32,23 +32,24 @@ export function findBridges(roads:RealEstateRoad[],_parcels:RealEstateParcel[],_
   for(let i=1;i<road.line.length;i++){const a=road.line[i-1],b=road.line[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);for(let d=0;d<len;d+=3)pts.push([a[0]+(b[0]-a[0])*d/len,a[1]+(b[1]-a[1])*d/len]);}
   pts.push(road.line[road.line.length-1]);if(pts.length<2)continue;
   const x=Float32Array.from(pts,p=>p[0]),y=Float32Array.from(pts,p=>p[1]),nx=new Float32Array(pts.length),ny=new Float32Array(pts.length),s=new Float32Array(pts.length),h=new Float32Array(pts.length);
-  const normals=surfaceGeometry.miters(pts,road);
+  const normals=surfaceGeometry.miters(pts,road,true);
+  const taper=road.deckJoins?.length?Float32Array.from(normals,n=>n[2]??1):undefined;
   for(let k=0;k<pts.length;k++){nx[k]=normals[k][0];ny[k]=normals[k][1];h[k]=roadHeight(road,surface,x[k],y[k]);if(k)s[k]=s[k-1]+Math.hypot(x[k]-x[k-1],y[k]-y[k-1]);}
   const half=road.width/2;
   const left_h=Float32Array.from(x,(_,k)=>roadHeight(road,surface,x[k]+nx[k]*half,y[k]+ny[k]*half));
   const right_h=Float32Array.from(x,(_,k)=>roadHeight(road,surface,x[k]-nx[k]*half,y[k]-ny[k]*half));
-  out.push({x,y,nx,ny,s,h,left_h,right_h,half,outer:half,lanes:road.lanes,level:Math.min(...h),road,box:[Math.min(...x)-half,Math.min(...y)-half,Math.max(...x)+half,Math.max(...y)+half]});
+  out.push({x,y,nx,ny,s,h,left_h,right_h,taper,half,outer:half,lanes:road.lanes,level:Math.min(...h),road,box:[Math.min(...x)-half,Math.min(...y)-half,Math.max(...x)+half,Math.max(...y)+half]});
  }
  // The parapets: none where an edge lies on another road's lanes at about its height.
  const ground=roads.filter(r=>!['bridge','elevated','tunnel','underpass'].includes(r.structure??''));
  const onRoad=(x:number,y:number)=>ground.some(r=>nearestRoadPoint(r.line,x,y).distance<r.width/2+1.4);
  for(const b of out){
-  b.sw=b.road.motorway?0:sidewalkOf(b.road.width);const h=b.half+b.sw+DECK.margin;
+  b.sw=b.road.motorway?0:sidewalkOf(b.road.width);const h=(k:number)=>surfaceGeometry.deckOffset(b.half,(b.sw??0)+DECK.margin,b.taper?.[k]);
   // (another deck's lanes, or a road at grade the deck meets at its height: the tiles' rule)
   const onOther=(x:number,y:number,z:number)=>ground.some(r=>Math.abs(terrain.at(x,y)-z)<2.5&&nearestRoadPoint(r.line,x,y).distance<r.width/2)||out.some(o=>{if(o===b||x<o.box[0]-1||x>o.box[2]+1||y<o.box[1]-1||y>o.box[3]+1)return false;
    if(nearestRoadPoint(o.road.line,x,y).distance>=o.half)return false;let k=0,best=Infinity;for(let i=0;i<o.x.length;i++){const d=(o.x[i]-x)**2+(o.y[i]-y)**2;if(d<best){best=d;k=i;}}return Math.abs(o.h[k]-z)<2.5;});
-  b.openL=Uint8Array.from(b.x,(_,k)=>onOther(b.x[k]+b.nx[k]*h,b.y[k]+b.ny[k]*h,b.h[k])?1:0);
-  b.openR=Uint8Array.from(b.x,(_,k)=>onOther(b.x[k]-b.nx[k]*h,b.y[k]-b.ny[k]*h,b.h[k])?1:0);
+  b.openL=Uint8Array.from(b.x,(_,k)=>onOther(b.x[k]+b.nx[k]*h(k),b.y[k]+b.ny[k]*h(k),b.h[k])?1:0);
+  b.openR=Uint8Array.from(b.x,(_,k)=>onOther(b.x[k]-b.nx[k]*h(k),b.y[k]-b.ny[k]*h(k),b.h[k])?1:0);
   // piers at fixed stations of the chain (the same in every tile), on the ground or the river bed,
   // never on a road under the deck
   // A supporting column must miss lower ramps as well as ground roads.
@@ -113,7 +114,10 @@ export function buildBridges(bridges:Bridge[]){
  for(const b of bridges){
   const sw=b.sw??sidewalkOf(b.road.width),hw=b.half+sw+DECK.margin;
   // (frame x east, y north, z up to world x, z up, -y)
-  const pt=(i:number,off:number,z:number)=>[b.x[i]+b.nx[i]*off,((off>0?b.left_h?.[i]:b.right_h?.[i])??b.h[i])+z,-(b.y[i]+b.ny[i]*off)];
+  const pt=(i:number,off:number,z:number)=>{
+   const edge=Math.sign(off)*surfaceGeometry.deckOffset(b.half,Math.abs(off)-b.half,b.taper?.[i]);
+   return [b.x[i]+b.nx[i]*edge,((off>0?b.left_h?.[i]:b.right_h?.[i])??b.h[i])+z,-(b.y[i]+b.ny[i]*edge)];
+  };
   for(let k=1;k<b.x.length;k++){
    for(const side of [-1,1]){
     if((side>0?b.openL:b.openR)?.[k-1])continue;

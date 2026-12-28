@@ -111,6 +111,15 @@ test('a curved ramp widens into a common edge across a layer change without movi
  for(const j of [0,1])assert.ok(Math.abs(x.at(-1)[j]*a.width-y[0][j]*b.width)<1e-5);
  assert.ok(Math.abs(x[0][0])<1e-6 && x[0][1]===1);
  assert.ok(x.at(-2)[1]>1.35 && x.at(-2)[1]<13/8.5);
+ // Widen the carriageway alone. The 30 cm parapet and the 95 mm lip
+ // on the two pieces must meet on the same outside edge at a bend.
+ const l=surfaceGeometry.miters(a.line,a,true).at(-1);
+ const r=surfaceGeometry.miters(b.line,b,true)[0];
+ for(const overhang of [0,.3,.395]){
+  const left=surfaceGeometry.deckOffset(a.width/2,overhang,l[2]);
+  const right=surfaceGeometry.deckOffset(b.width/2,overhang,r[2]);
+  for(const j of [0,1])assert.ok(Math.abs(l[j]*left-r[j]*right)<1e-5);
+ }
  const far=a.line.slice(0,9);
  assert.deepEqual(surfaceGeometry.miters(far,a),surfaceGeometry.miters(far));
  const fork=road({id:'fork',width:10,lanes:2,line:road().line.slice(30).map(([x])=>[0,x])});

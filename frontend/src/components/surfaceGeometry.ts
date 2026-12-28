@@ -4,7 +4,7 @@ export function surfaceGeometryRules(){
   // (the neighbours on each side that are another place: a line repeating a point — the survey's
   // centre lines often do — had a zero direction on one side there, its miter three times the
   // width or none at all, and its paint tapered to a point or flared between those vertices)
-  const miters=(pts:number[][],road?:{width:number;deckJoins?:number[][]})=>{
+  const miters=(pts:number[][],road?:{width:number;deckJoins?:number[][]},withTaper=false)=>{
     const axes=pts.map((p,i)=>{
     let j=i-1;while(j>=0&&Math.abs(pts[j][0]-p[0])+Math.abs(pts[j][1]-p[1])<1e-3)j--;
     let m=i+1;while(m<pts.length&&Math.abs(pts[m][0]-p[0])+Math.abs(pts[m][1]-p[1])<1e-3)m++;
@@ -39,8 +39,15 @@ export function surfaceGeometryRules(){
         if(next)d+=Math.hypot(next[0]-pts[i][0],next[1]-pts[i][1]);
       }
     }
-    return axes.map(([x,y],i)=>[x*factors[i],y*factors[i]]);
+    // Carry the widening through tile cuts for structural offsets only.
+    // Asphalt and paint keep their original two-component normals.
+    return axes.map(([x,y],i)=>withTaper
+      ? [x*factors[i],y*factors[i],factors[i]]
+      : [x*factors[i],y*factors[i]]);
   };
+  // The road width widens, but the formwork and drip lip do not.
+  // Undo only the taper in the overhang, preserving the bend's miter.
+  const deckOffset=(half:number,overhang:number,scale=1)=>half+overhang/scale;
   // Normalised offsets on the same widening strip as the asphalt. The
   // existing lanes keep their order from the left. An extra lane opens
   // from the right shoulder only when the next survey confirms it.
@@ -196,6 +203,6 @@ export function surfaceGeometryRules(){
       quad(stem[i],stem[j],cap[j],cap[i]);
     }
   };
-  return {pierShell,taperPaint,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
+  return {pierShell,deckOffset,taperPaint,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
 }
 export const surfaceGeometry=surfaceGeometryRules();

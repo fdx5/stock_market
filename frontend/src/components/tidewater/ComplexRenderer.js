@@ -343,10 +343,22 @@ fn terrainHash(p:vec2f)->f32 {
   let n=xy.x*0x9e3779b9u+xy.y*0x3c6ef35fu;
   return terrainBits(vec4u(n)).x;
 }
-fn terrainNoise(p:vec2f)->f32 {
+fn terrainCorners(p:vec2f)->vec4f {
   let xy=bitcast<vec2u>(vec2i(floor(p)));
   let key=xy.x*0x9e3779b9u+xy.y*0x3c6ef35fu;
-  let h=terrainBits(vec4u(key)+vec4u(0u,0x9e3779b9u,0x3c6ef35fu,0xdaa66d18u));
+  return terrainBits(vec4u(key)+vec4u(0u,0x9e3779b9u,0x3c6ef35fu,0xdaa66d18u));
+}
+// Height and its analytic gradient in lattice coordinates. These are
+// evaluated together so the shading follows the same tuft as the colour.
+fn turfRelief(p:vec2f)->vec3f {
+  let h=terrainCorners(p);
+  let f=fract(p);let u=f*f*(3.-2.*f);
+  let row=mix(h.xz,h.yw,u.x);
+  let slope=6.*f*(1.-f)*vec2f(mix(h.y-h.x,h.w-h.z,u.y),row.y-row.x);
+  return vec3f(mix(row.x,row.y,u.y),slope);
+}
+fn terrainNoise(p:vec2f)->f32 {
+  let h=terrainCorners(p);
   let f=fract(p);let u=f*f*(3.-2.*f);
   return mix(mix(h.x,h.y,u.x),mix(h.z,h.w,u.x),u.y);
 }
@@ -1092,12 +1104,28 @@ const GROUND_DETAIL = /* wgsl */`{
   // Irregular tufts and exposed soil across the metre-scale gaps
   // between the land-use map and its very fine detail.
   if (grass*mid > 0.01) {
-    let tufts = terrainNoise(xz*1.37 + 3.9*broad);
-    let debris = terrainNoise(xz*4.2 + tufts);
-    let exposed = smoothstep(0.61,0.86,0.45*tufts+0.4*dry+0.15*debris);
-    let blades = mix(tufts, debris, 1.0-smoothstep(0.05,0.24,px));
-    let sod = mix(alb, vec3f(.17,.119,.073),exposed*.56);
-    alb = mix(alb,sod*(.54+.92*blades),grass*mid);
+    // Two wind directions in world metres break up the regular cells
+    // of the land-cover map. Filter each scale before subpixel detail.
+    let wind=mat2x2f(.8,.6,-.6,.8);
+    let crosswind=mat2x2f(.3846154,-.9230769,.9230769,.3846154);
+    let clods=turfRelief(wind*xz*1.37+vec2f(2.17,-1.53)*broad);
+    let tufts=clods.x;
+    let small=1.-smoothstep(.044,.218,px);
+    var debris=.5;
+    var slope=transpose(wind)*clods.yz*.123;
+    if(small>.001){
+      let tips=turfRelief(crosswind*xz*4.2+vec2f(tufts,-broad)*.71);
+      debris=tips.x;
+      slope+=transpose(crosswind)*tips.yz*(.178*small);
+    }
+    let exposed=smoothstep(.59,.84,.45*tufts+.4*dry+.15*mix(.5,debris,small));
+    let blades=mix(tufts,debris,.65*small);
+    let sod=mix(alb,vec3f(.17,.119,.073),exposed*.61);
+    let thatch=mix(vec3f(.87,.96,.91),vec3f(1.19,1.04,.79),
+                   smoothstep(.31,.74,dry*.41+tufts*.37+broad*.22));
+    alb=mix(alb,sod*thatch*(.59+.85*blades),grass*mid);
+    let relief=vec3f(slope.x,0.,slope.y);
+    s.normal=normalize(s.normal-(relief-in.N*dot(in.N,relief))*grass*mid*(1.-.73*exposed));
   }
   // (asphalt is a neutral dark grey, never the blue the painted plan and the sky tint give it)
   alb = mix(alb, vec3f(luminance(alb)) * vec3f(1.02, 1.0, 0.97), tar * 0.7);
@@ -2035,6 +2063,33 @@ const CIVIL_CONCRETE = /* wgsl */`{
   let stain = smoothstep(.53,.94,pores)*salt;
   s.albedo *= (0.93+.14*salt)*(1.0-(.28*stain+.34*seam)*fade);
   s.roughness = .87-.13*stain*fade;
+  // Runoff follows the panel edges. Use the existing projection of
+  // the cast surface and filter the tie sockets by their actual size.
+  if (fade>.002) {
+    let course=vec2f(2.4,1.2);
+    let panel=fract(m/course)*course;
+    let tone=terrainHash(floor(m/course));
+    let mottling=skyNoise(m*vec2f(4.8,1.13));
+    let drip=(1.-smoothstep(.013,.145+px.x,form.x))*
+             smoothstep(.34,.89,.63*mottling+.37*salt);
+    let leach=(1.-smoothstep(.012,.11+px.y,course.y-panel.y))*pores;
+    let dark=clamp(.21*drip+.14*leach+.095*(.5-mottling)+.068*(.5-tone),-.1,.37);
+    s.albedo*=mix(vec3f(1.),vec3f(1.-dark)*mix(vec3f(1.),vec3f(1.025,.972,.894),drip),fade);
+    let span=max(px.x,px.y);
+    let fine=fade*(1.-smoothstep(.037,.114,span));
+    if (fine>.002) {
+      let q=fract(m/vec2f(.8,.6))*vec2f(.8,.6)-vec2f(.4,.3);
+      let hole=length(q);
+      let coverage=min(1.,.034/span);
+      let socket=(1.-smoothstep(.019-.54*span,.019+.54*span,hole))*coverage;
+      let rim=(1.-smoothstep(.001,.006+.5*span,abs(hole-.024)))*min(1.,.009/span);
+      let grit=terrainNoise(m*26.3);
+      s.albedo*=1.+fine*(.14*(grit-.5)-.47*socket+.15*rim);
+      let lip=vec2f(-in.N.z,in.N.x)*q.x;
+      s.normal=normalize(s.normal-vec3f(lip.x,q.y,lip.y)*(fine*rim*11.));
+      s.roughness=clamp(s.roughness+fine*(.11*(grit-.5)+.053*socket),.55,.99);
+    }
+  }
 }`;
 const RAIL_CAR = /* wgsl */`{
   let glass = (1.0-smoothstep(.04,.12,luminance(s.albedo)))*smoothstep(.001,.019,s.albedo.b-s.albedo.r);

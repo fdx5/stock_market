@@ -126,15 +126,23 @@ def main():
             // Sample high-frequency details kilometres away from the origin.
             // Check integer cell interpolation and for repeating diagonals.
             const source=shaders.LANE_WEAR.split('fn luminance')[0]+`
-              @group(0) @binding(0) var<storage,read_write> values:array<vec2f>;
+              @group(0) @binding(0) var<storage,read_write> values:array<vec4f>;
               @compute @workgroup_size(8,8)
               fn probe(@builtin(global_invocation_id) id:vec3u) {
                 let p=vec2f(id.xy)-vec2f(154523.,-243212.);
-                values[id.x+id.y*64u]=vec2f(terrainHash(p),terrainNoise(p));
+                // Compare the slope used in lighting to an independent
+                // central difference, including cells crossing the origin.
+                let q=(vec2f(id.xy)-vec2f(32.))*vec2f(.4375,.65625);
+                let h=turfRelief(q);
+                let dx=vec2f(.001953125,0.);
+                let gradient=vec2f(terrainNoise(q+dx)-terrainNoise(q-dx),
+                                   terrainNoise(q+dx.yx)-terrainNoise(q-dx.yx))*256.;
+                values[id.x+id.y*64u]=vec4f(terrainHash(p),terrainNoise(p),
+                  abs(h.x-terrainNoise(q)),length(h.yz-gradient));
               }`;
             const pipeline=await device.createComputePipelineAsync({layout:'auto',
               compute:{module:device.createShaderModule({code:source}),entryPoint:'probe'}});
-            const size=64*64*8;
+            const size=64*64*16;
             const output=device.createBuffer({size,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
             const read=device.createBuffer({size,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
             const group=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),
@@ -145,10 +153,13 @@ def main():
             await read.mapAsync(GPUMapMode.READ);
             const a=new Float32Array(read.getMappedRange());
             let sum=0,diagonal=0;
-            for (let i=0;i<a.length;i+=2) {
+            for (let i=0;i<a.length;i+=4) {
               if (!(a[i]>=0&&a[i]<1&&a[i]===a[i+1])) { errors.push(['terrain grid',i]);break; }
+              if (!(a[i+2]<=1e-6 && a[i+3]<.009)) {
+                errors.push(['turf height or gradient',i/4,a[i+2],a[i+3]]);break;
+              }
               sum+=a[i];
-              if(i>=130)diagonal+=(a[i]-.5)*(a[i-130]-.5);
+              if(i>=260)diagonal+=(a[i]-.5)*(a[i-260]-.5);
             }
             if (Math.abs(sum/4096-.5)>.04 || Math.abs(diagonal/4031)>.01)
               errors.push(['terrain bands',sum,diagonal]);
