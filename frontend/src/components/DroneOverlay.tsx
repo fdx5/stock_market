@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DroneHud } from "./droneMode";
 import { AUTO_MIN_AGL, AUTO_MAX_AGL, MAX_SPEED, type DroneFlight } from "./droneFlight";
@@ -85,8 +85,10 @@ function WalkPad({ flight }: { flight: DroneFlight }) {
   );
 }
 
-export default function DroneOverlay({ sink, flight, signs, cctv, live, radar, touch, onExit, onMute, view, onView, full, onFull }: {
+const Underground=lazy(()=>import("./DroneUnderground"));
+export default function DroneOverlay({ onExploreMove, sink, flight, signs, cctv, live, radar, touch, onExit, onMute, view, onView, full, onFull }: {
   cctv:DroneCctv; live:DroneLive;
+  onExploreMove?:(place:import('./dronePlaces').DronePlace)=>void;
   full?: boolean; onFull?: () => void;
   view: "fpv" | "chase"; onView: () => void;
   sink: MutableRefObject<((h: DroneHud) => void) | null>; flight: DroneFlight; signs: DroneSigns; touch: boolean;
@@ -99,6 +101,7 @@ export default function DroneOverlay({ sink, flight, signs, cctv, live, radar, t
   // (a phone held sideways has no room to spare: the help waits for its button there)
   const [help, setHelp] = useState(() => !window.matchMedia?.('(orientation: landscape) and (max-height: 540px)').matches);
   const [autoSettings, setAutoSettings] = useState(false);
+  const [underground,setUnderground]=useState<{lat:number;lon:number}|null>(null);
   const [cameraPanel, setCameraPanel] = useState(false);
   useEffect(() => { if (cameraPanel) { flight.keys.clear(); flight.sticks.left = [0, 0]; flight.sticks.right = [0, 0]; } }, [cameraPanel, flight]);
   const [speedDraft, setSpeedDraft] = useState<string | null>(null);
@@ -320,7 +323,9 @@ export default function DroneOverlay({ sink, flight, signs, cctv, live, radar, t
           ? <button type="button" className="re-drone-exit is-takeoff" onClick={() => { window.dispatchEvent(new Event("drone-take-off")); setHud(h => h ? { ...h } : h); }} title="이 자리 상공으로 드론 이륙 (Esc)">드론 이륙</button>
           : <button type="button" className="re-drone-exit" onClick={onExit} title="드론에서 나가기 (Esc)">착륙</button>}
       </div>
+      {underground&&createPortal(<Suspense fallback={<div role="status">지하 도로 준비 중</div>}><Underground onExploreMove={onExploreMove} lat={underground.lat} lon={underground.lon} close={()=>setUnderground(null)}/></Suspense>,document.fullscreenElement??document.body)}
       <DroneRadar vkey={radar.vkey} domain={radar.domain} origin={radar.origin} where={radar.where} signs={signs} onPick={pickSign}>
+        {!flight.walking&&<button type="button" className="re-tunnel-open" onClick={()=>{flight.brake();setUnderground(radar.where()??radar.origin)}}>터널 · 지하차도</button>}
         {!flight.walking && <LiveLayerControls live={live} where={radar.where} />}
         {TRAFFIC_CCTV_ENABLED&&!flight.walking&&<TrafficCctvControls cctv={cctv} signs={signs} {...radar} onPick={pickSign} onUpdate={value=>setCard(old=>{if(!old?.sign.camera)return old;const c=value.items.find(c=>c.id===old.sign.camera?.id);return c?{...old,sign:{...old.sign,camera:c}}:old;})}/>}
       </DroneRadar>

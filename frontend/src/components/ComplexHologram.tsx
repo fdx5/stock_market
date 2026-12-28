@@ -4540,7 +4540,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
     const down = (e: KeyboardEvent) => {
       if (cameraControlsPaused()) { if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); window.dispatchEvent(new Event("camera-settings-close")); } return; }
       // The destination keeps rendering under the warp, but flight input waits.
-      if(document.querySelector('.drone-warp'))return;
+      if(document.querySelector('.drone-warp,.drone-underground[open]'))return;
       if(e.key==='Escape'&&(e.target as HTMLElement|null)?.closest('.re-drone-place-search'))return;
       if (e.key === "Escape") {
         e.preventDefault(); e.stopImmediatePropagation();
@@ -4582,10 +4582,10 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       if(!e.repeat||flight()?.keys.has(e.code))flight()?.keys.add(e.code);
     };
     // (the key's release too: Space let go over a focused button would press it — the 착륙 button)
-    const up = (e: KeyboardEvent) => { if (FLY.has(e.code)) { flight()?.keys.delete(e.code); if(typing(e)||document.querySelector('.drone-warp'))return; e.preventDefault(); e.stopImmediatePropagation(); } };
+    const up = (e: KeyboardEvent) => { if (FLY.has(e.code)) { flight()?.keys.delete(e.code); if(typing(e)||document.querySelector('.drone-warp,.drone-underground[open]'))return; e.preventDefault(); e.stopImmediatePropagation(); } };
     const blur = () => {const f=flight();if(f){f.keys.clear();f.sticks.left=[0,0];f.sticks.right=[0,0];}};
     // (the wheel: up and down)
-    const wheel = (e: WheelEvent) => { if ((e.target as HTMLElement | null)?.closest?.(".re-drone-card, .re-drone-auto-controls")) return; e.preventDefault(); const f=flight();if(!f||cameraControlsPaused())return;
+    const wheel = (e: WheelEvent) => { if ((e.target as HTMLElement | null)?.closest?.(".re-drone-card, .re-drone-auto-controls, .drone-underground")) return; e.preventDefault(); const f=flight();if(!f||cameraControlsPaused())return;
       if(!f.walking&&e.altKey)f.changeSpeed(-Math.sign(e.deltaY)*10);
       else f.wheelClimb(e.deltaY); };
     const vis = () => stageRef.current?.drone?.audio.pause(document.hidden);
@@ -4993,7 +4993,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         {!loading && preparing && <div className="re-holo-scan" role="status"><span />장면의 조명과 재질을 준비하고 있습니다…</div>}
         {!loading && error && <p className="re-holo-msg" role="status">{error}{" "}
           <button type="button" className="re-holo-retry" onClick={() => setReloadKey(k => k + 1)}>다시 시도</button></p>}
-        {droneOn && stageRef.current?.drone && <DroneOverlay sink={droneHud} flight={stageRef.current.drone.flight} signs={stageRef.current.drone.signs} cctv={stageRef.current.drone.cctv} live={stageRef.current.drone.live} touch={droneTouch}
+        {droneOn && stageRef.current?.drone && <DroneOverlay onExploreMove={onExploreMove} sink={droneHud} flight={stageRef.current.drone.flight} signs={stageRef.current.drone.signs} cctv={stageRef.current.drone.cctv} live={stageRef.current.drone.live} touch={droneTouch}
           radar={{ vkey: data!.vworld_key!, domain: data!.vworld_domain ?? "https://kospimap.com", origin: data!.center!, where: stageRef.current.drone.where }}
           onExit={exitDrone} onMute={m => stageRef.current?.drone?.audio.setMuted(m)} full={droneFull} onFull={toggleDroneFull}
           view={droneView} onView={() => { const v = stageRef.current?.drone?.toggleView(); if (v) setDroneView(v); }} />}

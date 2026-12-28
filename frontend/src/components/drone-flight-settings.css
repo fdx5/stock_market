@@ -138,3 +138,8 @@
     grid-column:1/-1;
   }
 }
+
+.re-holo .re-drone .re-drone-radar button.re-tunnel-open {
+ display:block;pointer-events:auto;min-height:34px;padding:6px 10px;border-radius:9px;
+ border:1px solid #6adacd96;background:#09262ef2;color:#8ffff1;font:700 12px var(--f-sans,sans-serif);cursor:pointer;
+}
