@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {Elevation} from './surveyOfficeTrim';
 
 export type AppearanceInput={wallFinish?:string|null;wallColour?:string|null;roofColour?:string|null;id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
-export type BuildingAppearance={business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';wallKnown?:boolean;roofKnown?:boolean;style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
+export type BuildingAppearance={plan?:readonly [number,number,number,number];business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';wallKnown?:boolean;roofKnown?:boolean;style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
 
 /** Kept self-contained so the identical rule runs in the JSONP ring worker.
  * Structure/use/floors constrain materials; a stable identity varies compatible
@@ -48,11 +48,61 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   const olderOffice=!surface&&style==='office'&&finish===4&&!!era
     && (era<1989||(era<1997&&((hash>>>10)&3)!==0)||(era<2007&&((hash>>>10)&3)===1));
   if(olderOffice)finish=metal?3:era<1984&&variant%2===0?0:2;
+  // Project the actual outline in metres onto its own axes. Compute the
+  // cross product relative to one vertex to keep translated tiles stable.
+  // Avoid an axis-aligned map box: turning the street must not change the
+  // construction family. This function also runs inside the ring worker.
+  let plan:BuildingAppearance['plan'];
+  const ring=b.ring;
+  if(ring&&ring.length>=3&&ring.length<=512){
+    let ux=0,uy=0,best=0,twice=0,perimeter=0;
+    const x0=ring[0][0],y0=ring[0][1];
+    for(let i=0;i<ring.length;i++){
+      const a=ring[i],c=ring[(i+1)%ring.length];
+      const x=c[0]-a[0],y=c[1]-a[1],l=Math.sqrt(x*x+y*y);
+      perimeter+=l;
+      twice+=(a[0]-x0)*(c[1]-y0)-(a[1]-y0)*(c[0]-x0);
+      if(l>best){best=l;ux=x/l;uy=y/l;}
+    }
+    const area=Math.abs(twice)*.5;
+    if(area>=22&&best>=3.6&&area<=32000&&perimeter<1250){
+      let l=Infinity,r=-Infinity,lo=Infinity,hi=-Infinity;
+      for(const v of ring){
+        const x=v[0]-x0,y=v[1]-y0,u=x*ux+y*uy,h=y*ux-x*uy;
+        l=Math.min(l,u);r=Math.max(r,u);lo=Math.min(lo,h);hi=Math.max(hi,h);
+      }
+      if(hi-lo>r-l){const old=ux;ux=-uy;uy=old;}
+      if(ux<0||ux===0&&uy<0){ux=-ux;uy=-uy;}
+      const span=Math.max(hi-lo,r-l),depth=Math.min(hi-lo,r-l);
+      const fill=area/(span*depth);
+      if(depth>=3.2&&span<240&&fill>=.18&&fill<=1.001){
+        const wing=fill<.78||perimeter>2.34*(span+depth);
+        const framed=/철근.*콘크리트|철골|steel|concrete/i.test(structure);
+        plan=[ux,uy,span/depth,wing?1:0];
+        // The frame constrains compatible cladding, never superseding
+        // an explicit finish. A narrow old office with many returns is
+        // unlikely to share a broad glass tower's continuous wall.
+        if(!surface&&!masonry&&!stone&&finish!==1&&(style==='office'||style==='shop')){
+          const lowPlate=depth<11.5||wing&&area<345;
+          if(finish===4&&lowPlate&&b.height<56&&era&&era<2009)finish=metal?3:2;
+          if(finish===0&&framed&&b.floors>=2&&b.height/b.floors>=3.08){
+            if(metal&&area>125&&best>9)finish=3;
+            else if(area>105&&depth>=7&&era>=1990&&(!wing||best>=12))finish=2;
+          }
+        }
+      }
+    }
+  }
   // Restrained, compatible paints. Do not bleach every apartment toward white.
   const paints=[[.91,.90,.87],[.78,.77,.73],[.86,.81,.72],[.69,.71,.72],[.84,.84,.81],[.66,.61,.54],[.74,.77,.78],[.91,.86,.78]];
   const bricks=[[.57,.31,.23],[.68,.44,.32],[.49,.30,.24],[.72,.58,.44],[.53,.43,.34],[.65,.50,.39],[.45,.38,.32],[.74,.63,.53]];
   const panels=[[.68,.72,.75],[.46,.52,.57],[.75,.76,.74],[.62,.66,.69],[.52,.59,.63],[.76,.73,.66],[.42,.47,.51],[.66,.68,.69]];
   let paint=(finish===1?bricks:finish>=3?panels:paints)[variant].slice();
+  if(plan&&finish===2&&!olderOffice){
+    // Granite, limestone and dark aggregate with a stable colour family.
+    paint=[[.547,.562,.58],[.675,.643,.587],[.741,.695,.623],[.446,.462,.491],
+      [.642,.612,.57],[.39,.36,.354],[.72,.728,.735],[.789,.771,.732]][variant].slice();
+  }
   if(olderOffice){
     const mineral=[[.36,.355,.345],[.69,.68,.63],[.47,.50,.51],[.76,.732,.672],[.33,.35,.38],[.79,.78,.748],[.59,.477,.394],[.70,.71,.69]];
     paint=mineral[variant].slice();
@@ -90,12 +140,29 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   const registeredRoof=explicit(b.roofColour);
   const roof=registeredRoof??roofs[(hash>>>8)%roofs.length].map(linear) as [number,number,number];
   const storey=Math.max(2.4,Math.min(5,b.height/Math.max(1,b.floors||Math.round(b.height/(style==='office'?3.8:2.9)))));
-  const bay=(style==='office'?1.65:style==='apt'?3.15:style==='shop'?2.6:2.3)*(1+(variant-3.5)*.035);
+  let bay=(style==='office'?1.65:style==='apt'?3.15:style==='shop'?2.6:2.3)*(1+(variant-3.5)*.035);
   const floors=Math.max(1,b.floors||Math.round(b.height/storey));
   // User rule: below FIVE STOREYS, not five metres. Half the stable identities
   // retain the current openings; the rest use punched, paired, ribbon or spaced
   // windows. This is a compatible inferred facade, not a surveyed window plan.
-  const layout=olderOffice&&floors>=5?((hash>>>22)%3===0?0:3):floors<5&&((hash>>>16)&1)?1+(hash>>>21)%4:0;
+  let layout=olderOffice&&floors>=5?((hash>>>22)%3===0?0:3):floors<5&&((hash>>>16)&1)?1+(hash>>>21)%4:0;
+  if(plan&&style!=='apt'&&finish!==4&&floors>=2){
+    const slender=plan[2]>1.86,wing=!!plan[3];
+    const masonryFace=finish===1||stone;
+    const houseFace=style==='villa';
+    // Short masonry spans need piers. A long, high commercial floor can
+    // carry a transom or ribbon. Return walls get a separate treatment.
+    const structural=masonryFace?2.19:houseFace?2.58:style==='shop'?2.95:1.84;
+    const scale=Math.max(.89,Math.min(1.16,storey/(houseFace?2.91:3.57)));
+    bay=.23*bay+.77*structural*scale*(wing?.95:slender?1.035:1);
+    if(houseFace)bay=Math.max(1.96,bay);
+    if(floors<5&&layout!==0){
+      if(masonryFace)layout=wing?2:1;
+      else if(wing)layout=houseFace?1:2;
+      else if(slender&&storey>=3.15&&!houseFace)layout=3;
+      else if(houseFace&&slender)layout=2;
+    }else if(floors>=5&&style==='office'&&!masonryFace&&slender&&!wing&&storey>=3.25)layout=3;
+  }
   // Identity belongs to this outline. Never promote a dong number,
   // parking annex or a generic usage label to a trading name.
   const title=String(b.title??'').trim().replace(/\s+/g,' ');
@@ -111,7 +178,7 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     &&(!surface||surface==='glass');
   if(blueBand)return {business,style,finish:4,variant:1,layout:0,lightSeed:((hash>>>8)%8192+.5)/8192,
     curtainFamily:'blue-band',bay:1.68,storey,floors,wall,roof,inferred:true};
-  return {business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,roofKnown:!!registeredRoof,inferred:true};
+  return {plan,business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,roofKnown:!!registeredRoof,inferred:true};
 }
 
 /** Satellite medians are sRGB, while vertex colours are linear. A registered
@@ -200,6 +267,9 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
   if(deck&&!geometry.boundingBox)geometry.computeBoundingBox();
   const base=geometry.boundingBox?.min;
   const slopes:number[]=[];
+  const axis=!deck&&!plain&&serviceRoof===undefined&&p.style!=='apt'&&p.finish<4&&p.floors>=2?p.plan:undefined;
+  const baseWord=params[1];
+  const endWord=p.variant+(p.finish===1||p.style==='villa'||p.plan?.[3]?1:2)*8+(p.lightSeed??0)*.99;
   let tx=0,ty=0,rise=0,vertical=0;
   for(let i=0;i<pos.count;i++){
     const roof=deck||normal&&Math.abs(normal.getZ(i))>.7;
@@ -228,6 +298,13 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
         uv[i*2]=dx*tx+dy*ty;
         uv[i*2+1]=(dy*tx-dx*ty)*vertical+(pos.getZ(i)-base.z)*rise;
       }
+    }
+    // Use the face normal, not the triangle diagonal. Opposing returns
+    // agree, and splitting a wall into many triangles adds no new seams.
+    if(axis&&normal){
+      const turn=Math.abs(normal.getX(i)*axis[0]+normal.getY(i)*axis[1]);
+      const side=!roof&&(axis[2]>1.36||axis[3]===1)&&turn>.85;
+      params[1]=side?endWord:baseWord;
     }
     color.set(roof?p.roof:p.wall,i*3);facade.set(params,i*4);
   }

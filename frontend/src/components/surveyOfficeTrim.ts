@@ -391,6 +391,10 @@ export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:numbe
     const len=Math.hypot(n.getX(i),n.getY(i));
     if(!(len>.99))continue;
     const nx=n.getX(i)/len,ny=n.getY(i)/len;
+    // Short returns with punched or paired openings cannot support
+    // the primary elevation's continuous ribbon flashing.
+    const plan=p.plan;
+    if(!housing&&plan&&(plan[2]>1.36||plan[3]===1)&&Math.abs(nx*plan[0]+ny*plan[1])>.85)continue;
     const z=[pos.getZ(i)-ground,pos.getZ(i+1)-ground,pos.getZ(i+2)-ground];
     const pitch=observed?.get(i)??p.bay;
     const min=Math.max(1,Math.ceil(Math.min(...z)/p.storey-sill));

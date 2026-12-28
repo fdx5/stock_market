@@ -341,6 +341,8 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
       const fallback = styleOf(String(props.usability ?? ""), height, rnd());
       const profile=appearanceProfile({id:((lon+cx/kx).toFixed(6))+','+((lat+cy/ky).toFixed(6)),
         title:props.bld_nm,name:props.dong_nm,use:props.usability,structureCode:props.strct_cd,structureName:props.strct_nm,
+        wallFinish:props.wallFinish??props['building:material'],wallColour:props.wallColour??props['building:colour'],
+        roofColour:props.roofColour??props['roof:colour'],
         approved:parseInt(String(props.useapr_day??'').slice(0,4))||null,height,floors,registeredFloors:fReg>0,style:fallback,ring});
       if(profile.business&&/^\d{19}$/.test(String(props.pnu??'')))profile.business.parcel=String(props.pnu);
       const style=profile.style as ContextStyle;
@@ -362,22 +364,39 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
         const ex = bx - ax, ey = by - ay, el = Math.hypot(ex, ey) || 1, nx = ey / el, ny = -ex / el;
         const alongX = Math.abs(ey) < Math.abs(ex);
         const base = b.p.length / 3;
+        const plan=profile.plan;
+        const secondary=plan&&style!=='apt'&&profile.finish<4&&floors>=2&&
+          (plan[2]>1.36||plan[3]===1)&&Math.abs(nx*plan[0]+ny*plan[1])>.85;
+        const endLayout=profile.finish===1||style==='villa'||plan?.[3]?1:2;
+        const wordY=secondary?profile.variant+endLayout*8+(profile.lightSeed??0)*.99:appearance[1];
+        // Distance along the wall is invariant under rotation. Avoid
+        // compressing a diagonal frontage onto the nearest world axis.
+        // A split collinear edge uses its unbroken metric coordinate.
+        const prev=ring[(i+ring.length-1)%ring.length],next=ring[(i+2)%ring.length];
+        const split=Math.abs((prev[0]-ax)*nx+(prev[1]-ay)*ny)<.02||
+          Math.abs((next[0]-bx)*nx+(next[1]-by)*ny)<.02;
+        const cells=Math.max(1,Math.round(el/profile.bay)),step=el/cells;
+        const fit=!!plan&&style!=='apt'&&profile.finish<4&&profile.layout!==4&&floors>=2&&
+          !split&&el>=5&&el<=48&&step>=Math.max(style==='villa'?1.91:1.45,.88*profile.bay)&&step<=profile.bay*1.12;
+        const pitch=fit?step:profile.bay;
+        const uA=fit?0:plan&&style!=='apt'?(-ny*ax+nx*ay)/pitch:(alongX?ax:ay)/pitch;
+        const uB=fit?cells:plan&&style!=='apt'?uA+el/pitch:(alongX?bx:by)/pitch;
         if(style==='villa'&&profile.floors<=5&&depth>=2.53){
-          const a=(alongX?ax:ay)/profile.bay,u=(alongX?bx:by)/profile.bay;
+          const a=uA,u=uB;
           const lo=Math.min(a,u),hi=Math.max(a,u);
           const word=entry(profile,lo,hi);
-          if(word&&hi-lo>entrySpan&&(hi-lo)*profile.bay>=.78*el&&Math.abs(at((ax+bx)/2,(ay+by)/2)-ground)<.32){
+          if(word&&hi-lo>entrySpan&&(hi-lo)*pitch>=.78*el&&Math.abs(at((ax+bx)/2,(ay+by)/2)-ground)<.32){
             entryAt=base;entryCode=word;entrySpan=hi-lo;
           }
         }
         for (const [x, y, z] of [[ax, ay, bottom], [bx, by, bottom], [bx, by, top], [ax, ay, top]]) {
-          b.p.push(x, y, z); b.n.push(nx, ny, 0); b.u.push((alongX ? x : y)/profile.bay,(z-ground)/profile.storey); b.c.push(tint[0], tint[1], tint[2]);b.f.push(...appearance);
+          b.p.push(x, y, z); b.n.push(nx, ny, 0); b.u.push(x===ax&&y===ay?uA:uB,(z-ground)/profile.storey); b.c.push(tint[0], tint[1], tint[2]);b.f.push(appearance[0],wordY,pitch,appearance[3]);
         }
         b.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
       }
       if(entryAt>=0){
         for(let i=entryAt;i<entryAt+4;i++)b.f[i*4]=entryCode;
-        // Outline-only houses use indexed quads with a world-axis UV.
+        // Outline-only houses use indexed quads with per-wall UVs.
         // Reconstruct the chosen door's centre, including reversed runs.
         // All trim is inside this building's own hide/show index range.
         const i=entryAt*3,offset=entryAt*2,du=b.u[offset+2]-b.u[offset];

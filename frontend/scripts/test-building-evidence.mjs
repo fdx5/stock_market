@@ -30,3 +30,23 @@ test('actual ring worker applies the same zero-storey rule before any height fal
  ringWorkerMain(buildingAppearanceProfile,namedBuildingKind,entryWord);self.onmessage({data:{lat:0,lon:0,urls:['fixture'],near:new Float32Array(),roads:new Float32Array(),grid:null,seed:1,inner:0,outer:600,floorM:{}}});
  assert.equal(result.buildings,3);assert.equal(result.footprints.length,3);assert.ok(result.footprints.every(r=>r[0][0]>=139.99));
 });
+
+test('oblique worker elevations keep true width, finish evidence and narrower returns',()=>{
+ for(const theta of [0,.52,1.105]){
+  let result;const self={postMessage(r){result=r;}};
+  const points=[[0,0],[36,0],[36,11],[0,11],[0,0]].map(([x,y])=>[(100+x*Math.cos(theta)-y*Math.sin(theta))/111320,(y*Math.cos(theta)+x*Math.sin(theta))/110540]);
+  const fs=[{properties:{height:22,grnd_flr:6,usability:'14000',strct_nm:'철골조','building:material':'stone','building:colour':'#737679'},geometry:{type:'Polygon',coordinates:[points]}}];
+  const {ringWorkerMain}=load(source('ringBuildings.ts')+'\nexport {ringWorkerMain};',{buildingAppearanceProfile,self,performance:{now:()=>0},importScripts(){self.ringCb({response:{result:{featureCollection:{features:fs}}}});},postMessage(r){result=r;}});
+  ringWorkerMain(buildingAppearanceProfile,namedBuildingKind,entryWord);
+  self.onmessage({data:{lat:0,lon:0,urls:['fixture'],near:new Float32Array(),roads:new Float32Array(),grid:null,seed:1,inner:0,outer:600,floorM:{}}});
+  const p=result.appearances[0];
+  assert.equal(p.finish,2);
+  assert.ok(p.wallKnown&&p.plan[2]>3.2);
+  const {uv,facade}=result.styles.office;
+  for(let k=0;k<16;k+=4){
+    const width=Math.abs(uv[2*k]-uv[2*k+2])*facade[4*k+2];
+    assert.ok(Math.min(Math.abs(width-36),Math.abs(width-11))<.06);
+    assert.equal(Math.floor(facade[4*k+1]/8),width>20?3:2);
+  }
+ }
+});

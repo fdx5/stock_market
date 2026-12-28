@@ -2780,7 +2780,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           if (style === "apt") c.lerp(new THREE.Color("#ffffff"), 0.65);
           const m = sharedContextMaterial(style);
           if(realDroneAppearance){
-            const profile=withWallSwatch(buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style}),ph.swatch,ph.deck);
+            const profile=withWallSwatch(buildingAppearanceProfile({id:ph.key,ring:ph.hull,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style}),ph.swatch,ph.deck);
             alignObservedBays(shape.walls,profile,ph.repeats,shape.z0,dx,dy);
             const trim=surveyLedges(shape.walls,shape.z0,profile);
             if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));

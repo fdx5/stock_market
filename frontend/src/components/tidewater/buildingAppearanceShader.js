@@ -675,8 +675,12 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // and a thin backer replace an almost black stripe through each floor.
       let jambTone=mix(paint,cladding,.19+.16*columnFace);
       paint=mix(paint,jambTone*(.92+.16*columnFace),flute*closeBlock);
-      height=select(.318,sill,windowLayout>2.5);
-      width=select(.324+.026*(variant%3.),.46,windowLayout>2.5);
+      // A paired service window keeps its pier. Expanding both
+      // leaves to the dimensions of an office ribbon merges the pair.
+      if(windowLayout<.5||windowLayout>2.5){
+        height=select(.318,sill,windowLayout>2.5);
+        width=select(.324+.026*(variant%3.),.46,windowLayout>2.5);
+      }
       centre.y=.544;
       let jointM=min(q.y,1.-q.y)*f.w;
       let pxM=footprint.y*f.w;
@@ -838,6 +842,37 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let projection=smoothstep(.018,.095+span.x,end)*reveal*wallDetail;
         paint*=1.+(.39*bevel-.54*underside-.27*dirt)*projection;
         rough=mix(rough,.51,bevel*projection);
+      }
+    }
+    // Set the opening in metres, so a deep commercial floor, a narrow
+    // masonry return and a domestic wall do not scale the same window.
+    // Hold the sill datum fixed as the clear height changes.
+    if((house||shop||officeWall)&&!lobby&&!tower&&finish<3.5&&plain<.5&&!entrance){
+      let pair=windowLayout>1.5&&windowLayout<2.5;
+      let ribbon=windowLayout>2.5&&windowLayout<3.5;
+      let brick=finish>.5&&finish<1.5;
+      let sillM=select(select(.815,.905,house),.98,pair||brick);
+      let headM=select(select(.39,.51,brick),.24,ribbon);
+      let hM=clamp(f.w-sillM-headM,1.05,select(2.41,1.78,house||brick));
+      let centreM=(sillM+.5*hM)/f.w;
+      if((house||shop)&&!ribbon){
+        height=mix(height,.5*hM/f.w,.76);
+        centre.y=mix(centre.y,centreM,.76);
+      }
+      let halfPier=select(select(.194,.325,brick),.15,pair);
+      let halfBay=select(.5,.224,pair);
+      width=clamp(width,.06,max(.065,halfBay-halfPier/max(f.z,1.)));
+      if(brick&&!pair){width=min(width,.77/max(f.z,1.));}
+      if(shop && !ribbon && wallDetail>.01){
+        let edgeM=abs(q.x-centre.x)*f.z-width*f.z;
+        let rise=(q.y-centre.y-height)*f.w;
+        let over=1.-smoothstep(.105-wallPixel.x,.128+wallPixel.x,edgeM);
+        let capBand=over*(1.-smoothstep(.055-wallPixel.y,.072+wallPixel.y,abs(rise-.074)));
+        let lip=over*(1.-smoothstep(.007-wallPixel.y,.015+wallPixel.y,abs(rise-.133)))*min(1.,.024/wallPixel.y);
+        let contact=over*(1.-smoothstep(.006,.065+wallPixel.y,abs(rise-.009)));
+        let lintel=select(paint*.79,paint*vec3f(.825,.666,.58),brick);
+        paint=mix(paint,lintel,wallDetail*capBand)*(1.+wallDetail*(.41*lip-.45*contact));
+        rough=mix(rough,.58,capBand*wallDetail);
       }
     }
     let edge = abs(q - centre);

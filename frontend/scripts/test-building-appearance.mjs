@@ -227,3 +227,50 @@ test('explicit mapped cladding and colours override structural inference without
  for(const use of ['01000','02000','아파트','house','unknown'])assert.equal(profile({...b,use}).business,undefined);
  assert.ok(profile({...b,wallColour:'not-a-colour'}).wall.every(Number.isFinite));
 });
+
+test('a measured plan controls structural materials and spacing regardless of rotation, winding or worker realm',()=>{
+ const rectangle=(w,h)=>[[0,0],[w,0],[w,h],[0,h]];
+ const base={id:'same',height:16,floors:4,approved:2011,use:'03000',structureName:'철근콘크리트구조'};
+ const a=profile({...base,ring:rectangle(28,12)});
+ const b=profile({...base,ring:rectangle(9,6)});
+ const wing=profile({...base,ring:[[0,0],[28,0],[28,5],[7,5],[7,12],[0,12]]});
+ assert.equal(a.finish,2);assert.equal(b.finish,0);
+ assert.equal(wing.plan[3],1);
+ assert.notEqual(a.bay,wing.bay);
+ assert.ok(a.plan[2]>2&&b.plan[2]<2);
+ const worker=vm.runInNewContext('('+profile.toString()+')');
+ for(const theta of [-1.1,.36,Math.PI/2]){
+   const c=Math.cos(theta),s=Math.sin(theta);
+   const ring=rectangle(28,12).reverse().map(([x,y])=>[391+c*x-y*s,-71+s*x+y*c]);
+   const p=profile({...base,ring});
+   assert.equal(JSON.stringify(p),JSON.stringify(worker({...base,ring})));
+   assert.ok(Math.abs(p.plan[2]-a.plan[2])<1e-7);
+   assert.equal(p.bay,a.bay);assert.equal(p.finish,a.finish);
+   assert.equal(p.layout,a.layout);
+ }
+ for(const [wallFinish,expected] of [['brick',1],['concrete',0],['metal',3]]){
+   const p=profile({...base,ring:rectangle(30,12),wallFinish,wallColour:'#854321'});
+   assert.equal(p.finish,expected);
+   assert.deepEqual(p.wall,profile({...base,wallColour:'#854321'}).wall);
+ }
+ for(const ring of [[],[[1,1],[1,2],[1,1]],[[0,0],[2,3],[NaN,2]]]){
+   assert.equal(profile({...base,ring}).plan,undefined);
+ }
+});
+test('same building uses distinct secondary openings without touching roof rooms, survey points or normals',()=>{
+ const p=profile({id:'address',height:24,floors:6,use:'14000',wallFinish:'stone',ring:[[0,0],[32,0],[32,11],[0,11]]});
+ const g=new THREE.BoxGeometry(32,11,24).toNonIndexed(),pos=g.attributes.position.array.slice(),norm=g.attributes.normal.array.slice();
+ apply(g,p,0);
+ const layouts=new Map();
+ for(let i=0;i<g.attributes.position.count;i++){
+   const n=g.attributes.normal;
+   if(n.getZ(i)===0)layouts.set(Math.abs(n.getX(i)),Math.floor(g.attributes.facade.getY(i)/8));
+ }
+ assert.equal(layouts.get(0),3);assert.equal(layouts.get(1),2);
+ assert.deepEqual(g.attributes.position.array,pos);
+ assert.deepEqual(g.attributes.normal.array,norm);
+ const room=new THREE.BoxGeometry(5,4,3);
+ apply(room,p,0,true,24);
+ for(let i=0;i<room.attributes.position.count;i++)assert.ok(room.attributes.facade.getX(i)>=96);
+ room.dispose();g.dispose();
+});
