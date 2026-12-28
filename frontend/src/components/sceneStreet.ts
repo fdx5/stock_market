@@ -66,9 +66,13 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
   // signed lateral position (fraction of width) and lane layout. A zero
   // layout leaves junction infill free of directional polishing.
   let layout=0;
-  const vtx = (x:number,y:number,offset=0) => {
+  let taper:ReturnType<typeof surfaceGeometry.taperPaint>;
+  const vtx = (x:number,y:number,offset=0,station=0) => {
     pos.push(x,heightAt(x,y)+LIFT,-y);
-    if(streetUV)uv.push(layout?offset/surfaceRoad!.width:0,layout);
+    if(streetUV){
+      const u=layout?offset/surfaceRoad!.width:0;
+      uv.push(u,taper?taper.asphalt(station):layout);
+    }
     else uv.push(x/TILE,y/TILE);
     levels.push(surfaceRoad?roadLevel(surfaceRoad):0);
     profiles.push(surfaceRoad?profileIds.get(roadProfileKey(surfaceRoad))!:0);
@@ -89,6 +93,11 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
     const lanes=roadLaneCount(r);
     layout=surfaceGeometry.streetLayout(r,r.width,lanes,r.oneway);
     const nrm = surfaceGeometry.miters(pts,r);
+    const stations:number[]=[0];
+    if(r.deckJoins?.length&&r.oneway&&layout===-lanes){
+      for(let i=1;i<pts.length;i++)stations.push(stations[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+      taper=surfaceGeometry.taperPaint(r,lanes,stations[pts.length-1]);
+    }else taper=undefined;
     for (let i = 1; i < pts.length; i++) {
       // (a long road's thousands of vertices in one slice held a frame 0.25 s)
       if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
@@ -100,12 +109,12 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
         // (and across a wide road: its height asked at every vertex, one segment of a boulevard held 20 ms)
         if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
         const left = h - r.width * lane / across, right = h - r.width * (lane + 1) / across;
-        vtx(ax + anx * left, ay + any * left, left); vtx(ax + anx * right, ay + any * right, right); vtx(bx + bnx * right, by + bny * right, right);
-        vtx(ax + anx * left, ay + any * left, left); vtx(bx + bnx * right, by + bny * right, right); vtx(bx + bnx * left, by + bny * left, left);
+        vtx(ax + anx * left, ay + any * left, left, stations[i-1]); vtx(ax + anx * right, ay + any * right, right, stations[i-1]); vtx(bx + bnx * right, by + bny * right, right, stations[i]);
+        vtx(ax + anx * left, ay + any * left, left, stations[i-1]); vtx(bx + bnx * right, by + bny * right, right, stations[i]); vtx(bx + bnx * left, by + bny * left, left, stations[i]);
       }
     }
   }
-  layout=0;
+  layout=0;taper=undefined;
   // Shared with lamp placement, including the filled gaps between offset arms.
   for (const level of [...new Set(roads.map(roadLevel))]) {
    const groupRoads=roads.filter(r=>roadLevel(r)===level);surfaceRoad=groupRoads[0];
@@ -315,7 +324,8 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     const s0 = L0 ? L0.stopB + 0.4 : 0, s1 = total - (L1 ? L1.stopB + 0.4 : 0);
     if (total < .001) continue;
     const halfW = r.width / 2;
-    const nrm = pts.map((_, i) => {
+    const taper=r.oneway?surfaceGeometry.taperPaint(r,lanes,total):undefined;
+    const nrm = r.deckJoins?.length?surfaceGeometry.miters(pts,r):pts.map((_, i) => {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
       return [-dy / l, dx / l] as [number, number];
     });
@@ -329,9 +339,11 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
         // Asphalt linearly interpolates its edge normals. Renormalizing here
         // widens the paint on bends and pushes the kerb lines off the asphalt.
         const nx = nrm[i - 1][0] + (nrm[i][0] - nrm[i - 1][0]) * t, ny = nrm[i - 1][1] + (nrm[i][1] - nrm[i - 1][1]) * t;
-        return [x + nx * off, y + ny * off, nx, ny];
+        const lateral=taper&&w<=.16?taper.offset(sv,off):off;
+        return [x + nx * (lateral??off), y + ny * (lateral??off), nx, ny, lateral===null?0:1];
       };
       let prev = at(sa);
+      if(taper && off===-halfW && (!prev[4]||!at(sb)[4]))return;
       let lastSides:number[][]|null=null;
       // Include every asphalt knot, including the last partial segment of a
       // surveyed polyline; otherwise a painted corner cuts across the bend.
@@ -483,7 +495,7 @@ export async function buildRoadMarkings(roads: RealEstateRoad[], terrain: Terrai
     // lane lines each way: dashed white between the lanes
     for (const side of r.oneway?[1]:[1, -1]) {
       const forward=r.oneway||side===-1,count=forward?layout.fwd:layout.rev,laneW=forward?layout.forwardWidth:layout.reverseWidth;
-      for(let k=1;k<count;k++)for(const[a,b]of spans){
+      for(let k=taper?.extra?0:1;k<count;k++)for(const[a,b]of spans){
         if (performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }
         const offset=paintOffsets?.get(r)??0;
         for (let d = Math.floor((a+offset)/8)*8-offset; d < b; d += 8) strip(white, r.oneway?k*laneW-halfW:side*k*laneW, 0.12, Math.max(a,d),Math.min(b,d+3));

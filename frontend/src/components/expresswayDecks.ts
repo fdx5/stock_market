@@ -225,7 +225,7 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
     const dx=(a.u/al-b.u/bl)/(1-dot),dy=(a.v/al-b.v/bl)/(1-dot);
     const sign=a.i?-1:1;
     for(const e of group){
-     (e.r.deckJoins??=[]).push([e.a[0],e.a[1],-dy*sign,dx*sign,Math.max(a.r.width,b.r.width)]);
+     (e.r.deckJoins??=[]).push([e.a[0],e.a[1],-dy*sign,dx*sign,Math.max(a.r.width,b.r.width),a.r.width>b.r.width?a.r.lanes:b.r.lanes]);
     }
    }
   }

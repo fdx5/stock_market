@@ -41,6 +41,41 @@ export function surfaceGeometryRules(){
     }
     return axes.map(([x,y],i)=>[x*factors[i],y*factors[i]]);
   };
+  // Normalised offsets on the same widening strip as the asphalt. The
+  // existing lanes keep their order from the left. An extra lane opens
+  // from the right shoulder only when the next survey confirms it.
+  const taperPaint=(road:{line:number[][];width:number;deckJoins?:number[][]},lanes:number,total:number)=>{
+    if(!road.deckJoins?.length||!road.line.length||!(lanes>0))return;
+    const w=road.width,h=w*.5;
+    const runs:{at:number;span:number;ratio:number;add:boolean}[]=[];
+    for(const [x,y,,,width,count] of road.deckJoins){
+      if(!(width>w))continue;
+      const first=road.line[0],last=road.line[road.line.length-1];
+      const at=Math.hypot(first[0]-x,first[1]-y)<.06?0:total;
+      if(at&&Math.hypot(last[0]-x,last[1]-y)>=.06)continue;
+      runs.push({at,span:Math.max(12,8*(width-w)),ratio:width/w,add:count===lanes+1});
+    }
+    if(!runs.length)return;
+    const extra=runs.some(r=>r.add);
+    const offset=(s:number,off:number)=>{
+      let scale=1,open=0;
+      for(const r of runs){
+        const t=Math.max(0,1-Math.abs(s-r.at)/r.span);
+        const a=t*t*(3-2*t);
+        scale=Math.max(scale,1+(r.ratio-1)*a);
+        if(r.add)open=Math.max(open,a);
+      }
+      // 30 cm of clear pavement beyond the continuous shoulder line.
+      if(Math.abs(Math.abs(off)-h+.3)<.001)return Math.sign(off)*(h-.3/scale);
+      if(off===-h)return open<.16?null:-h+w*open/(lanes+1);
+      return off+(h-off)*open/(lanes+1);
+    };
+    // Keep UV.x physical for shoulder dust and grates. The fractional
+    // quarter of a negative, untagged layout carries the lane opening.
+    // Rounding still gives the same material and integer lane count.
+    const asphalt=(s:number)=>-lanes-.25*(offset(s,0)??0)*(lanes+1)/h;
+    return {extra,offset,asphalt};
+  };
   const along=(pts:number[][],x:number,y:number)=>{let best=Infinity,d=0,s=0,total=0,px=x,py=y;
     for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(!len)continue;const t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(len*len))),distance=Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);if(distance<best){best=distance;d=s+t*len;px=a[0]+t*dx;py=a[1]+t*dy;}s+=len;}total=s;return {distance:best,along:d,total,x:px,y:py};
   };
@@ -161,6 +196,6 @@ export function surfaceGeometryRules(){
       quad(stem[i],stem[j],cap[j],cap[i]);
     }
   };
-  return {pierShell,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
+  return {pierShell,taperPaint,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
 }
 export const surfaceGeometry=surfaceGeometryRules();

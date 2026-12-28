@@ -231,9 +231,17 @@ export default function DroneOverlay({ sink, flight, signs, cctv, live, radar, t
         </span>
       </div>
       {!flight.walking&&<div className="re-speed-pad" role="group" aria-label="비행 속도 조절" onPointerDown={e=>e.stopPropagation()}>
-        <button type="button" aria-label="속도 10 감소" onClick={()=>{flight.changeSpeed(-10);updateFlight();}}>−</button>
+        <button type="button" className="re-speed-step" aria-label="속도 10 감소" onClick={()=>{flight.changeSpeed(-10);updateFlight();}}>
+          <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M2 8h12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
         <span>{flight.autopilot?'자동':'수동 최고'}<strong>{flight.autopilot?Math.round(flight.autoCruiseSpeed*3.6):flight.manualKmh} km/h</strong></span>
-        <button type="button" aria-label="속도 10 증가" onClick={()=>{flight.changeSpeed(10);updateFlight();}}>+</button>
+        <button type="button" className="re-speed-step" aria-label="속도 10 증가" onClick={()=>{flight.changeSpeed(10);updateFlight();}}>
+          <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="M2 8h12M8 2v12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        </button>
         <button type="button" title="제동 후 제자리 유지 (X)" onClick={()=>{flight.brake();updateFlight();}}>정지</button>
       </div>}
       {flight.walking && <WalkPad flight={flight} />}

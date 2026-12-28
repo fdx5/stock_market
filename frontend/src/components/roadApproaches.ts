@@ -120,8 +120,67 @@ export function roadApproachHeight(roads: RealEstateRoad[], o: {
       fitted.set(key,{s,z});
     }
   }
-  if (!anchors.size&&!fitted.size) return null;
-  return (road: RealEstateRoad, x:number, y:number) => {
+  // A short connector between two estimated deck ends can lie entirely
+  // inside the adjoining roads' widths. Its centreline grade alone leaves
+  // a vertical step where the wider road's edge crosses it. Share a local
+  // plane on the overlapping surfaces, anchored to the two ground nodes.
+  type Joint={ax:number;ay:number;dx:number;dy:number;span:number;z:number;rise:number;half:number};
+  const joints=new Map<string,Joint[]>();
+  if(estimated.length>=2){
+    const node=(p:readonly number[])=>Math.round(p[0]*100)+','+Math.round(p[1]*100);
+    const ends=new Map<string,RealEstateRoad[]>();
+    for(const r of roads){
+      if(r.line.length<2||r.rddv!=='RDD001')continue;
+      for(const p of [r.line[0],r.line[r.line.length-1]]){
+        const key=node(p),list=ends.get(key);
+        if(list)list.push(r);else ends.set(key,[r]);
+      }
+    }
+    const decks=new Set(estimated);
+    for(const link of ground){
+      if(!express(link)||link.rddv!=='RDD001'||link.profile_z||link.layer||!link.oneway)continue;
+      const a=link.line[0],b=link.line[link.line.length-1];
+      const dx=b[0]-a[0],dy=b[1]-a[1],span=Math.hypot(dx,dy);
+      if(span<6||span>32)continue;
+      const left=ends.get(node(a))??[],right=ends.get(node(b))??[];
+      const first=left.filter(r=>decks.has(r)),last=right.filter(r=>decks.has(r));
+      if(first.length!==1||last.length!==1||first[0]===last[0])continue;
+      // Only a flared, short junction. A measured profile or a through
+      // bridge split in two at a crossing must retain its own grade.
+      const widest=Math.max(first[0].width,last[0].width);
+      if(widest<1.5*link.width||span>1.45*widest)continue;
+      const z=o.height(link,...a),rise=o.height(link,...b)-z;
+      if(!Number.isFinite(z+rise)||Math.abs(rise)>.12*span)continue;
+      const half=link.width*.5+3;
+      const joint={ax:a[0],ay:a[1],dx:dx/span,dy:dy/span,span,z,rise,half};
+      for(const r of new Set([...left,...right])){
+        if(!decks.has(r)&&(r.layer||r.profile_z||!['ground','unknown'].includes(r.structure??'')))continue;
+        const key=profileKey(r),list=joints.get(key);
+        if(decks.has(r)){
+          const fit=fitted.get(key),path=r.profile_line??r.line;
+          if(!fit)continue;
+          const {s,z:levels}=fit,last=s.length-1;
+          const bank=first[0]===r?a:b;
+          const start=node(path[0])===node(bank);
+          if(!start&&node(path[path.length-1])!==node(bank))continue;
+          const target=first[0]===r?z:z+rise;
+          if(Math.abs(target-levels[start?0:last])>1.5)continue;
+          levels[start?0:last]=target;
+          // Keep the approach grade bounded right to the bank. Flattening
+          // the last few metres makes the next spans much too steep.
+          const grade=Math.max(.112,Math.abs(levels[last]-levels[0])/s[last]);
+          for(let i=1;i<last;i++){
+            const k=start?i:last-i,prev=start?k-1:k+1;
+            const delta=grade*Math.abs(s[k]-s[prev]);
+            levels[k]=Math.max(levels[prev]-delta,Math.min(levels[prev]+delta,levels[k]));
+          }
+        }
+        if(list)list.push(joint);else joints.set(key,[joint]);
+      }
+    }
+  }
+  if (!anchors.size&&!fitted.size&&!joints.size) return null;
+  const heightAt=(road: RealEstateRoad, x:number, y:number) => {
     if (road.structure!=='bridge'&&road.structure!=='elevated')return o.height(road,x,y);
     const key=profileKey(road),fit=fitted.get(key);
     if(fit){
@@ -175,6 +234,33 @@ export function roadApproachHeight(roads: RealEstateRoad[], o: {
     // the connected ground road supply the tangent; the original profile and
     // slope are restored at the inner edge. No clearance or Z is fabricated.
     return Math.max(lower,Math.min(upper,baseline + correction));
+  };
+  if(!joints.size)return heightAt;
+  return (road:RealEstateRoad,x:number,y:number)=>{
+    const base=heightAt(road,x,y);
+    if(road.rddv!=='RDD001')return base;
+    const local=joints.get(profileKey(road));
+    if(!local)return base;
+    let best=Infinity,h=base;
+    for(const j of local){
+      const t=Math.max(0,Math.min(j.span,(x-j.ax)*j.dx+(y-j.ay)*j.dy));
+      const d=Math.hypot(x-j.ax-t*j.dx,y-j.ay-t*j.dy);
+      if(d>=best||d>=j.half+14)continue;
+      const u=Math.max(0,(d-j.half)/14);
+      const plane=j.z+j.rise*t/j.span;
+      if(road.structure==='bridge'){
+        // Only match the transverse fall of the shared end section.
+        // Keep the fitted centreline rather than projecting it onto the
+        // plane of a connector that may turn sharply away from the deck.
+        const p=o.nearest(road.profile_line??road.line,x,y);
+        const edge=Math.min(p.along,p.total-p.along);
+        const q=Math.min(1,edge/12);
+        const ref=Math.max(0,Math.min(j.span,(p.point[0]-j.ax)*j.dx+(p.point[1]-j.ay)*j.dy));
+        h=base+j.rise*(t-ref)/j.span*(1-q*q*(3-2*q));
+      }else h=plane+(base-plane)*u*u*(3-2*u);
+      best=d;
+    }
+    return h;
   };
 }
 

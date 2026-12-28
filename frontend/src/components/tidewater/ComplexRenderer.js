@@ -1482,15 +1482,17 @@ const STREET_SURFACE = /* wgsl */`{
 // footprint clipping and terrain draping. The lane split follows paint:
 // positive side rounds down, negative side rounds up on odd two-way roads.
 const LANE_WEAR = /* wgsl */`{
-  // See surfaceGeometry.streetLayout. UV.y stays integral within each
-  // triangle, UV.x follows the local miter even on a cut or draped curve.
+  // Rounding UV.y recovers the material and lane count. On a flaring
+  // ramp only the tyres move laterally. The kerbs keep physical UV.x.
   let packed = round(abs(in.uv.y));
   let tag = floor(packed/32.);
   let material = select(0.,1.+floor(tag/640.),tag>0.);
   let width = (tag % 640.)*.1;
   let laneLayout = sign(in.uv.y)*(packed-32.*tag);
   let count = select(ceil(laneLayout*.5),floor(laneLayout*.5),in.uv.x>=0.);
-  let lane = select((in.uv.x+.5)*abs(laneLayout),abs(in.uv.x)*2.*count,laneLayout>0.);
+  let opening=select(0.,clamp(4.*(abs(in.uv.y)-packed),0.,1.),tag==0. && laneLayout<0.);
+  let signedU=.5-(.5-in.uv.x)/(1.-opening/(1.+abs(laneLayout)));
+  let lane = select((signedU+.5)*abs(laneLayout),abs(in.uv.x)*2.*count,laneLayout>0.);
   let wheel = abs(abs(fract(lane)-.5)-.236);
   let px = max(fwidth(lane),.001);
   let p = in.P.xz;

@@ -72,6 +72,18 @@ export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:B
   const xyz:number[]=[],uv:number[]=[],col:number[]=[],facade:number[]=[];
   const tint=p.finish===1?[.30,.24,.195]:p.variant%3===0?[.245,.273,.292]:[.38,.395,.397];
   let frontage:{a:number;tx:number;ty:number;len:number;eave:boolean}|undefined;
+  // The drip edge and the inner return meet on a shared mitre. Only
+  // join paired, supported ends on the same plane. Never bridge gaps,
+  // T-junctions or a change of pitch in the survey.
+  type End={start:boolean;nx:number;ny:number;len:number;index:number};
+  const joins=new Map<string,End[]>();
+  const accepted:{a:number;b:number;len:number;nx:number;ny:number;ridge:boolean;eave:boolean;
+    grade:number;opposite?:number;start?:End;end?:End}[]=[];
+  function register(index:number,start:boolean,nx:number,ny:number,len:number){
+    const end={index,start,nx,ny,len},key=id(index),pair=joins.get(key);
+    if(pair)pair.push(end);else joins.set(key,[end]);
+    return end;
+  }
   for(const {a,b,count,grade,opposite} of edges.values()){
     const ridge=count===2&&grade<-.12&&opposite!==undefined&&opposite<-.12;
     const eave=count===1&&grade>.12;
@@ -84,9 +96,31 @@ export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:B
     if(!ridge && sides && small && p.style==='villa' && p.finish<4 && len>(frontage?.len??3.6)) {
       frontage={a,tx:dx/len,ty:dy/len,len,eave};
     }
+    const flat=!ridge&&!eave;
+    accepted.push({a,b,nx,ny,len,ridge,eave,grade,opposite,
+      start:flat?register(a,true,nx,ny,len):undefined,
+      end:flat?register(b,false,nx,ny,len):undefined});
+    if(accepted.length>96)return null;
+  }
+  for(const ends of joins.values()){
+    if(ends.length!==2)continue;
+    const [a,b]=ends;
+    if(a.start===b.start)continue;
+    const cos=a.nx*b.nx+a.ny*b.ny;
+    if(cos<-.76)continue;
+    const x=(a.nx+b.nx)/(1+cos),y=(a.ny+b.ny)/(1+cos);
+    // Keep each corner on its half of a short run, even on acute turns.
+    if(.18*Math.abs(a.nx*y-a.ny*x)+.01>.48*Math.min(a.len,b.len))continue;
+    a.nx=b.nx=x;a.ny=b.ny=y;
+    b.index=a.index;
+  }
+  for(const {a,b,nx,ny,len,ridge,eave,grade,opposite,start,end} of accepted){
     function emit(i:number,d:number,h:number,shade:number){
-      xyz.push(pos!.getX(i)+nx*d,pos!.getY(i)+ny*d,pos!.getZ(i)+h);
-      uv.push(i===a?0:len,h);
+      const joint=i===a?start:end,anchor=joint?.index??i;
+      const x=joint?.nx??nx,y=joint?.ny??ny;
+      xyz.push(pos!.getX(anchor)+x*d,pos!.getY(anchor)+y*d,pos!.getZ(anchor)+h);
+      // Keep the standing joints square to the wall after mitring.
+      uv.push((i===a?0:len)+d*(nx*y-ny*x),h);
       col.push(tint[0]*shade,tint[1]*shade,tint[2]*shade);
       facade.push(ridge?65:64,p.variant,1,1);
     }

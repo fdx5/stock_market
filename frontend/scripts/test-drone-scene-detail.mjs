@@ -476,3 +476,40 @@ test('final road triangles exclude roots and their clearance even at seams and b
  assert.ok(pavedRoots(deck)(2,-26));
  assert.equal(pavedRoots(deck)(2,26),false);
 });
+
+test('surveyed roof mitres share the outer bend and inner return with no extra triangles',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const g=new THREE.BufferGeometry();
+ const points=[0,0,8,8,0,8,8,7,8, 0,0,8,0,7,8,8,7,8];
+ g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+ const trim=surveyRoofEdges(g,0,{variant:2,finish:1});
+ const a=trim.attributes.position;
+ assert.equal(a.count,48);
+ for(const x of [0,8])for(const y of [0,7]){
+   const sx=x===0?-1:1,sy=y===0?-1:1;
+   for(const [d,h] of [[.023,-.092],[.023,.028],[-.18,.019]]){
+     const expected=new THREE.Vector3(x+sx*d,y+sy*d,8+h);
+     const vectors=new Set();
+     for(let j=0;j<a.count;j++){
+       const vertex=new THREE.Vector3().fromBufferAttribute(a,j);
+       if(vertex.distanceTo(expected)<1e-5)vectors.add(Math.floor(j/12));
+     }
+     assert.equal(vectors.size,2,'both sheets terminate on a common point');
+   }
+ }
+ assert.deepEqual(Array.from(g.attributes.position.array),points);
+ trim.dispose();g.dispose();
+});
+test('a narrow surveyed wedge cannot turn the coping inside out',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute([0,0,9,10,0,9,0,1,9],3));
+ const trim=surveyRoofEdges(g,0,{variant:2,finish:1});
+ const pos=trim.attributes.position;
+ for(let j=0;j<pos.count;j++){
+   const x=pos.getX(j),y=pos.getY(j);
+   assert.ok(Number.isFinite(x+y)&&x>=-.19&&x<=10.19&&y>=-.19&&y<=1.19);
+   if(x>5)assert.ok(Math.abs(x-10)<.03);
+ }
+ trim.dispose();g.dispose();
+});

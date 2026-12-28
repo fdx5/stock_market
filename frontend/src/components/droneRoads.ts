@@ -673,6 +673,10 @@ function roadWorkerMain() {
         return a;
       };
       const total = cum[cum.length - 1];
+      const parent=roads[r.id]??r;
+      const taper=(col||out===S)&&r.oneway&&r.deckJoins?.length?rules.taperPaint(parent,r.lanes,
+        rules.along(parent.line,l[0][0],l[0][1]).total):undefined;
+      const station=taper?rules.along(parent.line,l[0][0],l[0][1]).along:0;
       const at = (s: number) => {
         const k=segmentAt(s);
         const f = Math.min(1, Math.max(0, (s - cum[k]) / ((cum[k + 1] - cum[k]) || 1)));
@@ -728,15 +732,18 @@ function roadWorkerMain() {
       const layout=out===S?rules.streetLayout(r,r.width,r.lanes,r.oneway):0;
       const quadAt = (A: ReturnType<typeof at>, B: ReturnType<typeof at>) => {
         {
+          const left=col&&taper?taper.offset(station+A.s,off):off;
+          const right=col&&taper?taper.offset(station+B.s,off):off;
+          if(left===null||right===null)return;
           const across=out===S?Math.max(1,Math.ceil(w/rules.step)):1;
           for(let strip=0;strip<across;strip++){
           const base = out.p.length / 3;
           for (const P of [A, B]) {
             for(const side of [strip,strip+1]){
-              const offset=off-w/2+w*side/across,px=P.x+P.nx*offset,py=P.y+P.ny*offset;
+              const offset=(P===A?left:right)-w/2+w*side/across,px=P.x+P.nx*offset,py=P.y+P.ny*offset;
               const h=col?pavedAt(P.s,offset):heightAt(P,offset);
               out.p.push(px,py,h+lift);
-              if(out===S)S.uv.push(offset/r.width,layout);
+              if(out===S)S.uv.push(offset/r.width,taper&&layout===-r.lanes?taper.asphalt(station+P.s):layout);
               out.level?.push(r.kind[P.k]>0?1:0);
               out.n.push(0, 0, 1);
               if (out.c && col) out.c.push(col[0], col[1], col[2]);
@@ -791,6 +798,8 @@ function roadWorkerMain() {
         const lift=rules.paintLift;
         if(rev)for(const offset of lanesN>=4?[-.17,.17]:[0])
           band(r,offset,.15,lift,Mk,YELLOW,0,paintSkip);
+        if(r.oneway&&r.deckJoins?.some(j=>j[4]>w&&j[5]===fwd+1))
+          band(r,-w/2,.12,lift,Mk,WHITE,8,paintSkip);
         for(let k=1;k<fwd;k++)band(r,(rev?0:w/2)-k*forwardWidth,.12,lift,Mk,WHITE,8,paintSkip);
         for(let k=1;k<rev;k++)band(r,k*reverseWidth,.12,lift,Mk,WHITE,8,paintSkip);
         if(w>=2.4&&!(r.pvqt&&rules.alley(w,lanesN)))for(const side of [1,-1])
