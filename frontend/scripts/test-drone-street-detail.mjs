@@ -119,6 +119,35 @@ test('service blades stop at the piers and align to the actual facade floor datu
   trims.dispose();g.dispose();
 });
 
+test('four rotated curtain walls with separate source UVs retain both corner covers through tessellation',()=>{
+  const {surveyOfficeTrim}=load('surveyOfficeTrim');
+  const {buildingAppearanceProfile}=load('buildingAppearance');
+  const p=buildingAppearanceProfile({title:'강남파이낸스센터',use:'14000',height:202.65,floors:45});
+  const g=new THREE.BufferGeometry(),xyz=[],uv=[];
+  const corners=[[0,0],[70.8,0],[70.8,45.1],[0,45.1]];
+  for(let k=0;k<4;k++)for(let band=0;band<7;band++){
+    const l=corners[k],r=corners[(k+1)%4];
+    for(const j of [0,1,3,0,3,2]){
+      const [x,y]=(j&1)?r:l,z=24*(band+(j>>1));
+      const a=x*Math.cos(.356)-y*Math.sin(.356),b=y*Math.cos(.356)+x*Math.sin(.356);
+      xyz.push(a+219.619,b-380.543,z);
+      uv.push((k%2?y:x)+band*.000023,z);
+    }
+  }
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.computeVertexNormals();
+  const trim=surveyOfficeTrim(g,0,p);
+  const f=trim.getAttribute('facade');
+  let returns=0,piers=0;
+  for(let i=0;i<f.count;i+=3)if(f.getX(i)===78){
+    if(f.getZ(i)>.41)returns++;else piers++;
+  }
+  assert.equal(returns,16);
+  assert.equal(piers,32);
+  trim.dispose();g.dispose();
+});
+
 test('a heavily faceted crown cannot exhaust the main wall grid or displace its pressure caps',()=>{
   const {surveyOfficeTrim}=load('surveyOfficeTrim');
   const {buildingAppearanceProfile,applyBuildingAppearance}=load('buildingAppearance');

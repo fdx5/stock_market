@@ -76,8 +76,13 @@ export class Frustum {
 
 	intersectsSphere( s ) {
 
-		const p = this.planes, c = s.center, nr = - s.radius;
-		for ( let i = 0; i < 6; i ++ ) if ( p[ i ].distanceToPoint( c ) < nr ) return false;
+		// Hold the centre in registers for all six planes. Read live plane
+		// coefficients, including edits between shadow and colour passes.
+		const p = this.planes, { x, y, z } = s.center, nr = - s.radius;
+		for ( let i = 0; i < 6; i ++ ) {
+			const plane = p[ i ], n = plane.normal;
+			if ( n.x * x + n.y * y + n.z * z + plane.constant < nr ) return false;
+		}
 		return true;
 
 	}

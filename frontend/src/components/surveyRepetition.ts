@@ -133,6 +133,7 @@ export function fitSurveyOpenings(walls:THREE.BufferGeometry,p:BuildingAppearanc
     const {nx:u,ny:v}=plane;
     const a=u*y-v*x,b=u*pos.getY(i+1)-v*pos.getX(i+1),c=u*pos.getY(i+2)-v*pos.getX(i+2);
     const A=pos.getZ(i),B=pos.getZ(i+1),C=pos.getZ(i+2);
+    if(!Number.isFinite(a+b+c+A+B+C+d))continue;
     plane.sides.push({i,a:Math.min(a,b,c),b:Math.max(a,b,c),lo:Math.min(A,B,C),hi:Math.max(A,B,C),
       area:Math.abs((b-a)*(C-A)-(c-a)*(B-A))*.5});
   }

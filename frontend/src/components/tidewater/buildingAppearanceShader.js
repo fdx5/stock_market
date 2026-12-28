@@ -490,7 +490,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
           let hub=1.-smoothstep(.086-px,.086+px,r);
           let guard=.5+.5*cos(157.08*r)*sharp;
           let struts=1.-smoothstep(.009-px,.009+px,min(abs(p.x+.148),abs(p.y)));
-          let grill=vec3f(.049,.057,.061)+.166*guard+vec3f(.13)*max(hub,struts*sharp);
+          // Blades are below the protective wire, not part of the lid.
+          // Fade the radial pattern before it aliases at the hub.
+          let angle=atan2(p.y,p.x+.148+.000001);
+          let sweep=sin(5.*angle+5.7*r);
+          let blade=smoothstep(-.25,.12,sweep)*smoothstep(.076,.14,r)*sharp;
+          let cavity=vec3f(.019,.024,.028)+vec3f(.065,.075,.078)*blade;
+          let wire=max(guard*.62,max(hub,struts*sharp));
+          let grill=mix(cavity,vec3f(.233,.246,.258),wire);
           coat=mix(coat,grill,disk)*(1.-.53*rimBand);
           let access=(1.-smoothstep(.008-px,.008+px,abs(p.x-.319)))*min(1.,.02/px);
           coat*=1.-.76*access;
@@ -557,6 +564,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       s.albedo=in.color.rgb*(1.+.14*grain-.64*joint-.27*lip);
       s.metalness=.67-.48*joint;
       s.roughness=clamp(.265+.14*grain+.24*joint,.19,.68);
+    }
+    if(f.x==79.){
+      let join=abs(fract(in.uv.x*8.+.5)-.5);
+      let px=max(.001,footprint.x*8.);
+      let tab=(1.-smoothstep(.025-px,.025+px,join))*min(1.,.059/px);
+      let occlusion=smoothstep(-.005,.049,in.uv.y);
+      s.albedo=in.color.rgb*(.43+.57*occlusion)*(1.-.36*tab);
+      s.metalness=.47;
+      s.roughness=.31+.18*tab;
     }
     if(f.x==78.){
       // Folded cover plates run on the same half-floor datum as the

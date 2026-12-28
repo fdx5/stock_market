@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import * as THREE from 'three';
+import {Frustum} from '../src/vendor/tidewater/engine/math/Frustum.js';
 const source=readFileSync(new URL('../src/vendor/tidewater/engine/render/MeshRenderer.js',import.meta.url),'utf8');
 const between=(a,b)=>source.slice(source.indexOf('\t'+a+'( '),source.indexOf(b,source.indexOf('\t'+a+'( ')));
 function fixture(){
@@ -59,6 +60,21 @@ test('flat city collection matches recursive visibility, depth, layer and range 
    r.flatScene=scene;assert.deepEqual(collect(),expected);
  }
 });
+test('sphere rejection agrees with all six live planes on touching, reversed and oblique views',()=>{
+ const f=new Frustum();
+ for(const reversed of [true,false]){
+   const projection=new THREE.Matrix4().makePerspective(-.12,.14,.1,-.17,.07,2700,THREE.WebGPUCoordinateSystem);
+   f.setFromProjectionMatrix(projection,THREE.WebGPUCoordinateSystem,reversed);
+   for(let i=0;i<4000;i++){
+     const t=i*.163,x=900*Math.sin(t),y=1800*Math.cos(3.9*t),z=1260*Math.sin(t*.4)-1090;
+     if(i===2000)f.planes[1].constant+=319.8;
+     const s=new THREE.Sphere(new THREE.Vector3(x,y,z),i%91);
+     assert.equal(f.intersectsSphere(s),f.planes.every(p=>p.distanceToPoint(s.center)>=-s.radius));
+   }
+ }
+ for(const p of f.planes)p.setComponents(1,0,0,0);
+ assert.equal(f.intersectsSphere(new THREE.Sphere(new THREE.Vector3(-3,0,0),3)),true);
+});
 test('sealed native bounds share transforms across passes but test each camera, version and next frame',()=>{
  const GPU={frame:12},sphere=new THREE.Sphere(new THREE.Vector3(2,3,4),5);
  let width=6,checks=0;
@@ -76,6 +92,11 @@ test('sealed native bounds share transforms across passes but test each camera, 
  GPU.frame++;o.geometry.boundingSphere.radius=20;
  assert.equal(r._inFrustum(o),true);
  assert.equal(checks,5);
+ const second={stableFrameBounds:true,_inFrustum:r._inFrustum};
+ o.geometry.boundingSphere.radius=1;
+ assert.equal(second._inFrustum(o),false,'renderer switches cannot reuse a stale sealed sphere');
+ assert.notEqual(o.__worldSphere.owner,second);
+ assert.notEqual(second._boundsToken,r._boundsToken);
 });
 test('unchanged building vertices and index reuse GPU buffers across many frames',()=>{
   const f=fixture(),first=f.draw();for(let i=0;i<90;i++)assert.equal(f.draw(),first);

@@ -6,6 +6,7 @@ from playwright.sync_api import sync_playwright
 src = Path(sys.argv[1]).read_text(encoding='utf8') if len(sys.argv)>1 else (
     Path(__file__).resolve().parents[1]/'src/components/tidewater/ComplexRenderer.js').read_text(encoding='utf8')
 ray = re.search(r'fn reflectedProbeDirection\(.*?\n      }',src,re.S)[0]
+ray += '\n' + re.search(r'fn compositeProbe\(.*?fn probeRadiance\(.*?\n      }',src,re.S)[0]
 def wgsl(name):
     return re.search(r'const '+name+r' = /\* wgsl \*/`([^`]+)`',src)[1]
 
@@ -44,12 +45,16 @@ with sync_playwright() as p:
           let fallback=reflectedProbeDirection(ray,center);
           let answer=rangeDirection(ray,center,rangesA,fallback,select(.08,.4,i==2u));
           result[i]=answer.x;
+          let coverage=f32(i)*.25;
+          let glass=vec4f(.2,.4,.6,1.)*coverage;
+          result[5u+i]=compositeProbe(vec3f(.8),glass,1.).x;
+          result[10u+i]=compositeProbe(vec3f(.8),glass,.5).z;
         }`);
       const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'main'}});
       const cube=device.createTexture({size:[4,4,6],format:'rg16float',
         usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT});
-      const buffer=device.createBuffer({size:20,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
-      const read=device.createBuffer({size:20,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+      const buffer=device.createBuffer({size:60,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+      const read=device.createBuffer({size:60,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
       const group=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[
         {binding:0,resource:cube.createView({dimension:'cube'})},
         {binding:1,resource:device.createSampler({minFilter:'linear',magFilter:'linear'})},
@@ -63,7 +68,7 @@ with sync_playwright() as p:
           loadOp:'clear',clearValue:[inv,inv*inv*(1+spread),0,1],storeOp:'store'}]}).end();
         const pass=enc.beginComputePass();
         pass.setPipeline(pipe);pass.setBindGroup(0,group);pass.dispatchWorkgroups(5);pass.end();
-        enc.copyBufferToBuffer(buffer,0,read,0,20);device.queue.submit([enc.finish()]);
+        enc.copyBufferToBuffer(buffer,0,read,0,60);device.queue.submit([enc.finish()]);
         await read.mapAsync(GPUMapMode.READ);values.push([...new Float32Array(read.getMappedRange())]);read.unmap();
       }
       device.destroy();return values;
@@ -74,4 +79,6 @@ with sync_playwright() as p:
         expected=[.12/20 if stable else .12/320,.12/320,.12/320,0]
         assert all(abs(x-y)<.0001 for x,y in zip(row[:4],expected)), (n,row)
         assert (.0401<row[4]<.0407) if stable else abs(row[4]-3/320)<.0001, (n,row)
-    print('Chrome WebGPU passed 30 flat, noisy, mixed, near, sky, matte and fallback probe cases')
+        for i in range(5):
+            assert abs(row[5+i]-(.8-.15*i))<.00001 and abs(row[10+i]-(.8-.025*i))<.00001, (i,row)
+    print('Chrome WebGPU passed 30 probe rays and 10 sky compositing cases across six depth fields')

@@ -38,6 +38,8 @@ test('surveyed corners keep whole bays across split triangles, with separate fit
  const gap=side(11,2.17);
  for(let i=0;i<3;i++)gap.attributes.position.setXYZ(i,0,0,0);
  assert.equal(alignObservedBays(gap,p,undefined,0,0,0),0);
+ gap.attributes.position.setX(4,NaN);
+ assert.equal(alignObservedBays(gap,p,undefined,0,0,0),0);
  a.dispose();b.dispose();g.dispose();gap.dispose();
 });
 

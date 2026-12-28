@@ -943,9 +943,13 @@ export class MeshRenderer {
 
 		// Only the flat native scene seals its transforms and bounds for
 		// every pass of this frame. The camera frustum itself is per pass.
-		if ( this.stableFrameBounds && o.__boundsFrame === GPU.frame && o.__boundsOwner === this &&
-			o.__boundsGeometry === o.geometry && o.__boundsVersion === o.worldTransformVersion )
-			return _frustum.intersectsSphere( o.__worldSphere.sphere );
+		let w = o.__worldSphere;
+		const version = o.worldTransformVersion;
+		// Keep the stamp beside the transformed sphere, without retaining
+		// an entire renderer through objects shared with a later scene.
+		if ( this.stableFrameBounds && w && w.sealed === GPU.frame && w.owner === this._boundsToken &&
+			w.geometry === o.geometry && w.version === version )
+			return _frustum.intersectsSphere( w.sphere );
 		let s = null;
 		if ( o.isInstancedMesh ) {
 
@@ -961,8 +965,6 @@ export class MeshRenderer {
 
 		if ( ! s || s.radius < 0 || ! Number.isFinite( s.radius ) ) return true;
 		// (local modification) the world sphere once a frame, not once a pass
-		let w = o.__worldSphere;
-		const version = o.worldTransformVersion;
 		const managed = version !== undefined;
 		if ( ! w || w.src !== s || ( managed
 			? w.version !== version || w.x !== s.center.x || w.y !== s.center.y || w.z !== s.center.z || w.radius !== s.radius
@@ -975,10 +977,9 @@ export class MeshRenderer {
 
 		}
 		if ( this.stableFrameBounds && managed ) {
-			o.__boundsOwner = this;
-			o.__boundsFrame = GPU.frame;
-			o.__boundsGeometry = o.geometry;
-			o.__boundsVersion = version;
+			w.owner = this._boundsToken ??= {};
+			w.sealed = GPU.frame;
+			w.geometry = o.geometry;
 		}
 		return _frustum.intersectsSphere( w.sphere );
 

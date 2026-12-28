@@ -440,6 +440,31 @@ test('dense horizon indexes the last vertex and keeps land cover separate from e
  assert.ok(color.getX(n-1)>.9&&color.getY(n*n-1)>.9);
  assert.equal(position.getY(n*n-1),23);
 });
+test('condenser shrouds use the fan centre, remain above the deck and only add near detail',()=>{
+ const {surveyRoofEdges}=load('components/surveyRoofEdges');
+ const roof=new THREE.BufferGeometry();
+ roof.setAttribute('position',new THREE.Float32BufferAttribute([0,0,20,24,0,20,24,18,20,0,0,20,24,18,20,0,18,20],3));
+ for(const near of [true,false]){
+   const trim=surveyRoofEdges(roof,0,{style:'office',variant:2,floors:6},[],[near?0:600,0,140]);
+   const {facade,position,normal,uv}=trim.attributes;
+   const centres=[];
+   let rings=0;
+   for(let k=0;k<facade.count;k++){
+     const x=position.getX(k),y=position.getY(k),z=position.getZ(k);
+     if(facade.getX(k)===72&&normal.getZ(k)>.99&&uv.getX(k)<0&&uv.getY(k)<0)
+       centres.push([x-uv.getX(k)-.148,y-uv.getY(k),z]);
+     if(facade.getX(k)!==79)continue;
+     assert.ok(centres.some(([a,b,c])=>Math.abs(Math.hypot(x-a,y-b)-facade.getZ(k))<.0001&&z>c-.006&&z<=c+.074));
+     if(facade.getZ(k)>.39&&z>21.68)assert.ok(normal.getZ(k)>-.01);
+     rings++;
+   }
+   assert.ok(centres.length>=4);
+   assert.equal(rings,near?centres.length/2*16*18:0);
+   trim.dispose();
+ }
+ roof.dispose();
+});
+
 test('rooftop units fit within measured flat slabs and skip pitched or obstructed slabs',()=>{
  const {surveyRoofEdges}=load('components/surveyRoofEdges');
  const slab=[0,0,20,24,0,20,24,18,20,0,0,20,24,18,20,0,18,20];

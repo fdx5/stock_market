@@ -226,6 +226,22 @@ async function device() {
         ...(depthParallax ? { rangeCube: {texture:envRangeTexture,viewDimension:'cube'}, rangePrev:{texture:prevRangeTexture,viewDimension:'cube'} } : {}),
         reflectedSky: { texture: skyReflectionTexture } }, code: `
       var<private> envP: vec3f;
+      fn compositeProbe(sky:vec3f, capture:vec4f, weight:f32) -> vec3f {
+        // Rendered over transparent black. Colour already includes
+        // coverage after bilinear filtering or blending two captures.
+        let coverage=clamp(capture.a,0.,1.);
+        return sky*(1.-weight*coverage)+capture.rgb*weight;
+      }
+      fn probeRadiance(cube:texture_cube<f32>,dir:vec3f) -> vec4f {
+        let c=textureSampleLevel(cube,smpLinearClamp,dir,0.);
+        // A narrow tent reduces stair steps at partly covered roof
+        // silhouettes. Keep fully resolved panes on the one-tap path.
+        if(c.a<=.001 || c.a>=.999){return c;}
+        let dy=vec3f(0.,1.1/f32(textureDimensions(cube,0).x),0.);
+        let a=textureSampleLevel(cube,smpLinearClamp,dir-dy,0.);
+        let b=textureSampleLevel(cube,smpLinearClamp,dir+dy,0.);
+        return .6*c+.2*(a+b);
+      }
       fn reflectedProbeDirection(ray:vec3f, centre:vec4f) -> vec3f {
         let d=envP-centre.xyz;
         // Local parallax within the capture volume. Outside, approach
@@ -260,14 +276,13 @@ async function device() {
         var previous = vec4f(0.0); var current = vec4f(0.0);
         if (env.fade < 1.0) {
           let last=reflectedProbeDirection(R,env.priorProbe);
-          previous=textureSampleLevel(envPrev,smpLinearClamp,${depthParallax?'rangeDirection(R,env.priorProbe,rangePrev,last,roughness)':'last'},0.);
+          previous=probeRadiance(envPrev,${depthParallax?'rangeDirection(R,env.priorProbe,rangePrev,last,roughness)':'last'});
         }
         if (env.fade > 0.0) {
-          current=textureSampleLevel(envCube,smpLinearClamp,${depthParallax?'rangeDirection(R,env.probe,rangeCube,dir,roughness)':'dir'},0.);
+          current=probeRadiance(envCube,${depthParallax?'rangeDirection(R,env.probe,rangeCube,dir,roughness)':'dir'});
         }
         let s = mix(previous, current, env.fade);
-        // (leaves are drawn with a partial alpha: any cover counts)
-        return mix(sky, s.rgb / max(s.a, 1e-3) * min(s.a, 1.0), w * min(s.a * 8.0, 1.0));
+        return compositeProbe(sky,s,w);
       }` }));
     // Project a broken cloud deck along the sun. The broad, soft mask
     // stays in world metres for every building, vehicle and tree. Keep
@@ -2026,7 +2041,26 @@ const TWIG_SPRAY = /* wgsl */`{
   let resolved = 1.-smoothstep(.055,.191,pixel);
   if (resolved > 0.) {
     let twig = (fract(uv*tile)-.5)*vec2f(2.13333,2.08696);
-    let spray = textureSampleGrad(sprayMap,smpLinearClamp,uv,gx,gy);
+    var spray = textureSampleGrad(sprayMap,smpLinearClamp,uv,gx,gy);
+    // A broadleaf spray is much wider than one of the source twigs.
+    // Weave a second off-axis twig from the other sample of this species
+    // through the sparse centre. No extra atlas or geometry is retained.
+    let cell=floor(uv*tile);
+    let dense=1.-smoothstep(.012,.056,pixel);
+    if(dense>.001 && cell.y>1.5){
+      let parity=cell.x-2.*floor(cell.x*.5);
+      let hand=1.-2.*parity;
+      let turn=mat2x2f(vec2f(-.85,.33*hand),vec2f(.43*hand,.86));
+      let local=turn*(fract(uv*tile)-.5)+vec2f(.5+.082*hand,.53);
+      let border=min(local,1.-local);
+      let weight=smoothstep(.033,.115,min(border.x,border.y))*dense;
+      let secondUV=(cell+vec2f(hand,0.)+clamp(local,vec2f(.034),vec2f(.966)))/tile;
+      let other=textureSampleGrad(sprayMap,smpLinearClamp,secondUV,(turn*(gx*tile))/tile,(turn*(gy*tile))/tile);
+      let fill=weight*other.a*(1.-spray.a);
+      let amount=spray.a+fill;
+      let pigment=(spray.rgb*spray.a+other.rgb*fill*.84)/max(amount,.0001);
+      spray=vec4f(pigment,amount);
+    }
     let fringe = smoothstep(.32,.98,abs(twig.x)+abs(twig.y)*.83);
     let open = smoothstep(.018,.61,spray.a);
     let vein = clamp(luminance(spray.rgb)*7.4,.45,1.68);
@@ -2040,7 +2074,7 @@ const TWIG_SPRAY = /* wgsl */`{
     // diamond. Break that outline up with the atlas alpha at street level.
     let tip=smoothstep(.70,.99,abs(twig.x)+abs(twig.y));
     let gate=mix((.045+.27*fringe)*resolved-.12*(1.-fringe),
-      .16+.24*fringe+.38*tip,closeSpray);
+      .15+.19*fringe+.49*tip,closeSpray);
     if (spray.a < gate) { discard; }
     let wood = luminance(s.albedo)*vec3f(1.13,.76,.46);
     s.albedo = mix(s.albedo,wood,stem*resolved*.75);
@@ -2057,7 +2091,7 @@ const TWIG_SPRAY = /* wgsl */`{
       let value=luminance(spray.rgb);
       let slope=vec2f(luminance(x.rgb),luminance(y.rgb))-value;
       let rim=vec2f(x.a,y.a)-spray.a;
-      let offset=clamp(slope*2.38+rim*.49,vec2f(-.53),vec2f(.53))*closeSpray;
+      let offset=clamp(slope*1.82+rim*.37,vec2f(-.38),vec2f(.38))*closeSpray;
       curl=vec3f(offset.x,offset.y,-.45*(offset.x+offset.y));
       let back=smoothstep(.09,.72,-dot(s.normal,frame.sunDir));
       let sun=smoothstep(.02,.31,frame.sunDir.y)*(1.-frame.night);

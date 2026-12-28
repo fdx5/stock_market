@@ -140,7 +140,11 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
     if(Math.abs(normal.getZ(i))>.002)continue;
     const len=Math.hypot(normal.getX(i),normal.getY(i));
     if(!(len>.99))continue;
-    const nx=normal.getX(i)/len,ny=normal.getY(i)/len;
+    // Cut every triangle of a fitted wall in one metric frame. Adding
+    // per-vertex, rounded UV shifts to an axis made almost-identical
+    // cuts distinct Map keys on tall, translated, tessellated walls.
+    const fit=fitted?.get(i);
+    const nx=fit?.nx??normal.getX(i)/len,ny=fit?.ny??normal.getY(i)/len;
     const plane=pos.getX(i)*nx+pos.getY(i)*ny;
     const u=[],z=[];
     for(let j=i;j<i+3;j++){
@@ -149,7 +153,7 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
     }
     // The survey UVs predate the tile's translation into the view frame.
     // Recover that offset so metal and glass keep the same bay origin.
-    const shift=original?original.getX(i)-u[0]:0;
+    const shift=!fit&&original?original.getX(i)-u[0]:0;
     for(let j=0;j<3;j++)u[j]+=shift;
     const lo=Math.min(...u),hi=Math.max(...u);
     if(hi-lo<.02)continue;
@@ -170,7 +174,6 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
       map.set(tag,list);pieces++;
     }
     if(curtain && Math.min(...z)<=canopy && Math.max(...z)>canopy)cut(z,u,canopy,heads);
-    const fit=fitted?.get(i);
     if(fit){
       // Recover each triangle's survey coordinates before cutting fins,
       // but measure all panes from one origin for the entire facade.
@@ -259,10 +262,10 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
   if(pillars.length<=(apartments?32:64))for(const r of pillars){
     box(r,r.axis-half,r.axis+half,Math.max(start,r.lo)+.042,r.hi-.042,-.013,width,false,blueBand);
   }
-  const returns=runs(corners);
+  const returns=runs(corners).filter(r=>r.hi-Math.max(start,r.lo)>2*p.storey+.042);
   if(returns.length<=16)for(const r of returns){
     const bottom=Math.max(start,r.lo)+.042;
-    if(r.hi-bottom>2*p.storey)box(r,r.axis-.24,r.axis+.24,bottom,r.hi-.042,-.009,.135,false,true);
+    box(r,r.axis-.24,r.axis+.24,bottom,r.hi-.042,-.009,.135,false,true);
   }
   for(const r of runs(galleries)){
     if(r.hi-r.lo>.42)box(r,r.lo,r.hi,r.axis-.091,r.axis+.016,-.012,.32);

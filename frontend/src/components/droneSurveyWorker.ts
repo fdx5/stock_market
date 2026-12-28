@@ -197,7 +197,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
       put(-1,trim,bl.c,bl,2);
       if(bl.appearance)put(bl.style,surveyOfficeTrim(shape.walls,shape.z0,bl.appearance,bl.g-.25),bl.c,bl,3);
       if(bl.appearance)put(bl.style,surveySillFlashings(shape.walls,bl.g-.25,bl.appearance,e.data.trimView),bl.c,bl,3);
-      if(bl.appearance)put(bl.style,surveyRoofEdges(shape.roofs,shape.z0,bl.appearance,[shape.walls,shape.ends,shape.bands,shape.cores]),bl.c,bl,3);
+      if(bl.appearance)put(bl.style,surveyRoofEdges(shape.roofs,shape.z0,bl.appearance,[shape.walls,shape.ends,shape.bands,shape.cores],e.data.trimView),bl.c,bl,3);
       put(bl.style, shape.walls, bl.c, bl); put(-1, shape.roofs, bl.c, bl, 1);
       put(-1, shape.cores, bl.c, bl,2,shape.roofZ??undefined); put(-1, shape.bands, bl.c, bl,2); put(-1, shape.ends, bl.c.clone().multiplyScalar(0.86), bl, 2);
       shape.painted?.dispose();

@@ -5,7 +5,7 @@ import type {BuildingAppearance} from './buildingAppearance';
  * Add caps only on opposing pitched faces of small houses. The trim is
  * inferred; neither measured vertices nor collision elevations are edited. */
 export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:BuildingAppearance,
-  sides?:readonly (THREE.BufferGeometry|null)[]){
+  sides?:readonly (THREE.BufferGeometry|null)[],view:readonly number[]=[0,0,140]){
   const pos=roof?.getAttribute('position');
   if(!pos||!roof||roof.index||pos.count>4608||pos.count%3)return null;
   type Edge={a:number;b:number;count:number;grade:number;opposite?:number};
@@ -141,7 +141,7 @@ export function surveyRoofEdges(roof:THREE.BufferGeometry|null,ground:number,p:B
   if(frontage && sides && xyz.length<36*92) {
     addDownpipe(frontage,pos,sides,p,ground,xyz,uv,col,facade);
   }
-  if(sides)roofPlant(pos,edges.values(),ground,p,xyz,uv,col,facade);
+  if(sides)roofPlant(pos,edges.values(),ground,p,xyz,uv,col,facade,view);
   if(!xyz.length)return null;
   const g=new THREE.BufferGeometry();
   for(const [key,values,n]of [['position',xyz,3],['uv',uv,2],['color',col,3],['facade',facade,4]] as const)
@@ -229,7 +229,7 @@ function addDownpipe(edge:{a:number;tx:number;ty:number;len:number;eave:boolean}
 // solid slab. A second surface above the slab excludes penthouses and steps.
 function roofPlant(pos:THREE.BufferAttribute|THREE.InterleavedBufferAttribute,
     edges:Iterable<{a:number;b:number;count:number;grade:number}>,
-    ground:number,p:BuildingAppearance,xyz:number[],uv:number[],col:number[],facade:number[]){
+    ground:number,p:BuildingAppearance,xyz:number[],uv:number[],col:number[],facade:number[],view:readonly number[]){
   if(!(p.floors>=4)||pos.count>1536||p.style==='villa'&&p.floors<5)return;
   const slabs=new Map<number,number>();
   const zKey=(k:number)=>Math.round(pos.getZ(k)*20);
@@ -282,6 +282,28 @@ function roofPlant(pos:THREE.BufferAttribute|THREE.InterleavedBufferAttribute,
         }
       }
       if(!solid||blocked)continue;
+      const detailed=Math.hypot(x-view[0],y-view[1])<=Math.min(140,view[2]);
+      // Pressed fan shroud on the existing condenser lid. The lid
+      // remains the bottom of the recess. Adjacent faces share every
+      // ring position, with no coplanar disc and no extra draw call.
+      function shroud(cx:number,cy:number,base:number){
+        const steps=16;
+        const ring=(k:number,r:number,dz:number,brightness:number)=>{
+          const phi=(k%steps)*(2*Math.PI/steps);
+          const a=cx+Math.cos(phi)*r,b=cy+Math.sin(phi)*r;
+          xyz.push(x+tx*a-ty*b,y+ty*a+tx*b,z/20+base+dz);
+          uv.push(k/steps,dz);
+          col.push(brightness,brightness*1.02,brightness*1.04);
+          facade.push(79,p.variant,r,.073);
+        };
+        const section=[[.408,-.005,.21],[.394,.068,.43],[.364,.073,.61],[.354,-.005,.056]];
+        for(let k=0;k<steps;k++)for(let s=0;s<3;s++){
+          for(const index of [0,1,3,0,3,2]){
+            const row=section[s+(index>>1)];
+            ring(k+(index&1),row[0],row[1],row[2]);
+          }
+        }
+      }
       const box=(cx:number,cy:number,w:number,d:number,bottom:number,h:number,code:number,tone:number)=>{
         const points=[[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]];
         const vertex=(k:number,high:boolean,s:number,t:number,sx:number,sy:number)=>{
@@ -305,7 +327,9 @@ function roofPlant(pos:THREE.BufferAttribute|THREE.InterleavedBufferAttribute,
       for(let row=0;row<rows;row++){
         const y0=rows===1?-.46:row?1.03:-1.03;
         for(let k=0;k<count;k++){
-          box((k-(count-1)*.5)*1.6,y0,1.32,.93,.18,1.12+(p.variant%3)*.17,72,.73);
+          const cx=(k-(count-1)*.5)*1.6,h=1.12+(p.variant%3)*.17;
+          box(cx,y0,1.32,.93,.18,h,72,.73);
+          if(detailed)shroud(cx-.148,y0,.18+h);
         }
       }
       if(rows===1)box(0,.68,length-.36,.47,.18,.51,64,.425);
