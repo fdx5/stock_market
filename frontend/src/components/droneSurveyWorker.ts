@@ -2,7 +2,7 @@
 import './workerCpuRaster';
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import {parnasFootprint,towerShell} from "./surveyTower";
+import {parnasFootprint,towerShell,towerGlazing} from "./surveyTower";
 import { photoTextureAt, photoBuildingsNear, surveyedShape, surveyModelCacheStats, type PhotoBuilding,type SurveyFailure } from "./vworld3d";
 import { fastMergeVertices } from "./fastMerge";
 import { aerialColours, type AerialColours } from "./aerial";
@@ -52,7 +52,7 @@ export type SurveyPart = { material: number; position: Float32Array; normal: Flo
   /** style, source outline, first vertex, vertex count, surface (0 wall, 1 roof, 2 end) */
   paintSpans: Uint32Array; sphere: [number, number, number, number]; box: [number, number, number, number, number, number] };
 /** material: the block's style index (SURVEY_STYLES: its facade), or -1 the plain one */
-export type SurveyResult = { atlases?:ImageBitmap[]; fronts?:[number,Fascia][]; id: number; parts: SurveyPart[]; hide: Float32Array; models: number; matched: number; ms: number; retry: boolean;
+export type SurveyResult = { atlases?:ImageBitmap[];glazing?:ReturnType<typeof towerGlazing>[]; fronts?:[number,Fascia][]; id: number; parts: SurveyPart[]; hide: Float32Array; models: number; matched: number; ms: number; retry: boolean;
   cache?:ReturnType<typeof surveyModelCacheStats>;
   misses?:{source:number;x:number;y:number;complete:boolean;nearest:{x:number;y:number;height:number;distance:number;roadRejected:boolean;conflict?:[number,number,number];hull:[number,number][]}[]}[];
   /** the tall models found (centre x, y and top), for checking */
@@ -170,12 +170,12 @@ async function survey(e: MessageEvent<SurveyJob>) {
   // Only rejected models invalidate the indices and multipart coverage.
   const groups = !roadRejected.size ? preliminary : matchSurveyBuildings(blocks, photos.map(ph => ({ ...ph, height: ph.geometry.boundingBox!.max.z })), ox, oy, complete);
   const misses=e.data.debug?blocks.flatMap((bl,i)=>groups.has(i)?[]:[{source:bl.source,x:bl.x,y:bl.y,complete:complete[i],nearest:diagnostics.map(ph=>({x:ph.x,y:ph.y,height:ph.height,hull:ph.hull,distance:Math.hypot(bl.x-ph.x,bl.y-ph.y),roadRejected:roadRejected.has(ph.key),conflict:roadConflicts.get(ph.key)})).sort((a,b)=>a.distance-b.distance).slice(0,3)}]):undefined;
-  const mapped:SurveyPart[]=[],atlases:ImageBitmap[]=[];
+  const mapped:SurveyPart[]=[],atlases:ImageBitmap[]=[],glazing:ReturnType<typeof towerGlazing>[]=[];
   const deadline=performance.now()+5200;
   for (const [bi, models] of groups) {
     const target=blocks[bi],parnas=parnasFootprint(outlines[bi]??[],lat0,lon0);
     if(e.data.towerSize&&(target.appearance?.photoTower||parnas)){
-      const shells:SurveyPart[]=[],images:ImageBitmap[]=[];
+      const shells:SurveyPart[]=[],images:ImageBitmap[]=[],finishes:ReturnType<typeof towerGlazing>[]=[];
       let failed=false;
       for(const mi of models){
         const ph=photos[mi];
@@ -188,10 +188,12 @@ async function survey(e: MessageEvent<SurveyJob>) {
         const bitmap=tex?.image as ImageBitmap|undefined;
         tex?.dispose();
         if(!bitmap||signal.aborted){bitmap?.close();failed=true;break;}
+        const preview=!!tex?.userData.embeddedThumbnail||Math.max(bitmap.width,bitmap.height)<384;
+        finishes.push(towerGlazing(shell,target.floors??0,target.appearance?.style==='apt',parnas,preview));
         shells.push(shell);images.push(bitmap);
       }
       if(shells.length&&shells.length===models.length){
-        mapped.push(...shells);atlases.push(...images);
+        mapped.push(...shells);atlases.push(...images);glazing.push(...finishes);
         matched++;hide.push(target.style,target.s,target.n);continue;
       }
       for(const image of images)image.close();
@@ -269,6 +271,6 @@ async function survey(e: MessageEvent<SurveyJob>) {
   merged.push(...mapped);
   const buffers:Transferable[]=[hideArr.buffer,...atlases];
   for(const p of merged)for(const a of [p.position,p.normal,p.uv,p.color,p.facade,p.index,p.paintSpans])if(a)buffers.push(a.buffer as ArrayBuffer);
-  const out: SurveyResult = { atlases,fronts:[...fronts], id, parts:merged, hide: hideArr, models: photos.length, matched, ms: performance.now() - t0, retry: failures.length > 0, tall,misses,cache:e.data.debug?surveyModelCacheStats():undefined };
+  const out: SurveyResult = { atlases,glazing,fronts:[...fronts], id, parts:merged, hide: hideArr, models: photos.length, matched, ms: performance.now() - t0, retry: failures.length > 0, tall,misses,cache:e.data.debug?surveyModelCacheStats():undefined };
   scope.postMessage(out, [...new Set(buffers)]);
 }

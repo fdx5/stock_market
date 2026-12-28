@@ -343,7 +343,7 @@ test('photographic survey shells retain native UVs, wait for the GPU and release
  const context={module:{exports:{}},exports:{}};
  const text=readFileSync(new URL('../src/components/surveyTower.ts',import.meta.url),'utf8');
  vm.runInNewContext(transformSync(text,{loader:'ts',format:'cjs'}).code,context);
- const {parnasFootprint,towerShell}=context.module.exports;
+ const {parnasFootprint,towerShell,towerGlazing}=context.module.exports;
  assert.equal(parnasFootprint(rect(-15,-15,30,30),37.50913,127.06069),true);
  assert.equal(parnasFootprint(rect(-15,-15,30,30),37.50949,127.06127),true);
  assert.equal(parnasFootprint(rect(-15,-15,30,30),37.51,127.06127),false);
@@ -353,7 +353,24 @@ test('photographic survey shells retain native UVs, wait for the GPU and release
  geo.computeVertexNormals();
  const ph={key:'test',geometry:geo,singleAtlas:true,src:{img:'fixture.jpg'}};
  assert.equal(towerShell({...ph,singleAtlas:false},12,15,8,0,0),null);
+ // Deliberately rotate the vertical panel normals into a roof normal.
+ geo.attributes.normal.array.set([0,0,1,0,0,1,0,0,1]);
  const part=towerShell(ph,12,15,8,0,0);
+ assert.ok(part.normal.every((v,i)=>Math.abs(v-(i%3===1?-1:0))<1e-6));
+ assert.equal(geo.attributes.normal.getZ(0),1,'cached geometry stays untouched');
+ const {orientTowerNormals}=context.module.exports;
+ const good=new Float32Array([.1,-.9949874,0,.1,-.9949874,0,.1,-.9949874,0]);
+ const out=new Float32Array(9);
+ orientTowerNormals(part.position,part.index,good,out);
+ assert.ok(out.every((v,i)=>Math.abs(v-good[i])<1e-6),'retain accurate curved-wall normals');
+ orientTowerNormals(new Float32Array(9),part.index,good,out);
+ assert.ok(out.every((v,i)=>Math.abs(v-good[i])<1e-6),'zero-area faces must stay finite');
+ const facade=(height,coarse=true)=>towerGlazing({box:[10,20,4,50,80,4+height]},33,false,true,coarse);
+ assert.deepEqual([...facade(188).origin],[30,4,-50,188]);
+ assert.deepEqual([...facade(188).layout],[1.48,38,3,1]);
+ assert.deepEqual([...facade(114).layout],[1.82,33,2,1]);
+ assert.equal(facade(114,false).layout[3],0);
+ assert.equal(facade(16).layout[1],0,'a connected annex is not a tower');
  assert.deepEqual([...part.uv],[...geo.attributes.uv.array]);
  assert.equal(geo.attributes.position.getX(0),0);assert.equal(part.position[0],12);
  const {w,t,raf}=harness();let closed=0;

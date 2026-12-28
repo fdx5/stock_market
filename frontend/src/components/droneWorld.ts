@@ -1880,7 +1880,7 @@ export class DroneWorld {
         tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
         tex.userData.releaseAfterUpload=true;tex.needsUpdate=true;
         const mat=new THREE.MeshStandardMaterial({map:tex,roughness:.72,metalness:0,side:THREE.DoubleSide});
-        mat.userData.surveyPhoto=true;
+        mat.userData.surveyPhoto=res.glazing?.[photoMats.length]??true;
         photoMats.push(mat);
       }
       let released=false;

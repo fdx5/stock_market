@@ -19,6 +19,35 @@ export function parnasFootprint(ring:number[][],lat:number,lon:number){
   return false;
 }
 
+/**
+ * Some photo shells ship normals in a different basis from their vertices.
+ * Accumulate area vectors from the actual indexed local faces. Keep authored
+ * smoothing when it agrees within 15 degrees, including curved cladding.
+ * Reuse the outgoing buffer. Never touch the worker cache or weld a UV seam.
+ */
+export function orientTowerNormals(p:Float32Array,ix:Uint32Array,src:ArrayLike<number>,out:Float32Array){
+  out.fill(0);
+  for(let i=0;i+2<ix.length;i+=3){
+    const a=ix[i]*3,b=ix[i+1]*3,c=ix[i+2]*3;
+    const ax=p[b]-p[a],ay=p[b+1]-p[a+1],az=p[b+2]-p[a+2];
+    const bx=p[c]-p[a],by=p[c+1]-p[a+1],bz=p[c+2]-p[a+2];
+    const x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx;
+    for(let j=i;j<i+3;j++){
+      const k=ix[j]*3;
+      out[k]+=x;out[k+1]+=y;out[k+2]+=z;
+    }
+  }
+  for(let i=0;i<out.length;i+=3){
+    const x=out[i],y=out[i+1],z=out[i+2],length=Math.sqrt(x*x+y*y+z*z);
+    const u=src[i],v=src[i+1],w=src[i+2],l=Math.sqrt(u*u+v*v+w*w);
+    if(l>1e-7&&(length<1e-7||u*x+v*y+w*z>=length*l*.9659258)){
+      out[i]=u/l;out[i+1]=v/l;out[i+2]=w/l;
+    }else if(length>1e-7){
+      out[i]=x/length;out[i+1]=y/length;out[i+2]=z/length;
+    }else out[i+2]=1;
+  }
+}
+
 /** Keep the surveyed photo model intact. Copy cached arrays before sending
  * them across the worker boundary. No procedural UVs or rescaled storeys. */
 export function towerShell(ph:PhotoBuilding,x:number,y:number,z:number,error:number,slot:number):SurveyPart|null{
@@ -26,15 +55,32 @@ export function towerShell(ph:PhotoBuilding,x:number,y:number,z:number,error:num
   if(!ph.singleAtlas||!ph.src.img||!p||!n||!uv||!geo.index||uv.count!==p.count||n.count!==p.count||!p.count)return null;
   const position=new Float32Array(p.array),normal=new Float32Array(n.array);
   const index=new Uint32Array(geo.index.array),mapped=new Float32Array(uv.array);
-  if(!index.length||index.some(i=>i>=p.count)||!mapped.every(Number.isFinite)||!normal.every(Number.isFinite))return null;
+  if(!index.length||index.length%3||index.some(i=>i>=p.count)||!mapped.every(Number.isFinite)||!normal.every(Number.isFinite))return null;
   let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
   for(let i=0;i<position.length;i+=3){
     const a=position[i]+=x,b=position[i+1]+=y,c=position[i+2]+=z;
     x0=Math.min(x0,a);x1=Math.max(x1,a);y0=Math.min(y0,b);y1=Math.max(y1,b);z0=Math.min(z0,c);z1=Math.max(z1,c);
   }
+  orientTowerNormals(position,index,n.array,normal);
   const r=.5*Math.hypot(x1-x0,y1-y0,z1-z0);
   if(!Number.isFinite(r)||r<=0)return null;
   return {material:-2-slot,models:[{key:ph.key,start:0,count:index.length,error}],position,normal,uv:mapped,
     index,color:new Float32Array(position.length).fill(1),paintSpans:new Uint32Array(),
     box:[x0,y0,z0,x1,y1,z1],sphere:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2,r]};
+}
+
+/** Two different records can share a podium. Use the shell height to
+ * distinguish Parnas Tower (38 levels) from the hotel's registered 33.
+ * The register does not describe individual mullions: spacings inferred. */
+export function towerGlazing(part:SurveyPart,registered:number,apartment:boolean,parnas:boolean,preview:boolean){
+  const [x0,y0,z0,x1,y1,z1]=part.box,h=z1-z0;
+  const office=parnas&&h>=170&&h<=203;
+  const hotel=parnas&&h>=102&&h<128;
+  const floors=office?38:hotel?33:registered;
+  const compatible=Number.isInteger(floors)&&floors>=18&&h/floors>=2.36&&h/floors<5.6;
+  const family=office?3:hotel?2:apartment?1:0;
+  const width=office?1.48:hotel?1.82:apartment?3.18:1.55;
+  // Uniforms use east, up, south. A roof house or an incompatible
+  // annex gets the native photo alone, even if its parent is a tower.
+  return {origin:[(x0+x1)*.5,z0,-(y0+y1)*.5,h],layout:[width,compatible?floors:0,family,preview?1:0]};
 }

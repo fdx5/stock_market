@@ -1110,9 +1110,8 @@ const FAR_BANK = /* wgsl */`{
 // Ground: the painted land use tells the surface — grass (clumps, dry patches, blades),
 // asphalt (aggregate grain, worn tone), light paving (20 x 10 cm blocks in running bond,
 // joints and per-block tone, as on apartment-complex walks).
-    // Retain the exact atlas design. Only likely glazing on upright
-    // faces responds strongly to the current view and sky. Roofs, bright
-    // precast panels and warm masonry stay matte. No second window grid.
+    // Preserve full atlases. Restore only under-resolved glass and
+    // frames for low-resolution source images, using each measured shell.
 const SURVEY_PHOTO = /* wgsl */`{
       let ink = s.albedo;
       let val = dot(ink,vec3f(.2126,.7152,.0722));
@@ -1124,6 +1123,71 @@ const SURVEY_PHOTO = /* wgsl */`{
       s.roughness = mix(.76,.155,pane);
       s.metalness = .14*pane;
       s.albedo = ink*(1.-.13*pane);
+      // A thumbnail covers the entire building, not just this elevation.
+      // Project the measured shell in metres before applying subpixel
+      // coverage. All faces use the same vertical datum and floor count.
+      let gridInfo = mat.shellLayout;
+      let rel = in.P-mat.shellOrigin.xyz;
+      let shellH = max(mat.shellOrigin.w,.01);
+      let scale = vec2f(1./max(gridInfo.x,.1),gridInfo.y/shellH);
+      let east = vec2f(-in.N.z,in.N.x);
+      let face = vec2f(dot(rel.xz,east),rel.y)*scale;
+      let px = max(fwidth(face),vec2f(.0001));
+      let valid = upright * smoothstep(.08,.15,rel.y/shellH) *
+          (1.-smoothstep(.937,.985,rel.y/shellH));
+      if(gridInfo.w>.5 && gridInfo.y>0. && valid>.001){
+        let hotel = gridInfo.z==2.;
+        let residential = gridInfo.z==1.;
+        let louvres = gridInfo.z==3.;
+        let q = fract(face);
+        let gap = min(q,1.-q);
+        let width = vec2f(select(.031,.088,residential),select(.096,.148,hotel||residential));
+        let sharp = 1.-smoothstep(vec2f(.15),vec2f(.68),px);
+        let light = mix(1.-2.*width,smoothstep(width-.5*px,width+.5*px,gap),sharp);
+        let seam = (1.-smoothstep(vec2f(.012)-px*.52,vec2f(.012)+px*.52,gap))*sharp;
+        let bay = floor(face);
+        let tone = terrainHash(bay+mat.shellOrigin.xz*.13);
+        let tall = select(1.,.72,residential);
+        let divided = (1.-smoothstep(.012-px.x*.5,.012+px.x*.5,abs(q.x-.5)))*sharp.x;
+        let transparency = light.x*light.y*(1.-.72*divided*select(.11,1.,residential));
+        let brass = clamp(ink.r-ink.b,0.,.16);
+        let wall = mix(ink,select(vec3f(.24,.25,.256),vec3f(.42,.392,.34),hotel||residential),
+             select(.37,.58,hotel||residential));
+        let tint = mix(vec3f(.058,.115,.149),vec3f(.096,.173,.2),tone);
+        let closed = smoothstep(.65,.95,tone)*sharp.x*sharp.y;
+        let shadeHeight = .25+.65*fract(tone*13.77);
+        let blinds = closed*smoothstep(shadeHeight-px.y*.53,shadeHeight+px.y*.53,q.y);
+        let rim = (1.-smoothstep(.01,.025+px.y,abs(q.y-shadeHeight)))*closed;
+        let reveal = (1.-smoothstep(.0,.08+px.x,abs(q.x-width.x)))*sharp.x;
+        let anodized = (1.-smoothstep(.011,.025+px.x,abs(q.x-1.+width.x)))*sharp.x;
+        let interior = mix(ink*.61+tint*.48,vec3f(.302,.302,.277),.67*blinds);
+        let glass = interior*(1.-.29*reveal-.32*rim)+vec3f(.126,.134,.143)*anodized;
+        let fins = (1.-smoothstep(.009-.5*px.y,.021+.5*px.y,abs(q.y-.168)))*sharp.y;
+        let under = (1.-smoothstep(.02,.12+px.y,abs(q.y-.116)))*sharp.y;
+        let masks = 1.-smoothstep(.05,.14,brass);
+        let shade = 1.-.28*max(seam.x,seam.y)-.18*under;
+        let metal = select(.24,.76,louvres);
+        let cap = vec3f(.435,.481,.505);
+        let weight = valid*masks*(1.-smoothstep(.53,1.1,max(px.x,px.y)));
+        let border = 1.-smoothstep(.03,.074+px.x*.15,min(gap.x,gap.y));
+        let darkFrame = mix(vec3f(.071,.087,.093),vec3f(.085,.098,.102),tone);
+        let edge = border*sharp.x*sharp.y;
+        let glazing = transparency*tall;
+        let finish = mix(mix(mix(wall,darkFrame,.82*edge),glass,glazing)*shade,cap,metal*fins);
+        s.albedo = mix(s.albedo,finish,weight);
+        s.roughness = mix(s.roughness,mix(.58,.145,glazing)-.045*fins,weight);
+        s.metalness = mix(s.metalness,.17*glazing+.29*fins,weight);
+        s.envIntensity = mix(s.envIntensity,1.+1.26*glazing,weight);
+        // Subtle pane bow and a bright top lip. Avoid changing the
+        // silhouette, the depth buffer or the original survey normals.
+        let bow = (q-.5)*sharp;
+        let warp = (tone-.5)*sharp.x*sharp.y*.017;
+        let bend = (vec3f(east.x*bow.x,bow.y,east.y*bow.x)*.023+
+          vec3f(east.x,1.,east.y)*warp)*glazing;
+        s.normal=normalize(s.normal+weight*(bend+vec3f(0.,.16*fins*metal,0.)));
+        s.emissive+=vec3f(.52,.35,.213)*frame.night*weight*glazing*
+          smoothstep(.77,.81,tone)*sharp.x*sharp.y;
+      }
     }`;
 
 const GROUND_DETAIL = /* wgsl */`{
@@ -3195,7 +3259,12 @@ export class ComplexRenderer {
       if (far?.map) ground=ground.replace('1.; // DRY_PARCEL','dryParcel;');
       surface += ground.replace('// GREEN_SCAN', GREEN_SCAN) + '\n';
     }
-    if (source.userData.surveyPhoto) surface += SURVEY_PHOTO;
+    if (source.userData.surveyPhoto) {
+      const photo=source.userData.surveyPhoto;
+      extra.shellOrigin=['vec4f',photo.origin??emptyPanel];
+      extra.shellLayout=['vec4f',photo.layout??emptyPanel];
+      surface += SURVEY_PHOTO;
+    }
     if (source.userData.kerbStone) surface += KERB_STONE;
     if (source.userData.walkFinish) surface += WALK_FINISH;
     if (source.userData.asphalt) surface += STREET_SURFACE;
