@@ -96,7 +96,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
   const T = 9;
   const blocks = Array.from({ length: towers.length / T }, (_, i) => ({
     x: towers[i * T], y: towers[i * T + 1], h: towers[i * T + 2], g: towers[i * T + 3], s: towers[i * T + 4], n: towers[i * T + 5], style: towers[i * T + 6],
-    c: new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]), sourceTints:surfaceTints?.subarray(i*6,i*6+6), scale: facadeScale?.[i] ?? 1, source: towers[i * T + 7], outline: outlines[i] ?? [],appearance:appearances?.[i],floors:appearances?.[i]?.floors,observedWall:false,
+    c: new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]), sourceTints:surfaceTints?.subarray(i*6,i*6+6), scale: facadeScale?.[i] ?? 1, source: towers[i * T + 7], outline: outlines[i] ?? [],appearance:appearances?.[i],floors:appearances?.[i]?.floors,observedWall:false,observedRoof:false,
   }));
   // (a large complex's whole outline is looked over, not just round its centre)
   const probes: { x: number; y: number }[] = [...blocks];
@@ -155,10 +155,10 @@ async function survey(e: MessageEvent<SurveyJob>) {
     if (!g.getAttribute("normal")) g.computeVertexNormals();
     const shared = fastMergeVertices(g);
     if (shared !== g) g.dispose();
-    // A reliable measured wall colour is already baked into the mesh.
-    // Exclude it from coarse tint replay. The independent roof still
-    // accepts late aerial paint, as do walls without enough evidence.
-    const observed=surface!==1&&bl.observedWall;
+    // Reliable wall and deck colours are already baked into the mesh.
+    // Exclude each independently from coarse tint replay. A roof still
+    // accepts late aerial paint when the measured atlas is inconclusive.
+    const observed=surface===1?bl.observedRoof:bl.observedWall;
     if(!observed)paintSurveySourceColour(shared.getAttribute('color').array as Float32Array,surface,bl.sourceTints);
     let list = byMat.get(m); if (!list) byMat.set(m, list = []);
     list.push({ g: shared, style: bl.style, source: bl.source, surface:observed?3:surface, key:modelKey, error:heightError });
@@ -179,8 +179,9 @@ async function survey(e: MessageEvent<SurveyJob>) {
       if(bl.appearance){
         const body=shape.roofZ===null?top:shape.roofZ-shape.z0;
         const profile=surveyedAppearance(bl.appearance,body);
-        bl.appearance=withWallSwatch(profile,ph.swatch);
-        bl.observedWall=bl.appearance!==profile;
+        bl.appearance=withWallSwatch(profile,ph.swatch,ph.deck);
+        bl.observedWall=bl.appearance.wall!==profile.wall;
+        bl.observedRoof=bl.appearance.roof!==profile.roof||!!profile.roofKnown;
       }
       if(bl.appearance){
         for(const g of [shape.walls,shape.ends,shape.cores,shape.bands])alignSurveyWallFrames(g);

@@ -95,6 +95,18 @@ test('service blades stop at the piers and align to the actual facade floor datu
   assert.equal(g.attributes.facade.getX(0),31);
   const positions=trims.getAttribute('position');
   const heights=new Set();
+  const pressure=trims.getAttribute('facade'),ends=new Set();
+  for(let i=0;i<positions.count;i++){
+    if(pressure.getX(i)!==78)continue;
+    assert.ok(Math.abs(pressure.getW(i)-spec.storey)<.00001);
+    assert.ok(Math.abs(trims.getAttribute('uv').getY(i)-positions.getZ(i)+2.325)<.00003);
+    if(pressure.getZ(i)>.41){
+      const x=positions.getX(i);
+      assert.ok(x>0&&x<45&&Math.min(x,45-x)<.52);
+      ends.add(x<2?'left':'right');
+    }
+  }
+  assert.equal(ends.size,2);
   for(let i=0;i<positions.count;i++){
     if(positions.getY(i)>-.3||positions.getZ(i)<7)continue;
     assert.ok(positions.getX(i)>15&&positions.getX(i)<30);

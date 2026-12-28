@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {Elevation} from './surveyOfficeTrim';
 
 export type AppearanceInput={wallFinish?:string|null;wallColour?:string|null;roofColour?:string|null;id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
-export type BuildingAppearance={business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';wallKnown?:boolean;style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
+export type BuildingAppearance={business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';wallKnown?:boolean;roofKnown?:boolean;style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
 
 /** Kept self-contained so the identical rule runs in the JSONP ring worker.
  * Structure/use/floors constrain materials; a stable identity varies compatible
@@ -87,7 +87,8 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   // Roof slabs have their own mineral/coating palette; neither the wall's brand
   // accent nor an unknown rooftop finish is evidence for green waterproofing.
   const roofs=[[.48,.48,.47],[.56,.55,.53],[.40,.42,.44],[.61,.60,.57],[.46,.45,.43],[.52,.53,.54],[.37,.38,.39],[.58,.57,.55]];
-  const roof=explicit(b.roofColour)??roofs[(hash>>>8)%roofs.length].map(linear) as [number,number,number];
+  const registeredRoof=explicit(b.roofColour);
+  const roof=registeredRoof??roofs[(hash>>>8)%roofs.length].map(linear) as [number,number,number];
   const storey=Math.max(2.4,Math.min(5,b.height/Math.max(1,b.floors||Math.round(b.height/(style==='office'?3.8:2.9)))));
   const bay=(style==='office'?1.65:style==='apt'?3.15:style==='shop'?2.6:2.3)*(1+(variant-3.5)*.035);
   const floors=Math.max(1,b.floors||Math.round(b.height/storey));
@@ -110,7 +111,7 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     &&(!surface||surface==='glass');
   if(blueBand)return {business,style,finish:4,variant:1,layout:0,lightSeed:((hash>>>8)%8192+.5)/8192,
     curtainFamily:'blue-band',bay:1.68,storey,floors,wall,roof,inferred:true};
-  return {business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,inferred:true};
+  return {business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,roofKnown:!!registeredRoof,inferred:true};
 }
 
 /** Satellite medians are sRGB, while vertex colours are linear. A registered
@@ -119,7 +120,7 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
  * neutral roof in that case. Red/brown tiled and restrained slab colours remain
  * usable; this is colour evidence, never a photograph mapped onto a building. */
 export function observedRoofColour(p:BuildingAppearance,roof:readonly number[],pitched=false):[number,number,number]{
-  if(roof.length!==3||roof.some(v=>!Number.isFinite(v)||v<0||v>1))return p.roof;
+  if(p.roofKnown||roof.length!==3||roof.some(v=>!Number.isFinite(v)||v<0||v>1))return p.roof;
   const [r,g,b]=roof,max=Math.max(r,g,b),min=Math.min(r,g,b),saturation=(max-min)/Math.max(max,1e-6);
   const green=g>r+.018&&g>b+.018;
   const yellowGreen=g>=r-.015&&Math.min(r,g)>b+.07;

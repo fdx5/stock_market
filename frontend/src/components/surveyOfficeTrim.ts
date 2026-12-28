@@ -133,7 +133,7 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
   const step=apartments?(colour>.81?6:colour>.49?5:4):3+p.variant%3;
   const phase=apartments?Math.floor(step*.5):0;
   const fins=new Map<string,Run[]>(),heads=new Map<string,Run[]>();
-  const galleries=new Map<string,Run[]>();
+  const galleries=new Map<string,Run[]>(),corners=new Map<string,Run[]>();
   const canopy=Math.min(3.75,Math.max(2.78,p.storey*.79));
   let pieces=0;
   for(let i=0;i+2<pos.count;i+=3){
@@ -175,6 +175,13 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
       // Recover each triangle's survey coordinates before cutting fins,
       // but measure all panes from one origin for the entire facade.
       const origin=fit.start+shift;
+      if(fit.profile===30||fit.profile===31){
+        // Keep both legs of a folded corner within their measured face.
+        // Permit the top/bottom of a setback to clip each independently.
+        for(const x of [origin+.269,origin+fit.width*fit.panes*fit.groups-.269]){
+          if(x>=lo&&x<=hi)cut(u,z,x,corners);
+        }
+      }
       for(let group=1;group<fit.groups;group++){
         const x=origin+group*fit.width*fit.panes;
         if(x>=lo&&x<=hi)cut(u,z,x,fins);
@@ -227,18 +234,18 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
     (colour<.21?[.124,.168,.212]:colour>.74?[.39,.315,.246]:[.48,.49,.475]):bronze?[.38,.25,.147]:graphite?[.12,.146,.163]:[.47,.49,.51];
   // A local rectangular extrusion without the buried back face. u runs
   // along the facade, h points up, d is the outward normal.
-  function box(r:Run,u0:number,u1:number,h0:number,h1:number,d0:number,d1:number,canopy=false){
+  function box(r:Run,u0:number,u1:number,h0:number,h1:number,d0:number,d1:number,canopy=false,pressure=false){
     const emit=(index:number,tone:number,code:number)=>{
       const u=(index&1?u1:u0)-r.shift,h=index&2?h1:h0,d=index&4?d1:d0;
       xyz.push(r.nx*(r.plane+d)-r.ny*u,r.ny*(r.plane+d)+r.nx*u,ground+h);
-      uv.push(u+r.shift-u0,code===68?d:h);
+      uv.push(u+r.shift-u0,code===68?d:code===78?h+ground-floorDatum:h);
       color.push(metal[0]*tone,metal[1]*tone,metal[2]*tone);
-      facade.push(code,p.variant,1,1);
+      facade.push(code,p.variant,code===78?u1-u0:1,code===78?p.storey:1);
     };
     function side(a:number,b:number,c:number,d:number,tone:number,code=67){
       for(const index of [a,b,c,a,c,d])emit(index,tone,code);
     }
-    side(4,5,7,6,1);
+    side(4,5,7,6,1,pressure?78:67);
     side(0,4,6,2,.64);
     side(5,1,3,7,.64);
     side(6,7,3,2,.82);
@@ -250,7 +257,12 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
   const start=p.storey*(apartments?2:1);
   const pillars=runs(fins).filter(r=>r.hi-Math.max(start,r.lo)>=p.storey*(apartments?3.9:1.8));
   if(pillars.length<=(apartments?32:64))for(const r of pillars){
-    box(r,r.axis-half,r.axis+half,Math.max(start,r.lo)+.042,r.hi-.042,-.013,width);
+    box(r,r.axis-half,r.axis+half,Math.max(start,r.lo)+.042,r.hi-.042,-.013,width,false,blueBand);
+  }
+  const returns=runs(corners);
+  if(returns.length<=16)for(const r of returns){
+    const bottom=Math.max(start,r.lo)+.042;
+    if(r.hi-bottom>2*p.storey)box(r,r.axis-.24,r.axis+.24,bottom,r.hi-.042,-.009,.135,false,true);
   }
   for(const r of runs(galleries)){
     if(r.hi-r.lo>.42)box(r,r.lo,r.hi,r.axis-.091,r.axis+.016,-.012,.32);

@@ -2780,7 +2780,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           if (style === "apt") c.lerp(new THREE.Color("#ffffff"), 0.65);
           const m = sharedContextMaterial(style);
           if(realDroneAppearance){
-            const profile=withWallSwatch(buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style}),ph.swatch);
+            const profile=withWallSwatch(buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style}),ph.swatch,ph.deck);
             alignObservedBays(shape.walls,profile,ph.repeats,shape.z0,dx,dy);
             const trim=surveyLedges(shape.walls,shape.z0,profile);
             if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
@@ -2835,7 +2835,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const f=fits.find(f=>f.owner.startsWith('b'))??fits[0];
           const b=f.owner.startsWith('b')?data.buildings[Number(f.owner.slice(1))]:neighbours[Number(f.owner.slice(1))];
           const body=shape.roofZ===null?height:shape.roofZ-shape.z0;
-          const profile=withWallSwatch(surveyedAppearance(appearanceFor(b),body),ph.swatch),m=sharedContextMaterial(profile.style as ContextStyle);
+          const profile=withWallSwatch(surveyedAppearance(appearanceFor(b),body),ph.swatch,ph.deck),m=sharedContextMaterial(profile.style as ContextStyle);
           alignObservedBays(shape.walls,profile,ph.repeats,shape.z0,dx,dy);
           if(shape.walls&&profile.style==='shop'&&profile.business){
             const front=measuredFascia(shape.walls,terrain.base(f.ring)-.25,profile.storey);

@@ -10,6 +10,37 @@ function load(source,extra={}){const scope={module:{exports:{}},exports:{},THREE
 const {SurveyModelCache}=load(read('surveyModelCache.ts'));
 const analysis=load(read('photoAnalysis.ts')),survey=load(read('vworld3d.ts'),{...analysis,SurveyModelCache});
 
+test('surveyed corners keep whole bays across split triangles, with separate fits across an alley',()=>{
+ const {alignObservedBays}=load(read('surveyRepetition.ts'));
+ const {applyBuildingAppearance}=load(read('buildingAppearance.ts'));
+ const p={style:'shop',variant:0,layout:0,bay:2.6,storey:3.4,floors:3,finish:0,wall:[.2,.2,.2],roof:[.3,.3,.3]};
+ const side=(width,x)=>{
+   const g=new THREE.PlaneGeometry(width,10,3,2).rotateX(Math.PI/2).translate(x,0,5).toNonIndexed();
+   for(let i=0;i<g.attributes.position.count;i++)g.attributes.uv.setX(i,g.attributes.position.getX(i));
+   return g;
+ };
+ const a=side(11,2.17),b=side(12.8,14.9);
+ const g=mergeGeometries([a,b]).rotateZ(.723).translate(-175,104,4);
+ const pos=g.attributes.position.array.slice(),norm=g.attributes.normal.array.slice();
+ assert.equal(alignObservedBays(g,p,undefined,4,-175,104),24);
+ applyBuildingAppearance(g,p,4);
+ assert.deepEqual(g.attributes.position.array,pos);
+ assert.deepEqual(g.attributes.normal.array,norm);
+ assert.equal(g.userData.observedWidths,undefined);
+ for(const [start,N,w] of [[0,4,11],[36,5,12.8]]){
+   const u=Array.from({length:36},(_,i)=>g.attributes.uv.getX(i+start));
+   assert.ok(Math.abs(Math.min(...u))<.0001&&Math.abs(Math.max(...u)-N)<.0001);
+   assert.ok(Math.abs(g.attributes.facade.getZ(start)-w/N)<.0001);
+ }
+ for(const extra of [{style:'apt'},{finish:4},{layout:4},{floors:1}]){
+   assert.equal(alignObservedBays(a,{...p,...extra},undefined,0,0,0),0);
+ }
+ const gap=side(11,2.17);
+ for(let i=0;i<3;i++)gap.attributes.position.setXYZ(i,0,0,0);
+ assert.equal(alignObservedBays(gap,p,undefined,0,0,0),0);
+ a.dispose();b.dispose();g.dispose();gap.dispose();
+});
+
 test('two independent storey strips must agree on both repeat and phase',()=>{
  const {repeatOf}=load(read('surveyRepetition.ts'));
  const strip=(n,p=0,amplitude=48)=>Float32Array.from({length:64},(_,i)=>120+amplitude*Math.cos(2*Math.PI*(n*(i+.5)/64-p)));
@@ -54,6 +85,34 @@ test('measured window pitch survives a rotated atlas, a shifted tile, and nonuni
  g.setIndex([0,2,1]);
  assert.equal(surveyRepeats(g,data,96),undefined);
  g.dispose();wall.dispose();neighbour.dispose();
+});
+
+test('flat slab swatches preserve registered roof colours and reject foliage, undersides and atlas bleed',()=>{
+ const {roofSwatch,withWallSwatch}=load(read('surveySwatch.ts'));
+ const {buildingAppearanceProfile,observedRoofColour}=load(read('buildingAppearance.ts'));
+ const slab=new THREE.PlaneGeometry(15,12).translate(0,0,19);
+ const px=new Uint8ClampedArray(96*96*4);
+ const fill=rgb=>{for(let i=0;i<px.length;i+=4)px.set([...rgb,255],i);};
+ fill([139,102,93]);
+ const deck=roofSwatch(slab,px);
+ assert.deepEqual([...deck],[139,102,93]);
+ const profile=buildingAppearanceProfile({height:19,floors:5,use:'03000'});
+ const coloured=withWallSwatch(profile,undefined,deck);
+ assert.notEqual(coloured.roof,profile.roof);
+ assert.equal(coloured.wall,profile.wall);
+ assert.ok(coloured.roof[0]>coloured.roof[2]);
+ const known=buildingAppearanceProfile({height:19,floors:5,use:'03000',roofColour:'#363942'});
+ assert.equal(withWallSwatch(known,undefined,deck),known);
+ assert.equal(observedRoofColour(known,[.5,.47,.49]),known.roof);
+ for(const rgb of [[18,19,20],[65,119,52],[45,82,106],[235,241,244]]){
+   fill(rgb);assert.equal(roofSwatch(slab,px),undefined);
+ }
+ fill([132,147,153]);
+ slab.setIndex([0,2,1]);
+ assert.equal(roofSwatch(slab,px),undefined);
+ slab.setIndex([0,1,2,2,1,3]);
+ assert.equal(roofSwatch(slab,px),undefined);
+ slab.dispose();
 });
 
 test('survey swatches ignore roofs, the street, blank UVs, vegetation and sparse source pixels',()=>{

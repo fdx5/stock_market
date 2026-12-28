@@ -558,6 +558,24 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       s.metalness=.67-.48*joint;
       s.roughness=clamp(.265+.14*grain+.24*joint,.19,.68);
     }
+    if(f.x==78.){
+      // Folded cover plates run on the same half-floor datum as the
+      // insulated glass. Model the inset joint and the rolled bright lip.
+      let px=max(footprint,vec2f(.0005));
+      let halfH=.5*f.w;
+      let local=fract(in.uv.y/halfH+.5)*halfH-.5*halfH;
+      let edge=.5*f.z-abs(in.uv.x-.5*f.z);
+      let bend=(1.-smoothstep(.019-px.x,.039+px.x,edge))*min(1.,.054/px.x);
+      let seat=(1.-smoothstep(.041-px.y,.061+px.y,abs(local)))*min(1.,.105/px.y);
+      let lip=(1.-smoothstep(.013-px.y,.021+px.y,abs(local-.076)))*min(1.,.038/px.y);
+      let glaze=select(.0,1.,f.z>.41);
+      let cover=mix(vec3f(.296,.305,.337),vec3f(.305,.269,.264),glaze);
+      s.albedo=cover*(1.-.45*bend-.69*seat+.34*lip);
+      let axis=vec3f(-in.N.z,0.,in.N.x);
+      s.normal=normalize(in.N+axis*(sign(in.uv.x-.5*f.z)*bend*.74)+vec3f(0.,.41*lip,0.));
+      s.roughness=.288+.16*seat-.07*bend;
+      s.metalness=.53-.23*seat;
+    }
     if(f.x==67. || f.x==68.){
       let joint=abs(fract(in.uv.y/3.6+.5)-.5)*3.6;
       let cut=(1.-smoothstep(.012-footprint.y,.012+footprint.y,joint))*min(1.,.024/footprint.y);

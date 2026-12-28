@@ -110,12 +110,80 @@ export function surveyRepeats(g:THREE.BufferGeometry,px:Uint8ClampedArray,S:numb
   return result.length?result:undefined;
 }
 
+/** If the atlas is inconclusive, avoid bisecting windows at corners.
+ * Fit an integer module count only to a complete planar rectangle. This
+ * is a geometric estimate, never an observation of the actual windows.
+ * The source mesh is already cut at the roof line, so a side can have
+ * many triangles even on a small two-storey building. */
+export function fitSurveyOpenings(walls:THREE.BufferGeometry,p:BuildingAppearance){
+  const pos=walls.getAttribute('position'),uv=walls.getAttribute('uv'),n=walls.getAttribute('normal');
+  if(walls.index||!pos||!uv||!n||pos.count>1800||p.floors<2||p.style==='apt'||
+    p.finish>=4||p.layout===4||!(p.bay>1))return 0;
+  type Side={i:number;a:number;b:number;lo:number;hi:number;area:number};
+  type Plane={nx:number;ny:number;d:number;sides:Side[]};
+  const planes=new Map<number,Plane>();
+  for(let i=0;i+2<pos.count;i+=3){
+    if(Math.abs(n.getZ(i))>.004)continue;
+    const nx=n.getX(i),ny=n.getY(i),x=pos.getX(i),y=pos.getY(i);
+    const d=x*nx+y*ny;
+    // Use the same tangent on both sides of every triangle seam.
+    const key=(Math.round(Math.atan2(ny,nx)*1000)*1e7)+Math.round(d*40);
+    let plane=planes.get(key);
+    if(!plane){plane={nx,ny,d,sides:[]};planes.set(key,plane);}
+    const {nx:u,ny:v}=plane;
+    const a=u*y-v*x,b=u*pos.getY(i+1)-v*pos.getX(i+1),c=u*pos.getY(i+2)-v*pos.getX(i+2);
+    const A=pos.getZ(i),B=pos.getZ(i+1),C=pos.getZ(i+2);
+    plane.sides.push({i,a:Math.min(a,b,c),b:Math.max(a,b,c),lo:Math.min(A,B,C),hi:Math.max(A,B,C),
+      area:Math.abs((b-a)*(C-A)-(c-a)*(B-A))*.5});
+  }
+  let changed=0;
+  for(const {nx,ny,d,sides} of planes.values()){
+    if(sides.length<2)continue;
+    sides.sort((a,b)=>a.a-b.a);
+    for(let i=0,end=0;i<sides.length;i=end){
+      const start=sides[i].a;
+      let right=start,lo=Infinity,hi=-Infinity,area=0;
+      for(;end<sides.length&&sides[end].a<=right+.006;end++){
+        const s=sides[end];
+        right=Math.max(right,s.b);lo=Math.min(lo,s.lo);hi=Math.max(hi,s.hi);area+=s.area;
+      }
+      const width=right-start,cells=Math.round(width/p.bay),pitch=width/cells;
+      if(end-i<2||width<5||width>48||hi-lo<4.1||cells<2||
+         pitch<Math.max(p.style==='villa'?1.91:1.45,p.bay*.88)||pitch>p.bay*1.12||
+         Math.abs(area-width*(hi-lo))>.004*width*(hi-lo))continue;
+      const offset=(value:number)=>Math.abs(value/p.bay-Math.round(value/p.bay));
+      let clipped=false,valid=true;
+      for(let row=i;row<end&&valid;row++){
+        const k=sides[row].i;
+        if(walls.userData.observedWidths?.has(k)){valid=false;break;}
+        for(let j=k;j<k+3;j++){
+          const x=pos.getX(j),y=pos.getY(j),u=nx*y-ny*x;
+          if(Math.abs(nx*x+ny*y-d)>.017){valid=false;break;}
+          if((u-start<.01||right-u<.01)&&offset(uv.getX(j))>.145)clipped=true;
+        }
+      }
+      if(!valid||!clipped)continue;
+      const widths:Map<number,number>=walls.userData.observedWidths??=new Map();
+      for(let row=i;row<end;row++){
+        const k=sides[row].i;
+        widths.set(k,pitch);changed++;
+        for(let j=k;j<k+3;j++){
+          const run=nx*pos.getY(j)-ny*pos.getX(j)-start;
+          uv.setX(j,run*(p.bay/pitch));
+        }
+      }
+    }
+  }
+  return changed;
+}
+
 /** Apply only to the observed face. The geometry has already been shifted
  * into scene space; bring both the survey and wall into the same frame.
  * Sill cuts and door placement consume this same corrected horizontal UV. */
 export function alignObservedBays(walls:THREE.BufferGeometry|null,p:BuildingAppearance,
   repeats:WallRepeat[]|undefined,z0:number,ox:number,oy:number){
-  if(!repeats?.length||!walls||walls.index||p.style==='apt'||p.finish>=4||p.layout===4)return 0;
+  if(!walls||walls.index||p.style==='apt'||p.finish>=4||p.layout===4)return 0;
+  if(!repeats?.length)return fitSurveyOpenings(walls,p);
   const pos=walls.getAttribute('position'),uv=walls.getAttribute('uv'),norm=walls.getAttribute('normal');
   if(!pos||!uv||!norm)return 0;
   let changed=0;
