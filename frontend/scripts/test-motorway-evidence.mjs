@@ -9,6 +9,25 @@ const {supplementExpresswayDecks:apply,groundRoadHeight:grade,nearbyExpresswayDe
 const road=(opts={})=>({id:'a',rddv:'RDD001',width:16,lanes:4,line:Array.from({length:61},(_,k)=>[k*5-150,0]),...opts});
 const main={way:1,level:1,ramp:false,line:[[-120,0],[120,0]]};
 const flat=()=>0;
+test('parapet sections retain the driving envelope and terminate at the open ramp',()=>{
+ const faces=[];
+ const emit=(...points)=>faces.push(points);
+ const v=(end,z,x)=>[end*3,6+end+z,x];
+ surfaceGeometry.parapet(v,emit,false,true);
+ assert.equal(faces.length,10);
+ for(const quad of faces)for(const [s,h,x] of quad){
+  assert.ok(x<=0&&x>=-.3);
+  assert.ok(h>=6+s/3&&h<=7+s/3);
+ }
+ for(const quad of faces.slice(7))assert.ok(quad.every(p=>p[0]===3));
+ const next=[];
+ surfaceGeometry.parapet((end,z,x)=>v(end+1,z,x),(...points)=>next.push(points),false,false);
+ assert.equal(next.length,7);
+ for(let i=0;i<7;i++){
+  assert.deepEqual(faces[i][1],next[i][0]);
+  assert.deepEqual(faces[i][2],next[i][3]);
+ }
+});
 test('local ODbL evidence loads near both interchanges, independently of remote requests',async()=>{
  const old=globalThis.fetch;
  try{

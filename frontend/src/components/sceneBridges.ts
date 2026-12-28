@@ -121,16 +121,15 @@ export function buildBridges(bridges:Bridge[]){
   for(let k=1;k<b.x.length;k++){
    for(const side of [-1,1]){
     if((side>0?b.openL:b.openR)?.[k-1])continue;
-    const o=side*hw,i=side*(hw-.3);
+    const o=side*hw,open=side>0?b.openL:b.openR;
     // Recessed fascia with a projecting drip cap below the parapet.
     const lip=o+side*.095;
     quad(pt(k-1,o,-DECK.slab),pt(k,o,-DECK.slab),pt(k,o,-.32),pt(k-1,o,-.32));
     quad(pt(k-1,o,-.32),pt(k,o,-.32),pt(k,lip,-.26),pt(k-1,lip,-.26));
     quad(pt(k-1,lip,-.26),pt(k,lip,-.26),pt(k,lip,-.08),pt(k-1,lip,-.08));
     quad(pt(k-1,lip,-.08),pt(k,lip,-.08),pt(k,o,0),pt(k-1,o,0));
-    quad(pt(k-1,o,0),pt(k,o,0),pt(k,o,DECK.parapet),pt(k-1,o,DECK.parapet));
-    quad(pt(k-1,o,DECK.parapet),pt(k,o,DECK.parapet),pt(k,i,DECK.parapet),pt(k-1,i,DECK.parapet));
-    quad(pt(k-1,i,DECK.parapet),pt(k,i,DECK.parapet),pt(k,i,0),pt(k-1,i,0));
+    surfaceGeometry.parapet((end,h,off)=>pt(k-1+end,o+side*off,h),quad,
+      !!open?.[k-2],!!open?.[k]);
    }
    quad(pt(k-1,-hw,-DECK.slab),pt(k,-hw,-DECK.slab),pt(k,hw,-DECK.slab),pt(k-1,hw,-DECK.slab));
    const l0=pt(k-1,hw,-.06),l1=pt(k,hw,-.06),r0=pt(k-1,-hw,-.06),r1=pt(k,-hw,-.06);

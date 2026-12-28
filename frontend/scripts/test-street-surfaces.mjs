@@ -14,7 +14,8 @@ const {excludeSurface}=load('surfaceExclusion.ts');
 const {seaOutsideBox}=load('coastGeometry.ts');
 const {cutSceneSurface,clipSceneStreetBox}=load('surfaceCutClient.ts',{sceneWork:()=>null,excludeSurface,seaOutsideBox});
 const {packRings}=load('nearBuildingTargets.ts');
-const {cutTileStreets,streetTransfer,packStreet}=load('tileStreetCut.ts',{excludeSurface,packRings});
+const tracks=load('sidewalkTracks.ts');
+const {cutTileStreets,streetTransfer,packStreet}=load('tileStreetCut.ts',{excludeSurface,packRings,...tracks});
 const {fitTileStreetSurfaces}=load('tileStreetSurfaces.ts',{sceneWork:()=>null,cutTileStreets,streetTransfer});
 const {anchoredTerrainHeight}=load('terrainGrid.ts');
 const go=async()=>true;
@@ -335,4 +336,47 @@ test('grates track both graded walks and the kerb survives submillimetre road cl
  assert.deepEqual(grate,[4,4]);
  for(const area of front)assert.ok(Math.abs(area-7*.234)<1e-4,'complete return except at the crossing');
  parts.forEach(part=>part.geo.dispose());
+});
+
+
+test('pedestrians turn at an asphalt gap even when the source centreline spans both sides',async()=>{
+ const {sidewalkTracks,unpackTracks}=tracks;
+ const [long]=unpackTracks(new Float32Array([2,-20,0,20,0]));
+ const rectangle=(a,b,w=1,z=0)=>({
+  position:new Float32Array([a,-w,a*.05,b,-w,b*.05,b,w,b*.05,a,w,a*.05]),
+  index:new Uint32Array([0,1,2,0,2,3]),level:new Float32Array(4).fill(z),zUp:true
+ });
+ const fit=sidewalkTracks([long],[rectangle(-20,-.125),rectangle(.125,20),rectangle(-1,1,2,1)]);
+ assert.equal(fit.length,2,'even a narrow cut is not bridged by an overhead pavement');
+ assert.equal(fit[0].xs.at(-1),-.125);
+ assert.equal(fit[1].xs[0],.125);
+ for(const part of fit)for(let j=0;j<part.xs.length;j++){
+  assert.ok(Math.abs(part.heights[j]-part.xs[j]*.05)<.0001);
+  assert.equal(part.closed,false);
+ }
+ assert.equal(sidewalkTracks([long],[rectangle(-20,20,.7)]).length,0,'reserve room for shoulders');
+ const ground=rectangle(-20,20);
+ ground.zUp=false;
+ for(let i=0;i<ground.position.length;i+=3){
+  const v=ground.position[i+1];
+  ground.position[i+1]=ground.position[i+2];ground.position[i+2]=-v;
+ }
+ const paths=sidewalkTracks([long],[ground]);
+ assert.equal(paths.length,1);
+ assert.equal(paths[0].heights.at(-1),1);
+});
+test('streamed NPC routes follow the final paving after footprint and road exclusion',async()=>{
+ const quad=(a,b,w)=>({position:new Float32Array([a,-w,0,b,-w,0,b,w,0,a,w,0]),
+  normal:new Float32Array([0,0,1,0,0,1,0,0,1,0,0,1]),index:new Uint32Array([0,1,2,0,2,3])});
+ const data=await cutTileStreets({surface:quad(-2,2,3),walks:quad(-40,40,1.5),
+  marks:null,marksFar:null,walkPaths:new Float32Array([2,-40,0,40,0]),
+  buildings:[[[18,-2],[21,-2],[21,2],[18,2]]]},async()=>true);
+ assert.equal(data.tracks.length,3);
+ for(const path of data.tracks){
+  for(let j=1;j<path.xs.length;j++){
+   const a=path.xs[j-1],b=path.xs[j];
+   assert.ok(b<=-1.999||a>=1.999);
+   assert.ok(b<=18.001||a>=20.999);
+  }
+ }
 });

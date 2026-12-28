@@ -1120,6 +1120,10 @@ const GROUND_DETAIL = /* wgsl */`{
     // of the land-cover map. Filter each scale before subpixel detail.
     let wind=mat2x2f(.8,.6,-.6,.8);
     let crosswind=mat2x2f(.3846154,-.9230769,.9230769,.3846154);
+    // A change of slope exposes soil beneath a thin turf layer. Anchor
+    // runnels to the hillside and smooth out the projected grain at distance.
+    let hill=smoothstep(.035,.32,1.-abs(in.N.y));
+    let fall=in.N.xz/max(.01,length(in.N.xz));
     let clods=turfRelief(wind*xz*1.37+vec2f(2.17,-1.53)*broad);
     let tufts=clods.x;
     let small=1.-smoothstep(.044,.218,px);
@@ -1132,7 +1136,16 @@ const GROUND_DETAIL = /* wgsl */`{
     }
     let exposed=smoothstep(.59,.84,.45*tufts+.4*dry+.15*mix(.5,debris,small));
     let blades=mix(tufts,debris,.65*small);
-    let sod=mix(alb,vec3f(.17,.119,.073),exposed*.61);
+    var sod=mix(alb,vec3f(.17,.119,.073),exposed*.61);
+    if(hill>.005){
+      let bankUV=wind*xz*vec2f(.69,.76)+vec2f(in.P.y*.117,tufts*.21);
+      let runnel=turfRelief(bankUV);
+      let pocket=smoothstep(.46,.8,runnel.x*.56+tufts*.28+dry*.16);
+      let wash=hill*pocket;
+      let earth=mix(vec3f(.077,.058,.035),vec3f(.242,.178,.103),tufts);
+      sod=mix(sod,earth*(.72+.49*debris),wash*.84);
+      slope+=hill*(transpose(wind)*runnel.yz*.091-fall*.09*pocket);
+    }
     let thatch=mix(vec3f(.87,.96,.91),vec3f(1.19,1.04,.79),
                    smoothstep(.31,.74,dry*.41+tufts*.37+broad*.22));
     alb=mix(alb,sod*thatch*(.59+.85*blades),grass*mid);
@@ -1874,7 +1887,11 @@ const KERB_STONE = /* wgsl */`{
     let recess=vents*mix(.36,slot*(1.-ribs),near);
     let rust=smoothstep(.55,.85,stain+grain*.31);
     let iron=mix(vec3f(.17,.159,.138),vec3f(.15,.10,.063),rust*.72);
-    let dirt=vec3f(.062,.036,.018)*(.65+stain+.7*grain)*smoothstep(.09,.22,r);
+    // Soil is visible through the centre of an empty planting grate.
+    // Keep a dark contact ring at the metal collar rather than a black disc.
+    let fill=terrainNoise(in.P.xz*17.7);
+    let mulch=mix(vec3f(.044,.026,.012),vec3f(.156,.093,.048),fill);
+    let dirt=mulch*(.76+.42*stain+.62*grain)*(1.-.69*smoothstep(.126,.218,r));
     let lip=1.-smoothstep(.003-aa,.009+aa,abs(r-.224));
     let rim=smoothstep(.523-aa,.54+aa,outside);
     s.albedo=mix(iron*(.84+.34*stain+.39*grain+.58*lip),vec3f(.245,.231,.209),seat);
@@ -2026,7 +2043,12 @@ const CANOPY = /* wgsl */`{
   let inner = smoothstep(.15,.76,.63*clumps+.37*high);
   s.albedo = mix(s.albedo,vec3f(luminance(s.albedo))*.81,.17-.09*inner);
   s.albedo *= mix(vec3f(.76,.83,.85),vec3f(1.04,1.,.92),inner);
-  s.albedo *= shade * warm * (0.59 + 0.72 * clumps)*dapple;
+  // Chroma falls with the projected size of each leaf cluster. Muted
+  // shaded foliage keeps the silhouette from breaking into bright bands.
+  let screenChroma=1.-close;
+  let undergrowth=mix(vec3f(.68,.81,.72),vec3f(1.06,1.02,.89),inner);
+  s.albedo=mix(s.albedo,luminance(s.albedo)*undergrowth,.25*screenChroma);
+  s.albedo *= shade * warm * (0.59 + 0.72 * clumps)*dapple*(1.-.105*screenChroma);
   s.translucency *= warm * (0.52 + 0.78 * high) * (1.0 - 0.22 * lightSide);
   // Broad skylight through the crown, strongest on the outside of
   // backlit clusters. Keep occluded inner leaves darker and the night intact.
@@ -2067,6 +2089,11 @@ const CIVIL_CONCRETE = /* wgsl */`{
   let m = vec2f(dot(in.P.xz,vec2f(-in.N.z,in.N.x)),in.P.y);
   let px = max(fwidth(m),vec2f(0.0001));
   let fade = (1.0-smoothstep(0.12,0.6,max(px.x,px.y)))*(1.0-abs(in.N.y));
+  // Project the top ledge in plan. Wall coordinates collapse to a
+  // single height on a horizontal cap, leaving an unbroken ribbon.
+  let capUV=in.P.xz;
+  let capPx=max(.0001,length(fwidth(capUV)));
+  let cap=smoothstep(.52,.94,abs(in.N.y));
   let pores = skyNoise(m*vec2f(2.6,0.4));
   let salt = skyNoise(m*0.33);
   let form = abs(fract(m/vec2f(2.4,1.2)+.5)-.5)*vec2f(2.4,1.2);
@@ -2075,6 +2102,18 @@ const CIVIL_CONCRETE = /* wgsl */`{
   let stain = smoothstep(.53,.94,pores)*salt;
   s.albedo *= (0.93+.14*salt)*(1.0-(.28*stain+.34*seam)*fade);
   s.roughness = .87-.13*stain*fade;
+  if(cap>.002 && capPx<.45){
+    let near=cap*(1.-smoothstep(.083,.45,capPx));
+    let mottled=terrainNoise(capUV*vec2f(2.11,1.87));
+    let gravel=turfRelief(capUV*28.4);
+    let grit=1.-smoothstep(.009,.056,capPx);
+    let chips=smoothstep(.68,.94,gravel.x)*grit;
+    let wear=.75+.34*mottled+.32*(gravel.x-.5)*grit-.23*chips;
+    s.albedo*=mix(vec3f(1.),vec3f(1.04,1.012,.97)*wear,near);
+    s.roughness=mix(s.roughness,.72+.16*mottled,near);
+    let g=vec3f(gravel.y,0.,gravel.z);
+    s.normal=normalize(s.normal-(g-in.N*dot(g,in.N))*(.115*near*grit));
+  }
   // Runoff follows the panel edges. Use the existing projection of
   // the cast surface and filter the tie sockets by their actual size.
   if (fade>.002) {

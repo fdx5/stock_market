@@ -1,3 +1,4 @@
+import {sidewalkTracks,type Paving} from './sidewalkTracks';
 /// <reference lib="webworker" />
 import "./workerCpuRaster";
 import { fieldFrom, gridAt, surfaceRings, waterField, waterSurface, type FieldData, type HeightGrid, type WaterArrays } from "./waterCore";
@@ -35,6 +36,7 @@ export type SceneOps = {
   surfaceCut:{args:{attributes:{name:string;size:number;array:Float32Array}[];index:Uint16Array|Uint32Array|null;rings:[number,number][][]|null;ringsId?:number;roads?:boolean;zUp?:boolean};result:{attributes:{name:string;size:number;array:Float32Array}[];index:Uint16Array|Uint32Array|null;sphere?:[number,number,number,number]}};
   roads: {args:{roads:RealEstateRoad[];footprints:[number,number][][]};result:RealEstateRoad[]};
   neighbours: { args: { jobs: NeighbourJob[];hybrid?:boolean }; result: {arrays:NeighbourArrays[];mode:string;computeMs:number;memoryBytes:number;inputBytes:number} };
+  pedestrianTracks:{args:{paths:WalkPath[];parts:Paving[]};result:WalkPath[]};
   walkPaths: {args:{paths:WalkPath[];roads:RealEstateRoad[];footprints:[number,number][][];T:number};result:WalkPath[]};
   terrainGround: {args:{T:number;G:number;segs:number;grid:HeightGrid|null;join?:number};result:{position:Float32Array;normal:Float32Array;uv:Float32Array;index:Uint16Array|Uint32Array;grid:{xs:Float64Array;ys:Float64Array};sphere:{center:[number,number,number];radius:number}}};
   bridges: { args: { roads: RealEstateRoad[]; parcels: RealEstateParcel[]; covered: boolean[]; grid: HeightGrid | null; water?: FieldData; sea?: FieldData }; result: Bridge[] };
@@ -150,6 +152,10 @@ self.onmessage = async (e: MessageEvent<Msg>) => {
       result={position:geo.attributes.position.array,normal:geo.attributes.normal.array,uv:geo.attributes.uv.array,index:geo.index!.array,grid:geo.userData.grid,sphere:{center:sphere.center.toArray(),radius:sphere.radius}};
       transfer=[geo.attributes.position.array.buffer,geo.attributes.normal.array.buffer,geo.attributes.uv.array.buffer,geo.index!.array.buffer,geo.userData.grid.xs.buffer,geo.userData.grid.ys.buffer] as ArrayBuffer[];
       geo.dispose();
+    } else if(m.op==='pedestrianTracks'){
+      const paths=sidewalkTracks(m.args.paths,m.args.parts);
+      result=paths;
+      transfer=paths.flatMap(p=>[p.xs.buffer,p.ys.buffer,p.cum.buffer,p.heights!.buffer]) as ArrayBuffer[];
     } else if (m.op === 'walkPaths') {
       const {paths,roads,footprints,T} = m.args;
       const inside = ringIndex(footprints), onRoad = carriageway(roads,0.8);

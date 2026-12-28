@@ -257,7 +257,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     paint=mix(paint,chalk,exposure*(.058+.138*deposit));
     paint*=1.+exposure*(.47*(basin-.5)-.27*waterline-.17*stripEdge);
     rough=clamp(rough-.19*waterline*exposure+.12*deposit,.35,.98);
-    relief = .004*bond+.002*grain+.003*stripEdge;
+    // Mineral granules and the bead squeezed out of the welded lap.
+    // Use one signed lip so the two sides do not both catch a highlight.
+    let weldDist=(fract(ruv.x+.5)-.5)*spanM.x-.039;
+    let weld=(1.-smoothstep(.006-raa.x,.012+raa.x,abs(weldDist)))*min(1.,.018/roofPixel.x);
+    let granules=(terrainNoise(roofM*35.7)-.5)*(1.-smoothstep(.01,.048,deckPx));
+    let lapTint=terrainHash(vec2f(strip,floor(ruv.y)))-.5;
+    paint*=1.+.16*lapTint*sharp+.39*granules-.46*weld;
+    rough=clamp(rough+.21*granules-.24*weld,.29,.98);
+    relief = .004*bond+.002*grain+.003*stripEdge+.003*weld+.0016*granules;
   }
   // Project the eye and sunlight onto the inset pane in metres. Use the
   // actual UV derivative to keep reversed/corner walls consistent.
@@ -360,8 +368,14 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let span=max(length(dxP),length(dyP));
         let fine=1.-smoothstep(.025,.18,span);
         let lip=1.-smoothstep(.002,.012+footprint.y,abs(in.uv.y-.028));
-        paint*=1.+.105*lip*fine;
-        rough=mix(.66,rough-.045*lip,fine);
+        // A rolled edge, lock seam and a thin dark return where runoff
+        // curls underneath the metal. Brushing follows the flashing.
+        let runoff=terrainNoise(in.uv*vec2f(2.71,.94)+vec2f(variant,7.));
+        let folded=(1.-smoothstep(.003,.016+footprint.x,abs(gap-.023)))*min(1.,.023/footprint.x);
+        let brush=(terrainNoise(in.uv*vec2f(6.,124.))-.5)*(1.-smoothstep(.002,.015,footprint.y));
+        let returnShade=1.-smoothstep(.003,.029+footprint.y,abs(in.uv.y));
+        paint*=1.+fine*(.24*lip+.15*folded+.21*brush-.23*returnShade+.17*(runoff-.5));
+        rough=mix(.66,clamp(rough-.072*lip-.05*folded+.19*brush,.21,.83),fine);
         metal=mix(.28,metal,fine);
       }
       if (f.x==66.) {
@@ -1365,6 +1379,29 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let nv=clamp(abs(dot(normalize(frame.cameraPos-in.P),s.normal)),0.,1.);
     let grazingGlass=pow(1.-nv,5.);
     let outside=glazing*resolved*(1.-pier)*(1.-railing);
+    // The darker spacer and the edge seal are behind the outer pane.
+    // The low-iron edge has a longer optical path at oblique angles.
+    // Use the signed dimensions of this opening, not whole-storey UVs.
+    if(outside>.001 && !lobby){
+      let size=vec2f(max(.01,width),max(.01,height));
+      let edge=size-abs(q-centre);
+      let spacer=1.-smoothstep(-footprint,size*.042+footprint,edge-size*.035);
+      let band=max(spacer.x,spacer.y)*outside;
+      let thickness=clamp(.29+.71*(1.-nv),0.,1.);
+      let tint=mix(vec3f(.79,.90,.94),vec3f(.48,.82,.79),thickness);
+      let rollOff=smoothstep(.04,.35,frame.sunDir.y)*(1.-frame.night);
+      let lower=1.-smoothstep(.008,.079+footprint.y,q.y-centre.y+height);
+      let residue=terrainNoise(vec2f(wallM.x*4.26,wallM.y*.44)+vec2f(variant,.1));
+      let film=lower*outside*rollOff*smoothstep(.26,.79,residue);
+      glass*=mix(vec3f(1.),tint,band);
+      glass+=vec3f(.014,.015,.014)*film;
+      glassRough=clamp(glassRough+.054*band+.122*film,.035,.88);
+      // A slight change in reflected direction adjacent to the seal.
+      // Keep neighbouring panes aligned and the outer frame undisturbed.
+      let edgeSlope=sign(q-centre)*spacer;
+      let deflection=vec3f(-in.N.z,0.,in.N.x)*edgeSlope.x+vec3f(0.,edgeSlope.y,0.);
+      s.normal=normalize(s.normal-deflection*(.0038*band*closeBlock));
+    }
     let transmittance=1.-outside*(.095+.81*grazingGlass);
     glass*=transmittance;
     // The shared lighting scales both F0 and F90 with intensity.

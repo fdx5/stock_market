@@ -1,3 +1,4 @@
+import {sidewalkTracks,type Paving} from './sidewalkTracks';
 import {deckFootprint,pavedRoots} from './plantingRoad';
 import {filterPlanting,plantingWaterMask} from './plantingWater';
 import { Link, navigate } from "../router";
@@ -3569,14 +3570,25 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
 
       // Land use (연속지적도 지목) arrives after the first frame: the ground is repainted in
       // place, parks and forest get their trees, and the parcels are kept with the complex.
-      // People: on the sidewalks, the complex's perimeter walk and round its towers
-      // now; on the alleys (도로 parcels) and park edges once the parcels are in.
+      // Drone crowds require a paved route. The complex overview can
+      // also show walks on parcel edges and around individual towers.
       // Nobody walks on a carriageway: paths (parcel edges cross roads where a road's
       // parcels meet) are cut wherever they enter the surveyed road width.
       const crowd = async (paths: WalkPath[], salt: number, spacing: number, cap: number, cut = true) => {
         // Keep every original path sample; clipping is pure geometry work.
         let open = paths;
-        if (cut) {
+        if(autoDrone){
+          const parts:Paving[]=[];
+          for(const m of (walks?.group.children??[]) as THREE.Mesh[]){
+            if(!m.name.startsWith('paving '))continue;
+            const g=m.geometry;
+            parts.push({position:g.attributes.position.array as Float32Array,
+              level:g.attributes.roadLevel?.array as Float32Array|undefined,
+              index:g.index?.array as Uint16Array|Uint32Array|undefined});
+          }
+          open=await sceneWork('pedestrianTracks',{paths,parts})?.catch(()=>null)??sidewalkTracks(paths,parts);
+          if(!alive)return;
+        }else if (cut) {
           const prepared = await sceneWork('walkPaths',{paths,roads,footprints,T})?.catch(() => null);
           if (!alive) return;
           if (prepared) open = prepared;
@@ -3601,7 +3613,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         stage.crowds.push(walkers);
         disposables.push({ dispose: () => { stage.crowds = stage.crowds.filter(c => c !== walkers); } });
       };
-      const walkersReady = crowd([...sidewalkPaths(runs), ...ringPaths(data.site, 2.4, blocked, 0.5), ...ringPaths(data.buildings.filter(b => b.floors >= 5).map(b => b.rings[0]), -3.2, blocked, 0.45)],
+      const walkersReady = crowd(autoDrone?sidewalkPaths(runs):[...sidewalkPaths(runs), ...ringPaths(data.site, 2.4, blocked, 0.5), ...ringPaths(data.buildings.filter(b => b.floors >= 5).map(b => b.rings[0]), -3.2, blocked, 0.45)],
         0, 6, stage.hq ? 820 : 240);
       void walkersReady.catch(err=>console.info('[3D] Walkers unavailable:',err));
       void walkersReady.then(()=>{if(alive&&hostRef.current)hostRef.current.dataset.walkersReadyAt=String(Math.round(performance.now()));},()=>{});
@@ -3645,6 +3657,11 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
         // Thousands of parcel edges, each tested every 2 m against buildings and
         // carriageways: laid out 20 parcels per slice (60 were ~30 ms), in idle time.
         void (async () => {
+          // Parcel outlines have no guaranteed pedestrian right of way.
+          if(autoDrone){
+            if(alive&&hostRef.current)hostRef.current.dataset.parcelActorsReadyAt=String(Math.round(performance.now()));
+            return;
+          }
           const edges: [Ring, number, number, number][] = [
             ...parcels.filter(p => p.kind === "도").map(p => [p.ring, 1.1, 0.4, 12] as [Ring, number, number, number]),
             ...parcels.filter(p => p.kind === "공" || p.kind === "원" || p.kind === "체").map(p => [p.ring, 2.2, 0.5, 20] as [Ring, number, number, number]),

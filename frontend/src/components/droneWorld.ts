@@ -1,3 +1,4 @@
+import type {WalkPath} from './sceneWalkers';
 import {pavedRoots} from './plantingRoad';
 import {filterPlanting,plantingWaterMask} from './plantingWater';
 import * as THREE from "three";
@@ -125,6 +126,7 @@ type Tile = {
   traffic?: { mesh: THREE.Mesh; link: Uint16Array; ids: string[]; highway: boolean[]; shown: number; dirty: boolean };
   /** its sidewalks' middle lines ([n, x, y, …]…), for the people */
   walkPaths?: Float32Array;
+  tracks?:WalkPath[];
   /** its lanes for the traffic (droneRoads) */
   lanes?: Float32Array;
   baseLanes?: Float32Array;
@@ -558,6 +560,11 @@ export class DroneWorld {
     return best;
   }
   /** The sidewalks' middle lines on the tiles within `r` of (x, y) (view frame). */
+  pedestrianTracksNear(x:number,y:number,r:number){
+    const tracks:WalkPath[][]=[];
+    for(const t of this.tiles.values())if(t.tracks?.length&&t.state==='ready'&&distToBox(x,y,t.box)<r)tracks.push(t.tracks);
+    return tracks;
+  }
   walkPathsNear(x: number, y: number, r: number): Float32Array[] {
     const out: Float32Array[] = [];
     for (const t of this.tiles.values()) if (t.walkPaths && t.state === "ready" && distToBox(x, y, t.box) < r) out.push(t.walkPaths);
@@ -1269,6 +1276,7 @@ export class DroneWorld {
       t.fine = [mesh(roads?.structure ?? null, this.concrete, "drone tile bridges", true), mesh(roads?.walks ?? null, this.paving, "drone tile ground")].filter(m => !!m) as THREE.Mesh[];
       if(roads?.names?.length)t.dispose.push(this.roadIndex().add(roads.names,t.box));
       if (roads?.walkPaths.length) t.walkPaths = roads.walkPaths;
+      t.tracks=roads?.tracks;
       t.bridges = roads?.bridges ?? 0;
       if (roads?.lanes.length) {
         const lanes = roads.lanes;
@@ -2044,7 +2052,7 @@ export class DroneWorld {
     t.survey = "none"; t.colour = undefined; t.towers = null; t.spans = undefined; t.spanRings = undefined;t.appearances=undefined;
     t.buildingGroup = undefined; t.surveyHidden = undefined;t.surveyFronts=undefined; t.surveyIds=undefined; t.surveyEligible=undefined; t.surveyPaint = undefined;t.surveyDeferred=undefined;t.surveyGeos=undefined;t.surveyStore=undefined;
     t.plantWater=undefined;t.riverField=undefined;t.seaBody=undefined;
-    t.planting = null; t.local = null; t.marks = undefined; t.fine = undefined; t.walkPaths = undefined;
+    t.planting = null; t.local = null; t.marks = undefined; t.fine = undefined; t.walkPaths = undefined; t.tracks=undefined;
   }
   private drop(t: Tile) {
     t.stop.abort();

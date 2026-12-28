@@ -14,6 +14,20 @@ const pool=load('dronePlantPool.ts');
 const rng=seed=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};
 const grove=bounded=>load('sceneGroves.ts',{...landscape,...pool,treeFoliageTone,rng,performance,hybridSceneEnabled:()=>false,prepareInstanceKernel:async()=>undefined,frameSlice:async()=>{},sceneDeviceBudget:()=>({constrained:bounded})});
 
+test('lower tree detail preserves every branch and shares the same leaf indices',()=>{
+ const {crownIndices}=grove(true);
+ const order=Array.from({length:192*12},(_,i)=>i);
+ const medium=crownIndices(order,96),far=crownIndices(order,48);
+ assert.equal(new Set(medium).size,96*12);
+ assert.equal(new Set(far).size,48*12);
+ for(let i=0;i<48;i++){
+  const first=far[i*12];
+  assert.equal(Math.floor(first/48),i);
+  assert.equal(first%12,0);
+  assert.deepEqual(far.slice(i*12,i*12+12),medium.slice(i*24,i*24+12));
+ }
+});
+
 test('cancelled forest construction frees every temporary WASM batch',async()=>{
  let tick=0,batches=[];
  class Batch{constructor(){batches.push(this);}dispose(){this.closed=true;}}

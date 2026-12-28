@@ -1,12 +1,14 @@
+import {sidewalkTracks,unpackTracks} from './sidewalkTracks';
+import type {WalkPath} from './sceneWalkers';
 import * as THREE from 'three';
 import {excludeSurface} from './surfaceExclusion';
 import {packRings,type PackedRings} from './nearBuildingTargets';
 type Ring=[number,number][];
 
 export type StreetArrays={position:Float32Array;normal:Float32Array;index:Uint32Array|Uint16Array;level?:Float32Array;uv?:Float32Array;color?:Float32Array};
-export type TileStreetsArgs={surface:StreetArrays|null;marks:StreetArrays|null;marksFar:StreetArrays|null;walks:StreetArrays|null;buildings:Ring[]};
+export type TileStreetsArgs={walkPaths?:Float32Array;surface:StreetArrays|null;marks:StreetArrays|null;marksFar:StreetArrays|null;walks:StreetArrays|null;buildings:Ring[]};
 /** ground: the ground asphalt's triangles, packed (thousands of little arrays were a long clone on the page) */
-export type TileStreetsResult={surface:StreetArrays|null;marks:StreetArrays|null;marksFar:StreetArrays|null;walks:StreetArrays|null;ground:PackedRings};
+export type TileStreetsResult={tracks:WalkPath[];surface:StreetArrays|null;marks:StreetArrays|null;marksFar:StreetArrays|null;walks:StreetArrays|null;ground:PackedRings};
 
 /** A streamed tile's street surfaces with its buildings' footprints taken out — the asphalt, both
  * lane paints, and the sidewalks also off the asphalt laid on the ground — and that ground asphalt's
@@ -41,7 +43,8 @@ export async function cutTileStreets(a:TileStreetsArgs,pace:()=>Promise<boolean>
  const marks=await cut(a.marks,a.buildings),marksFar=await cut(a.marksFar,a.buildings);
  const walks=await cut(a.walks,[...a.buildings,...ground]);
  if(!await pace())return null;
- return {surface,marks,marksFar,walks,ground:packRings(ground)};
+ const tracks=a.walkPaths?.length&&walks?sidewalkTracks(unpackTracks(a.walkPaths),[{...walks,zUp:true}]):[];
+ return {surface,marks,marksFar,walks,tracks,ground:packRings(ground)};
 }
 
 /** Each array's own buffer, to hand over rather than copy (each once: a shared buffer is copied). */

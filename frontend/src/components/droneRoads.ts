@@ -1,3 +1,4 @@
+import type {WalkPath} from './sceneWalkers';
 import { crossingMatcher, localCrosswalks, warmCrosswalks, type RegisteredCrosswalk } from "./streetCrosswalks";
 import { sceneWorkerFresh } from "./sceneWorkerPool";
 /* The drone's roads (드론 mode), tile by tile: the national road survey's centre lines (국가기본도
@@ -45,6 +46,7 @@ export type RoadTileResult = {
   walks: Arr | null;
   /** the sidewalks' middle lines, for the people: [n, x0, y0, x1, y1, …] one after another */
   walkPaths: Float32Array;
+  tracks?: WalkPath[];
   /** street trees along the sidewalks, x, y and the road (one species a road), three each */
   streetTrees: Float32Array;
   /** the ground every road takes, kerb to kerb and its sidewalks, 1 m more: [n, half width, x0, y0,
@@ -852,10 +854,10 @@ function roadWorkerMain() {
           quad(outer(0,-.32,0),outer(1,-.32,0),outer(1,-.26,.095),outer(0,-.26,.095));
           quad(outer(0,-.26,.095),outer(1,-.26,.095),outer(1,-.08,.095),outer(0,-.08,.095));
           quad(outer(0,-.08,.095),outer(1,-.08,.095),outer(1,0,0),outer(0,0,0));
-          // slab edge (1.4 m deep) and a 1 m parapet
-          quad([o[0][0], o[0][1], zo[0] - 1.4], [o[1][0], o[1][1], zo[1] - 1.4], [o[1][0], o[1][1], zo[1] + 1.0], [o[0][0], o[0][1], zo[0] + 1.0]);
-          quad([o[1][0], o[1][1], zo[1] + 1.0], [o[0][0], o[0][1], zo[0] + 1.0], outer(0,1,-.3), outer(1,1,-.3));
-          quad(outer(0,1,-.3),outer(1,1,-.3),outer(1,0,-.3),outer(0,0,-.3));
+          // Stop the slab at the drip course. The concrete cap and the
+          // inside batter have the same profile as the departure mesh.
+          quad(outer(0,-1.4,0),outer(1,-1.4,0),outer(1,-.32,0),outer(0,-.32,0));
+          rules.parapet(outer,quad,!!open[side][k-side],!!open[side][k+side]);
         }
         // the slab's underside
         const ha=outerWidth(na),hb=outerWidth(nb);
@@ -922,7 +924,7 @@ function roadWorkerMain() {
           const off = side * (w / 2 + sw * 0.55);
           const flush = () => { if (pts.length >= 4) walkPaths.push(pts.length / 2, ...pts); pts.length = 0; };
           for (let k = 0; k < r.line.length; k++) {
-            if (r.kind[k] !== 0) { flush(); continue; }
+            if (r.kind[k] !== 0 || r.jn[k]) { flush(); continue; }
             const nn = normalAt(r.line, k);
             pts.push(r.line[k][0] + nn[0] * off, r.line[k][1] + nn[1] * off);
           }

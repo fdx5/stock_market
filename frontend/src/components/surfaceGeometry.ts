@@ -203,6 +203,24 @@ export function surfaceGeometryRules(){
       quad(stem[i],stem[j],cap[j],cap[i]);
     }
   };
-  return {pierShell,deckOffset,taperPaint,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
+  // Cross section in metres, measured from the outer slab edge.
+  // Keep the toe inside the existing 300 mm allowance at tapered ramps.
+  const parapetProfile=[[0,0],[0,.95],[-.036,1],[-.185,1],[-.219,.958],[-.243,.345],[-.3,.162],[-.3,0]];
+  const parapet=(point:(end:number,height:number,offset:number)=>number[],
+    emit:(a:number[],b:number[],c:number[],d:number[])=>void,capA:boolean,capB:boolean)=>{
+    const row=(k:number)=>parapetProfile.map(([x,z])=>point(k,z,x));
+    const a=row(0),b=row(1);
+    for(let j=1;j<a.length;j++)emit(a[j-1],b[j-1],b[j],a[j]);
+    // Close the exposed section at a ramp opening. Never extend a wall
+    // across the opening or put coplanar caps on shared interior stations.
+    for(const end of [0,1]){
+      if(!(end?capB:capA))continue;
+      const r=end?b:a;
+      for(const [i,j,k,l] of [[0,1,4,5],[1,2,3,4],[0,5,6,7]]){
+        if(end)emit(r[i],r[l],r[k],r[j]);else emit(r[i],r[j],r[k],r[l]);
+      }
+    }
+  };
+  return {parapet,parapetProfile,pierShell,deckOffset,taperPaint,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
 }
 export const surfaceGeometry=surfaceGeometryRules();

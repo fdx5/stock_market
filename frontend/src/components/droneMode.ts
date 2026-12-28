@@ -83,7 +83,7 @@ export class DroneSession {
   private crowd: { c: NonNullable<Awaited<ReturnType<typeof buildWalkers>>>; x: number; y: number } | null = null;
   private crowdBusy = false;
   private crowdCheck=0;
-  private crowdPacks:Float32Array[]=[];
+  private crowdPacks:WalkPath[][]=[];
   private groundBackup: THREE.BufferGeometry | null = null;
   private trafficFilters = new Map<Record<string, any>, any>();
   /** the view's own street traffic (its cars: x, y, hx, hy, length, width — view frame) */
@@ -473,33 +473,30 @@ export class DroneSession {
     if (location.search.includes("droneoff=") && /droneoff=[^&]*people/.test(location.search)) return;
     if (this.crowdBusy || this.flight.agl > 240 || performance.now()<this.crowdCheck) return;
     this.crowdCheck=performance.now()+1400;
-    const packs = this.world.walkPathsNear(x, y, 420);
-    if (!packs.length) return;
-    if(this.crowd && Math.hypot(this.crowd.x-x,this.crowd.y-y)<230){
-      // Revisit incomplete routes when the tiles at the camera arrive late.
-      const arrived=this.world.walkPathsNear(x,y,135).some(pk=>!this.crowdPacks.includes(pk));
-      if(!arrived)return;
+    const packs=this.world.pedestrianTracksNear(x,y,420);
+    if(!packs.length){
+      if(this.crowd){this.dropCrowd(this.crowd.c);this.crowd=null;this.crowdPacks=[];}
+      return;
     }
+    if(this.crowd&&Math.hypot(this.crowd.x-x,this.crowd.y-y)<230&&
+       this.crowdPacks.every(pk=>packs.includes(pk))&&
+       this.world.pedestrianTracksNear(x,y,135).every(pk=>this.crowdPacks.includes(pk)))return;
     this.crowdBusy = true;
     const w = this.world;
     const terrain = { at: (px: number, py: number) => w.groundAt(px, py), base: (r: [number, number][]) => Math.min(...r.map(([px, py]) => w.groundAt(px, py))), relief: 0, elevation: null, source: "drone" } as Terrain;
-    // (the sidewalks of the tiles round the drone read a few ms at a time: all at once — thousands
-    // of lines — held a frame 10-20 ms)
-    const walkPaths = async () => {
-      const paths: WalkPath[] = [];
-      let slice = performance.now();
-      for (const pk of packs) for (let o = 0; o < pk.length;) {
-        if (performance.now() - slice > 3) { await frameSlice(); slice = performance.now(); if (this.ended) return paths; }
-        const n = pk[o++], xs = new Float32Array(n), ys = new Float32Array(n), cum = new Float32Array(n);
-        for (let k = 0; k < n; k++) { xs[k] = pk[o + k * 2]; ys[k] = pk[o + k * 2 + 1]; if (k) cum[k] = cum[k - 1] + Math.hypot(xs[k] - xs[k - 1], ys[k] - ys[k - 1]); }
-        o += n * 2;
-        if (cum[n - 1] > 12) paths.push({ xs, ys, cum, closed: false, lift: 0.5, lateral: 0.6, demand:Math.hypot(xs[n>>1]-x,ys[n>>1]-y)<180?3:1 });
-      }
-      return paths;
-    };
-    void walkPaths().then(paths => paths.length && !this.ended ? buildWalkers(paths, terrain, this.p.seed + Math.round(x / 350) * 31 + Math.round(y / 350) * 17, 10, 700) : null).then(c => {
+    // The street worker has already split and graded these paths against
+    // the fitted pavement. Raw road offsets remain available to street lamps.
+    const paths:WalkPath[]=[];
+    for(const pack of packs)for(const path of pack){
+      const mid=path.xs.length>>1;
+      if(path.cum[path.cum.length-1]>12)paths.push({...path,demand:Math.hypot(path.xs[mid]-x,path.ys[mid]-y)<180?3:1});
+    }
+    void Promise.resolve(paths.length&&!this.ended?buildWalkers(paths, terrain, this.p.seed + Math.round(x / 350) * 31 + Math.round(y / 350) * 17, 10, 700) : null).then(c => {
       this.crowdBusy = false;
-      if (!c) return;
+      if (!c) {
+        if(this.crowd){this.dropCrowd(this.crowd.c);this.crowd=null;this.crowdPacks=[];}
+        return;
+      }
       if (this.ended) { c.dispose(); return; }
       const old = this.crowd;
       this.crowdPacks=packs;

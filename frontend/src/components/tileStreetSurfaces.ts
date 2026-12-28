@@ -11,7 +11,7 @@ type Ring=[number,number][];
  * in front of it. On the page, in slices, only where no worker runs. null: cancelled or failed
  * (the arrays went to the worker). */
 export async function fitTileStreetSurfaces(roads:RoadTileResult,buildings:Ring[],pace:()=>Promise<boolean>):Promise<PackedRings|null>{
- const args={surface:roads.surface,marks:roads.marks,marksFar:roads.marksFar,walks:roads.walks,buildings};
+ const args={walkPaths:roads.walkPaths,surface:roads.surface,marks:roads.marks,marksFar:roads.marksFar,walks:roads.walks,buildings};
  const job=sceneWork('tileStreets',args,streetTransfer([roads.surface,roads.marks,roads.marksFar,roads.walks]));
  let fit:TileStreetsResult|null;
  if(job)try{fit=await job;}catch{fit=null;}
@@ -21,5 +21,6 @@ export async function fitTileStreetSurfaces(roads:RoadTileResult,buildings:Ring[
  if(roads.marks&&fit.marks)Object.assign(roads.marks,fit.marks);
  if(roads.marksFar&&fit.marksFar)Object.assign(roads.marksFar,fit.marksFar);
  if(roads.walks&&fit.walks)Object.assign(roads.walks,fit.walks);
+ roads.tracks=fit.tracks;
  return fit.ground;
 }

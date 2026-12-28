@@ -106,6 +106,20 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
 
 type TreeBank={key:string;refs:number;geometries:THREE.BufferGeometry[];leaves:THREE.BufferGeometry[][];bark:THREE.BufferGeometry;bytes:number;baseTriangles:number;exposed:number[];crownMat:THREE.MeshStandardMaterial;barkMat:THREE.MeshStandardMaterial};
 const treeBanks=new Map<string,Promise<TreeBank>>();
+/** Keep one or two intact leaf meshes on every limb at distance.
+ * Coarser levels are subsets of finer levels and share their vertices. */
+export function crownIndices(full:ArrayLike<number>,count:48|96){
+ const ids:number[]=[];
+ for(let branch=0;branch<48;branch++){
+  // Rotate the retained pair, alternating pitch and side around the trunk.
+  const start=(branch*3+Math.floor(branch/5))%4;
+  for(let k=0;k<count/48;k++){
+   const offset=(branch*4+(start+k)%4)*12;
+   for(let j=0;j<12;j++)ids.push(full[offset+j]);
+  }
+ }
+ return ids;
+}
 async function acquireBank(texture:THREE.Texture|null,pause:()=>Promise<void>,bounded:boolean,flightLod:boolean){
  const key=(texture?.uuid??'procedural-colour')+(bounded?'/bounded':'/full')+(hybridSceneEnabled()?'/spatial':'')+(flightLod?'/flight':'');let pending=treeBanks.get(key);
  if(!pending){pending=(async()=>{
@@ -123,7 +137,7 @@ async function acquireBank(texture:THREE.Texture|null,pause:()=>Promise<void>,bo
     // All levels share the full-detail vertex attributes. Keep complete closed
     // leaf sprays spread across the crown; only the index buffer changes.
     const g=new THREE.BufferGeometry();for(const [name,a]of Object.entries(full.attributes))g.setAttribute(name,a);
-    const step=192/count,ids:number[]=[];for(let spray=0;spray<48;spray+=step)for(let j=0;j<4*12;j++)ids.push(full.index!.array[spray*48+j]);
+    const ids=crownIndices(full.index!.array,count===96?96:48);
     g.setIndex(ids);g.boundingBox=full.boundingBox!.clone();g.boundingSphere=full.boundingSphere!.clone();g.userData.compactDepth=true;g.userData.flatLeaf=true;
     geometries.push(g);bytes+=g.index!.array.byteLength;baseTriangles+=g.index!.count/3;leaves[i].push(g);continue;
    }

@@ -21,7 +21,10 @@ function check(b){
   let first=0;
   for(let k=1;k<b.x.length;k++){
    // Fascia and parapet precede each pair of soffit triangles.
-   for(const open of [b.openL,b.openR])if(!open?.[k-1])first+=7*6;
+   for(const open of [b.openL,b.openR])if(!open?.[k-1]){
+    const caps=Number(!!open?.[k-2])+Number(!!open?.[k]);
+    first+=(4+7+3*caps)*6;
+   }
    for(let j=0;j<2;j++,first+=3)faces.push(new Triangle(v(first),v(first+1),v(first+2)));
   }
   const count=b.piers.length/4;

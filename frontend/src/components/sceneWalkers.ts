@@ -1,3 +1,4 @@
+import {WALK_OFFSET} from './sidewalkTracks';
 import {textureBudgetEnabled} from './textureBudget';
 import { frameSlice, mapInSlices } from "./frameSlice";
 import {flushInstanceAttribute,setInstanceMatrix} from './instanceDirty';
@@ -314,7 +315,7 @@ function blockyGeometries(): ReturnType<typeof partGeometries> {
 /** A line people walk along (footprint frame): points, running length, whether it
  * closes on itself, how high above the ground it is (a raised sidewalk) and how far to
  * the right of the line each keeps (two-way foot traffic). */
-export interface WalkPath { xs: Float32Array; ys: Float32Array; cum: Float32Array; closed: boolean; lift: number; lateral: number; demand?: number }
+export interface WalkPath { heights?:Float32Array; xs: Float32Array; ys: Float32Array; cum: Float32Array; closed: boolean; lift: number; lateral: number; demand?: number }
 
 const toPath = (pts: [number, number][], closed: boolean, lift: number, lateral: number): WalkPath => {
   const n = pts.length + (closed ? 1 : 0), xs = new Float32Array(n), ys = new Float32Array(n), cum = new Float32Array(n);
@@ -406,7 +407,7 @@ interface Walker {
   holding?: "parent" | "child";
   /** Collapsed (out of view or far off). */
   hidden: boolean;
-  x: number; y: number; hx: number; hy: number;
+  x: number; y: number; hx: number; hy: number; pavementZ?:number;
   /** a gesture now (STREET_GESTURES index, time in it) and when the next one comes */
   g?: { k: number; t: number }; gAt?: number; greeted?: number;
   /** Knocked down by a driven vehicle: thrown along (vx, vy), lying, up again after a while. */
@@ -530,7 +531,7 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
   // Only people in view are drawn: each frame they are packed to the front of the
   // instance lists and the draw count set to them (a collapsed instance still costs its
   // vertices, in the main and every shadow pass). Near ones get the jointed figure; past
-  // NEAR (a few pixels tall) a three-box stand-in in their colours, without a shadow.
+  // NEAR retain the shoulder silhouette and stride in three instanced draws.
   const group = new THREE.Group();
   const newMesh = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number, shadow: boolean) => {
     const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
@@ -549,8 +550,13 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
     if(BLOCKY)return colored(new THREE.BoxGeometry(w,h,d).translate(0,y,0),'#ffffff');
     return new THREE.CylinderGeometry(.49,.41,1,6).scale(w,h,d).translate(0,y,0);
   };
-  const farGeos = [box(0.4, SHOULDER_Y - HIP_Y + 0.1, 0.24, (HIP_Y + SHOULDER_Y) / 2), box(0.3, HIP_Y, 0.2, HIP_Y / 2), box(0.2, 0.24, 0.22, NECK_Y + 0.12)];
-  const farMeshes = farGeos.map(g => newMesh(g, cloth, walkers.length, false));
+  const torso=merge([box(.42,.59,.255,(HIP_Y+SHOULDER_Y)*.5),
+    ...[-1,1].map(d=>box(.113,.49,.135,-.245).rotateZ(d*.1).translate(d*.192,SHOULDER_Y,0))]);
+  const leg=merge([box(.156,.867,.156,-.422),box(.131,.083,.234,-.877).translate(0,0,.04)]);
+  const head=merge([colored(new THREE.IcosahedronGeometry(1,0).scale(.11,.137,.115).translate(0,NECK_Y+.111,.007),'#ffffff'),
+    colored(new THREE.IcosahedronGeometry(1,0).scale(.12,.099,.126).translate(0,NECK_Y+.169,-.02),'#504945')]);
+  const farGeos=[torso,leg,head];
+  const farMeshes=farGeos.map((g,i)=>newMesh(g,i===2?baked:cloth,walkers.length*(i===1?2:1),false));
   // What each packed position holds (colour index / walker), to re-upload only changes.
   const held = meshes.map(m => new Int32Array(m.instanceMatrix.count).fill(-1));
   const farHeld = new Int32Array(walkers.length).fill(-1);
@@ -595,11 +601,19 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
     let lo = 0, hi = r.cum.length - 1;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (r.cum[mid] <= w.s) lo = mid; else hi = mid - 1; }
     const i = Math.min(lo, r.cum.length - 2);
-    const t = (w.s - r.cum[i]) / Math.max(0.01, r.cum[i + 1] - r.cum[i]);
+    const t = (w.s - r.cum[i]) / Math.max(1e-7, r.cum[i + 1] - r.cum[i]);
     const ax = r.xs[i], ay = r.ys[i], bx = r.xs[i + 1], by = r.ys[i + 1];
     const sx = bx - ax, sy = by - ay, sl = Math.hypot(sx, sy) || 1;
     // Keep to the right of the line in the direction of walking.
-    const off = (r.lateral + (w.side ?? 0)) * w.dir;
+    const row=r.heights;
+    const shift=r.lateral+(w.side??0);
+    // Ease back to the centre before turning around. A parent and
+    // child keep separate tracks, even at the end of a narrow path.
+    const end=Math.max(0,Math.min(1,(Math.min(w.s,len-w.s)-.5)/1.3));
+    const lane=Math.max(-WALK_OFFSET,Math.min(WALK_OFFSET,shift));
+    const pairOffset=w.holding==='child'?.26:-.22;
+    const off=!row?shift*w.dir:w.holding?pairOffset:lane*w.dir*end;
+    if(row)w.pavementZ=row[i]+(row[i+1]-row[i])*t;
     w.x = ax + sx * t + (sy / sl) * off; w.y = ay + sy * t - (sx / sl) * off;
     const dx = sx * w.dir, dy = sy * w.dir, l = sl;
     // Turn smoothly rather than snapping at each sample.
@@ -610,7 +624,7 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
 
   const place = (w: Walker, bob: number) => {
     q.setFromAxisAngle(yAxis, Math.atan2(w.hx, -w.hy));
-    pos.set(w.x, terrain.at(w.x, w.y) + w.path.lift + bob * w.scale, -w.y);
+    pos.set(w.x, (w.pavementZ??(terrain.at(w.x,w.y)+w.path.lift)) + bob * w.scale, -w.y);
     scl.set(w.scale * w.width, w.scale, w.scale * w.width);
     base.compose(pos, q, scl);
   };
@@ -618,10 +632,20 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
   const poseFar = (w: Walker, wi: number) => {
     place(w, 0);
     const at = farAt++;
-    farMeshes.forEach(m => setInstanceMatrix(m,at,base));
+    setInstanceMatrix(farMeshes[0],at,base);
+    setInstanceMatrix(farMeshes[2],at,base);
+    const swing=Math.sin(w.phase)*(w.g&&STREET_GESTURES[w.g.k].stop?0:w.kind.gait==='run'?.51:.29);
+    for(let side=0;side<2;side++){
+      const sign=side?1:-1;
+      chain(tmp,base,HIP_X*sign,HIP_Y,0,swing*sign);
+      setInstanceMatrix(farMeshes[1],at*2+side,tmp);
+    }
     if (farHeld[at] !== wi) {
       farHeld[at] = wi;
-      farMeshes.forEach((m, k) => m.setColorAt(at, w.far[k]));
+      farMeshes[0].setColorAt(at,w.far[0]);
+      farMeshes[1].setColorAt(at*2,w.far[1]);
+      farMeshes[1].setColorAt(at*2+1,w.far[1]);
+      farMeshes[2].setColorAt(at,w.far[2]);
       farFrom = Math.min(farFrom, at); farTo = Math.max(farTo, at);
     }
   };
@@ -730,7 +754,7 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
         gestureClock(w, step, cd < 60);
         advance(w, step); w.lag = 0;
         }
-        sphere.center.set(w.x, terrain.at(w.x, w.y) + 1, -w.y);
+        sphere.center.set(w.x, (w.pavementZ??terrain.at(w.x,w.y)) + 1, -w.y);
         const d2 = sphere.center.distanceToSquared(camPos) * zoom2;
         wide.center.copy(sphere.center);
         w.around = d2 <= 440 * 440 && frustum.intersectsSphere(wide);
@@ -739,7 +763,10 @@ export async function buildWalkers(paths: WalkPath[], terrain: Terrain, seed: nu
         if (d2 > NEAR * NEAR) poseFar(w, wi); else pose(w);
       });
       meshes.forEach((m, i) => upload(m, cursor[i], colorFrom[i], colorTo[i]));
-      farMeshes.forEach(m => upload(m, farAt, farFrom, farTo));
+      farMeshes.forEach((m,i)=>{
+        const n=i===1?2:1;
+        upload(m,farAt*n,farFrom*n,(farTo+1)*n-1);
+      });
     },
     /** The people standing within r of (x, y) (for a driven vehicle). */
     near(x: number, y: number, r: number) { return walkers.filter(w => !w.fall && Math.abs(w.x - x) < r && Math.abs(w.y - y) < r); },
