@@ -17,15 +17,16 @@ const kindSource=readFileSync(new URL('../src/components/dronePlaceLabels.ts',im
 const kp=ts.createSourceFile('kind.ts',kindSource,ts.ScriptTarget.Latest,true);
 const kind=kp.statements.find(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='namedBuildingKind').getText(kp).replace(/^export /,'');
 // Exercise the same string serialization after production name minification.
+const page=readFileSync(new URL('../src/components/sceneFeaturePage.ts',import.meta.url),'utf8').replace(/export function /,'function ');
 const serialized={};
-vm.runInNewContext(transformSync(entry+'\n'+profile+'\n'+kind+'\n'+worker.getText(parsed)+";globalThis.workerCode='('+ringWorkerMain.toString()+')('+buildingAppearanceProfile.toString()+','+namedBuildingKind.toString()+','+entryWord.toString()+')';",{loader:'ts',minify:true}).code,serialized);
+vm.runInNewContext(transformSync(page+entry+'\n'+profile+'\n'+kind+'\n'+worker.getText(parsed)+";globalThis.workerCode='('+ringWorkerMain.toString()+')('+buildingAppearanceProfile.toString()+','+namedBuildingKind.toString()+','+entryWord.toString()+','+sceneFeaturePage.toString()+')';",{loader:'ts',minify:true}).code,serialized);
 const workerCode=serialized.workerCode;
 function renderTile(seed, x, y, floors=3, bare=false) {
   let result;
   const lat = 37.57, lon = 126.98, kx = Math.cos(lat * Math.PI / 180) * 111320;
   const ring = [[x+25,y+25],[x+60,y+25],[x+60,y+60],[x+25,y+60],[x+25,y+25]].map(([px,py]) => [lon+px/kx,lat+py/110540]);
   const self = { postMessage: value => result = value };
-  const context = { self, performance, importScripts: () => self.ringCb({response:{result:{featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:{height:4*floors,grnd_flr:floors,usability:'01000',strct_cd:'21'}}]}}}}) };
+  const context = { self, performance, importScripts: () => self.ringCb({response:{status:'OK',result:{featureCollection:{features:[{geometry:{type:'Polygon',coordinates:[ring]},properties:{height:4*floors,grnd_flr:floors,usability:'01000',strct_cd:'21'}}]}}}}) };
   vm.runInNewContext(workerCode, context);
   self.onmessage({ data: { urls:['fixture'],lat,lon,inner:0,outer:Infinity,near:new Float32Array(),seed,roads:new Float32Array(),grid:null,bare,
     floorM:{apt:2.9,villa:2.9,shop:3.3,office:3.5},box:[x,y,x+340,y+340],heightCell:2 } });
@@ -169,4 +170,53 @@ test('roof cabinets use local metre coordinates on their own opaque faces',()=>{
  for(const g of Object.values(renderTile(1,0,0,6,true).styles)){
   assert.ok(!g.facade.some((v,i)=>i%4===0&&(v===72||v===73)));
  }
+});
+
+test('palace area and Jamsil cap parallel image loading and abort it on departure',()=>{
+ for(const id of ['gyeongbokgung','olympic-stadium','jamsil-baseball']){
+  const inflight=[];
+  const {Landmarks,LANDMARK_SITES}=landmarks(async(k,x,y,r,o)=>{inflight.push(o);return new Promise(resolve=>o.signal.addEventListener('abort',()=>resolve([])))});
+  const s=LANDMARK_SITES.find(l=>l.id===id);
+  const l=new Landmarks({key:'fixture',lat0:s.lat,lon0:s.lon,hq:true,groundAt:()=>0,seaLevel:()=>null,addWarm:(p,o)=>p.add(o)});
+  for(let i=0;i<12;i++)l.update(0,0);
+  assert.ok(inflight.length>0&&inflight.length<=2);
+  assert.ok(inflight.reduce((n,o)=>n+o.workers,0)<=6);
+  l.update(12000,12000);
+  assert.ok(inflight.every(o=>o.signal.aborted));
+  l.dispose();assert.equal(l.root.children.length,0);
+ }
+});
+test('atlas cropping keeps both gutters and exact source texel pitch and closes the bitmap',async()=>{
+ let staging,closed=0;
+ class Canvas{constructor(w,h){staging=this;this.width=w;this.height=h}getContext(){return {drawImage(){},fillRect(){}}}}
+ const module={exports:{}};
+ const code=transformSync(readFileSync(new URL('../src/components/landmarkAtlas.ts',import.meta.url),'utf8'),{loader:'ts',format:'cjs'}).code;
+ vm.runInNewContext(code,{module,exports:module.exports,require:()=>THREE,OffscreenCanvas:Canvas,
+  createImageBitmap:async c=>({width:c.width,height:c.height,close(){closed++}})});
+ const geo=new THREE.PlaneGeometry(4,4);
+ const models=[0,1].map(()=>({bitmap:{width:64,height:32},geometry:geo,matrix:new THREE.Matrix4(),ground:0}));
+ const a=await module.exports.buildAtlas(models,4096,'fixture');
+ const img=a.texture.image;
+ assert.equal(img.width,144);assert.equal(img.height,40);assert.equal(staging.width,1);
+ const uv=a.mesh.geometry.attributes.uv;
+ assert.ok(Math.abs(Math.abs(uv.getX(0)-uv.getX(1))*img.width-63)<1e-5);
+ assert.ok(Math.abs(Math.abs(uv.getY(0)-uv.getY(2))*img.height-31)<1e-5);
+ a.dispose();geo.dispose();assert.equal(closed,1);
+});
+test('near and far landmark owners both retire their original bitmap after atlas handoff',()=>{
+ const {Landmarks}=landmarks(async()=>[]);
+ const l=new Landmarks({key:'fixture',lat0:37,lon0:127,hq:true,groundAt:()=>0,seaLevel:()=>null,drawReady:()=>true,addWarm:(p,o)=>p.add(o)});
+ const group=new THREE.Group(),atlas={mesh:new THREE.Mesh(),material:new THREE.MeshStandardMaterial(),fold(){},dispose(){}};
+ group.add(atlas.mesh);let closed=0;
+ const shown=[0,1].map(level=>{
+  const texture=new THREE.Texture({close:()=>closed++}),mat=new THREE.MeshStandardMaterial({map:texture});
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),level?new THREE.MeshStandardMaterial():mat);group.add(mesh);
+  return {m:{texture},part:level,level,mats:[mat,level?mesh.material:null,null],mesh};
+ });
+ const entry={atlas,group,shown,materials:[atlas.material,...shown.map(r=>r.mats[0])],stop:new AbortController(),dispose(){}};
+ l.loaded.set('fixture',entry);l.settleAtlases();l.settleAtlases();
+ assert.equal(closed,2);assert.equal(entry.materials.length,1);
+ assert.ok(shown.every(r=>!r.m.texture&&!r.mats[0]));
+ assert.equal(shown[0].mesh.parent,null);assert.equal(shown[1].mesh.parent,group);
+ l.dispose();
 });

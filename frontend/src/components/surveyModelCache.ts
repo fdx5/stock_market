@@ -20,7 +20,7 @@ export class SurveyModelCache {
   put(key:string,model:PhotoBuilding){
     // Photographic landmark textures stay outside the generic shape cache.
     if(model.texture)return;
-    const bytes=Object.values(model.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(model.geometry.index?.array.byteLength??0)+model.hull.length*16+1024;
+    const bytes=Object.values(model.geometry.attributes).reduce((n,a)=>n+a.array.byteLength,0)+(model.geometry.index?.array.byteLength??0)+model.hull.length*16+1024+(model.embeddedTower?.byteLength??0);
     if(bytes>this.limit)return;
     this.drop(key);this.rows.set(key,{model:this.copy(model),bytes,at:this.clock()});this.bytes+=bytes;
     while(this.bytes>this.limit||this.rows.size>this.capacity)this.drop(this.rows.keys().next().value!);

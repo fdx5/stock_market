@@ -11,7 +11,7 @@ test('raw surrounding worker respects a clean cached parcel and retains old buil
  const features=[feature(-10,2,true,'01000'),feature(70,2,true,'01000'),feature(5,1,false,''),feature(12,30,false,'02000')];
  globalThis.Blob=class {constructor(parts){source=globalThis.__ringSource=parts.join('');}};URL.createObjectURL=()=> 'fixture';
  globalThis.Worker=class {
-  constructor(){source??=globalThis.__ringSource;const self={postMessage:result=>this.onmessage({data:result})};this.ctx=vm.createContext({self,performance,Float32Array,Uint32Array,importScripts:()=>self.ringCb({response:{result:{featureCollection:{features}}}})});vm.runInContext(source,this.ctx);}
+  constructor(){source??=globalThis.__ringSource;const self={postMessage:result=>this.onmessage({data:result})};this.ctx=vm.createContext({self,performance,Float32Array,Uint32Array,importScripts:()=>self.ringCb({response:{status:'OK',result:{featureCollection:{features}}}})});vm.runInContext(source,this.ctx);}
   postMessage(data){this.ctx.self.onmessage({data});}terminate(){}
  };
  try{
@@ -36,7 +36,7 @@ test('a named successor not yet linked replaces the demolished building it stand
  ];
  globalThis.Blob=class {constructor(parts){source=globalThis.__ringSource=parts.join('');}};URL.createObjectURL=()=> 'fixture';
  globalThis.Worker=class {
-  constructor(){source??=globalThis.__ringSource;const self={postMessage:result=>this.onmessage({data:result})};this.ctx=vm.createContext({self,performance,Float32Array,Uint32Array,importScripts:()=>self.ringCb({response:{result:{featureCollection:{features}}}})});vm.runInContext(source,this.ctx);}
+  constructor(){source??=globalThis.__ringSource;const self={postMessage:result=>this.onmessage({data:result})};this.ctx=vm.createContext({self,performance,Float32Array,Uint32Array,importScripts:()=>self.ringCb({response:{status:'OK',result:{featureCollection:{features}}}})});vm.runInContext(source,this.ctx);}
   postMessage(data){this.ctx.self.onmessage({data});}terminate(){}
  };
  try{

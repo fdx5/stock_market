@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {Elevation} from './surveyOfficeTrim';
 
 export type AppearanceInput={wallFinish?:string|null;wallColour?:string|null;roofColour?:string|null;id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
-export type BuildingAppearance={plan?:readonly [number,number,number,number];business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';wallKnown?:boolean;roofKnown?:boolean;style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
+export type BuildingAppearance={photoTower?:boolean;plan?:readonly [number,number,number,number];business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';wallKnown?:boolean;roofKnown?:boolean;style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
 
 /** Kept self-contained so the identical rule runs in the JSONP ring worker.
  * Structure/use/floors constrain materials; a stable identity varies compatible
@@ -176,9 +176,9 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
   const blueBand=style==='office'&&floors===45&&b.height>190&&b.height<211
     &&/^(강남파이낸스센터|gangnamfinancecenter)$/i.test(title.replace(/\s/g,''))
     &&(!surface||surface==='glass');
-  if(blueBand)return {business,style,finish:4,variant:1,layout:0,lightSeed:((hash>>>8)%8192+.5)/8192,
+  if(blueBand)return {photoTower:true,business,style,finish:4,variant:1,layout:0,lightSeed:((hash>>>8)%8192+.5)/8192,
     curtainFamily:'blue-band',bay:1.68,storey,floors,wall,roof,inferred:true};
-  return {plan,business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,roofKnown:!!registeredRoof,inferred:true};
+  return {photoTower:(b.registeredFloors!==false&&b.floors>=40)||(/파르나스|parnas/i.test(name)&&b.height>=60),plan,business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,roofKnown:!!registeredRoof,inferred:true};
 }
 
 /** Satellite medians are sRGB, while vertex colours are linear. A registered
@@ -268,6 +268,10 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
   const base=geometry.boundingBox?.min;
   const slopes:number[]=[];
   const axis=!deck&&!plain&&serviceRoof===undefined&&p.style!=='apt'&&p.finish<4&&p.floors>=2?p.plan:undefined;
+  // Flat decks reserve 160..191. Keep z positive (renderer sentinel)
+  // even for a north-facing principal axis. Do not reuse these words on
+  // adjacent slopes or penthouses; their UVs are already in local metres.
+  const deckParams=deck&&p.plan?[160+kind%32,params[1],1+p.plan[0],p.plan[1]]:null;
   const baseWord=params[1];
   const endWord=p.variant+(p.finish===1||p.style==='villa'||p.plan?.[3]?1:2)*8+(p.lightSeed??0)*.99;
   let tx=0,ty=0,rise=0,vertical=0;
@@ -306,7 +310,7 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
       const side=!roof&&(axis[2]>1.36||axis[3]===1)&&turn>.85;
       params[1]=side?endWord:baseWord;
     }
-    color.set(roof?p.roof:p.wall,i*3);facade.set(params,i*4);
+    color.set(roof?p.roof:p.wall,i*3);facade.set(deckParams&&normal&&rise===0?deckParams:params,i*4);
   }
   const widths=geometry.userData.observedWidths as ReadonlyMap<number,number>|undefined;
   if(widths){

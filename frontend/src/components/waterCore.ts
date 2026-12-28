@@ -464,6 +464,14 @@ export async function waterSurface(rings: [number, number][][], field: WaterFiel
           Math.abs(field.shore((a.x+b.x+c.x)/3,(a.y+b.y+c.y)/3)-(da+db+dc)/3));
         if (error > .25) step = 4;
       }
+      // A centroid alone omitted wedges up to six metres wide at a
+      // river bank. Resolve mixed wet/dry triangles locally while leaving
+      // open water, coastlines, islands and the source wet field intact.
+      if(!isSea && m<step && m>1.45 && depth<=18){
+        const centre=wet(a,b,c);
+        if(field.wet(a.x,a.y)!==centre||field.wet(b.x,b.y)!==centre||field.wet(c.x,c.y)!==centre)
+          step=1.45;
+      }
       if (m < step || depth > 18) { if (isSea || wet(a, b, c)) { push(a.x, a.y); push(b.x, b.y); push(c.x, c.y); } return; }
       if (m === ab) { const d = a.clone().lerp(b, 0.5); split(a, d, c, depth + 1); split(d, b, c, depth + 1); }
       else if (m === bc) { const d = b.clone().lerp(c, 0.5); split(a, b, d, depth + 1); split(a, d, c, depth + 1); }

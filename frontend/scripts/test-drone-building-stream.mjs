@@ -338,3 +338,33 @@ test('ready tiles skip distance checks while incomplete tiles still limit the fl
  assert.equal(w.clearAhead(0,0,-1,0,800),800);
  assert.equal(checks,3);
 });
+
+test('photographic survey shells retain native UVs, wait for the GPU and release on departure',async()=>{
+ const context={module:{exports:{}},exports:{}};
+ const text=readFileSync(new URL('../src/components/surveyTower.ts',import.meta.url),'utf8');
+ vm.runInNewContext(transformSync(text,{loader:'ts',format:'cjs'}).code,context);
+ const {parnasFootprint,towerShell}=context.module.exports;
+ assert.equal(parnasFootprint(rect(-15,-15,30,30),37.50913,127.06069),true);
+ assert.equal(parnasFootprint(rect(-15,-15,30,30),37.50949,127.06127),true);
+ assert.equal(parnasFootprint(rect(-15,-15,30,30),37.51,127.06127),false);
+ const geo=new THREE.BufferGeometry().setIndex([0,1,2]);
+ geo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,10,0,0,10,0,130],3));
+ geo.setAttribute('uv',new THREE.Float32BufferAttribute([.1,.6,.41,.65,.32,.8],2));
+ geo.computeVertexNormals();
+ const ph={key:'test',geometry:geo,singleAtlas:true,src:{img:'fixture.jpg'}};
+ assert.equal(towerShell({...ph,singleAtlas:false},12,15,8,0,0),null);
+ const part=towerShell(ph,12,15,8,0,0);
+ assert.deepEqual([...part.uv],[...geo.attributes.uv.array]);
+ assert.equal(geo.attributes.position.getX(0),0);assert.equal(part.position[0],12);
+ const {w,t,raf}=harness();let closed=0;
+ const image={close(){closed++},width:256,height:256};
+ w.surveyWork=async()=>({parts:[part],atlases:[image],retry:false,models:1,matched:1,hide:[0,0,3]});
+ await w.surveyTile(t);raf.shift()();
+ assert.equal(t.surveyHidden,undefined);assert.equal(t.surveyGroup.children[0].geometry.drawRange.count,0);
+ w.o.drawReady=()=>true;raf.shift()();
+ assert.equal(t.surveyHidden.size,1);assert.equal(t.surveyGroup.children[0].material.map.image,image);
+ assert.equal(t.surveyGroup.children[0].material.userData.surveyPhoto,true);
+ const other=t.surveyStore.append([part]);
+ assert.equal(other.newEntries.length,1);other.rollback();
+ t.dispose.forEach(fn=>fn());assert.equal(closed,1);
+});

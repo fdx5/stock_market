@@ -2,7 +2,8 @@
 import './workerCpuRaster';
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { photoBuildingsNear, surveyedShape, surveyModelCacheStats, type PhotoBuilding,type SurveyFailure } from "./vworld3d";
+import {parnasFootprint,towerShell} from "./surveyTower";
+import { photoTextureAt, photoBuildingsNear, surveyedShape, surveyModelCacheStats, type PhotoBuilding,type SurveyFailure } from "./vworld3d";
 import { fastMergeVertices } from "./fastMerge";
 import { aerialColours, type AerialColours } from "./aerial";
 import { matchSurveyBuildings,surveyCompleteFor,surveyAlignment,type SurveyBlock } from './surveyBuildingMatch';
@@ -21,9 +22,8 @@ import {mergeSurveyParts} from './surveyPartMerge';
 import {unpackRings,type PackedRoadGuard} from './nearBuildingTargets';
 import {paintSurveySourceColour} from './surveySourceColour';
 
-/* Match registered footprints to measured geometry. No source photographs are
- * downloaded or applied to drone buildings. Return lit, constructed materials
- * and the coarse ranges to replace after the measured geometry is GPU-ready. */
+/* Use the model's own atlas only for eligible towers after footprint and
+ * road checks. Other buildings keep their constructed materials. */
 
 export type SurveyJob = {
   id: number; key: string; lat0: number; lon0: number;
@@ -43,6 +43,7 @@ export type SurveyJob = {
   /** The preceding GPU-ready batches, cloned without detaching live geometry. */
   previous?:SurveyPart[];
   roadGuard?:PackedRoadGuard;
+  towerSize?:number;
   debug?:boolean;
 };
 export type SurveyPart = { material: number; position: Float32Array; normal: Float32Array; uv: Float32Array | null; color: Float32Array; facade?:Float32Array|null; index: Uint32Array;
@@ -51,7 +52,7 @@ export type SurveyPart = { material: number; position: Float32Array; normal: Flo
   /** style, source outline, first vertex, vertex count, surface (0 wall, 1 roof, 2 end) */
   paintSpans: Uint32Array; sphere: [number, number, number, number]; box: [number, number, number, number, number, number] };
 /** material: the block's style index (SURVEY_STYLES: its facade), or -1 the plain one */
-export type SurveyResult = { fronts?:[number,Fascia][]; id: number; parts: SurveyPart[]; hide: Float32Array; models: number; matched: number; ms: number; retry: boolean;
+export type SurveyResult = { atlases?:ImageBitmap[]; fronts?:[number,Fascia][]; id: number; parts: SurveyPart[]; hide: Float32Array; models: number; matched: number; ms: number; retry: boolean;
   cache?:ReturnType<typeof surveyModelCacheStats>;
   misses?:{source:number;x:number;y:number;complete:boolean;nearest:{x:number;y:number;height:number;distance:number;roadRejected:boolean;conflict?:[number,number,number];hull:[number,number][]}[]}[];
   /** the tall models found (centre x, y and top), for checking */
@@ -169,7 +170,34 @@ async function survey(e: MessageEvent<SurveyJob>) {
   // Only rejected models invalidate the indices and multipart coverage.
   const groups = !roadRejected.size ? preliminary : matchSurveyBuildings(blocks, photos.map(ph => ({ ...ph, height: ph.geometry.boundingBox!.max.z })), ox, oy, complete);
   const misses=e.data.debug?blocks.flatMap((bl,i)=>groups.has(i)?[]:[{source:bl.source,x:bl.x,y:bl.y,complete:complete[i],nearest:diagnostics.map(ph=>({x:ph.x,y:ph.y,height:ph.height,hull:ph.hull,distance:Math.hypot(bl.x-ph.x,bl.y-ph.y),roadRejected:roadRejected.has(ph.key),conflict:roadConflicts.get(ph.key)})).sort((a,b)=>a.distance-b.distance).slice(0,3)}]):undefined;
+  const mapped:SurveyPart[]=[],atlases:ImageBitmap[]=[];
+  const deadline=performance.now()+5200;
   for (const [bi, models] of groups) {
+    const target=blocks[bi],parnas=parnasFootprint(outlines[bi]??[],lat0,lon0);
+    if(e.data.towerSize&&(target.appearance?.photoTower||parnas)){
+      const shells:SurveyPart[]=[],images:ImageBitmap[]=[];
+      let failed=false;
+      for(const mi of models){
+        const ph=photos[mi];
+        const shell=towerShell(ph,ox,oy,target.g-.25,Math.abs(target.h-ph.geometry.boundingBox!.max.z),atlases.length+images.length);
+        if(!shell)break;
+        const remaining=Math.floor(deadline-performance.now());
+        if(remaining<=0){failed=true;break;}
+        const signal=AbortSignal.timeout(Math.min(2800,remaining));
+        const tex=await photoTextureAt(key,ph.src,parnas?e.data.towerSize:Math.min(e.data.towerSize,1024),signal,ph.embeddedTower).catch(()=>null);
+        const bitmap=tex?.image as ImageBitmap|undefined;
+        tex?.dispose();
+        if(!bitmap||signal.aborted){bitmap?.close();failed=true;break;}
+        shells.push(shell);images.push(bitmap);
+      }
+      if(shells.length&&shells.length===models.length){
+        mapped.push(...shells);atlases.push(...images);
+        matched++;hide.push(target.style,target.s,target.n);continue;
+      }
+      for(const image of images)image.close();
+      // A transient outage keeps the live coarse owner, with per-target backoff.
+      if(failed){failures.push({kind:'unknown'});continue;}
+    }
     for (const mi of models) {
       const bl = {...blocks[bi]};
       const ph = photos[mi], top = ph.geometry.boundingBox!.max.z;
@@ -238,8 +266,9 @@ async function survey(e: MessageEvent<SurveyJob>) {
   for (const ph of photos) { ph.geometry.computeBoundingBox(); const top = ph.geometry.boundingBox!.max.z; if (top > 60) tall.push(Math.round(ph.cx + ox), Math.round(ph.cy + oy), Math.round(top)); }
   photos.forEach(ph => ph.geometry.dispose());
   const merged=parts.length&&e.data.previous?.length?mergeSurveyParts([...e.data.previous,...parts]):parts;
-  const buffers:Transferable[]=[hideArr.buffer];
+  merged.push(...mapped);
+  const buffers:Transferable[]=[hideArr.buffer,...atlases];
   for(const p of merged)for(const a of [p.position,p.normal,p.uv,p.color,p.facade,p.index,p.paintSpans])if(a)buffers.push(a.buffer as ArrayBuffer);
-  const out: SurveyResult = { fronts:[...fronts], id, parts:merged, hide: hideArr, models: photos.length, matched, ms: performance.now() - t0, retry: failures.length > 0, tall,misses,cache:e.data.debug?surveyModelCacheStats():undefined };
+  const out: SurveyResult = { atlases,fronts:[...fronts], id, parts:merged, hide: hideArr, models: photos.length, matched, ms: performance.now() - t0, retry: failures.length > 0, tall,misses,cache:e.data.debug?surveyModelCacheStats():undefined };
   scope.postMessage(out, [...new Set(buffers)]);
 }

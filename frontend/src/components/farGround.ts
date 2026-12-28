@@ -1,3 +1,4 @@
+import { sceneFeaturePage } from "./sceneFeaturePage";
 import { stampWaterCoverage, parcelPath, parcelFinish, dustVerge } from "./parcelFinish";
 import { localTileFootprints, bankColour, schoolSurface } from './landDetail';
 import {builtParcel} from './builtParcel';
@@ -51,7 +52,7 @@ type FarJob = {
 export type SeaWork = { kind: string; closed: boolean; pts: [number, number][] };
 
 function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFinish,dust:typeof dustVerge, outline:typeof parcelPath, stampWater:typeof stampWaterCoverage,
-  localize:typeof localTileFootprints, finishBank:typeof bankColour, finishSchool:typeof schoolSurface) {
+  localize:typeof localTileFootprints, finishBank:typeof bankColour, finishSchool:typeof schoolSurface, page:typeof sceneFeaturePage) {
   self.onmessage = async (e: MessageEvent<FarJob>) => {
     const t0 = performance.now();
     const job = e.data, { lat, lon, half, size: S } = job;
@@ -134,10 +135,8 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
     const hardKinds = new Set(['도', '차', '주', '철', '수', ...WATER]);
     const gardenHelpers = self as unknown as { palaceParcelGarden: typeof palaceParcelGarden; palaceGardenCover: typeof palaceGardenCover; paintPalaceGarden: typeof paintPalaceGarden };
     for (const url of job.urls) {
-      let body: any = null;
-      (self as any).farCb = (b: unknown) => { body = b; };
-      try { importScripts(url); } catch { continue; }
-      const fs = body?.response?.result?.featureCollection?.features ?? [];
+      const fs=page(url,'farCb');
+      if(!fs){(self as unknown as Worker).postMessage(null);return;}
       const last = fs.length < 1000;
       for (const f of fs) {
         const pnu = String(f.properties?.pnu ?? "");
@@ -297,10 +296,8 @@ function farWorkerMain(parcelSurface:typeof builtParcel,finish:typeof parcelFini
         outline(mc,ring,holes,X,Y); mc.fill('evenodd'); any = true;
       }
       for (const url of job.riverUrls ?? []) {
-        let body: any = null;
-        (self as any).riverCb = (b: unknown) => { body = b; };
-        try { importScripts(url); } catch { break; }
-        const fs = body?.response?.result?.featureCollection?.features ?? [];
+        const fs=page(url,'riverCb');
+        if(!fs){(self as unknown as Worker).postMessage(null);return;}
         for (const f of fs) {
           const geom = f.geometry;
           const polys: number[][][][] = geom?.type === "Polygon" ? [geom.coordinates] : geom?.type === "MultiPolygon" ? geom.coordinates : [];
@@ -530,7 +527,7 @@ export function farGround(data: RealEstateBuildingsResponse, terrain: Terrain, o
     size: "1000", page: String(i + 1), format: "json", callback: "farCb",
   }));
   // (one Blob URL for the page's lifetime: the drone makes these tile after tile)
-  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()},${dustVerge.toString()},${parcelPath.toString()},${stampWaterCoverage.toString()},${localTileFootprints.toString()},${bankColour.toString()},${schoolSurface.toString()})`], { type: "text/javascript" }));
+  farUrl ??= URL.createObjectURL(new Blob([`self.filterPlanting=(${filterPlanting.toString()});self.plantingWaterMask=(${plantingWaterMask.toString()});self.dryTerraces=(${dryTerraces.toString()});self.levelWater=(${levelWater.toString()});self.floorField=(${floorField.toString()});self.woodedTerrain=(${woodedTerrain.toString()});self.woodlandBeds=(${woodlandBeds.toString()});self.woodlandPatchPattern=(${woodlandPatchPattern.toString()});self.palaceParcelGarden=(${palaceParcelGarden.toString()});self.palaceGardenCover=(${palaceGardenCover.toString()});self.paintPalaceGarden=(${paintPalaceGarden.toString()});(${farWorkerMain.toString()})(${builtParcel.toString()},${parcelFinish.toString()},${dustVerge.toString()},${parcelPath.toString()},${stampWaterCoverage.toString()},${localTileFootprints.toString()},${bankColour.toString()},${schoolSurface.toString()},${sceneFeaturePage.toString()})`], { type: "text/javascript" }));
 
   const registry=opts.landscape?opts.tileRegistry:undefined;
   const job: FarJob = { origin:registry?[registry.x,registry.y]:undefined, urls, lat, lon, half: H, size: opts.size, grid: terrain.grid ? { ...terrain.grid, h: terrain.grid.h.slice() } : null, lawn: opts.lawn, paddy: opts.paddy, landscape:opts.landscape,nearHalf:opts.nearHalf??H,footprints:opts.footprints??[],roads:data.roads??[],flowers:WOODLAND_FLOWERS,gardens:palaceGardens(lat,lon,H),waterSurface:opts.waterSurface,

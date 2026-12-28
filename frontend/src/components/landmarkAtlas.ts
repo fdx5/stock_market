@@ -42,22 +42,30 @@ export async function buildAtlas(models: AtlasModel[], side: number, name: strin
     for (const c of order) {
       const cw = c.w + 2 * GUTTER, ch = c.h + 2 * GUTTER;
       if (x + cw > A) { x = 0; y += row; row = 0; }
-      if (y + ch > A) { ok = false; break; }
+      if (cw>A || y + ch > A) { ok = false; break; }
       c.x = x + GUTTER; c.y = y + GUTTER; x += cw; row = Math.max(row, ch);
     }
     if (ok) break;
+    if(tries===7)throw new Error('Landmark atlas did not fit');
     scale *= 0.85;
   }
-  const canvas: OffscreenCanvas | HTMLCanvasElement = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(A, A) : Object.assign(document.createElement("canvas"), { width: A, height: A });
-  const ctx = canvas.getContext("2d") as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-  ctx.fillStyle = "#c8c3b8"; ctx.fillRect(0, 0, A, A);
+  // Allocate only occupied rows and columns, keeping every texel and
+  // the original gutters. A nearly empty second shelf need not double VRAM.
+  let width=1,height=1;
+  for(const c of cells){
+    width=Math.max(width,c.x+c.w+GUTTER);height=Math.max(height,c.y+c.h+GUTTER);
+  }
+  const canvas: OffscreenCanvas | HTMLCanvasElement = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(width,height) : Object.assign(document.createElement("canvas"), {width,height});
+  const ctx = canvas.getContext("2d",{willReadFrequently:true}) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+  ctx.fillStyle = "#c8c3b8"; ctx.fillRect(0, 0, width,height);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   for (const c of cells) {
     // (the gutter: the picture stretched under itself, its edges carried out)
     ctx.drawImage(c.m.bitmap, c.x - GUTTER, c.y - GUTTER, c.w + 2 * GUTTER, c.h + 2 * GUTTER);
     ctx.drawImage(c.m.bitmap, c.x, c.y, c.w, c.h);
   }
-  const bitmap = await createImageBitmap(canvas as unknown as ImageBitmapSource);
+  const bitmap = await createImageBitmap(canvas as unknown as ImageBitmapSource)
+    .finally(()=>{canvas.width=canvas.height=1;});
   const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
   texture.flipY = false; texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8;
   texture.generateMipmaps = true; texture.minFilter = THREE.LinearMipmapLinearFilter; texture.needsUpdate = true;
@@ -74,7 +82,7 @@ export async function buildAtlas(models: AtlasModel[], side: number, name: strin
   for (const c of [...cells].sort((a, b) => a.i - b.i)) {
     const g = c.m.geometry, P = g.getAttribute("position"), N = g.getAttribute("normal"), U = g.getAttribute("uv"), n = P.count;
     nm.getNormalMatrix(c.m.matrix);
-    const u0 = (c.x + 0.5) / A, v0 = (c.y + 0.5) / A, us = (c.w - 1) / A, vs = (c.h - 1) / A;
+    const u0 = (c.x + 0.5) / width, v0 = (c.y + 0.5) / height, us = (c.w - 1) / width, vs = (c.h - 1) / height;
     for (let k = 0; k < n; k++) {
       v.fromBufferAttribute(P, k).applyMatrix4(c.m.matrix); pos[(vo + k) * 3] = v.x; pos[(vo + k) * 3 + 1] = v.y; pos[(vo + k) * 3 + 2] = v.z;
       if (N) { v.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); nor[(vo + k) * 3] = v.x; nor[(vo + k) * 3 + 1] = v.y; nor[(vo + k) * 3 + 2] = v.z; }
@@ -100,7 +108,7 @@ export async function buildAtlas(models: AtlasModel[], side: number, name: strin
   // (the original positions, to fold a part away and back)
   const home = pos.slice();
   return {
-    mesh, material, texture, parts, size: A,
+    mesh, material, texture, parts, size: Math.max(width,height),
     /** model i drawn alone (folded out of the merged mesh), or back in it */
     fold(i: number, folded: boolean) {
       const p = parts[i];

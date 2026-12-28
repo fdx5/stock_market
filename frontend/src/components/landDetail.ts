@@ -21,8 +21,21 @@ export function localTileFootprints(rings:Ring[],origin:[number,number],half:num
  * the survey so moving to the next tile does not restart the pattern. */
 export function bankColour(d:Uint8ClampedArray,k:number,rise:number,x:number,y:number){
   if(!Number.isFinite(rise)||d[k+3]!==255||d[k+1]<=d[k]||d[k+1]<=d[k+2])return;
-  const patches=Math.sin(x*.23+y*.12+Math.sin(y*.45)*.9)*Math.cos(y*.29-x*.11);
-  const clumps=Math.sin(x*1.64+y*.3)*Math.cos(y*2.33+x*.6);
+  // Non-periodic, two-scale value noise. Adjacent parcels and tiles
+  // sample the same continuous field in projected metres.
+  function hash(a:number,b:number){
+    let h=Math.imul(a,374761393)+Math.imul(b,668265263);
+    h=Math.imul(h^(h>>>13),1274126177);
+    return (h^(h>>>16))/2147483648;
+  }
+  function noise(a:number,b:number){
+    const i=Math.floor(a),j=Math.floor(b);
+    const u=a-i,v=b-j,f=u*u*(3-2*u),g=v*v*(3-2*v);
+    const p=hash(i,j),q=hash(i,j+1);
+    return (1-g)*(p+(hash(i+1,j)-p)*f)+g*(q+(hash(i+1,j+1)-q)*f);
+  }
+  const patches=noise(.087*x+.041*y,.073*y-.035*x);
+  const clumps=noise(.59*x-.21*y+patches,.48*y+.28*x);
   const z=rise+.24*patches+.09*clumps;
   const sediment=Math.max(0,Math.min(1,(1.24-z)*1.8));
   const dry=Math.max(0,Math.min(1,(z-1.5)*.5));
@@ -65,4 +78,36 @@ export function schoolSurface(ctx:OffscreenCanvasRenderingContext2D,ring:number[
     ctx.beginPath();ctx.ellipse(px,py,a*m,b*m,angle,0,2*Math.PI);ctx.fill();
   }
   ctx.restore();
+}
+
+/** Provisional colour only. Use the already admitted footprint extents
+ * and DEM slopes, without inferring roads or water from missing features.
+ * The final parcel material ignores this attribute. Skirts sample the
+ * same plan coordinates as the edge they extend. */
+export function reliefColours(pos:Float32Array,normals:Float32Array,rings:number[][][],cell:number,row:number){
+  const cover=new Uint8Array(row*row),colours=new Float32Array(pos.length);
+  const ox=pos[0],oy=pos[1];
+  for(const ring of rings){
+    if(ring.length<3)continue;
+    let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+    for(const p of ring){
+      x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1]);
+    }
+    const i0=Math.max(0,Math.round((x0-ox)/cell)),i1=Math.min(row-1,Math.round((x1-ox)/cell));
+    const j0=Math.max(0,Math.round((y0-oy)/cell)),j1=Math.min(row-1,Math.round((y1-oy)/cell));
+    if(i0>i1||j0>j1)continue;
+    for(let j=j0;j<=j1;j++)cover.fill(1,j*row+i0,j*row+i1+1);
+  }
+  for(let k=0;k<pos.length;k+=3){
+    const x=pos[k],y=pos[k+1],i=Math.round((x-ox)/cell),j=Math.round((y-oy)/cell);
+    const neighbours=(i?cover[j*row+i-1]:0)+(i+1<row?cover[j*row+i+1]:0)
+      +(j?cover[(j-1)*row+i]:0)+(j+1<row?cover[(j+1)*row+i]:0);
+    const built=Math.min(1,cover[j*row+i]*.86+neighbours*.17);
+    const slope=Math.min(1,Math.max(0,(1-normals[k+2])*16));
+    const tone=1+.096*Math.sin(x*.14+y*.23)+.067*Math.sin(x*.29-y*.11);
+    colours[k]=tone*(.142-.086*slope+(.078+.086*slope)*built);
+    colours[k+1]=tone*(.17-.054*slope+(.035+.054*slope)*built);
+    colours[k+2]=tone*(.064-.015*slope+(.116+.015*slope)*built);
+  }
+  return colours;
 }

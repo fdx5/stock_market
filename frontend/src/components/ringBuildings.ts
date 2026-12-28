@@ -1,3 +1,4 @@
+import { sceneFeaturePage } from "./sceneFeaturePage";
 import { sceneWorkerFresh } from "./sceneWorkerPool";
 import type { RealEstateBuildingsResponse } from "../api/client";
 import type { Terrain } from "./sceneTerrain";
@@ -70,7 +71,7 @@ type RingJob = {
   heightCell?: number;
 };
 
-function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, classify:typeof namedBuildingKind, entry:typeof entryWord) {
+function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, classify:typeof namedBuildingKind, entry:typeof entryWord, page:typeof sceneFeaturePage) {
   // The page used to scan these same vertices again while constructing every
   // streamed style. Measure exact culling bounds in this existing worker.
   function sphereOf(position:Float32Array):[number,number,number,number]{
@@ -136,10 +137,8 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
     type Cand = { ring: number[][]; area: number; cx: number; cy: number; d: number; props: any; linked: boolean; holes: number[][][] };
     const cands: Cand[] = [];
     for (const url of job.urls) {
-      let body: any = null;
-      (self as any).ringCb = (b: unknown) => { body = b; };
-      try { importScripts(url); } catch { continue; }
-      const fs = body?.response?.result?.featureCollection?.features ?? [];
+      const fs=page(url,'ringCb');
+      if(!fs){(self as unknown as Worker).postMessage(null);return;}
       // (past the last page VWorld answers with the first again: stop at a short page)
       const last = fs.length < 1000;
       for (const f of fs) {
@@ -557,7 +556,9 @@ function ringWorkerMain(appearanceProfile:typeof buildingAppearanceProfile, clas
       // cut out of it
       const roofRing = holes.length ? bridged(ring, holes) : ring;
       const base = b.p.length / 3;
-      for (const [x, y] of roofRing) { b.p.push(x, y, top); b.n.push(0, 0, 1); b.u.push(x/profile.bay,y/profile.storey); b.c.push(...profile.roof);b.f.push(...appearance); }
+      // Same world-space deck basis before and after survey promotion.
+      const deck=profile.plan?[160+appearance[0],appearance[1],1+profile.plan[0],profile.plan[1]]:appearance;
+      for (const [x, y] of roofRing) { b.p.push(x, y, top); b.n.push(0, 0, 1); b.u.push(x/profile.bay,y/profile.storey); b.c.push(...profile.roof);b.f.push(...deck); }
       const idx = roofRing.map((_, k) => k);
       const cross = (o: number[], p: number[], q: number[]) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
       let guard = idx.length * idx.length + 16;
@@ -632,7 +633,7 @@ export function ringBuildings(data: RealEstateBuildingsResponse, near: Float32Ar
     key: data.vworld_key!, domain: data.vworld_domain ?? "https://kospimap.com", data: "LT_C_BLDGINFO", geomFilter: box,
     size: "1000", page: String(i + 1), format: "json", callback: "ringCb",
   }));
-  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()},${entryWord.toString()})`;
+  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()},${entryWord.toString()},${sceneFeaturePage.toString()})`;
 
   const job: RingJob = {
     urls, lat, lon, inner: opts.inner ?? 0, outer, near, seed: opts.seed, roads: new Float32Array(segs), clearedSite:data.cleared_site,
@@ -658,6 +659,6 @@ export function ringTile(lat: number, lon: number, key: string, domain: string |
     urls, lat, lon, inner: opts.inner, outer: Infinity, near: new Float32Array(0), seed: opts.seed, roads: new Float32Array(0),
     grid, floorM: opts.floorM, box, heightCell: opts.heightCell ?? 2, bare: BARE_ROOFS,
   };
-  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()},${entryWord.toString()})`;
+  const src = `(${ringWorkerMain.toString()})(${buildingAppearanceProfile.toString()},${namedBuildingKind.toString()},${entryWord.toString()},${sceneFeaturePage.toString()})`;
   return sceneWorkerFresh<RingResult>(ringWorkerUrl(src), () => new Worker(ringWorkerUrl(src)), job, opts.signal);
 }

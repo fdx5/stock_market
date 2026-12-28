@@ -399,6 +399,10 @@ test('a batch skips zeroed shells without changing draw ranges, facade data or r
   return new THREE.Mesh(g);
  }
  const meshes=[part(0),part(1000)],out=mergeMembers(meshes);
+ assert.equal(mergeMembers(meshes,1),null,'no duplicate geometry beyond the flight budget');
+ const required=out.index.array.byteLength+out.attributes.position.count*60;
+ assert.equal(mergeMembers(meshes,required-1),null);
+ assert.ok(mergeMembers(meshes,required));
  assert.deepEqual(Array.from(out.index.array),[1,2,0,4,3,5,7,8,6,10,9,11]);
  assert.equal(out.index.array.BYTES_PER_ELEMENT,2);
  for(const [name,attr] of Object.entries(out.attributes)){
@@ -613,4 +617,21 @@ test('a streamed school uses the original path with holes, safe off-tile and at 
  const g=calls.find(row=>row[0]==='gradient');
  assert.ok(Math.abs(g[6]-70*.48*1024/340)<1e-6);
  assert.ok(calls.flat().every(v=>typeof v!=='number'||Number.isFinite(v)));
+});
+
+test('temporary relief follows registered urban lots and slope, without wrapping around the tile',()=>{
+ const {reliefColours}=load('components/landDetail');
+ const pos=[],n=[];
+ for(let j=0;j<4;j++)for(let i=0;i<4;i++){
+  pos.push(900+i*10,-530+j*10,9);n.push(0,0,j===3?.79:1);
+ }
+ pos.push(900,-530,5);n.push(0,0,1);
+ const run=rings=>reliefColours(new Float32Array(pos),new Float32Array(n),rings,10,4);
+ const plain=run([]),built=run([[[898,-532],[904,-532],[904,-528]],[[830,-512],[867,-504],[867,-510]]]);
+ assert.ok(built.every(v=>v>0&&v<1));
+ assert.ok(built[2]>plain[2]*2);
+ assert.ok(built[5]>plain[5]);
+ assert.equal(built[11],plain[11]);
+ assert.ok(plain[36]<plain[0]*.6);
+ assert.deepEqual([...built.slice(0,3)],[...built.slice(-3)]);
 });

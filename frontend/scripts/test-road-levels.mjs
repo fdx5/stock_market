@@ -81,3 +81,16 @@ test('river clipping retains true intersections, and islands remain dry in the f
  const data=await waterField([clipped],()=>0,async()=>true,[hole]),field=fieldFrom(data,()=>0);assert.equal(field.wet(0,0),false);assert.equal(field.wet(12,0),true);
  const surface=await waterSurface([clipped],field,async()=>true,[hole]);for(let k=0;k<surface.index.length;k+=3){const ids=[...surface.index.slice(k,k+3)],x=ids.reduce((s,i)=>s+surface.pos[i*3],0)/3,y=-ids.reduce((s,i)=>s+surface.pos[i*3+2],0)/3;assert.equal(pointIn([x,y],hole),false);}
 });
+
+test('channel edges refine locally without retriangulating all open water',async()=>{
+ const ring=[[-18,-18],[18,-18],[18,18],[-18,18]];
+ const field={level:()=>0,wet:(x,y)=>x<.3*y,shore:(x,y)=>Math.max(0,.3*y-x)};
+ const a=await waterSurface([ring],field,async()=>true);
+ let max=-Infinity,large=0;
+ for(let i=0;i<a.pos.length;i+=3)max=Math.max(max,a.pos[i]+.3*a.pos[i+2]);
+ for(let i=0;i<a.index.length;i+=3){
+  const p=a.index[i]*3,q=a.index[i+1]*3;
+  if(Math.hypot(a.pos[p]-a.pos[q],a.pos[p+2]-a.pos[q+2])>2)large++;
+ }
+ assert.ok(max<1.6);assert.ok(large>5);
+});

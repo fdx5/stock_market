@@ -77,7 +77,7 @@ function candidatesSig(list: THREE.Mesh[]): string {
 
 /** Copy the members' drawn ranges into one geometry (indices rebased, vertices only those the
  * ranges reach). Returns null when there is nothing worth merging. */
-export function mergeMembers(list: THREE.Mesh[]): THREE.BufferGeometry | null {
+export function mergeMembers(list: THREE.Mesh[],maxBytes=Infinity): THREE.BufferGeometry | null {
   // Hidden shells are zeroed in the originals so that a survey can be
   // reversed. Never copy their vertices or issue those zero-area triangles.
   // Each remaining run is contiguous in building order. Preserve the exact
@@ -119,6 +119,9 @@ export function mergeMembers(list: THREE.Mesh[]): THREE.BufferGeometry | null {
     if (parts.length !== before) contributors++;
   }
   if (contributors < 2 || !totalI) return null;
+  // Originals must survive a rollback. Budget the additional live copy
+  // before allocating any typed arrays, including promoted 32-bit indices.
+  if(totalV*60+totalI*(totalV<=65535?2:4)>maxBytes)return null;
   const out = new THREE.BufferGeometry();
   for (const [name, size] of ATTRS) {
     const arr = new Float32Array(totalV * size);
@@ -175,7 +178,7 @@ export type BatchStep = "none" | "made" | "live" | "dissolved";
  * unchanged before they are merged. `ready(mesh)`: whether the copy can be drawn yet.
  */
 export function stepBatch(st: TileBatchState, parent: THREE.Object3D, groups: (THREE.Object3D | null | undefined)[], material: THREE.Material,
-  now: number, settleMs: number, ready: (o: THREE.Object3D) => boolean, name: string): BatchStep {
+  now: number, settleMs: number, ready: (o: THREE.Object3D) => boolean, name: string,maxBytes=Infinity): BatchStep {
   // A made copy: still true to its members?
   if (st.mesh) {
     const list = batchCandidates(groups);
@@ -199,9 +202,10 @@ export function stepBatch(st: TileBatchState, parent: THREE.Object3D, groups: (T
   const sig = candidatesSig(list);
   if (sig !== st.sig) { st.sig = sig; st.since = now; return "none"; }
   if (now - st.since < settleMs || !sameFrame(list)) return "none";
-  const geo = mergeMembers(list);
+  const geo = mergeMembers(list,maxBytes);
   if (!geo) { st.since = now; return "none"; }
   const mesh = new THREE.Mesh(geo, material);
+  mesh.userData.copyBytes=geo.getAttribute('position').count*60+geo.index!.array.byteLength;
   mesh.name = name;
   mesh.userData.prepareOnly = true;
   mesh.castShadow = list.some(m => m.castShadow);

@@ -1,3 +1,4 @@
+import { reliefColours } from "./landDetail";
 import type {WalkPath} from './sceneWalkers';
 import {pavedRoots} from './plantingRoad';
 import {filterPlanting,plantingWaterMask} from './plantingWater';
@@ -206,7 +207,7 @@ const distToBox = (x: number, y: number, b: [number, number, number, number]) =>
   Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3]));
 
 export class DroneWorld {
-  private readonly reliefBase=new THREE.MeshStandardMaterial({color:'#77796c',roughness:1});
+  private readonly reliefBase=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
   private roadNames?:RoadNameIndex;
   private roadIndex(){
     if(!this.roadNames){
@@ -298,6 +299,7 @@ export class DroneWorld {
     this.terrainJobs.warm();
     this.root.matrixAutoUpdate = false;
     // (WebGPU: the same asphalt grain as the view's road surfaces)
+    this.reliefBase.userData.groundDetail=true;
     this.asphalt.userData.asphalt = true;
     this.asphalt.userData.laneWear = true;
     this.concrete.userData.civilConcrete = true;
@@ -753,6 +755,8 @@ export class DroneWorld {
     this.batchSlot=(slot+1)%12;
     const on = !NO_BATCH && (this.o.batchable?.() ?? false);
     let merged = now-this.batchAt<250;
+    let room=(this.o.hq?48:16)*1024*1024;
+    if(on&&!merged)for(const t of this.tiles.values())room-=t.batch?.mesh?.userData.copyBytes??0;
     for (const t of this.tiles.values()) {
       const st = t.batch;
       if (!on) { if (st?.mesh) dissolveBatch(st); continue; }
@@ -762,10 +766,10 @@ export class DroneWorld {
         continue;
       }
       // (one merge a call: the copy is a few MB at most, but several in one frame would show)
-      if ((t.batchSlot??=this.nextBatchSlot++%12)!==slot || (merged && !st?.mesh)) continue;
+      if ((t.batchSlot??=this.nextBatchSlot++%12)!==slot || ((merged||room<65536) && !st?.mesh)) continue;
       const b = t.batch ??= newBatchState();
       if (!b.dispose) t.dispose.push(b.dispose = () => dissolveBatch(b));
-      const step = stepBatch(b, t.zup, [t.buildingGroup, t.surveyGroup], sharedContextMaterial("apt"), now, 1500, o => this.o.drawReady(o), `drone tile ${t.key} batched buildings`);
+      const step = stepBatch(b, t.zup, [t.buildingGroup, t.surveyGroup], sharedContextMaterial("apt"), now, 1500, o => this.o.drawReady(o), `drone tile ${t.key} batched buildings`,room);
       if (step === "made") { this.batchAt=now; merged = true; if (DTRACE) console.info(`[dtile] ${t.key} batch made ${Math.round(now)}`); }
     }
   }
@@ -820,9 +824,9 @@ export class DroneWorld {
       if (t.state === "placed" && this.placedReady(t)) { t.state = "ready"; t.readyAt = now;
         if(t.underlay){t.underlay.removeFromParent();t.underlay.geometry.dispose();t.underlay=undefined;} this.lastMs = now - t.startedAt; if (DTRACE) { performance.mark?.(`drone:ready ${t.key}`); console.info(`[dtile] ${t.key} ready ${Math.round(now)}`); } }
       const d = Math.min(distToBox(x, y, t.box), distToBox(ax, ay, t.box),distToBox(lx,ly,t.box));
-      // (out of reach: freed at once — its meshes, textures and workers' arrays — with 250 m of slack
+      // (out of reach: freed at once — its meshes, textures and workers' arrays — with 150 m of slack
       // so a tile on the edge is not loaded and freed by turns)
-      if (d > R + 250) { this.drop(t); continue; }
+      if (d > R + 150) { this.drop(t); continue; }
       far.push([d, t]);
       if (!urgent && t.state!=="ready" && t.state!=="failed" && d<600 &&
           droneTilePriority(t.box,x,y,look,vx,vy)<150) urgent=true;
@@ -891,7 +895,9 @@ export class DroneWorld {
     // Never more tiles than the device holds: the nearest `cap` places within reach are the only ones
     // made; a tile past them (with a few of slack) goes at once. (Freeing tiles the loop below then made
     // again, frame after frame, was what ran the memory out and kept the ones ahead from loading.)
-    const cap = this.o.hq ? 90 : 45;
+    // Keep the current footprint and approach first. A U-turn must not
+    // leave a second city resident behind the camera indefinitely.
+    const cap = this.o.hq ? 68 : 36;
     const keep = this.nearestPlaces(x, y, ax, ay, R, cap,lx,ly);
     // Include the new places about to be created. Otherwise a fast turn
     // temporarily holds two full sets, including their workers and textures.
@@ -1212,7 +1218,11 @@ export class DroneWorld {
           // Fill gaps before the land-use bitmap arrives. Keep the same
           // surveyed heights and leave water/road detail to the final mesh.
           const ground=this.groundMesh(t,{...grid,cell:10},local);
+          const colours=reliefColours(ground.attributes.position.array as Float32Array,
+            ground.attributes.normal.array as Float32Array,ring.footprints,10,Math.round(TILE_M/10)+1);
+          ground.setAttribute('color',new THREE.BufferAttribute(colours,3));
           const base=t.underlay=new THREE.Mesh(ground,this.reliefBase);
+          base.receiveShadow=true;
           base.name='pending tile relief';base.position.z=-.65;
           zup.add(base);
         }
@@ -1853,24 +1863,52 @@ export class DroneWorld {
       for (let i = 0; i < n; i++) {
         outlines.push((t.spanRings?.[towers[i * TOWER + 7]] ?? []) as [number, number][]);
       }
-      const res = await this.surveyWork({ key: data.vworld_key!, lat0: data.center!.lat, lon0: data.center!.lon, towers: towers.slice(), tints, surfaceTints, facadeScale, outlines,trimView:[this.scheduleX,this.scheduleY,this.o.hq?235:125],appearances:Array.from({length:n},(_,i)=>t.appearances?.[towers[i*TOWER+7]]),roadGuard:packedRoadGuard(t.nearRoadGuard),debug:typeof location!=='undefined'&&new URLSearchParams(location.search).get('dronedebug')==='1' }, stop.signal) as SurveyResult | null;
+      const res = await this.surveyWork({ key: data.vworld_key!, lat0: data.center!.lat, lon0: data.center!.lon, towerSize:this.o.hq?2048:512,towers: towers.slice(), tints, surfaceTints, facadeScale, outlines,trimView:[this.scheduleX,this.scheduleY,this.o.hq?235:125],appearances:Array.from({length:n},(_,i)=>t.appearances?.[towers[i*TOWER+7]]),roadGuard:packedRoadGuard(t.nearRoadGuard),debug:typeof location!=='undefined'&&new URLSearchParams(location.search).get('dronedebug')==='1' }, stop.signal) as SurveyResult | null;
       if (!res){defer([],true);nextState();return;}
-      if(this.disposed || stop.signal.aborted || !t.zup || !this.liveTile(t))return;
+      if(this.disposed || stop.signal.aborted || !t.zup || !this.liveTile(t)){
+        res.atlases?.forEach(bitmap=>bitmap.close());return;
+      }
       (t as unknown as { surveyInfo: unknown }).surveyInfo = { models: res.models, matched: res.matched, expected: n, retry: res.retry, tall: res.tall,misses:res.misses };
       if (!res.parts.length) {defer([],res.retry);nextState();return;}
       if(!t.surveyStore){t.surveyStore=new SurveyGeometryStore(this);const store=t.surveyStore;t.dispose.push(()=>store.dispose());}
       const store=t.surveyStore,transaction=store.append(res.parts);
       const group=t.surveyGroup??new THREE.Group(),newMeshes:THREE.Mesh[]=[];
       group.name = `drone tile ${t.key} surveyed`;
+      const photoMats:THREE.MeshStandardMaterial[]=[];
+      for (const image of res.atlases??[]){
+        const tex=new THREE.Texture(image as unknown as HTMLImageElement);
+        tex.flipY=false;tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
+        tex.userData.releaseAfterUpload=true;tex.needsUpdate=true;
+        const mat=new THREE.MeshStandardMaterial({map:tex,roughness:.72,metalness:0,side:THREE.DoubleSide});
+        mat.userData.surveyPhoto=true;
+        photoMats.push(mat);
+      }
+      let released=false;
+      const releasePhotos=()=>{
+        if(released)return;released=true;
+        this.o.forget?.(new Set(photoMats));
+        for(const mat of photoMats){
+          (mat.map?.image as ImageBitmap|undefined)?.close?.();mat.map?.dispose();mat.dispose();
+        }
+      };
+      if(photoMats.length)t.dispose.push(releasePhotos);
       for (const entry of transaction.newEntries) {
-        const mesh = new THREE.Mesh(entry.geo,entry.material >= 0 && entry.geo.getAttribute('uv') ? sharedContextMaterial(SURVEY_STYLES[entry.material]) : this.plain);
+        const material=entry.material < -1 ? photoMats[-entry.material-2] :
+          entry.material >= 0 && entry.geo.getAttribute('uv') ? sharedContextMaterial(SURVEY_STYLES[entry.material]) : this.plain;
+        const mesh = new THREE.Mesh(entry.geo,material);
         mesh.castShadow = mesh.receiveShadow = true;
         mesh.userData.solid = true;
         mesh.userData.railBuilding = true;
         group.add(mesh);
         newMeshes.push(mesh);
       }
-      const rollback=()=>{newMeshes.forEach(m=>m.removeFromParent());transaction.rollback();};
+      const rollback=()=>{
+        newMeshes.forEach(m=>m.removeFromParent());transaction.rollback();
+        if(photoMats.length){
+          const i=t.dispose.indexOf(releasePhotos);if(i>=0)t.dispose.splice(i,1);
+          releasePhotos();
+        }
+      };
       // Most batches already carry exact current wall/roof evidence from the
       // worker. Only a late/in-progress aerial update needs page-side repaint.
       try{if((t.colourVersion??0)!==colourVersion||(t.colourVersion??0)%2===1)await this.paintSurvey(t, transaction.paints);}catch(error){rollback();throw error;}

@@ -81,9 +81,12 @@ export class SurveyGeometryStore{
   for(const p of parts){
    const key=p.material+':'+!!p.uv+':'+!!p.facade,nv=p.position.length/3,ni=p.index.length;
    const floats=9+(p.uv?2:0)+(p.facade?4:0);
-   let e=this.active.get(key);
+   // Negative slots below -1 carry an individual photographic atlas.
+   // A later batch may reuse the slot number but never its material.
+   const dedicated=p.material < -1;
+   let e=dedicated?undefined:this.active.get(key);
    if(e&&(e.vertices+nv)*floats*4+(e.indices+ni)*4>CHUNK_BYTES)e=undefined;
-   if(!e){e={geo:new THREE.BufferGeometry(),spans:new Uint32Array(),material:p.material,vertices:0,indices:0,vertexCapacity:0,indexCapacity:0};e.geo.userData.surveyMaterial=p.material;this.entries.push(e);newEntries.push(e);this.active.set(key,e);}
+   if(!e){e={geo:new THREE.BufferGeometry(),spans:new Uint32Array(),material:p.material,vertices:0,indices:0,vertexCapacity:0,indexCapacity:0};e.geo.userData.surveyMaterial=p.material;this.entries.push(e);newEntries.push(e);if(!dedicated)this.active.set(key,e);}
    else if(!saved.has(e))saved.set(e,{vertices:e.vertices,indices:e.indices,spans:e.spans,box:e.geo.boundingBox!.clone(),sphere:e.geo.boundingSphere!.clone()});
    const v=e.vertices,i=e.indices,totalV=v+nv,totalI=i+ni;
    if(totalV>e.vertexCapacity||totalI>e.indexCapacity){

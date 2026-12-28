@@ -274,3 +274,37 @@ test('same building uses distinct secondary openings without touching roof rooms
  for(let i=0;i<room.attributes.position.count;i++)assert.ok(room.attributes.facade.getX(i)>=96);
  room.dispose();g.dispose();
 });
+
+test('flat survey decks keep the footprint axes across slopes, reversed rings and stream origins',()=>{
+ for(const [east,north] of [[.6,.8],[0,1],[.8,-.6]]){
+  const ring=[[0,0],[24,0],[24,8],[0,8]].map(([a,b])=>[a*east-b*north+1830,a*north+b*east-920]);
+  for(const outline of [ring,[...ring].reverse()]){
+   const p=profile({id:'axis',height:9,floors:3,ring:outline});
+   const g=new THREE.BufferGeometry();
+   g.userData.surveyRoof=true;
+   g.setAttribute('position',new THREE.Float32BufferAttribute(
+    [0,0,9, 6,0,9, 0,6,9, 6,0,9, 12,0,13, 6,6,9, 6,6,9, 0,6,9, 6,0,9],3));
+   g.computeVertexNormals();
+   const a=apply(g,p,0,true).attributes.facade;
+   for(const i of [0,1,2,6,7,8]){
+    assert.ok(a.getX(i)>=160&&a.getX(i)<192);
+    assert.ok(Math.abs(a.getZ(i)-1-east)<1e-6&&Math.abs(a.getW(i)-north)<1e-6);
+    assert.equal(a.getX(i)%32,a.getX(3)%32);
+   }
+   for(const i of [3,4,5]){
+    assert.ok(a.getX(i)>=128&&a.getX(i)<160);
+    assert.ok(Math.abs(a.getZ(i)-p.bay)<1e-6);
+   }
+   g.dispose();
+  }
+ }
+});
+
+test('photo shells require recorded high-rise floors or a named Parnas landmark',()=>{
+ const eligible=(floors,registeredFloors=true,title='')=>profile({title,height:143,floors,registeredFloors}).photoTower;
+ assert.equal(eligible(39),false);
+ assert.equal(eligible(40),true);
+ assert.equal(eligible(45,false),false);
+ assert.equal(eligible(38,true,'파르나스타워'),true);
+ assert.equal(eligible(32,true,'그랜드 인터컨티넨탈 서울 파르나스'),true);
+});

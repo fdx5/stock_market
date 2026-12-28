@@ -1110,6 +1110,22 @@ const FAR_BANK = /* wgsl */`{
 // Ground: the painted land use tells the surface — grass (clumps, dry patches, blades),
 // asphalt (aggregate grain, worn tone), light paving (20 x 10 cm blocks in running bond,
 // joints and per-block tone, as on apartment-complex walks).
+    // Retain the exact atlas design. Only likely glazing on upright
+    // faces responds strongly to the current view and sky. Roofs, bright
+    // precast panels and warm masonry stay matte. No second window grid.
+const SURVEY_PHOTO = /* wgsl */`{
+      let ink = s.albedo;
+      let val = dot(ink,vec3f(.2126,.7152,.0722));
+      let upright = 1.-smoothstep(.12,.62,abs(in.N.y));
+      let cool = smoothstep(.006,.075,ink.b-ink.r);
+      let neutral = 1.-smoothstep(.012,.085,max(ink.r,ink.g)-ink.b);
+      let pane = upright * smoothstep(.008,.044,val) * (1.-smoothstep(.29,.62,val))
+        * max(cool,.48*neutral*(1.-smoothstep(.10,.24,val)));
+      s.roughness = mix(.76,.155,pane);
+      s.metalness = .14*pane;
+      s.albedo = ink*(1.-.13*pane);
+    }`;
+
 const GROUND_DETAIL = /* wgsl */`{
   let a = s.albedo; let lum = luminance(a);
   let hi = max(a.r, max(a.g, a.b)); let chroma = (hi - min(a.r, min(a.g, a.b))) / max(hi, 1e-4);
@@ -3179,6 +3195,7 @@ export class ComplexRenderer {
       if (far?.map) ground=ground.replace('1.; // DRY_PARCEL','dryParcel;');
       surface += ground.replace('// GREEN_SCAN', GREEN_SCAN) + '\n';
     }
+    if (source.userData.surveyPhoto) surface += SURVEY_PHOTO;
     if (source.userData.kerbStone) surface += KERB_STONE;
     if (source.userData.walkFinish) surface += WALK_FINISH;
     if (source.userData.asphalt) surface += STREET_SURFACE;

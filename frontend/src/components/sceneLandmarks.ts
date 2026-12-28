@@ -28,7 +28,7 @@ export const LANDMARK_SITES: LandmarkSite[] = [
   { id: "sajik-baseball", name: "사직야구장", lat: 35.1940, lon: 129.0615, radius: 170 },
 ];
 
-const LOAD_M = 1900, DROP_M = 3200;
+const LOAD_M = 1900, DROP_M = 2200;
 
 /** 광안대교's upper deck (OpenStreetMap ways 511890774 … 382760546), north-east to south-west:
  * lon, lat. Its suspended part runs from point SUSP[0] to SUSP[1]. */
@@ -220,7 +220,7 @@ const LEVELS = [{ near: 300 }, { near: 100 }, { near: 0 }];
 /** texels across for level `l` (its nearest distance d): the wall's π·D seen at d / 934 m a pixel */
 const levelSize = (diameter: number, l: number, full: number) =>
   l >= LEVELS.length - 1 ? full : Math.min(full, Math.max(32, Math.ceil(Math.PI * diameter * 934 / LEVELS[l].near)));
-type Shown = { m: PhotoBuilding; mesh: THREE.Mesh; diameter: number; top: number; level: number; mats: (THREE.MeshStandardMaterial | null)[]; asking: AbortController | null;
+type Shown = { m: PhotoBuilding; mesh: THREE.Mesh; diameter: number; top: number; level: number; mats: (THREE.MeshStandardMaterial | null)[]; asking: AbortController | null; requested?:number; retryAt?:number;
   /** its part of the site's atlas mesh, and whether it is drawn alone now (close) */
   part?: number; alone?: boolean; pendingFold?: boolean; entry?: Loaded };
 
@@ -305,12 +305,17 @@ export class Landmarks {
         }
       }
     }
+    // Stadia and palaces can overlap in reach. Bound *aggregate*
+    // decoding instead of opening eight full-image decoders per site.
+    let nearest:LandmarkSite|undefined, priority=Infinity, loading=0;
     for (const site of LANDMARK_SITES) {
       const [sx, sy] = this.at(site.lat, site.lon), d = Math.hypot(sx - x, sy - y) - site.radius;
       const have = this.loaded.get(site.id);
-      if (!have && d < LOAD_M && now >= (this.retryAt.get(site.id) ?? 0)) void this.load(site);
-      else if (have && d > DROP_M) this.drop(site.id);
+      if (have && d > DROP_M) this.drop(site.id);
+      else if(have?.state==='loading')loading++;
+      else if(!have && d<LOAD_M && d<priority && now>=(this.retryAt.get(site.id)??0)){nearest=site;priority=d;}
     }
+    if(nearest && loading<(this.o.hq?2:1))void this.load(nearest);
     const [bx, by] = this.at(GWANGAN_CENTRE.lat, GWANGAN_CENTRE.lon), bd = Math.hypot(bx - x, by - y) - 3700;
     const bh = this.loaded.get("gwangan");
     if (!bh && bd < LOAD_M) this.bridge();
@@ -329,27 +334,34 @@ export class Landmarks {
       // the level for this distance: a bigger picture at once, a smaller only 30% past the edge
       let l = LEVELS.findIndex(L => d >= L.near);
       if (l < r.level && d < LEVELS[r.level - 1].near * 1.3) l = r.level;
+      if(r.asking&&l!==r.requested)r.asking.abort();
       if (l === r.level) continue;
+      // Many stadium shells already have their full image at the base
+      // level. They must not fetch and pin the exact same atlas three times.
+      if(l>r.level && (!r.entry?.atlasReady || r.level>0 || r.part===undefined) &&
+        levelSize(r.diameter,l,this.fullTex())===levelSize(r.diameter,r.level,this.fullTex()))continue;
       want.push([d, r, l]);
     }
     want.sort((a, b) => a[0] - b[0]);
     for (const [, r, l] of want) {
       // (smaller: the largest kept below this one — the far picture is always kept)
       if (l < r.level) { let k = l; while (k > 0 && !r.mats[k]) k--; this.show(r, k); continue; }
-      if (r.asking || this.asking >= 4) continue;
+      if (r.asking || this.asking >= 2 || (r.retryAt??0)>performance.now()) continue;
       const have = r.mats[l];
       if (have) { this.show(r, l); continue; }
       const stop = r.asking = new AbortController();
+      r.requested=l;r.retryAt=performance.now()+7000;
+      const timer=setTimeout(()=>stop.abort(),6000);
       this.asking++;
       const full = this.fullTex();
       void photoTextureAt(this.o.key, r.m.src, levelSize(r.diameter, l, full), stop.signal).then(tex => {
-        if (stop.signal.aborted || !r.mesh.parent) { tex?.dispose(); (tex?.image as ImageBitmap | undefined)?.close?.(); return; }
+        if (stop.signal.aborted || (!r.mesh.parent && !(r.entry?.atlasReady && r.part!==undefined))) { tex?.dispose(); (tex?.image as ImageBitmap | undefined)?.close?.(); return; }
         if (!tex) return;
         // (the bigger pictures let go of their bitmap once on the GPU: a level is fetched again if wanted again)
         tex.userData.releaseAfterUpload = true;
-        r.mats[l] = landmarkMaterial(tex);
+        r.retryAt=0; r.mats[l] = landmarkMaterial(tex);
         this.show(r, l);
-      }).catch(() => {}).finally(() => { if (r.asking === stop) r.asking = null; this.asking--; });
+      }).catch(() => {}).finally(() => { clearTimeout(timer); if (r.asking === stop) r.asking = null; this.asking--; });
     }
   }
   /** Model `r` drawn with level `l`'s photograph; any larger one let go. */
@@ -358,9 +370,9 @@ export class Landmarks {
     if (atlas && r.part !== undefined && l === 0) {
       // (far again: back into the atlas mesh, its own mesh put aside)
       atlas.fold(r.part, false); r.alone = false; r.pendingFold = false; r.mesh.removeFromParent();
-      r.level = 0; r.asking?.abort();
+      r.level = 0; r.asking?.abort();r.mesh.material=atlas.material;
       const gone = new Set<THREE.Material>();
-      for (let k = 1; k < r.mats.length; k++) { const old = r.mats[k]; if (old) { gone.add(old); r.mats[k] = null; old.map?.dispose(); old.dispose(); } }
+      for (let k = 1; k < r.mats.length; k++) { const old = r.mats[k]; if (old) { gone.add(old); r.mats[k] = null; releaseLandmarkMap(old); } }
       if (gone.size) this.o.forget?.(gone);
       return;
     }
@@ -371,7 +383,7 @@ export class Landmarks {
     r.level = l;
     if (l < LEVELS.length - 1) r.asking?.abort();
     const gone = new Set<THREE.Material>();
-    for (let k = l + 1; k < r.mats.length; k++) { const old = r.mats[k]; if (old) { gone.add(old); r.mats[k] = null; old.map?.dispose(); old.dispose(); } }
+    for (let k = l + 1; k < r.mats.length; k++) { const old = r.mats[k]; if (old) { gone.add(old); r.mats[k] = null; releaseLandmarkMap(old); } }
     if (gone.size) this.o.forget?.(gone);
   }
 
@@ -394,7 +406,7 @@ export class Landmarks {
     const entry: Loaded = { state: "loading", group, materials: mats, models, stop,
       dispose: () => {
         models.forEach(release); mats.forEach(m => m.dispose());
-        for (const r of entry.shown ?? []) { r.asking?.abort(); for (const lm of r.mats.slice(1)) if (lm) { lm.map?.dispose(); lm.dispose(); } }
+        for (const r of entry.shown ?? []) { r.asking?.abort(); for (const lm of r.mats.slice(1)) if (lm) { releaseLandmarkMap(lm); } }
       } };
     this.loaded.set(site.id, entry);
     this.o.addWarm(this.root, group);
@@ -420,7 +432,7 @@ export class Landmarks {
     };
     try {
       // (each first at the far size: the nearer ones come as the drone does — lod)
-      await photoBuildings(this.o.key, this.o.lat0, this.o.lon0, site.radius, { photo: true, at: site, maxTex: g => { if (!g.boundingSphere) g.computeBoundingSphere(); return levelSize(g.boundingSphere!.radius * 2, 0, this.fullTex()); }, signal: stop.signal, workers: 8, onBuilding: place });
+      await photoBuildings(this.o.key, this.o.lat0, this.o.lon0, site.radius, { photo: true, at: site, maxTex: g => { if (!g.boundingSphere) g.computeBoundingSphere(); return levelSize(g.boundingSphere!.radius * 2, 0, this.fullTex()); }, signal: stop.signal, workers: this.o.hq?3:2, onBuilding: place });
     } catch { /* (what came, stays) */ }
     if (stop.signal.aborted || this.loaded.get(site.id) !== entry) return;
     if (!models.length) { this.drop(site.id); this.retryAt.set(site.id, performance.now() + 10000); return; }
@@ -469,13 +481,19 @@ export class Landmarks {
       const gone = new Set<THREE.Material>();
       for (const r of entry.shown ?? []) {
         if (r.part === undefined) continue;
-        if (r.level > 0) { atlas.fold(r.part, true); r.alone = true; continue; }
-        r.mesh.removeFromParent(); r.alone = false;
+        if (r.level > 0) { atlas.fold(r.part, true); r.alone = true; }
+        else {r.mesh.removeFromParent(); r.alone = false;}
         // (the far picture lives in the atlas now)
         const far = r.mats[0];
-        if (far) { gone.add(far); far.map?.dispose(); (far.map?.image as ImageBitmap | undefined)?.close?.(); far.dispose(); r.mats[0] = null; }
+        if (far) { if(!r.alone)r.mesh.material=atlas.material; gone.add(far); releaseLandmarkMap(far); r.mats[0] = null;r.m.texture=null; }
       }
-      if (gone.size) this.o.forget?.(gone);
+      if (gone.size) {
+        // Remove disposed references in place: dispose closes over this array.
+        let kept=0;
+        for(const m of entry.materials)if(!gone.has(m))entry.materials[kept++]=m;
+        entry.materials.length=kept;
+        this.o.forget?.(gone);
+      }
     }
   }
 
@@ -490,6 +508,12 @@ export class Landmarks {
   }
 
   dispose() { for (const id of [...this.loaded.keys()]) this.drop(id); this.root.removeFromParent(); }
+}
+
+function releaseLandmarkMap(mat:THREE.MeshStandardMaterial){
+  const tex=mat.map;
+  (tex?.image as ImageBitmap|undefined)?.close?.();
+  tex?.dispose();mat.dispose();
 }
 
 function landmarkMaterial(map: THREE.Texture | null) {

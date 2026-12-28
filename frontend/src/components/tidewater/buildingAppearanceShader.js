@@ -25,7 +25,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let uvPixel = fwidth(in.uv);
   let footprint = max(uvPixel, vec2f(0.0001));
   let distant = smoothstep(0.15, 0.7, max(footprint.x, footprint.y));
-  let pitched = f.x >= 128.;
+  let fittedDeck = f.x >= 160.;
+  let pitched = f.x >= 128. && !fittedDeck;
   let coping = f.x >= 64. && f.x < 96.;
   let up = select(smoothstep(0.5, 0.8, abs(in.N.y)),1.,pitched);
   let plain = select(1.0, 0.0, f.x < 32.0) + up;
@@ -215,7 +216,12 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     relief+=size*(.0014*grain+.00077*grit-.00081*voids);
   }
   // Stagger short laps, keep each building's roll origin stable.
-  let roofM = select(in.P.xz,in.P.zx,variant>3.5)+vec2f(.017,.041)*buildingSeed;
+  // Project in world metres, independent of mesh origin and triangulation.
+  // The building survey is east/north; view space maps north to -Z.
+  let longAxis = f.zw-vec2f(1.,0.);
+  let en = vec2f(in.P.x,-in.P.z);
+  let fittedM = vec2f(dot(en,vec2f(-longAxis.y,longAxis.x)),dot(en,longAxis));
+  let roofM = select(select(in.P.xz,in.P.zx,variant>3.5),fittedM,fittedDeck)+vec2f(.017,.041)*buildingSeed;
   let roofPixel = max(fwidth(roofM),vec2f(.0001));
   if (pitched) {
     // Courses measured up the slope. Rounded pantiles on terracotta or
@@ -239,7 +245,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     metal = select(.28,0.,tiles);
     relief = select(.014*seam.x,.016*roll-.004*seam.x,tiles)-.009*seam.y+.004*shade;
   } else if (up > .5 && !coping) {
-    let spanM = vec2f(1.12,7.5);
+    // Infer long folded sheets only for a metal-clad frame. Preserve the
+    // surveyed colour and resolve the shoulder and cap down to pixel scale.
+    let folded = fittedDeck && finish==3. && kind>=2.;
+    let spanM = select(vec2f(1.12,7.5),vec2f(.54,12.),folded);
     let strip = floor(roofM.x/spanM.x);
     let ruv = roofM/spanM+vec2f(0.,fract(strip*.381966));
     let seamM = abs(fract(ruv+.5)-.5)*spanM;
@@ -280,6 +289,15 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     paint*=1.+.16*lapTint*sharp+.39*granules-.46*weld;
     rough=clamp(rough+.21*granules-.24*weld,.29,.98);
     relief = .004*bond+.002*grain+.003*stripEdge+.003*weld+.0016*granules;
+    if(folded){
+      let rib=(1.-smoothstep(.008-raa.x,.029+raa.x,seamM.x))*min(1.,.037/roofPixel.x);
+      let shoulder=(1.-smoothstep(.024-raa.x,.072+raa.x,seamM.x))*sharp;
+      let crown=sharp*pow(1.-min(1.,seamM.x*3.7),2.);
+      paint*=1.+.37*rib+.1*shoulder-.09*crown+.09*shade;
+      rough=clamp(.45+.14*grain-.12*rib+.09*deposit,.27,.69);
+      metal=.27+.18*rib;
+      relief=.029*rib+.006*shoulder+.004*crown+.002*lap.y;
+    }
   }
   // Project the eye and sunlight onto the inset pane in metres. Use the
   // actual UV derivative to keep reversed/corner walls consistent.

@@ -41,7 +41,9 @@ export interface PhotoBuilding {
   /** Footprint centre and the outline of its lowest vertices (x, y). */
   cx: number; cy: number; ground: number;
   hull: [number, number][];
-  /** Where its photograph is (for colour analysis only — never drawn). */
+  /** Only a verified common atlas can use one sampler for the full shell. */
+  singleAtlas?:boolean;
+  embeddedTower?:ArrayBuffer;
   src: { x: number; y: number; img: string };
 }
 
@@ -189,7 +191,8 @@ async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex
     deck=roofSwatch(g,pixels);
   }):undefined;
   if(!photo&&signal?.aborted){g.dispose();throw new DOMException('Survey batch stopped','AbortError');}
-  const result={ key: e.key, geometry: g, texture, cx, cy, ground: zmin, hull: h, src: { x: e.x, y: e.y, img },swatch,repeats,deck };
+  const embeddedTower=!photo&&singleAtlas&&thumbnail&&thumbnail.byteLength<=32768&&g.boundingSphere!.radius>=40?thumbnail:undefined;
+  const result={ key: e.key, geometry: g, texture, cx, cy, ground: zmin, hull: h, singleAtlas,embeddedTower, src: { x: e.x, y: e.y, img },swatch,repeats,deck };
   if(!photo)shapeCache.put(cacheKey,result);
   return result;
 }
@@ -206,7 +209,13 @@ async function photoTexture(download: () => Promise<ArrayBuffer>, thumbnail: Arr
   }
   // (its width to maxTex — or, `longest`, its longer side)
   const side = longest ? Math.max(bmp.width, bmp.height) : bmp.width;
-  if (side > maxTex) { const s = maxTex / side; const small = await createImageBitmap(bmp, { resizeWidth: Math.max(1, Math.round(bmp.width * s)), resizeHeight: Math.max(1, Math.round(bmp.height * s)), resizeQuality: "high" }); bmp.close(); bmp = small; }
+  if(signal?.aborted){bmp.close();return null;}
+  if (side > maxTex) {
+    const s=maxTex/side,large=bmp;
+    try{bmp=await createImageBitmap(large,{resizeWidth:Math.max(1,Math.round(large.width*s)),resizeHeight:Math.max(1,Math.round(large.height*s)),resizeQuality:'high'});}
+    finally{large.close();}
+    if(signal?.aborted){bmp.close();return null;}
+  }
   const texture = new THREE.Texture(bmp as unknown as HTMLImageElement);
   texture.flipY = false; texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8; texture.needsUpdate = true;
   if (embedded) texture.userData.embeddedThumbnail = true;
@@ -214,10 +223,10 @@ async function photoTexture(download: () => Promise<ArrayBuffer>, thumbnail: Arr
 }
 
 /** A model's photograph again, at another size (a landmark's close-up: sceneLandmarks). */
-export async function photoTextureAt(key: string, src: PhotoBuilding["src"], maxTex: number, signal?: AbortSignal): Promise<THREE.Texture | null> {
+export async function photoTextureAt(key: string, src: PhotoBuilding["src"], maxTex: number, signal?: AbortSignal,embedded?:ArrayBuffer): Promise<THREE.Texture | null> {
   if (!src.img) return null;
   const token = await vworldToken(key);
-  return photoTexture(() => bytes(url(token, src.x, src.y, src.img), signal), null, maxTex, signal);
+  return photoTexture(() => bytes(url(token, src.x, src.y, src.img), signal), embedded??null, maxTex, signal,true);
 }
 
 /** Every VWorld 3D building whose centre is within `radius` m of the centre. `maxTex`: the
