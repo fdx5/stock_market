@@ -1358,6 +1358,15 @@ export class DroneWorld {
         if (DTRACE) console.info(`[dtile] ${t.key} seaon ${Math.round(performance.now())}`);
         if (stop.signal.aborted || this.disposed) return;
         if (!OFF.includes("rivers") && fg.water.length) await this.riverOn(t, ground, localTerrain, fg.water, stop.signal);
+        if(ground.hasAttribute('bankReach')){
+          // The low-detail underlay may already be drawing with mat. Do not
+          // change its shader or request an attribute it does not have.
+          const margin=mat.clone();
+          margin.userData.riverMargin=true;
+          mesh.material=margin;
+          t.materials.push(margin);
+          t.dispose.push(margin.dispose.bind(margin));
+        }
         if (DTRACE) console.info(`[dtile] ${t.key} riveron ${Math.round(performance.now())}`);
         if (stop.signal.aborted || this.disposed) return;
         // Buildings stream independently, but uncorrected terrain must not flash
@@ -1697,6 +1706,7 @@ export class DroneWorld {
       if (low.normal) { (nor.array as Float32Array).set(low.normal); nor.needsUpdate = true; }
       ground.computeBoundingSphere();
     }
+    if(low.bank)ground.setAttribute('bankReach',new THREE.BufferAttribute(low.bank,1));
     rt('bed');
     low.surfaces.forEach((q, i) => { if (!q) return; const g = streets[i].geometry, a = g.getAttribute('position') as THREE.BufferAttribute; (a.array as Float32Array).set(q); a.needsUpdate = true; g.computeBoundingSphere(); });
     if (low.lanes && t.baseLanes && t.baseLanes.length === low.lanes.length) t.baseLanes.set(low.lanes);

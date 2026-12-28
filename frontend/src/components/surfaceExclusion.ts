@@ -6,26 +6,36 @@ export async function excludeSurface(geometry:THREE.BufferGeometry,rings:readonl
  // (the footprints' triangles and their bins: the same rings cut the asphalt and every paint mesh
  // in turn — triangulated once for them all)
  const {blockers,bins,boxes}=blockersOf(rings),cell=12;
+ if(!blockers.length)return;
  const binKey=(x:number,y:number)=>(x+65536)*131072+(y+65536);
- const source=geometry.index?geometry.toNonIndexed():geometry,attributes=Object.entries(source.attributes),offsets:number[]=[];let stride=0;
+ // Inspect indexed triangles directly. Most road and paint triangles
+ // survive whole, so retain only exceptions and materialise once on commit.
+ const attributes=Object.entries(geometry.attributes),offsets:number[]=[];let stride=0;
+ const index=geometry.index,vertex=(i:number)=>index?index.getX(i):i;
+ const streams=attributes.map(([,a])=>'isInterleavedBufferAttribute' in a
+  ? {array:a.array,stride:a.data.stride,offset:a.offset,width:a.itemSize}
+  : {array:a.array,stride:a.itemSize,offset:0,width:a.itemSize});
  for(const[,a]of attributes){offsets.push(stride);stride+=a.itemSize;}
- const pi=attributes.findIndex(([name])=>name==='position'),po=offsets[pi],position=source.getAttribute('position'),outputs=attributes.map(()=>[] as number[]);let changed=false;
+ const pi=attributes.findIndex(([name])=>name==='position'),po=offsets[pi],position=geometry.getAttribute('position');
+ const size=index?.count??position.count,levels=geometry.getAttribute('roadLevel');
+ const cuts=new Map<number,number[][]>();let count=size;
+ const record=(k:number,values:number[][])=>{cuts.set(k,values);count+=values.length-3;};
  const north=(p:number[])=>zUp?p[po+1]:-p[po+2];
  const half=(poly:number[][],a:Pt,b:Pt,sign:number,inside:boolean)=>{
   const out:number[][]=[],dist=(p:number[])=>((b[0]-a[0])*(north(p)-a[1])-(b[1]-a[1])*(p[po]-a[0]))*sign;
   for(let i=0;i<poly.length;i++){const p=poly[i],q=poly[(i+1)%poly.length],dp=dist(p),dq=dist(q),ip=inside?dp>=0:dp<=0,iq=inside?dq>=0:dq<=0;if(ip)out.push(p);if(ip!==iq){const t=dp/(dp-dq);out.push(p.map((v,k)=>v+(q[k]-v)*t));}}return out;
  };
  const candidates=new Set<number>();
- for(let k=0;k<position.count;k+=3){
-  if(k%900===0&&!await pace()){if(source!==geometry)source.dispose();return;}
-  const ax=position.getX(k),bx=position.getX(k+1),cx=position.getX(k+2);
-  const ay=zUp?position.getY(k):-position.getZ(k),by=zUp?position.getY(k+1):-position.getZ(k+1),cy=zUp?position.getY(k+2):-position.getZ(k+2);
+ for(let k=0;k<size;k+=3){
+  if(k%900===0&&!await pace())return;
+  const ia=vertex(k),ib=vertex(k+1),ic=vertex(k+2);
+  const ax=position.getX(ia),bx=position.getX(ib),cx=position.getX(ic);
+  const ay=zUp?position.getY(ia):-position.getZ(ia),by=zUp?position.getY(ib):-position.getZ(ib),cy=zUp?position.getY(ic):-position.getZ(ic);
   const tx0=Math.min(ax,bx,cx),tx1=Math.max(ax,bx,cx),ty0=Math.min(ay,by,cy),ty1=Math.max(ay,by,cy);
   // Reject entire triangles before expanding UVs, normals, colour and road
   // profiles into polygons. A separating half-plane works for vertical
   // kerbs as well: a line on a boundary has no interior to subtract.
-  const levels=source.getAttribute('roadLevel');
-  const elevated=levels&&levels.getX(k)>0&&levels.getX(k+1)>0&&levels.getX(k+2)>0;
+  const elevated=levels&&levels.getX(ia)>0&&levels.getX(ib)>0&&levels.getX(ic)>0;
   let blocked=false;
   candidates.clear();
   if(!elevated)outer:for(let x=Math.floor(tx0/cell);x<=Math.floor(tx1/cell);x++)for(let y=Math.floor(ty0/cell);y<=Math.floor(ty1/cell);y++){
@@ -44,19 +54,18 @@ export async function excludeSurface(geometry:THREE.BufferGeometry,rings:readonl
     candidates.add(id);
    }
   }
-  if(blocked){changed=true;continue;}
-  if(!candidates.size){
-   for(let j=0;j<attributes.length;j++){
-    const a=attributes[j][1],o=outputs[j],n=a.itemSize,arr=a.array;
-    for(let v=k*n,e=(k+3)*n;v<e;v++)o.push(arr[v]);
-   }
-   continue;
-  }
+  if(blocked){record(k,[]);continue;}
+  if(!candidates.size)continue;
   const original:number[][]=[[],[],[]];
   for(let j=0;j<attributes.length;j++){
-   const a=attributes[j][1],n=a.itemSize,arr=a.array;
-   for(let i=0;i<3;i++)for(let c=0;c<n;c++)original[i].push(arr[(k+i)*n+c]);
+   const a=streams[j];
+   for(let i=0;i<3;i++){
+    const start=vertex(k+i)*a.stride+a.offset;
+    for(let c=0;c<a.width;c++)original[i].push(a.array[start+c]);
+   }
   }
+  const replacement:number[][]=[];
+  let changed=false;
   let pieces=[original];
   for(const id of candidates){
    const t=blockers[id],sign=boxes[id][4];
@@ -80,11 +89,38 @@ export async function excludeSurface(geometry:THREE.BufferGeometry,rings:readonl
    // Float32 survey coordinates create sub-millimetre slivers at shared edges.
    // They carry no visible surface and needlessly split paving into triangles.
    if(twiceArea<Math.max(1e-9,longest*.0001)){changed=true;continue;}
-   for(const p of [a,b,c])attributes.forEach(([,a],j)=>{for(let v=0;v<a.itemSize;v++)outputs[j].push(p[offsets[j]+v]);});
+   replacement.push(a,b,c);
+  }
+  if(changed)record(k,replacement);
+ }
+ if(!cuts.size)return;
+ // A mid-copy cancellation must leave the original attributes and draw
+ // order intact. All new buffers become visible in a single synchronous step.
+ const outputs=attributes.map(([,a])=>new Float32Array(count*a.itemSize));
+ let next=0;
+ for(let k=0;k<size;k+=3){
+  if(k%2700===0&&!await pace())return;
+  const cut=cuts.get(k);
+  if(cut){
+   for(const v of cut){
+    for(let j=0;j<attributes.length;j++){
+     const n=attributes[j][1].itemSize;
+     for(let c=0;c<n;c++)outputs[j][next*n+c]=v[offsets[j]+c];
+    }
+    next++;
+   }
+  }else for(let i=0;i<3;i++){
+   const id=vertex(k+i);
+   for(let j=0;j<attributes.length;j++){
+    const a=streams[j],start=id*a.stride+a.offset,out=outputs[j],offset=next*a.width;
+    for(let c=0;c<a.width;c++)out[offset+c]=a.array[start+c];
+   }
+   next++;
   }
  }
- if(changed){geometry.setIndex(null);attributes.forEach(([name,a],i)=>geometry.setAttribute(name,new THREE.Float32BufferAttribute(outputs[i],a.itemSize)));geometry.computeBoundingSphere();}
- if(source!==geometry)source.dispose();
+ geometry.setIndex(null);
+ attributes.forEach(([name,a],i)=>geometry.setAttribute(name,new THREE.BufferAttribute(outputs[i],a.itemSize)));
+ geometry.computeBoundingSphere();
 }
 
 const blockerCache=new WeakMap<readonly Pt[][],{blockers:Pt[][];bins:Map<number,number[]>;boxes:number[][]}>();

@@ -383,6 +383,23 @@ export async function waterSurface(rings: [number, number][][], field: WaterFiel
   // water — the middle of a beach facing the sea — and dies down in a cove behind a headland, at
   // the ends of a bay and inside a harbour. Carried in aSea (1 + this, on the sea): the shaders
   // read the sea as clamp(aSea, 0, 1) and this as aSea - 1.
+  // Smooth a staircase of oblique wet cells once per sampled node. Keep
+  // both a one-node stream and a one-node dry divider on the correct side
+  // of the contour. No blur across a query edge, sea, island or polygon.
+  const raster=field.data;
+  const cache=raster&&!raster.coast&&raster.wet.length<=2_000_000?new Uint8Array(raster.wet.length):null;
+  const sampleWet=(k:number)=>{
+    const w=raster.wet,n=raster.nx;
+    if(!cache)return w[k];
+    if(cache[k])return (cache[k]-1)/100;
+    const i=k%n;
+    if(i<2||i>=n-2||k<2*n||k>=w.length-2*n)return w[k];
+    const row=(p:number)=>w[p-2]+4*w[p-1]+6*w[p]+4*w[p+1]+w[p+2];
+    const mean=(row(k-2*n)+4*row(k-n)+6*row(k)+4*row(k+n)+row(k+2*n))/256;
+    const value=w[k]?Math.max(.6,mean):Math.min(.4,mean);
+    cache[k]=1+Math.round(value*100);
+    return (cache[k]-1)/100;
+  };
   const FETCH = 900, shelterMemo = new Map<string, number>(), bounds = (field as Partial<WaterField>).bounds;
   const shelter = (x: number, y: number, ox: number, oy: number) => {
     if (!bounds) return 0;
@@ -455,8 +472,9 @@ export async function waterSurface(rings: [number, number][][], field: WaterFiel
       const u=(x-d.x0)/d.s,v=(y-d.y0)/d.s;
       const i=Math.floor(u),j=Math.floor(v);
       if(i<0||j<0||i+1>=d.nx||j+1>=d.ny)return field.wet(x,y)?1:0;
-      const k=j*d.nx+i,fx=u-i,fy=v-j,w=d.wet;
-      return ((1-fx)*w[k]+fx*w[k+1])*(1-fy)+((1-fx)*w[k+d.nx]+fx*w[k+d.nx+1])*fy;
+      const k=j*d.nx+i,fx=u-i,fy=v-j;
+      return ((1-fx)*sampleWet(k)+fx*sampleWet(k+1))*(1-fy)
+            +((1-fx)*sampleWet(k+d.nx)+fx*sampleWet(k+d.nx+1))*fy;
     };
     // Always bisect from wet to dry so neighbouring triangles obtain
     // identical intersections even when they traverse an edge in reverse.

@@ -13,7 +13,7 @@ export type RiverLowerArgs={
   lanes:Float32Array|null;
 };
 /** The arrays changed (null: as they were). */
-export type RiverLowerResult={ground:Float32Array|null;normal:Float32Array|null;surfaces:(Float32Array|null)[];lanes:Float32Array|null};
+export type RiverLowerResult={bank:Float32Array|null;ground:Float32Array|null;normal:Float32Array|null;surfaces:(Float32Array|null)[];lanes:Float32Array|null};
 
 /** The ground under a streamed tile's river lowered to its bed, and its roads, paint, paving and
  * lanes kept over the water. In the scene worker (droneWorld.riverOn): on the page, between
@@ -65,5 +65,38 @@ export function lowerUnderRiver(a:RiverLowerArgs,at:(x:number,y:number)=>number=
     }
     if(moved)lanes=ln;
   }
-  return {ground:changed?p:null,normal,surfaces,lanes};
+  return {ground:changed?p:null,normal,surfaces,lanes,bank:riverMargin(a)};
+}
+
+// Signed metres to inland water, limited to the first few metres on land.
+// Work on the existing grid in the worker. The output is one scalar per
+// terrain vertex, not a texture or a second ground mesh. A raised embankment
+// dries out quickly even when its horizontal distance from the river is small.
+export function riverMargin(a:RiverLowerArgs):Float32Array|null{
+  const {field:d,ground:p,cx,cy,skirtRow:row}=a;
+  if(d.coast||!row||!d.wet.includes(1))return null;
+  const mask=new Float32Array(p.length/3);
+  const {s,nx,ny,wet,lvl}=d,r=Math.min(8,Math.ceil(7/s+.5));
+  for(let k=0;k<mask.length;k++){
+    const x=(p[k*3]-cx-d.x0)/s,y=(p[k*3+1]-cy-d.y0)/s;
+    const i=Math.round(x),j=Math.round(y),node=j*nx+i;
+    if(i>=0&&j>=0&&i<nx&&j<ny&&wet[node]){
+      mask[k]=-Math.min(7,Math.max(.1,d.dist[node]-s*.5));
+      continue;
+    }
+    let nearest=Infinity,level=NaN;
+    for(let v=Math.max(0,j-r);v<=Math.min(ny-1,j+r);v++){
+      const dy=(v-y)*(v-y);
+      for(let u=Math.max(0,i-r);u<=Math.min(nx-1,i+r);u++){
+        const id=v*nx+u;
+        if(!wet[id])continue;
+        const q=(u-x)*(u-x)+dy;
+        if(q<nearest){nearest=q;level=lvl[id];}
+      }
+    }
+    const elevation=p[k*3+2]+(k>=row*row?4:0);
+    const rise=Number.isFinite(level)?Math.max(0,elevation-level-.25):0;
+    mask[k]=Math.min(7,Math.max(.1,(Math.sqrt(nearest)-.5)*s)+rise*1.35);
+  }
+  return mask;
 }

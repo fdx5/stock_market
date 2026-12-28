@@ -47,6 +47,24 @@ test('exact clipping removes a building footprint and preserves UV interpolation
  const g=new THREE.PlaneGeometry(10,10).rotateX(-Math.PI/2);await excludeSurface(g,[rectangle(-2,-2,2,2)],async()=>true);
  assert.ok(Math.abs(area(g)-84)<1e-6);const p=g.getAttribute('position'),uv=g.getAttribute('uv');for(let i=0;i<p.count;i++){assert.ok(Math.abs(uv.getX(i)-(p.getX(i)/10+.5))<1e-6);assert.ok(Math.abs(uv.getY(i)-(-p.getZ(i)/10+.5))<1e-6);}g.dispose();
 });
+test('indexed clipping streams interleaved metric attributes and defers replacement until the copy completes',async()=>{
+ const g=new THREE.PlaneGeometry(10,10).rotateX(-Math.PI/2);
+ const uv=new THREE.InterleavedBuffer(new Float32Array([0,99,1,1,99,1,0,99,0,1,99,0]),3);
+ g.setAttribute('chainage',new THREE.InterleavedBufferAttribute(uv,1,0));
+ g.setAttribute('course',new THREE.InterleavedBufferAttribute(uv,1,2));
+ const original=g.index,position=g.getAttribute('position');
+ g.toNonIndexed=()=>{throw Error('full expansion');};
+ let calls=0;const rings=[rectangle(-2,-2,2,2)];
+ await excludeSurface(g,rings,async()=>++calls===1);
+ assert.equal(g.index,original);assert.equal(g.getAttribute('position'),position);assert.equal(calls,2);
+ await excludeSurface(g,rings,async()=>true);
+ assert.ok(Math.abs(area(g)-84)<1e-6);
+ for(let i=0;i<g.attributes.position.count;i++){
+  assert.equal(g.attributes.chainage.getX(i),g.attributes.uv.getX(i));
+  assert.equal(g.attributes.course.getX(i),g.attributes.uv.getY(i));
+ }
+ g.dispose();
+});
 test('a boundary touch retains the original indexed mesh and avoids geometry growth',async()=>{
  const g=new THREE.PlaneGeometry(10,10).rotateX(-Math.PI/2),idx=g.index,pos=g.getAttribute('position');await excludeSurface(g,[rectangle(5,-2,9,2)],async()=>true);assert.equal(g.index,idx);assert.equal(g.getAttribute('position'),pos);g.dispose();
 });

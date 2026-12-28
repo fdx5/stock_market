@@ -82,6 +82,31 @@ test('river clipping retains true intersections, and islands remain dry in the f
  const surface=await waterSurface([clipped],field,async()=>true,[hole]);for(let k=0;k<surface.index.length;k+=3){const ids=[...surface.index.slice(k,k+3)],x=ids.reduce((s,i)=>s+surface.pos[i*3],0)/3,y=-ids.reduce((s,i)=>s+surface.pos[i*3+2],0)/3;assert.equal(pointIn([x,y],hole),false);}
 });
 
+test('inland bank shading follows shoreline distance and height without altering the wet field',()=>{
+ const {riverMargin}=load('riverLower.ts');
+ const wet=new Uint8Array(81);for(let i=0;i<9;i++)wet[i*9+4]=1;
+ const field={wet,x0:0,y0:0,s:2,nx:9,ny:9,dist:new Float32Array(81).fill(3),lvl:new Float32Array(81).fill(4)};
+ const ground=Float32Array.of(8,8,4,10,8,4,12,8,4,10,10,7,10,8,0);
+ const a={ground,field,cx:0,cy:0,skirtRow:2},saved=wet.slice(),p=ground.slice(),m=riverMargin(a);
+ assert.ok(m[0]<0&&m[1]>0&&m[2]>m[1]&&m[3]>m[2]);
+ assert.equal(m[1],m[4]);assert.deepEqual(wet,saved);assert.deepEqual(ground,p);
+ assert.equal(riverMargin({...a,field:{...field,coast:{}}}),null);
+});
+test('a one-cell river survives coverage filtering without filling a dry divider',async()=>{
+ const n=25,wet=new Uint8Array(n*n);
+ for(let j=0;j<n;j++)for(let i=0;i<n;i++)wet[j*n+i]=+(i===9||i>=11);
+ const data={wet,x0:-24,y0:-24,s:2,nx:n,ny:n},sample=(x,y)=>!!wet[Math.round((y+24)/2)*n+Math.round((x+24)/2)];
+ const field={data,level:()=>0,wet:sample,shore:()=>2};
+ const ring=[[-18,-18],[18,-18],[18,18],[-18,18]],saved=wet.slice();
+ const a=await waterSurface([ring],field,async()=>true);
+ let left=0,right=0;
+ for(let i=0;i<a.pos.length;i+=3){const x=a.pos[i];if(x< -4){left++;assert.ok(x< -4.01);}else{right++;assert.ok(x> -3.99);}}
+ assert.ok(left&&right);assert.deepEqual(wet,saved);
+ for(let i=0;i<a.index.length;i+=3){
+  const x=Array.from(a.index.slice(i,i+3),k=>a.pos[3*k]);
+  assert.ok(Math.max(...x)<-4||Math.min(...x)>-4,'dry divider remains open');
+ }
+});
 test('channel edges refine locally without retriangulating all open water',async()=>{
  const ring=[[-18,-18],[18,-18],[18,18],[-18,18]];
  const field={level:()=>0,wet:(x,y)=>x<.3*y,shore:(x,y)=>Math.max(0,.3*y-x)};

@@ -1662,11 +1662,49 @@ const GROUND_DETAIL = /* wgsl */`{
     alb=mix(parcelBase,alb,parcelWeight);
     s.emissive+=alb*vec3f(.24,.217,.17)*sky*dryGround*closeGround*clamp(bounce,0.,1.)*parcelWeight;
   }
+  // RIVER_MARGIN
   s.albedo = alb;
   s.roughness = s.roughness * mix(1.0, mix(0.86, 1.08, grain), fine);
 }`;
 // Same packed scan as the concrete structures. Explicit gradients keep
 // the filtered normal continuous across material and tile boundaries.
+const RIVER_MARGIN = /* wgsl */`{
+  let reach=in.vs.bankReach;
+  let land=(1.-smoothstep(2.8,6.7,reach))*smoothstep(-5.,-.7,reach);
+  let natural=max(grass,max(loam,smoothstep(.018,.09,a.r-a.b)));
+  let coverage=land*natural*(1.-pave)*(1.-tar);
+  if(coverage>.002){
+    let streak=terrainNoise(xz*.72+vec2f(stand,broad)*1.3);
+    let sediment=terrainNoise(xz*2.1+vec2f(streak,broad));
+    let wet=1.-smoothstep(-.68,1.65,reach+.86*(streak-.5)+.56*(sediment-.5));
+    let bed=1.-smoothstep(.55,3.6,reach+(streak-.5)*2.2);
+    let silt=mix(vec3f(.072,.052,.038),vec3f(.237,.186,.117),sediment);
+    let grassTip=mix(vec3f(.056,.083,.026),vec3f(.205,.19,.063),streak);
+    let rooting=smoothstep(.37,.71,.53*streak+.31*sediment+.16*broad);
+    var shore=mix(alb,grassTip*(.73+.54*sediment),rooting*.78);
+    shore=mix(shore,silt,bed*(1.-.63*rooting));
+    let close=1.-smoothstep(.023,.134,px);
+    if(close>.001){
+      // Irregular alluvial stones, fixed in world space and filtered
+      // before any individual stone becomes smaller than a pixel.
+      let st=xz*4.8;
+      let seed=terrainHash(floor(st));
+      let q=fract(st)-.5-(fract(seed*vec2f(9.3,17.7))-.5)*.32;
+      let axis=normalize(vec2f(seed-.53,.72-seed));
+      let local=vec2f(dot(axis,q),dot(vec2f(-axis.y,axis.x),q))*vec2f(.87,1.26);
+      let radius=.13+.148*fract(seed*31.);
+      let feather=clamp(px*2.4,.014,.27);
+      let pebbles=close*bed*smoothstep(.31,.73,seed*.57+.43*streak);
+      let stone=pebbles*(1.-smoothstep(radius-feather,radius+feather,length(local)));
+      let contact=pebbles*(1.-smoothstep(radius,radius+.14+feather,length(local-vec2f(.07))));
+      let gravel=mix(vec3f(.081,.07,.064),vec3f(.302,.262,.20),fract(seed*7.31));
+      shore=mix(shore*(1.-.38*contact),gravel*(1.-local.y*1.37),stone);
+      s.normal=normalize(s.normal+vec3f(q.x,0.,q.y)*stone*coverage*1.65);
+    }
+    alb=mix(alb,shore*(1.-.41*wet),coverage);
+    s.roughness=mix(s.roughness,.88-.49*wet,coverage);
+  }
+}`;
 const GROUND_SCAN = /* wgsl */`
   let gx=dpdx(xz); let gz=dpdy(xz);
   if (slab > .005) {
@@ -3474,6 +3512,7 @@ export class ComplexRenderer {
         textures.detailMap = details.concrete.tex;
         ground = ground.replace('// GROUND_SCAN', GROUND_SCAN.replace('GROUND_METRES',details.concrete.metres.toFixed(3)));
       }
+      if (source.userData.riverMargin) ground=ground.replace('// RIVER_MARGIN',RIVER_MARGIN);
       if (far?.map) ground=ground.replace('1.; // DRY_PARCEL','dryParcel;');
       surface += ground.replace('// GREEN_SCAN', GREEN_SCAN) + '\n';
     }
@@ -3606,8 +3645,9 @@ export class ComplexRenderer {
       // Sky objects (the moon) sit beyond the haze.
       // (atmosphere: skyFbm for the puddles and the snow's patchiness)
       modules: [atmosphere], textures, surface,
-      attributes:constructed?{facade:'vec4f'}:{},varyings:constructed?{facade:'vec4u'}:source.userData.carModel?{shell:'vec3f'}:{},
-      vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':source.userData.carModel?'o.shell=v.position;':source.userData.terrainHorizon?`
+      attributes:constructed?{facade:'vec4f'}:source.userData.riverMargin?{bankReach:'f32'}:{},
+      varyings:constructed?{facade:'vec4u'}:source.userData.riverMargin?{bankReach:'f32'}:source.userData.carModel?{shell:'vec3f'}:{},
+      vertex:constructed?'o.facade = bitcast<vec4u>(v.facade);':source.userData.riverMargin?'o.bankReach=v.bankReach;':source.userData.carModel?'o.shell=v.position;':source.userData.terrainHorizon?`
         let p=(v.model*vec4f(v.position,1.)).xyz;
         let radius=length(p.xz-frame.cameraPos.xz);
         // SRTM includes rooftops. Lower the overlapping part of the

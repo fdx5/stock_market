@@ -59,6 +59,8 @@ def main():
     shaders["paved"] = shaders["GROUND_DETAIL"].replace(
         "// GROUND_SCAN", snippet("GROUND_SCAN").replace("GROUND_METRES", "2.000"))
     shaders["green"] = shaders["paved"].replace("// GREEN_SCAN", snippet("GREEN_SCAN"))
+    shaders["river_margin"] = shaders["green"].replace(
+        "// RIVER_MARGIN", snippet("RIVER_MARGIN").replace("in.vs.bankReach", "in.uv.y"))
     shaders["parcel_edge"] = shaders["green"].replace(
         PRELUDE, PRELUDE + "let dryParcel=smoothstep(.87,.999,in.color.a);"
     ).replace("1.; // DRY_PARCEL", "dryParcel;")

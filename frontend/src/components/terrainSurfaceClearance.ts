@@ -75,7 +75,7 @@ export function terrainSurfaceClearance(){
   for(let k=0;k<input.index.length;k+=3){
    const ids=Array.from(input.index.subarray(k,k+3)),triangle:P[]=ids.map(id=>[p[id*3],p[id*3+1]]),heights=ids.map(id=>p[id*3+2]);
    if(Math.abs(cross(triangle[0],triangle[1],triangle[2]))<1e-9)continue;
-   const start=positions.length,parts:{polygon:P[];surface:P[];h:number[]}[]=[];let unsafe=false;
+   const start=indices.length,parts:{polygon:P[];surface:P[];h:number[]}[]=[];let unsafe=false;
    // A confirmed deck owns its bank profile. Terrain beneath/alongside it
    // cannot stretch its triangles up a hillside or turn the slab into a ramp.
    if(input.level?.[ids[0]]){for(let i=0;i<3;i++)emit(triangle[i],heights[i],i===0?[1,0,0]:i===1?[0,1,0]:[0,0,1],ids);continue;}
@@ -107,7 +107,7 @@ export function terrainSurfaceClearance(){
    }}
    // Road inputs are confined to the tile plus its margin. Preserve an input
    // outside a supplied grid rather than treating an absent overlap as a hole.
-   if(positions.length===start)for(let i=0;i<3;i++)emit(triangle[i],heights[i],i===0?[1,0,0]:i===1?[0,1,0]:[0,0,1],ids);
+   if(indices.length===start)for(let i=0;i<3;i++)emit(triangle[i],heights[i],i===0?[1,0,0]:i===1?[0,1,0]:[0,0,1],ids);
   }
   return changed?{position:new Float32Array(positions),normal:new Float32Array(normals),index:new Uint32Array(indices),...(input.uv?{uv:new Float32Array(uv)}:{}),...(input.color?{color:new Float32Array(colours)}:{}),...(input.level?{level:new Float32Array(levels)}:{})}:input;
  };
