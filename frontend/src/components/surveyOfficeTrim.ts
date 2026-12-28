@@ -194,3 +194,147 @@ export function surveyHouseEntry(wall:THREE.BufferGeometry,ground:number,p:Build
   }
   return null;
 }
+
+
+/** Horizontal sections of the measured wall, one for each inhabited storey.
+ * Keep each section in its source plane, including offsets and the original
+ * UV phase after a tile translation. A break in the mesh breaks the flashing.
+ * No additional transparent draw or depth bias is needed. */
+export function surveySillFlashings(walls:THREE.BufferGeometry|null,ground:number,p:BuildingAppearance,view:[number,number,number]=[0,0,235]){
+  const housing=p.style==='apt'&&!p.layout&&p.floors>=5;
+  if(!walls||walls.index||(!housing&&p.style!=='office')||p.finish>=4||p.floors<3||
+     p.layout===2||p.layout===4||!(p.bay>1&&p.storey>=2.4))return null;
+  const pos=walls.getAttribute('position'),n=walls.getAttribute('normal'),uv=walls.getAttribute('uv');
+  if(!pos||!n||!uv||pos.count>6000)return null;
+  // At 235 m a 6 cm fold spans less than one pixel at 4K. Keep
+  // the shader treatment in the distance without loading subpixel
+  // geometry into all regional tiles. Test the closest wall bounds,
+  // not a parcel centroid which may be behind a courtyard.
+  let loX=Infinity,loY=Infinity,hiX=-Infinity,hiY=-Infinity;
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i);
+    loX=Math.min(loX,x);hiX=Math.max(hiX,x);loY=Math.min(loY,y);hiY=Math.max(hiY,y);
+  }
+  if(Math.hypot(Math.max(0,loX-view[0],view[0]-hiX),Math.max(0,loY-view[1],view[1]-hiY))>view[2])return null;
+  const ribbon=p.layout===3;
+  const sill=housing?.101:.544-(ribbon?.245+.023*(p.variant%4):.318);
+  const packed=Math.fround(p.variant+(p.lightSeed??0)*.99);
+  const enamel=Math.fround(Math.fround((packed-p.variant)*8192*Math.fround(.618034))+Math.fround(p.variant*.187))%1;
+  const dwelling=enamel>.81?6:enamel>.49?5:4;
+  type Pt={x:number;y:number;u:number};
+  type Piece={a:Pt;b:Pt;nx:number;ny:number;h:number};
+  const levels=new Map<number,Piece[]>();
+  let count=0;
+  for(let i=0;i+2<pos.count;i+=3){
+    if(Math.abs(n.getZ(i))>.012)continue;
+    const len=Math.hypot(n.getX(i),n.getY(i));
+    if(!(len>.99))continue;
+    const nx=n.getX(i)/len,ny=n.getY(i)/len;
+    const z=[pos.getZ(i)-ground,pos.getZ(i+1)-ground,pos.getZ(i+2)-ground];
+    const min=Math.max(1,Math.ceil(Math.min(...z)/p.storey-sill));
+    const max=Math.min(p.floors-1,Math.floor(Math.max(...z)/p.storey-sill));
+    if(max-min>90)return null;
+    for(let k=min;k<=max;k++){
+      const h=(k+sill)*p.storey;
+      const cuts:Pt[]=[];
+      for(let j=0;j<3;j++){
+        const m=(j+1)%3;
+        if((z[j]>h)===(z[m]>h))continue;
+        const t=(h-z[j])/(z[m]-z[j]);
+        const mix=(a:number,b:number)=>a+(b-a)*t;
+        cuts.push({x:mix(pos.getX(i+j),pos.getX(i+m)),y:mix(pos.getY(i+j),pos.getY(i+m)),u:mix(uv.getX(i+j),uv.getX(i+m))});
+      }
+      if(cuts.length!==2)continue;
+      let [a,b]=cuts;
+      if((b.y-a.y)*nx-(b.x-a.x)*ny<0)[a,b]=[b,a];
+      const l=Math.hypot(b.x-a.x,b.y-a.y);
+      if(l<.001||Math.abs(Math.abs(b.u-a.u)-l)>.018+.023*l)continue;
+      const slices=levels.get(k)??[];
+      slices.push({a,b,nx,ny,h});levels.set(k,slices);
+      // A triangle can cross many storeys. Bound temporary slices
+      // independently of the much smaller final draw budget below.
+      if(++count>4096)return null;
+    }
+  }
+  const pieces:Piece[]=[];
+  for(const slices of levels.values()){
+    // Merge triangle seams, never bridge a courtyard or a change of plane.
+    if(slices.length>128)return null;
+    const touch=(u:Piece,v:Piece)=>Math.hypot(u.b.x-v.a.x,u.b.y-v.a.y)<.008&&
+      Math.abs(u.b.u-v.a.u)<.012&&u.nx*v.nx+u.ny*v.ny>.999998;
+    while(slices.length){
+      const r=slices.pop()!;
+      for(let i=slices.length-1;i>=0;i--){
+        const q=slices[i];
+        if(touch(r,q))r.b=q.b;
+        else if(touch(q,r))r.a=q.a;
+        else continue;
+        slices.splice(i,1);i=slices.length;
+      }
+      if(Math.abs(r.b.u-r.a.u)<=1.15)continue;
+      if(!housing){pieces.push(r);continue;}
+      // The built-up nose only projects at balcony bays. Window jambs,
+      // utility rooms and the gaps between two apartments remain free.
+      const first=Math.ceil(Math.min(r.a.u,r.b.u)/p.bay-.06);
+      const last=Math.floor(Math.max(r.a.u,r.b.u)/p.bay+.06)-1;
+      const at=(u:number)=>{
+        const t=Math.min(1,Math.max(0,(u-r.a.u)/(r.b.u-r.a.u)));
+        return {x:r.a.x+t*(r.b.x-r.a.x),y:r.a.y+t*(r.b.y-r.a.y),u:r.a.u+t*(r.b.u-r.a.u)};
+      };
+      if(last-first>96)return null;
+      for(let bay=first;bay<=last;bay++){
+        const stack=((bay+p.variant)%dwelling+dwelling)%dwelling;
+        if(stack!==0&&stack!==dwelling-1&&!(dwelling===6&&stack===1))continue;
+        const a=at((bay+.014)*p.bay),b=at((bay+.986)*p.bay);
+        pieces.push({...r,a:r.b.u>r.a.u?a:b,b:r.b.u>r.a.u?b:a});
+      }
+    }
+  }
+  if(!pieces.length)return null;
+  // Prefer complete broad faces to tiny returns. Complex towers with
+  // many setbacks used to lose even their primary street elevations.
+  const stacks=new Map<string,Piece[]>();
+  for(const r of pieces){
+    const k=[r.a.x,r.a.y,r.b.x,r.b.y].map(x=>Math.round(x*2)).join(',');
+    const stack=stacks.get(k)??[];stack.push(r);stacks.set(k,stack);
+  }
+  const width=(r:Piece)=>Math.abs(r.b.u-r.a.u);
+  const selected:Piece[]=[];
+  for(const stack of [...stacks.values()].sort((a,b)=>width(b[0])-width(a[0]))){
+    if(width(stack[0])<(housing?1.5:4.2)||stack.length+selected.length>112)continue;
+    selected.push(...stack);
+  }
+  if(!selected.length)return null;
+  const xyz:number[]=[],uvs:number[]=[],colors:number[]=[],facade:number[]=[];
+  const tint:RGB=p.variant%3===1?[.35,.365,.38]:p.variant%3===2?[.205,.169,.133]:[.219,.242,.253];
+  // A sloped cap, chamfered folded edge and recessed underside. The nose
+  // projects beyond the wall, keeping rain clear of the stone below.
+  const reach=housing?.186:ribbon?.144:.111;
+  const section=housing?[[-.012,-.124],[reach-.022,-.124],[reach,-.103],[reach,-.018],[reach-.018,-.007],[-.012,.002]]:[[-.018,-.064],[reach-.008,-.064],[reach,-.055],[reach,-.021],[reach-.01,-.012],[-.018,.002]];
+  for(const {a,b,nx,ny,h} of selected){
+    const length=Math.hypot(b.x-a.x,b.y-a.y);
+    const point=(end:number,k:number,tone:number)=>{
+      const t=end?1-.035/length:.035/length;
+      const [d,dh]=section[k];
+      xyz.push(a.x+(b.x-a.x)*t+nx*d,a.y+(b.y-a.y)*t+ny*d,ground+h+dh);
+      colors.push(tint[0]*tone,tint[1]*tone,tint[2]*tone);
+      uvs.push(a.u+(b.u-a.u)*t,dh);
+      facade.push(housing?75:74,p.variant,p.bay,reach);
+    };
+    for(let i=0;i<section.length-1;i++){
+      const tone=[.42,.66,1,1.19,1.08][i];
+      point(0,i,tone);point(1,i,tone);point(1,i+1,tone);
+      point(0,i,tone);point(1,i+1,tone);point(0,i+1,tone);
+    }
+    for(const end of [0,1])for(let i=1;i<section.length-1;i++){
+      point(end,0,.71);point(end,end?i+1:i,.71);point(end,end?i:i+1,.71);
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  g.setAttribute('facade',new THREE.Float32BufferAttribute(facade,4));
+  g.computeVertexNormals();
+  return g;
+}

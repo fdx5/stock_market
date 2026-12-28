@@ -10,7 +10,7 @@ import type {SurveyShapeModel} from './surveyShapeModel';
 import {modelBlocksRoad} from './roadModelConflict';
 import {ringIndex} from './footprintIndex';
 import {surveyRoofEdges} from './surveyRoofEdges';
-import {surveyOfficeTrim,surveyHouseEntry} from './surveyOfficeTrim';
+import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings} from './surveyOfficeTrim';
 import {surveyLedges} from './surveyLedges';
 import {measuredFascia,type Fascia} from './droneFascia';
 import {applyBuildingAppearance,surveyedAppearance,type BuildingAppearance} from './buildingAppearance';
@@ -35,6 +35,8 @@ export type SurveyJob = {
   /** Registered floor height relative to the shared facade's floor grid. */
   facadeScale?: Float32Array;
   appearances?: (BuildingAppearance|undefined)[];
+  /** View position and fine trim range in scene metres, at survey time. */
+  trimView?: [number,number,number];
   /** The preceding GPU-ready batches, cloned without detaching live geometry. */
   previous?:SurveyPart[];
   roadGuard?:PackedRoadGuard;
@@ -176,6 +178,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
       const trim=bl.appearance?surveyLedges(shape.walls,shape.z0,bl.appearance):null;
       put(-1,trim,bl.c,bl,2);
       if(bl.appearance)put(bl.style,surveyOfficeTrim(shape.walls,shape.z0,bl.appearance),bl.c,bl,3);
+      if(bl.appearance)put(bl.style,surveySillFlashings(shape.walls,bl.g-.25,bl.appearance,e.data.trimView),bl.c,bl,3);
       if(bl.appearance)put(bl.style,surveyRoofEdges(shape.roofs,shape.z0,bl.appearance,[shape.walls,shape.ends,shape.bands,shape.cores]),bl.c,bl,3);
       put(bl.style, shape.walls, bl.c, bl); put(-1, shape.roofs, bl.c, bl, 1);
       put(-1, shape.cores, bl.c, bl,2,shape.roofZ??undefined); put(-1, shape.bands, bl.c, bl,2); put(-1, shape.ends, bl.c.clone().multiplyScalar(0.86), bl, 2);

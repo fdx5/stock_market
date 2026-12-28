@@ -159,17 +159,28 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       gridM=select(vec2f(1.3,4.),vec2f(2.4),finish==2.);
       tileUV=in.uv*f.zw;
     }
+    // Use only the mineral bed from the baked atlas on engineered panels.
+    // The joints already have metric widths, bevels and normals above.
+    let cutPanel=finish>=2.;
+    if(cutPanel){gridM=select(vec2f(.65,1.),vec2f(1.20,.60),finish==2.);}
     let samplePx=max(wallPixel.x/gridM.x,wallPixel.y/gridM.y);
     let lod=clamp(log2(max(1.,samplePx*1024.)),0.,6.);
     let pad=exp2(ceil(lod))*.00052;
     var uv=fract(tileUV/gridM);
     // Concrete takes only the stone grain, leaving its own formwork seams.
     if(finish==0.){uv=vec2f(.023,.015)+uv*vec2f(.455,.219);}
+    if(cutPanel){
+      let cell=floor(tileUV/gridM);
+      let index=floor(skyHash(cell+buildingSeed*.011)*7.999);
+      let origin=vec2f(index%2.,floor(index*.5))*vec2f(.5,.25);
+      let inset=vec2f(.021,.016)+min(.034,pad);
+      uv=origin+inset+uv*(vec2f(.5,.25)-2.*inset);
+    }
     uv=clamp(vec2f(uv.x,1.-uv.y),vec2f(pad),vec2f(1.-pad));
     let baked=textureSampleLevel(facadeKitMap,smpLinearClamp,uv*.5+vec2f(select(.5,0.,brick),0.),lod).rgb;
     let value=clamp((baked.g-select(.56,.593,brick))*2.5,-.64,.66);
     mineralValue=value*kitWeight;
-    let amount=kitWeight*select(1.,.44,finish>=3.);
+    let amount=kitWeight*select(select(1.,.68,finish==2.),.14,finish>=3.);
     // Broad weathering survives when subpixel pores have been filtered.
     let span=skyNoise(vec2f(wallM.x*.31,wallM.y*.117)+buildingSeed*.003)-.5;
     let cold=vec3f(.83,.91,.96);
@@ -435,6 +446,29 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       s.roughness=.38+.14*edge;
       s.metalness=select(.47,.23,f.x==72.);
     }
+    if(f.x==75.){
+      let px=max(.0001,footprint.y);
+      let groove=(1.-smoothstep(.002-px,.006+px,abs(in.uv.y+.086)))*min(1.,.011/px);
+      let stain=skyNoise(vec2f(in.uv.x*3.7,in.uv.y*1.26)+variant)-.5;
+      let drip=1.-smoothstep(.013,.108+px,-in.uv.y);
+      let powder=mix(vec3f(.53,.50,.453),vec3f(.392,.431,.448),smoothstep(2.,6.,variant));
+      s.albedo=mix(powder,in.color.rgb,.23)*(1.+.17*stain-.48*groove+.12*drip);
+      s.metalness=.15+.23*drip;
+      s.roughness=clamp(.47+.19*stain+.24*groove-.15*drip,.25,.75);
+    }
+    if(f.x==74.){
+      // Brushed aluminium caps with staggered expansion joints and a
+      // folded drip. Dimensions and antialiasing are in wall metres.
+      let pitch=max(1.,f.z*2.);
+      let gap=abs(fract(in.uv.x/pitch+.5)-.5)*pitch;
+      let joint=(1.-smoothstep(.002-footprint.x,.005+footprint.x,gap))*min(1.,.008/footprint.x);
+      let fine=1.-smoothstep(.005,.052,footprint.x);
+      let grain=(skyNoise(in.uv*vec2f(5.,126.))-.5)*fine;
+      let lip=(1.-smoothstep(.001-footprint.y,.004+footprint.y,abs(in.uv.y+.048)))*min(1.,.005/footprint.y);
+      s.albedo=in.color.rgb*(1.+.14*grain-.64*joint-.27*lip);
+      s.metalness=.67-.48*joint;
+      s.roughness=clamp(.265+.14*grain+.24*joint,.19,.68);
+    }
     if(f.x==67. || f.x==68.){
       let joint=abs(fract(in.uv.y/3.6+.5)-.5)*3.6;
       let cut=(1.-smoothstep(.012-footprint.y,.012+footprint.y,joint))*min(1.,.024/footprint.y);
@@ -497,7 +531,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     if (officeWall && !tower && !lobby && plain<.5 && in.uv.y>=1. && finish<3.5){
       // Load-bearing piers and horizontal window strips in opaque office floors.
       let pierSpacing=select(3.,4.,variant>3.);
-      let centrePier=fract((in.uv.x+variant+.5)/pierSpacing)-.5;
+      let centrePier=fract((in.uv.x+variant)/pierSpacing+.5)-.5;
       let shadow=(1.-smoothstep(.05-footprint.x,.23+footprint.x,abs(centrePier)*pierSpacing));
       let sill=select(.23,.245+.023*(variant%4.),windowLayout>2.5);
       // Deep spandrels and piers use a single finish for the whole elevation.
@@ -508,13 +542,17 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let ribbon=1.-smoothstep(.27-footprint.y,.34+footprint.y,abs(q.y-.54));
       let rail=select(.05,.77,variant==1.||variant==4.||variant==7.);
       paint=mix(paint,cladding*.52,ribbon*rail*closeBlock);
-      paint=mix(paint,cladding*(.67+.56*columnFace),flute*closeBlock);
+      // Keep the cladding family across the spandrel. A restrained return
+      // and a thin backer replace an almost black stripe through each floor.
+      let jambTone=mix(paint,cladding,.19+.16*columnFace);
+      paint=mix(paint,jambTone*(.92+.16*columnFace),flute*closeBlock);
       height=select(.318,sill,windowLayout>2.5);
       width=select(.324+.026*(variant%3.),.46,windowLayout>2.5);
       centre.y=.544;
-      let storeyEdge=abs(q.y-.5);
-      let rebate=1.-smoothstep(.004-footprint.y,.018+footprint.y,abs(storeyEdge-.448));
-      paint*=1.-closeBlock*(.18*shadow+.51*rebate*min(1.,.032/footprint.y));
+      let jointM=min(q.y,1.-q.y)*f.w;
+      let pxM=footprint.y*f.w;
+      let rebate=(1.-smoothstep(.004-pxM,.009+pxM,jointM))*min(1.,.013/pxM);
+      paint*=1.-closeBlock*(.056*shadow+.37*rebate);
     }
     if (business) {
       let stone = select(vec3f(.24,.208,.179),vec3f(.16,.189,.214),variant>3.5);
@@ -620,7 +658,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // Group multiple vertical stacks as one dwelling. Bay counts are
     // constant through the building, never changed by the view or LOD.
     let dwelling=select(4.,select(5.,6.,enamel>.81),enamel>.49);
-    let stack=(bayNumber+variant)%dwelling;
+    // Floor modulo keeps the dwelling rhythm on both sides of UV zero.
+    let stack=(bayNumber+variant)-floor((bayNumber+variant)/dwelling)*dwelling;
     let loggia = housing && (stack < 0.5 || stack > dwelling-1.5 || (dwelling>5.5 && stack==1.));
     let utility = housing && stack == floor(dwelling*.5);
     let stackFade = 1.0-smoothstep(0.26,1.0,footprint.x);
@@ -762,6 +801,9 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     var revealNormal = in.N;
     var revealLight = 1.;
     var paneUV = q;
+    var brushed = 0.;
+    var edgeSlope = vec2f(0.);
+    var gasket = 0.;
     var interiorLight = vec3f(1.0);
     var transmission = 1.;
     var skyFacing = 0.0;
@@ -780,6 +822,28 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let aperture = vec2f(width,height);
       let edgeBack = aperture - abs(paneUV - centre);
       let clear = smoothstep(-footprint, footprint, edgeBack);
+      // A folded return, metallic land and an EPDM gasket at the pane.
+      // All three follow the actual ray intersection behind the opening.
+      if(!tower){
+        let span=footprint*f.zw;
+        let rim=edgeBack*f.zw;
+        let inset=(frameWidth-edgeBack)*f.zw;
+        let axis=select(0.,1.,inset.y>inset.x);
+        let px=mix(span.x,span.y,axis);
+        let into=max(inset.x,inset.y);
+        let front=min(rim.x,rim.y);
+        let cut=1.-smoothstep(.003-px,.006+px,abs(into-.004));
+        gasket=cut*min(1.,.009/px)*resolved;
+        let radius=max(.0001,min(front,into-.009));
+        // The centre mullion is separated from the outer die. Clamping
+        // negative distances to zero used to bevel the entire crossbar.
+        let land=smoothstep(-px,.003+px,into)*smoothstep(-px,.003+px,front);
+        let intensity=(1.-smoothstep(.002-px,.008+px,radius))*min(1.,.011/px)*resolved*land;
+        let slope=select(-1.,1.,front<into-.009);
+        edgeSlope=sign(paneUV-centre)*vec2f(1.-axis,axis)*intensity*slope;
+        let linear=mix(wallM.y,wallM.x,axis);
+        brushed=(skyNoise(vec2f(linear*4.,into*192.))-.5)*(1.-smoothstep(.005,.023,px));
+      }
       let inside = smoothstep(-footprint, footprint, edgeBack - frameWidth);
       var bar = 1.-(1.-smoothstep(.008-footprint.x,.008+footprint.x,abs(paneUV.x-splitAt)))*min(1.,.016/footprint.x);
       if (tower) {
@@ -982,10 +1046,27 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     if (tower) { framePaint=metalFinish*.84; }
     if (business) { framePaint=mix(framePaint,anodic,select(.38,.81,lobby)); }
     let trim = clamp(frameMask - pocket, 0.0, 1.0);
+    if(officeWall && !tower && !lobby && plain<.5 && finish<3.5 && in.uv.y>=1.){
+      let metric=footprint*f.zw;
+      let dist=(centre.y-height-q.y)*f.w;
+      let face=max(.16,dot(in.N,frame.sunDir));
+      let shadeLength=clamp(.125*max(0.,frame.sunDir.y)/face,.02,.37);
+      let below=smoothstep(-metric.y,.012+metric.y,dist);
+      let occlusion=below*(1.-smoothstep(.065,.17+metric.y,dist));
+      let shadow=below*(1.-smoothstep(shadeLength+.038-metric.y,shadeLength+.07+metric.y,dist));
+      let flow=skyNoise(vec2f(wallM.x*6.8,wallM.y*.55)+buildingSeed*.013);
+      let wash=below*(1.-smoothstep(.07,.47+metric.y,dist))*smoothstep(.46,.83,flow);
+      paint*=1.-closeBlock*(.24*occlusion+.19*shadow*smoothstep(.05,.33,face)+.115*wash);
+      rough=clamp(rough+.16*wash*closeBlock,.19,.95);
+    }
     paint = mix(paint * mix(1.,revealLight,pocket), framePaint * paneShade, trim);
     s.normal = normalize(mix(s.normal,revealNormal,pocket));
-    rough = mix(rough, 0.36, trim);
-    metal = mix(metal, 0.32, trim);
+    let frameAxis=normalize(grad+vec3f(1e-8));
+    let edgeNormal=frameAxis*edgeSlope.x+vec3f(0.,edgeSlope.y,0.);
+    s.normal=normalize(s.normal+edgeNormal*.76*trim);
+    paint*=1.+trim*(.16*brushed+.27*length(edgeSlope)-.75*gasket);
+    rough=mix(rough,clamp(.275+.12*brushed+.34*gasket,.2,.71),trim);
+    metal=mix(metal,.58*(1.-gasket),trim);
     var glass = mix(vec3f(0.035, 0.065, 0.085), vec3f(0.09, 0.14, 0.18), variant / 7.0);
     if (business) {
       let tint = select(vec3f(.068,.143,.158),vec3f(.104,.146,.192),variant>3.);
@@ -1182,6 +1263,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // in metres on the outer wall, before the perspective offset into
     // the room. Integrate thin bars as their spacing falls below a pixel.
     var railing = 0.0;
+    var guardNormal=in.N;
+    var guardTone=1.;
     if (loggia && resolved*box > 0.0) {
       let u = (q.x-centre.x)*f.z;
       let y = (q.y-centre.y+height)*f.w;
@@ -1207,6 +1290,30 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         glassRough=mix(glassRough,.082,guard);
       }
       railing = clamp(max(cap,balusters)*box*resolved,0.0,1.0);
+      // Round the handrail and pickets in wall space. The highlight
+      // travels across each tube with the sun. Suppress subpixel normals.
+      let U=normalize(grad+vec3f(1e-8));
+      let V=vec3f(0.,1.,0.);
+      let rodX=(fract(u/.129+.5)-.5)*.129;
+      let postX=(fract((u+.48)/.96)-.5)*.96;
+      let across=select(rodX/.008,postX/.022,posts>.15);
+      let tubeX=clamp(across,-.96,.96)*(1.-smoothstep(.005,.027,pixel.x));
+      let tubeY=clamp((y-.97)/.026,-.96,.96)*(1.-smoothstep(.015,.068,pixel.y));
+      let upright=in.N*sqrt(max(.001,1.-tubeX*tubeX))+U*tubeX;
+      let hand=in.N*sqrt(max(.001,1.-tubeY*tubeY))+V*tubeY;
+      guardNormal=normalize(mix(mix(in.N,upright,fence*(1.-shoe)),hand,cap));
+      guardTone=1.-.32*shoe-.17*posts*(1.-cap)+.18*tubeY*cap;
+      let baseContact=1.-smoothstep(.024,.155+pixel.y,y);
+      glass*=1.-.35*baseContact*resolved;
+      let gapM=.19;
+      let sunFacing=max(.08,dot(frame.sunDir,in.N));
+      let shadowY=y+gapM*frame.sunDir.y/sunFacing;
+      let shadowX=u+gapM*dot(frame.sunDir,U)/sunFacing;
+      let pen=max(.008,.012+pixel.x);
+      let castRail=1.-smoothstep(.014,.032+pixel.y,abs(shadowY-.97));
+      let castBar=1.-smoothstep(.003,pen,abs(fract(shadowX/.129+.5)-.5)*.129);
+      let mask=select(castBar*fence,0.,laminated);
+      glass*=1.-.25*max(castRail,mask)*resolved*smoothstep(.08,.37,sunFacing)*(1.-smoothstep(.016,.052,pixel.x));
       // Occlusion is on the inner pane, offset from the rail itself.
       let shade=(1.-smoothstep(.031,.089+pixel.y,abs(y-.89)))*min(1.,.12/pixel.y);
       glass*=1.-.38*shade*resolved;
@@ -1230,7 +1337,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     s.metalness = mix(metal, 0.0, glazing);
     s.specularIntensity = mix(0.6, glassSpec, glazing);
     let railFinish = select(vec3f(0.45,0.47,0.48),vec3f(0.15,0.17,0.18),variant>4.5);
-    s.albedo = mix(s.albedo,railFinish,railing);
+    s.albedo = mix(s.albedo,railFinish*guardTone,railing);
+    s.normal=normalize(mix(s.normal,guardNormal,railing));
     if(loggia && railing>.001){
       let y=(q.y-centre.y+height)*f.w;
       let gleam=(1.-smoothstep(.005,.016+footprint.y*f.w,abs(y-.982)))*min(1.,.022/(footprint.y*f.w));

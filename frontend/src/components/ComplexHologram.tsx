@@ -65,7 +65,7 @@ import { buildBoats, noBoatsReason, prepareWakes } from "./sceneBoats";
 import { buildKids, schoolBorders } from "./sceneKids";
 import type { Palette } from "./complexScene";
 import { convexHull, photoBuildings, photoBuildingsNear, photoColours, photoRhythm, photoWallPaint, surveyedShape, type PhotoBuilding, type WallPaint } from "./vworld3d";
-import {surveyOfficeTrim,surveyHouseEntry} from './surveyOfficeTrim';
+import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings} from './surveyOfficeTrim';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyLedges} from './surveyLedges';
 import {boardMaterial} from './droneBusinessSigns';
@@ -2781,6 +2781,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
             if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
             put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
             put(m,surveyOfficeTrim(shape.walls,shape.z0,profile));
+            put(m,surveySillFlashings(shape.walls,shape.z0,profile));
             for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.bands,true],[shape.ends,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(hull)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
             if(shape.walls)put(m,surveyHouseEntry(shape.walls,terrain.base(hull)-.25,profile));
             pickSurveyed(shape,cx,cy,height,hull);surveyedNear.push(cx,cy);matched++;continue;
@@ -2834,6 +2835,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
           put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
           put(m,surveyOfficeTrim(shape.walls,shape.z0,profile));
+          put(m,surveySillFlashings(shape.walls,terrain.base(f.ring)-.25,profile));
           for(const [g,plain] of [[shape.walls,false],[shape.roofs,true],[shape.cores,true],[shape.ends,true],[shape.bands,true]] as const)if(g)put(m,applyBuildingAppearance(g,profile,terrain.base(f.ring)-.25,plain,g===shape.cores?shape.roofZ??undefined:undefined));
           if(shape.walls)put(m,surveyHouseEntry(shape.walls,terrain.base(f.ring)-.25,profile));
           shape.painted?.dispose();

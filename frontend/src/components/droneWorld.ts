@@ -1800,7 +1800,7 @@ export class DroneWorld {
       for (let i = 0; i < n; i++) {
         outlines.push((t.spanRings?.[towers[i * TOWER + 7]] ?? []) as [number, number][]);
       }
-      const res = await this.surveyWork({ key: data.vworld_key!, lat0: data.center!.lat, lon0: data.center!.lon, towers: towers.slice(), tints, surfaceTints, facadeScale, outlines,appearances:Array.from({length:n},(_,i)=>t.appearances?.[towers[i*TOWER+7]]),roadGuard:packedRoadGuard(t.nearRoadGuard),debug:typeof location!=='undefined'&&new URLSearchParams(location.search).get('dronedebug')==='1' }, stop.signal) as SurveyResult | null;
+      const res = await this.surveyWork({ key: data.vworld_key!, lat0: data.center!.lat, lon0: data.center!.lon, towers: towers.slice(), tints, surfaceTints, facadeScale, outlines,trimView:[this.scheduleX,this.scheduleY,this.o.hq?235:125],appearances:Array.from({length:n},(_,i)=>t.appearances?.[towers[i*TOWER+7]]),roadGuard:packedRoadGuard(t.nearRoadGuard),debug:typeof location!=='undefined'&&new URLSearchParams(location.search).get('dronedebug')==='1' }, stop.signal) as SurveyResult | null;
       if (!res){defer([],true);nextState();return;}
       if(this.disposed || stop.signal.aborted || !t.zup || !this.liveTile(t))return;
       (t as unknown as { surveyInfo: unknown }).surveyInfo = { models: res.models, matched: res.matched, expected: n, retry: res.retry, tall: res.tall,misses:res.misses };

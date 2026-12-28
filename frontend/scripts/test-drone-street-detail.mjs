@@ -194,3 +194,56 @@ test('an outside school cannot abort the land-use canvas for the rest of the til
   assert.equal(saves,2);
   assert.equal(restores,saves);
 });
+
+test('folded metal sills follow the actual wall, translated UVs and every interrupted upper storey',()=>{
+  const {surveySillFlashings}=load('surveyOfficeTrim');
+  const g=new THREE.BufferGeometry();
+  const quad=(a,b)=>[a,0,2,b,0,2,b,0,18,a,0,2,b,0,18,a,0,18];
+  const pos=[...quad(0,6),...quad(6,14),...quad(25,38)];
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(pos.flatMap((x,i)=>i%3?[]:[x+180,0]),2));
+  g.computeVertexNormals();
+  const profile={variant:3,style:'office',finish:2,layout:3,floors:4,storey:4,bay:1.6};
+  assert.equal(surveySillFlashings(g,2,profile,[900,0,235]),null);
+  const onRoute=surveySillFlashings(g,2,profile,[200,0,235]);
+  assert.ok(onRoute);onRoute.dispose();
+  const trim=surveySillFlashings(g,2,profile);
+  const {position:p,normal:n,uv,facade:f}=trim.attributes;
+  assert.equal(p.count,3*2*54);
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i);
+    assert.ok(x<14||x>25);
+    assert.ok(Math.abs(x+180-uv.getX(i))<.0001);
+    assert.equal(f.getX(i),74);
+    assert.ok(p.getZ(i)>6&&p.getZ(i)<18);
+    assert.ok(Math.hypot(n.getX(i),n.getY(i),n.getZ(i))>.99);
+  }
+  trim.computeBoundingBox();
+  assert.ok(trim.boundingBox.min.y<-.14&&trim.boundingBox.max.y<.02);
+  for(const change of [{style:'shop'},{style:'apt'},{finish:4},{layout:4},{layout:2}]){
+    assert.equal(surveySillFlashings(g,2,{...profile,...change}),null);
+  }
+  assert.deepEqual([...g.attributes.position.array],pos);
+  g.dispose();trim.dispose();
+});
+
+test('balcony slab returns repeat across the local UV origin, leaving utility and bedroom bays clear',()=>{
+  const {surveySillFlashings}=load('surveyOfficeTrim');
+  const g=new THREE.BufferGeometry(),xyz=[-12,0,0,12,0,0,12,0,18,-12,0,0,12,0,18,-12,0,18];
+  g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(xyz.flatMap((x,i)=>i%3?[]:[x,0]),2));
+  g.computeVertexNormals();
+  const p={variant:0,style:'apt',lightSeed:0,finish:0,layout:0,floors:6,storey:3,bay:3};
+  const trim=surveySillFlashings(g,0,p);
+  const {position:q,facade:f}=trim.attributes;
+  assert.equal(q.count,5*4*54);
+  const bays=new Set();
+  for(let j=0;j<q.count;j++){
+    assert.equal(f.getX(j),75);
+    bays.add(Math.floor(q.getX(j)/3));
+    assert.ok(q.getZ(j)>3&&q.getZ(j)<18);
+  }
+  assert.deepEqual([...bays].sort((a,b)=>a-b),[-4,-1,0,3]);
+  assert.equal(surveySillFlashings(g,0,{...p,layout:3}),null);
+  g.dispose();trim.dispose();
+});
