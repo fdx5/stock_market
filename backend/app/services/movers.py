@@ -15,6 +15,7 @@ import datetime as dt
 import html
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -75,7 +76,7 @@ BASE_TAGS_NOTE = {"kr": "#급등주 #특징주 #주식", "us": "#미국주식 #�
 PROMPT = """당신은 증권 전문 기자입니다. 아래는 {when}(한국 시간) 기준 {universe}과 각 종목의 최근 뉴스 제목·요약입니다.
 
 할 일:
-1. 종목마다 왜 올랐는지/내렸는지 6~8문장(350~550자)으로 충실하게 설명하세요. 주식을 잘 모르는 사람도 이해할 수 있게 다음 순서로 쓰세요: ①이 회사가 무엇을 하는 곳인지 한 문장 ②오늘 나온 소식(재료)을 구체적으로(누가, 무엇을, 얼마나) ③그 소식이 왜 주가를 움직이는지 쉬운 말로 ④같은 업종·시장 분위기와의 관계 ⑤거래대금·시가총액·최근 20거래일 흐름(ret_20d) 숫자로 본 수급 ⑥앞으로 확인할 점({checks})과 주의할 점. 제공된 뉴스에서 확인되는 사실만 쓰고, 뉴스로 이유가 확인되지 않으면 "뚜렷한 뉴스 없이 매수세가 몰렸다"처럼 솔직하게 쓰세요.
+1. 종목마다 왜 올랐는지/내렸는지 6~8문장(350~550자)으로 충실하게 설명하세요. 주식을 잘 모르는 사람도 이해할 수 있게 다음 순서로 쓰세요: ①이 회사가 무엇을 하는 곳인지 한 문장 ②오늘 나온 소식(재료)을 구체적으로(누가, 무엇을, 얼마나) ③그 소식이 왜 주가를 움직이는지 쉬운 말로 ④같은 업종·시장 분위기와의 관계 ⑤거래대금·시가총액·20거래일 종가 수익률(ret_20d, 값이 존재할 때만) 숫자로 본 수급 ⑥앞으로 확인할 점({checks})과 주의할 점. ret_20d가 null이면 20거래일 기준 수익률이나 주가 흐름을 추정하거나 언급하지 마세요. 값이 있으면 ret_20d_from부터 ret_20d_to까지의 완료된 종가 기준입니다. 제공된 뉴스에서 확인되는 사실만 쓰고, 뉴스로 이유가 확인되지 않으면 "뚜렷한 뉴스 없이 매수세가 몰렸다"처럼 솔직하게 쓰세요.
 2. 종목마다 8자 이내 테마·재료 키워드(예: 2차전지, 수주, 실적, AI반도체, 임상)를 붙이세요.
 3. 여러 종목이 같은 재료로 움직였다면 themes로 묶으세요.
 4. headline: 가장 이야기거리가 되는 움직임을 숫자와 함께 45자 이내로. 예) "상한가 3종목, 로봇주가 시장을 끌었다"
@@ -268,7 +269,7 @@ def _line(code: str, foreign: bool = False) -> tuple[list[float], list[str]]:
         # KRX closes (Naver's day chart closes on NXT's 20:00 print).
         try:
             from app.data import krx_regular
-            frame = krx_regular.daily_history(code, 0.1).tail(20)
+            frame = krx_regular.daily_history(code, 0.1).tail(22)
             return [float(c) for c in frame["close"]], list(frame["date"])
         except Exception:
             pass
@@ -278,7 +279,7 @@ def _line(code: str, foreign: bool = False) -> tuple[list[float], list[str]]:
     try:
         rows = _get(f"https://api.stock.naver.com/chart/{kind}/item/{code}/day",
                     startDateTime=f"{start:%Y%m%d}0000", endDateTime=f"{end:%Y%m%d}2359")
-        rows = [r for r in rows if r.get("closePrice")][-20:]
+        rows = [r for r in rows if r.get("closePrice")][-22:]
         return [float(r["closePrice"]) for r in rows], [f'{r["localDate"][:4]}-{r["localDate"][4:6]}-{r["localDate"][6:]}' for r in rows]
     except Exception:
         return [], []
@@ -300,10 +301,55 @@ def _us_index(code: str, name: str) -> dict:
         return {"name": name, "close": None, "change_pct": None}
 
 
-def _finish(picked: list[dict], lines: list[tuple[list[float], list[str]]], news: list[list[dict]]) -> None:
+def _return_window(line: list[float], dates: list[str], market: str, now: dt.datetime) -> tuple[float, str, str] | None:
+    """A 20-session return needs 21 *completed*, consecutive session closes.
+
+    The chart may include the current intraday bar; it is not a completed close.
+    On early-close days we conservatively wait until the normal close time.
+    Missing, stale, duplicate or invalid bars are not a fixed-window return.
+    """
+    from app.services import trading_calendar as calendar
+
+    if len(line) != len(dates) or len(line) < 21:
+        return None
+    local = now.astimezone(KST if market == "kr" else calendar.ET)
+    close_time = dt.time(15, 30) if market == "kr" else dt.time(16)
+    end = local.date() - dt.timedelta(days=int(local.time() < close_time))
+    region = "KR" if market == "kr" else "US"
+    expected = []
+    day = end
+    for _ in range(60):
+        if not calendar.has_calendar_for(day, region):
+            return None
+        if calendar.is_trading_day(day, region):
+            expected.append(day.isoformat())
+            if len(expected) == 21:
+                break
+        day -= dt.timedelta(days=1)
+    if len(expected) != 21:
+        return None
+    expected.reverse()
+    try:
+        if dates != sorted(set(dates)) or any(dt.date.fromisoformat(d).isoformat() != d for d in dates):
+            return None
+        closed = [(d, float(v)) for d, v in zip(dates, line) if d <= end.isoformat()][-21:]
+        if [d for d, _ in closed] != expected or not all(math.isfinite(v) and v > 0 for _, v in closed):
+            return None
+        value = (closed[-1][1] / closed[0][1] - 1) * 100
+        if not math.isfinite(value):
+            return None
+        return round(value, 2), expected[0], expected[-1]
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _finish(picked: list[dict], lines: list[tuple[list[float], list[str]]], news: list[list[dict]],
+            market: str = "kr", now: dt.datetime | None = None) -> None:
+    now = now or _now()
     for row, items, (line, dates) in zip(picked, news, lines):
-        row["news"], row["line"], row["line_dates"] = items, line, dates
-        row["ret_20d"] = round((line[-1] / line[0] - 1) * 100, 2) if len(line) >= 2 and line[0] else None
+        row["news"], row["line"], row["line_dates"] = items, line[-20:], dates[-20:]
+        window = _return_window(line, dates, market, now)
+        row["ret_20d"], row["ret_20d_from"], row["ret_20d_to"] = window or (None, None, None)
         row["direction"] = "up" if row["change_pct"] > 0 else "down"
 
 
@@ -375,7 +421,7 @@ def collect_us(night: bool = False) -> dict:
         lines = list(pool.map(lambda r: _line(f"{r['code']}.O", foreign=True), picked))
     for row, name in zip(picked, names):
         row["name_en"], row["name"] = row["name"], re.sub(r"\s*\(.*\)$", "", name).strip() or name
-    _finish(picked, lines, news)
+    _finish(picked, lines, news, market="us")
     return {"market": "us", "indices": [_us_index(".IXIC", "나스닥 종합"), _us_index(".NDX", "나스닥100"), _us_index(".INX", "S&P 500")],
             "stocks": picked, "session": next((r["session"] for r in rows if r["session"] != "regular"), "regular")}
 
@@ -441,8 +487,8 @@ def _fallback(data: dict) -> dict:
         else:
             parts.append(f"거래대금은 {s['turnover_100m']:,}억원으로 시가총액 {s['marcap_100m']:,}억원 규모 종목치고 "
                          + ("매매가 활발했다." if s["turnover_100m"] * 10 >= s["marcap_100m"] else "매매가 많지는 않았다."))
-        if s.get("ret_20d") is not None:
-            parts.append(f"최근 20거래일 주가는 {s['ret_20d']:+.1f}% 움직였다.")
+        if s.get("ret_20d") is not None and s.get("ret_20d_from") and s.get("ret_20d_to"):
+            parts.append(f"{s['ret_20d_from']}~{s['ret_20d_to']} 20거래일 종가 수익률은 {s['ret_20d']:+.1f}%다.")
         parts.append("실적 발표 일정과 회사 발표를 확인할 필요가 있다." if us else "회사 공시와 거래소 조회공시 답변이 나오는지 확인할 필요가 있다.")
         s["reason"] = " ".join(parts)
         s["theme"] = s["limit"] or ("급등" if s["direction"] == "up" else "급락")
@@ -491,13 +537,41 @@ def social_feedback(market: str = "kr", days: int = 14) -> str:
             + "\n반응 낮음:\n" + "\n".join(map(line, posts[-3:])) + "\n")
 
 
+# Old rows were written using 2–20 price observations, not 20 close-to-close
+# intervals. Keep their original data in storage, but suppress that unverified
+# metric and its sentence in readers. The same guard covers the model output.
+_RETURN_PERIOD = re.compile(r"(?:(?<!\d)20|스무|이십)\s*(?:거래\s*일|영업\s*일)|(?:최근|지난|직전|상장\s*(?:후|뒤))\s*20\s*일")
+_RETURN_CLAIM = re.compile(r"수익|등락|주가|상승|하락|급등|급락|올랐|내렸|떨어|움직|변동|%|퍼센트")
+
+
+def _without_unverified_return(reason: str) -> str:
+    if not _RETURN_PERIOD.search(reason):
+        return reason
+    return " ".join(sentence for sentence in re.split(r"(?<=[.!?])\s+|\n+", reason)
+                    if not (_RETURN_PERIOD.search(sentence) and _RETURN_CLAIM.search(sentence))).strip()
+
+
+def _correct_stock_return(stock: dict) -> dict:
+    if stock.get("ret_20d") is not None and stock.get("ret_20d_from") and stock.get("ret_20d_to"):
+        return stock
+    # Do not rewrite stored records or alter the edition's actual ranking/quote.
+    corrected = {**stock, "ret_20d": None}
+    if isinstance(stock.get("reason"), str):
+        corrected["reason"] = _without_unverified_return(stock["reason"])
+    return corrected
+
+
+def _correct_edition_returns(payload: dict) -> dict:
+    return {**payload, "stocks": [_correct_stock_return(s) for s in payload.get("stocks") or []]}
+
+
 def generate(slot: dt.datetime, market: str = "kr") -> dict:
     data = collect(market, slot)
     payload = _fallback(data)
     model = ""
     when = f"{slot:%Y년 %m월 %d일 %H:%M}"
     try:
-        lean = [{k: s.get(k) for k in ("code", "name", "market", "change_pct", "limit", "turnover_100m", "marcap_100m", "ret_20d",
+        lean = [{k: s.get(k) for k in ("code", "name", "market", "change_pct", "limit", "turnover_100m", "marcap_100m", "ret_20d", "ret_20d_from", "ret_20d_to",
                                         "turnover_label", "marcap_label")}
                 | {"news": [{"title": n["title"], "summary": n["summary"], "at": n["at"]} for n in s["news"]]} for s in data["stocks"]]
         try:
@@ -524,7 +598,7 @@ def generate(slot: dt.datetime, market: str = "kr") -> dict:
     except Exception as exc:
         log.warning("movers writer (%s) fell back to headlines: %s", market, type(exc).__name__)
     slot = slot.astimezone(KST)
-    return {**payload, **data, "slot": slot.isoformat(timespec="minutes"), "edition": slot.date().isoformat(),
+    return {**payload, **_correct_edition_returns(data), "slot": slot.isoformat(timespec="minutes"), "edition": slot.date().isoformat(),
             "slot_label": f"{slot:%H:%M}", "slot_name": SLOT_NAMES.get(f"{slot:%H%M}", ""),
             "generated_at": _now().isoformat(timespec="seconds"), "model": model or "headlines",
             "model_usage": dict(_last_usage) if model else {}}
@@ -631,6 +705,7 @@ def edition(slot: dt.datetime, market: str = "kr") -> dict | None:
     except Exception:
         value = None
     if value is not None:
+        value = _correct_edition_returns(value)
         value.setdefault("market", market)
     with _memo_lock:
         _memo[k] = (time.monotonic() + (3600 if value else 60), value)
@@ -694,7 +769,7 @@ def _row_entries(k: str, payload: dict | None) -> list[dict] | None:
     if not payload:
         return None
     market = "us" if k.startswith("us:") else "kr"
-    data = {**payload, "market": payload.get("market") or market}
+    data = {**_correct_edition_returns(payload), "market": payload.get("market") or market}
     try:
         path = edition_path(data)
         stocks = list(data.get("stocks") or [])
