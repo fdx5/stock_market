@@ -178,7 +178,9 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     &&(!surface||surface==='glass');
   if(blueBand)return {photoTower:true,business,style,finish:4,variant:1,layout:0,lightSeed:((hash>>>8)%8192+.5)/8192,
     curtainFamily:'blue-band',bay:1.68,storey,floors,wall,roof,inferred:true};
-  return {photoTower:(b.registeredFloors!==false&&b.floors>=40)||(/파르나스|parnas/i.test(name)&&b.height>=60),plan,business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,roofKnown:!!registeredRoof,inferred:true};
+  // Use the register across all districts and occupancies, never the
+  // floor estimate derived from height by the ring worker.
+  return {photoTower:(b.registeredFloors!==false&&b.floors>=30)||(/파르나스|parnas/i.test(name)&&b.height>=60),plan,business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,roofKnown:!!registeredRoof,inferred:true};
 }
 
 /** Satellite medians are sRGB, while vertex colours are linear. A registered

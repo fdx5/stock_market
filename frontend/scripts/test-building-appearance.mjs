@@ -300,9 +300,23 @@ test('flat survey decks keep the footprint axes across slopes, reversed rings an
  }
 });
 
+test('the serialized ring worker selects every registered 30+ storey use without a place or title filter',()=>{
+ const worker=vm.runInNewContext('('+profile.toString()+')');
+ for(const use of ['02000','14000','15000','office','retail','residential','']){
+  for(const floors of [29,30,31,35,39,40,54]){
+   const b={use,height:floors*2.55,floors,registeredFloors:true};
+   assert.equal(worker(b).photoTower,floors>=30);
+   assert.equal(worker({...b,registeredFloors:false}).photoTower,false);
+  }
+ }
+});
 test('photo shells require recorded high-rise floors or a named Parnas landmark',()=>{
  const eligible=(floors,registeredFloors=true,title='')=>profile({title,height:143,floors,registeredFloors}).photoTower;
- assert.equal(eligible(39),false);
+ assert.equal(eligible(29),false);
+ assert.equal(eligible(30),true);
+ assert.equal(eligible(39),true);
+ assert.equal(eligible(30,false),false);
+ assert.equal(eligible(29,false,'파르나스'),true);
  assert.equal(eligible(40),true);
  assert.equal(eligible(45,false),false);
  assert.equal(eligible(38,true,'파르나스타워'),true);

@@ -191,7 +191,9 @@ async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex
     deck=roofSwatch(g,pixels);
   }):undefined;
   if(!photo&&signal?.aborted){g.dispose();throw new DOMException('Survey batch stopped','AbortError');}
-  const embeddedTower=!photo&&singleAtlas&&thumbnail&&thumbnail.byteLength<=32768&&g.boundingSphere!.radius>=40?thumbnail:undefined;
+  // A slim 30-storey tower can fit inside a 40 m radius. Retain the
+  // embedded fallback down to 30 x 2.36 m, still within the cache budget.
+  const embeddedTower=!photo&&singleAtlas&&thumbnail&&thumbnail.byteLength<=32768&&g.boundingSphere!.radius>=30*2.36/2?thumbnail:undefined;
   const result={ key: e.key, geometry: g, texture, cx, cy, ground: zmin, hull: h, singleAtlas,embeddedTower, src: { x: e.x, y: e.y, img },swatch,repeats,deck };
   if(!photo)shapeCache.put(cacheKey,result);
   return result;
