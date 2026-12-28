@@ -291,6 +291,16 @@ PAGE = ("오늘 증시 핫이슈 — 코스피·코스닥·나스닥 호재·악
         "매일 07:00·22:00(장 서는 평일은 12:00 포함), 오늘 코스피·나스닥 등 국내외 증시를 움직인 핵심 이슈와 호재·악재를 한 장에 정리합니다. 해외 뉴스는 한국어로 번역해 요약합니다.")
 
 
+HOT_FAQ = [
+    ("오늘 증시 핫이슈는 어디서 확인하나요?",
+     "이 페이지가 매일 07:00·22:00(장 서는 평일은 12:00 포함)에 코스피·코스닥·나스닥을 움직인 핵심 이슈를 호재·악재로 나눠 한 장에 정리합니다."),
+    ("오늘 증시 호재와 악재는 어떻게 구분하나요?",
+     "각 이슈에 호재·악재·중립 표시를 붙이고, 왜 중요한지와 출처 기사를 함께 적습니다. 해외 뉴스는 한국어로 번역해 요약합니다."),
+    ("투자 판단에 그대로 써도 되나요?",
+     "투자 권유가 아닌 뉴스 정리입니다. 최종 판단과 책임은 투자자 본인에게 있으니 출처 원문과 공시를 함께 확인하세요."),
+]
+
+
 def edition_path(data: dict) -> str:
     return f"/hot-issues/{data['edition']}/{data['slot_label'].replace(':', '')}"
 
@@ -341,6 +351,8 @@ def render_content(data: dict, archive: bool = False) -> str:
                      + f'<p>출처: {sources}</p></article>')
     if data.get("takeaways"):
         parts.append("<h2>핵심 정리</h2><ul>" + "".join(f"<li>{esc(t)}</li>" for t in data["takeaways"]) + "</ul>")
+    if not archive:
+        parts.append("<h2>자주 묻는 질문</h2>" + "".join(f"<h3>{esc(q)}</h3><p>{esc(a)}</p>" for q, a in HOT_FAQ))
     return "".join(parts)
 
 
@@ -361,4 +373,7 @@ def structured_data(site: str, data: dict, archive: bool = False) -> dict:
                       "mainEntityOfPage": url, "image": f"{site}/hot-issues/og/{data['edition']}/{data['slot_label'].replace(':', '')}.png",
                       "author": {"@type": "Organization", "name": "KOSPIMAP", "url": site},
                       "publisher": {"@type": "Organization", "name": "KOSPIMAP", "url": site}})
+    if data.get("stories") and not archive:
+        graph.append({"@type": "FAQPage", "mainEntity": [
+            {"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in HOT_FAQ]})
     return {"@context": "https://schema.org", "@graph": graph}

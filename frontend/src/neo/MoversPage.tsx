@@ -57,8 +57,8 @@ function PriceChart({ s, us }: { s: MoverStock; us: boolean }) {
   const lastY = y(last);
   const tagY = Math.min(H - padB - 9, Math.max(top + 9, lastY));
   return <figure className={`mv-chart ${up ? "is-up" : "is-down"}`}>
-    <figcaption><span>최근 {line.length}거래일 종가</span><b>{pct(s.ret_20d)}</b></figcaption>
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${s.name} 최근 ${line.length}거래일 종가, 최고 ${fmt(max)}, 최저 ${fmt(min)}`}>
+    <figcaption><span>최근 {line.length}일봉</span><b title="표시된 차트 구간 등락률">구간 {pct(line[0] > 0 ? (last / line[0] - 1) * 100 : null)}</b></figcaption>
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${s.name} 최근 ${line.length}일봉, 최고 ${fmt(max)}, 최저 ${fmt(min)}`}>
       <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--mv-tone)" stopOpacity=".38" /><stop offset="1" stopColor="var(--mv-tone)" stopOpacity="0" /></linearGradient></defs>
       {[0, .5, 1].map(f => <line key={f} x1="0" x2={W - padR} y1={top + f * (H - padB - top)} y2={top + f * (H - padB - top)} className="mv-chart-grid" />)}
       <line x1="0" x2={W - padR} y1={y(line[0])} y2={y(line[0])} className="mv-chart-base" />
@@ -110,7 +110,7 @@ function Card({ s, rank, us }: { s: MoverStock; rank: number; us: boolean }) {
     <dl className="mv-stats">
       <div><dt>거래대금</dt><dd>{s.turnover_label ?? eok(s.turnover_100m)}</dd></div>
       <div><dt>시가총액</dt><dd>{s.marcap_label ?? eok(s.marcap_100m)}</dd></div>
-      <div><dt>20일 수익률</dt><dd>{pct(s.ret_20d)}</dd></div>
+      <div><dt>20거래일 수익률</dt><dd title={s.ret_20d == null ? "연속된 완료 종가 21개가 필요합니다" : s.ret_20d_from && s.ret_20d_to ? `${s.ret_20d_from} ~ ${s.ret_20d_to} 종가 기준` : undefined}>{s.ret_20d == null ? "데이터 부족" : pct(s.ret_20d)}</dd></div>
     </dl>
     <PriceChart s={s} us={us} />
     <section className="mv-why" aria-label={up ? "오른 이유" : "내린 이유"}>
