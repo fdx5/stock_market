@@ -1261,6 +1261,10 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         from app.services import foreign_buying_landing
 
         structured = foreign_buying_landing.structured_data(SITE, foreign_rankings, title, description)
+    if canonical_path == "/world-markets":
+        from app.services.world_faq import WORLD_FAQ
+        structured = {"@context": "https://schema.org", "@graph": [
+            {k: v for k, v in structured.items() if k != "@context"}, _faq_ld(WORLD_FAQ)]}
     if canonical_path in getattr(public_markets, "MAP_FAQ_PATHS", {}):
         snapshot_value = cache.peek(f"public_market:v1:{public_markets.PAGE_MARKETS[canonical_path]}", max_stale_seconds=3600)
         faq = public_markets.map_faq(canonical_path, snapshot_value)
@@ -1510,6 +1514,7 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
     if canonical_path == "/world-markets":
         # Rendering must not wait on quote feeds: use the estimate already cached.
         from app.routers.world_markets import build_catalog
+        from app.services.world_faq import WORLD_FAQ
         from app.services.cache import cache as shared_cache
         try:
             world = build_catalog(shared_cache.peek("world_markets:caps") or {})
@@ -1521,6 +1526,7 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
                 f"{m['cap']:.2f}조 달러 ({html.escape(m['cap_as_of'] or m['base_date'] or world['period'])} "
                 f"{'추정' if m['cap_estimated'] else '집계'})</li>"
                 for m in world["markets"]) + "</ol>"
+        report_content += _faq_html(WORLD_FAQ)
     if canonical_path == "/share-market":
         report_content = '<p>실제 시장의 상승·하락 분포 카드를 내려받아 링크와 함께 공유하세요. iframe을 허용하는 사이트에는 시장 위젯을 넣을 수 있습니다.</p><p><a href="/today">오늘 증시 한눈에</a> · <a href="/market-feed.xml">장마감 브리핑 RSS 구독</a> · <a href="/market-check.ics">평일 16:30 확인 알림</a></p>'
     if not security_snapshot:
