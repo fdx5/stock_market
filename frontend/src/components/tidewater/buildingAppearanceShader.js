@@ -1119,7 +1119,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let shadeLength=clamp(.125*max(0.,frame.sunDir.y)/face,.02,.37);
       let below=smoothstep(-metric.y,.012+metric.y,dist);
       let occlusion=below*(1.-smoothstep(.065,.17+metric.y,dist));
-      let shadow=below*(1.-smoothstep(shadeLength+.038-metric.y,shadeLength+.07+metric.y,dist));
+      let shadow=below*(1.-smoothstep(shadeLength+.038-metric.y,shadeLength+.07+metric.y,dist))*step(1.5,windowLayout);
       var wash=0.;
       if(below>.001 && dist<.47+metric.y){
         let flow=skyNoise(vec2f(wallM.x*6.8,wallM.y*.55)+buildingSeed*.013);
@@ -1142,6 +1142,36 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         paint=mix(paint,aluminium*(1.-.49*hem-.33*dam),band);
         metal=mix(metal,.63,band);
         rough=mix(rough,.29,band);
+      }
+    }
+    // Project the upper storey's sill along the actual solar vector.
+    // The same calculation covers the wall just above the next lintel,
+    // so the shadow does not restart at a storey boundary. A narrow
+    // sill casts a finite shadow rather than a stripe across the wall.
+    if(!tower && !loggia && !lobby && !entrance && windowLayout<1.5 &&
+       finish<3.5 && closeBlock>.001 && in.uv.y>=0.){
+      let metric=max(footprint*f.zw,vec2f(.001));
+      let normalSun=dot(in.N,frame.sunDir);
+      let sunRise=frame.sunDir.y;
+      let sillLevel=centre.y-height;
+      let below=fract(sillLevel-q.y)*f.w;
+      let overhang=select(.142,.21,business);
+      let direct=smoothstep(.0,.22,normalSun)*smoothstep(.0,.14,sunRise);
+      let shadowHeight=min(.72,overhang*max(.0,sunRise)/max(.12,normalSun));
+      if(below<.8+metric.y){
+        let tangent=normalize(grad+vec3f(1e-8));
+        let crossLight=dot(tangent,frame.sunDir);
+        let x=(q.x-centre.x)*f.z;
+        let end=width*f.z+.084;
+        let trace=abs(x+below*crossLight/max(.14,sunRise))-end;
+        let penumbra=metric+.017+below*.034;
+        let taper=1.-smoothstep(-penumbra.x,penumbra.x,trace);
+        let castMask=1.-smoothstep(shadowHeight-penumbra.y,shadowHeight+penumbra.y,below);
+        let cavity=(1.-smoothstep(.014,.29+metric.y,below))*
+          (1.-smoothstep(.0,.12+metric.x,abs(x)-end));
+        let strength=closeBlock*openings*(1.-smoothstep(.21,.78,metric.y));
+        let shade=strength*(.38*taper*castMask*direct+select(.21,.07,officeWall)*cavity);
+        paint*=vec3f(1.)-shade*vec3f(1.,.92,.79);
       }
     }
     paint = mix(paint * mix(1.,revealLight,pocket), framePaint * paneShade, trim);
@@ -1202,9 +1232,13 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         // A motorised bank shares its drop. Manually adjusted shades
         // differ by at most a few centimetres across adjacent windows.
         let sun=smoothstep(.02,.65,dot(in.N,frame.sunDir))*smoothstep(.0,.23,frame.sunDir.y);
-        let drop=smoothstep(.32,.94,suiteTone+.17*sun);
+        // Avoid saturating a whole sun-facing elevation. A second,
+        // static setting retains the difference between offices even
+        // when direct sun has closed several banks at once.
+        let setting=fract(suiteTone*11.37+sectionTone);
+        let drop=smoothstep(.32,.99,suiteTone+.13*sun)*(.54+.46*setting);
         let slack=select(0.,(life-.5)*.056,elevation>.42);
-        blindDown=drop*(.91+slack);
+        blindDown=drop*(.96+slack);
         blindColour=mix(vec3f(.29,.318,.329),vec3f(.51,.455,.36),.78*elevation+.22*suiteTone);
       }
       let paneTop = centre.y + height;

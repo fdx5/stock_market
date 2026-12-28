@@ -1383,6 +1383,47 @@ const GROUND_SCAN = /* wgsl */`
 // Tangent normals follow the same transform as the diffuse photograph.
 const GREEN_SCAN = /* wgsl */`
   let dx=dpdx(xz); let dy=dpdy(xz);
+  // Project the relief into the two vertical planes of a cut as well
+  // as the horizontal terrain. Never change the DEM or road clearance.
+  // Derivatives must be evaluated outside the non-uniform slope branch.
+  let dPdx=dpdx(in.P); let dPdy=dpdy(in.P);
+  let slopeMask=max(bank,grass*smoothstep(.012,.195,1.-incline));
+  let cutWeight=mat.soilLevel*slopeMask*(1.-smoothstep(.18,1.32,px));
+  if(cutWeight>.002){
+    let n=normalize(in.N);
+    let n2=n*n;
+    let weights=n2*n2;
+    let blend=weights/max(dot(weights,vec3f(1.)),.0001);
+    // Two different real-world scales separate the talus field from
+    // fine gravel. Larger inclusions remain visible in oblique flight.
+    let st=in.P*.124+vec3f(1.31,0.,2.73);
+    let ax=dPdx*.124; let ay=dPdy*.124;
+    var slopeTex=vec4f(0.);
+    var rockNormal=vec3f(0.);
+    if(blend.y>.001){
+      let top=textureSampleGrad(soilMap,smpAnisoRepeat,st.xz,ax.xz,ay.xz);
+      slopeTex+=top*blend.y;
+      rockNormal+=vec3f(top.x-.5,0.,.5-top.y)*blend.y;
+    }
+    if(blend.x>.001){
+      let side=textureSampleGrad(soilMap,smpAnisoRepeat,st.zy,ax.zy,ay.zy);
+      slopeTex+=side*blend.x;
+      rockNormal+=vec3f(0.,.5-side.y,side.x-.5)*blend.x;
+    }
+    if(blend.z>.001){
+      let front=textureSampleGrad(soilMap,smpAnisoRepeat,st.xy,ax.xy,ay.xy);
+      slopeTex+=front*blend.z;
+      rockNormal+=vec3f(front.x-.5,.5-front.y,0.)*blend.z;
+    }
+    let talus=smoothstep(.23,.73,.53*slopeTex.b+.29*broad+.18*stand);
+    let weathered=mix(vec3f(.074,.053,.041),vec3f(.314,.253,.186),talus);
+    let rock=clamp(1.+(slopeTex.b-.396)*3.28,.41,1.77);
+    let exposure=smoothstep(.21,.79,bank+.61*(talus-.5));
+    alb=mix(alb,mix(alb,weathered,exposure*.72)*rock,cutWeight);
+    let slopeNormal=rockNormal-n*dot(n,rockNormal);
+    s.normal=normalize(s.normal+slopeNormal*cutWeight*1.46);
+    s.roughness=mix(s.roughness,slopeTex.a,cutWeight*.54);
+  }
   let farm=mat.soilLevel*loam*(1.-smoothstep(.06,.35,px));
   if(farm>.002) {
     let tint=textureSampleGrad(soilMap,smpAnisoRepeat,xz*.25,dx*.25,dy*.25);

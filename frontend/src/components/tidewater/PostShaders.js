@@ -24,10 +24,16 @@ fn fragment(in: FSIn) -> vec4f {
   let u = aoView(ip - vec2i(0, 1), size); let b = aoView(ip + vec2i(0, 1), size);
   let dx = select(P - l, r - P, abs(r.z - P.z) < abs(P.z - l.z));
   let dy = select(P - u, b - P, abs(b.z - P.z) < abs(P.z - u.z));
-  var N = normalize(cross(dx, dy));
+  let face = cross(dx, dy);
+  var N = face * inverseSqrt(max(dot(face,face),1e-24));
   if (dot(N, P) > 0.0) { N = -N; }
   let dist = -P.z;
   let R = clamp(dist * 0.035, 0.7, 9.0);
+  // Give the outer samples the reach of the opposite wall of a street.
+  // Keep the inner ones close enough to catch contact under a sill.
+  // Only the drone's daylight view needs the second scale.
+  let openAir = frame.cameraWaterHeight * smoothstep(.015,.32,frame.sunDir.y);
+  let reach = 1. + openAir * smoothstep(6.,102.,dist) * 1.42;
   let rPx = R * frame.proj[1][1] * 0.5 * size.y / dist;
   if (rPx < 1.5) { return ${cacheDepth ? 'aoStore(in, 1.0, dist)' : 'vec4f(1.0, dist, 0.0, 1.0)'}; }
   let ign = fract(52.9829189 * fract(dot(in.pos.xy, vec2f(0.06711056, 0.00583715))));
@@ -38,15 +44,20 @@ fn fragment(in: FSIn) -> vec4f {
     // Golden angle: avoid revisiting the same four directions. Include
     // short-range contacts at window ledges, wheels and wall bases.
     let a = f32(i) * 2.39996323 + ign * 6.2831853;
-    let ring = max(1.5, rPx * (0.035 + 0.965 * t * t));
+    let outer = smoothstep(.48,.98,t);
+    let scale = mix(1.,reach,outer);
+    let ring = max(1.5, rPx * scale * (0.035 + 0.965 * t * t));
     let o = vec2f(cos(a), sin(a)) * ring;
     let S = aoView(ip + vec2i(o), size);
     let v = S - P;
     let vv = dot(v, v);
-    let fall = sat(1.0 - vv / (R * R));
-    occ += sat(dot(v, N) * inverseSqrt(vv + 1e-4) - 0.08) * fall;
+    let fall = sat(1.0 - vv / (R * R * scale * scale));
+    let horizon = dot(v, N) * inverseSqrt(vv + 1e-4);
+    // Gradually reduce distant contributions to avoid a dark fringe
+    // when a rooftop crosses a much deeper surface.
+    occ += sat(horizon - .08) * fall * (1.-.26*outer*openAir);
   }
-  let ao = sat(1.0 - occ / f32(COUNT) * 2.2);
+  let ao = sat(1.0 - occ / f32(COUNT) * (2.2+.56*openAir));
   return ${cacheDepth ? 'aoStore(in, ao * ao, dist)' : 'vec4f(ao * ao, dist, 0.0, 1.0)'};
 }`;
 
