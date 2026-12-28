@@ -911,7 +911,11 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         blindOffset=clamp(rayIn.y*.115,-.36,.36)*resolved;
         var extent = max(aperture*f.zw + vec2f(0.35,0.44), vec2f(0.6));
         var origin = local;
-        if (tower || (officeWall && lobby)) {
+        // Opaque office buildings with punched openings have the same
+        // continuous floor behind the wall as a glazed tower. Do not
+        // terminate the room at each mullion or light a flat side panel.
+        let suiteInterior=officeWall && in.uv.y>=0. && plain<.5;
+        if (suiteInterior) {
           // The office spans three bays, with partitions only at the ends.
           // Place the lowered ceiling and the floor relative to the slab.
           let column = fract((bayNumber+variant+.5)/3.)*3.-1.5;
@@ -919,7 +923,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
           extent = vec2f(1.5*f.z,.425*f.w);
         }
         let sideT = (extent - sign(rayIn)*origin) / max(abs(rayIn),vec2f(0.001));
-        let roomDepth = select(clamp(f.z*1.1,2.1,4.5),4.8,tower || (officeWall && lobby));
+        let roomDepth = select(clamp(f.z*1.1,2.1,4.5),4.8,suiteInterior);
         let travel = min(roomDepth,min(sideT.x,sideT.y));
         let hit = origin + travel*rayIn;
         let corner = abs(hit)/extent;
@@ -936,8 +940,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let furnished=mat.kitLevel*resolved*(1.-hitsSide)*(1.-smoothstep(.076,.285,roomPx));
         if(furnished>.002){
           var wallUV=.5+.5*hit/extent;
-          let seed=skyHash(vec2f(floor(in.uv.y)+buildingSeed,select(bayNumber,bayGroup,tower||lobby)));
-          if(tower||lobby){
+          let seed=skyHash(vec2f(floor(in.uv.y)+buildingSeed,select(bayNumber,bayGroup,suiteInterior||lobby)));
+          if(suiteInterior||lobby){
             // One furnished suite per three-bay office. The blinds, furniture
             // and floor align across mullions instead of restarting each pane.
             let zoom=.75+.24*seed;
@@ -952,7 +956,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
           let furnishing=(room*room*1.97+.056)*kelvin;
           interiorLight=mix(interiorLight,furnishing,furnished*(.83+.16*seed));
         }
-        if (tower || (officeWall && lobby)) {
+        if (suiteInterior) {
           // Light trays sit on the ceiling. Desks and partitions occupy
           // the back wall. Filter with the ray footprint at the hit depth.
           let blur = min(.6,max(footprint.x*f.z,footprint.y*f.w)*(1.+.42*travel));
@@ -989,6 +993,30 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
           let beam=1.-smoothstep(.054,.125+blur,abs(abs(hit.x)-extent.x+.16));
           interiorLight*=1.-.34*beam*sharp*ceiling;
           interiorLight *= 1.+.37*ceiling*sharp-.53*partitionMask*sharp;
+          // A partition seen at grazing incidence used to be a solid
+          // emissive rectangle. Evaluate the jamb, sill and floor joint
+          // at the ray hit, so they move behind the outer frame.
+          let onSide=hitsSide*(1.-smoothstep(-soft,soft,sideT.x-sideT.y))*sharp;
+          let elevationM=hit.y+extent.y;
+          let crown=extent.y-hit.y;
+          let reachM=travel-(.94+.87*suiteTone);
+          let sideFrame=vec2f(abs(reachM)-.85,abs(elevationM-1.49)-.67);
+          let panel=1.-smoothstep(-blur,.012+blur,max(sideFrame.x,sideFrame.y));
+          let rim=1.-smoothstep(.012-blur,.034+blur,abs(max(sideFrame.x,sideFrame.y)));
+          let stile=1.-smoothstep(.012-blur,.026+blur,abs(reachM));
+          let glassStrip=1.-smoothstep(.023-blur,.063+blur,abs(elevationM-1.24));
+          let sideGlazing=mix(vec3f(.16,.231,.285),vec3f(.38,.46,.48),glassStrip);
+          let edgeDark=(1.-smoothstep(.013,.26+blur,crown))*.31+
+                       (1.-smoothstep(.037,.37+blur,elevationM))*.66;
+          let wallGlow=.43+.37*smoothstep(.45,2.35,elevationM)+.21*cos(3.15*travel+suiteTone);
+          let wallShade=mix(vec3f(wallGlow),sideGlazing,panel)*(1.-.7*max(rim,stile*panel))*(1.-edgeDark);
+          interiorLight*=mix(vec3f(1.),wallShade,onSide);
+          let cove=(1.-smoothstep(.012,.039+blur,abs(crown-.185)))*min(1.,.049/max(blur,.001));
+          officeLight+=.34*onSide*cove*baySwitch;
+          let taskGlow=exp(-1.7*abs(v-1.14))*screen.x*visible;
+          roomBounce+=vec3f(.004,.012,.018)*taskGlow*(1.-frame.night);
+          transmission*=1.-.14*onSide*(1.-panel);
+
         }else if(house){
           // A second plane behind the outer sash. Folding curtains live
           // in room coordinates, so their gap slides behind the fixed frame.
@@ -1134,7 +1162,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // Curtain walls already have a separate flex term below.
       let uvGlass=clamp((paneUV-centre)/max(vec2f(width,height),vec2f(.01)),vec2f(-1.),vec2f(1.));
       let sag=uvGlass*(1.-uvGlass.yx*uvGlass.yx)*select(.003+.004*tone,0.,tower);
-      let slope=sag+vec2f(tone-.5,life-.5)*.005;
+      let slope=(sag+vec2f(tone-.5,life-.5)*.003)*(.83-.62*smoothstep(.016,.07,max(footprint.x,footprint.y)));
       s.normal=normalize(s.normal+vec3f(-in.N.z*slope.x,slope.y,in.N.x*slope.x)*glazing*resolved);
       if (resolved > 0.0 && glazing > 0.0 && !tower) {
         // Curtains sit behind the glass. Vary the drawn width and pleat
@@ -1227,7 +1255,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // normals perturb the live probe and specular light together.
       let anch=(q-centre)/vec2f(max(width,.01),max(height,.01));
       let strain=clamp(1.-anch*anch,vec2f(0.),vec2f(1.));
-      let flex=vec2f(anch.x*strain.y,anch.y*strain.x)*(.003+.005*sectionTone);
+      // As panes become small, integrate the shallow bow instead of
+      // projecting a full-strength bend into a few distant pixels.
+      let bow=(.0018+.0028*sectionTone)*(1.-smoothstep(.013,.068,max(footprint.x,footprint.y)));
+      let flex=vec2f(anch.x*strain.y,anch.y*strain.x)*bow;
       let tangent=vec3f(-in.N.z,0.,in.N.x);
       s.normal=normalize(s.normal+(tangent*flex.x+vec3f(0.,flex.y,0.))*coat*closeBlock);
       let edgeShade=smoothstep(.69,.99,max(abs(anch.x),abs(anch.y)));

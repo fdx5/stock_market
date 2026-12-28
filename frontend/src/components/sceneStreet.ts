@@ -88,7 +88,7 @@ export async function carriagewayGeometry(roads: RealEstateRoad[], terrain: Terr
     const h = r.width / 2;
     const lanes=roadLaneCount(r);
     layout=surfaceGeometry.streetLayout(r,r.width,lanes,r.oneway);
-    const nrm = surfaceGeometry.miters(pts);
+    const nrm = surfaceGeometry.miters(pts,r);
     for (let i = 1; i < pts.length; i++) {
       // (a long road's thousands of vertices in one slice held a frame 0.25 s)
       if (!nativeWorker && performance.now() - slice > 5) { await frameSlice(12, true); slice = performance.now(); }

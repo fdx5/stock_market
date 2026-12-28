@@ -4,7 +4,8 @@ export function surfaceGeometryRules(){
   // (the neighbours on each side that are another place: a line repeating a point — the survey's
   // centre lines often do — had a zero direction on one side there, its miter three times the
   // width or none at all, and its paint tapered to a point or flared between those vertices)
-  const miters=(pts:number[][])=>pts.map((p,i)=>{
+  const miters=(pts:number[][],road?:{width:number;deckJoins?:number[][]})=>{
+    const axes=pts.map((p,i)=>{
     let j=i-1;while(j>=0&&Math.abs(pts[j][0]-p[0])+Math.abs(pts[j][1]-p[1])<1e-3)j--;
     let m=i+1;while(m<pts.length&&Math.abs(pts[m][0]-p[0])+Math.abs(pts[m][1]-p[1])<1e-3)m++;
     if(j<0&&m>=pts.length)return [0,1];
@@ -15,7 +16,31 @@ export function surfaceGeometryRules(){
     let nx=-ay/al-by/bl,ny=ax/al+bx/bl,l=Math.hypot(nx,ny);if(l<1e-5){nx=-by/bl;ny=bx/bl;l=1;}
     nx/=l;ny/=l;const scale=Math.min(3,1/Math.max(1/3,nx*(-by/bl)+ny*(bx/bl)));
     return [nx*scale,ny*scale];
-  });
+    });
+    if(!road?.deckJoins?.length||pts.length<2||!(road.width>0))return axes;
+    const factors=new Float64Array(pts.length).fill(1);
+    for(const [x,y,nx,ny,width] of road.deckJoins){
+      const start=Math.hypot(pts[0][0]-x,pts[0][1]-y)<.06;
+      const k=start?0:pts.length-1;
+      if(Math.hypot(pts[k][0]-x,pts[k][1]-y)>=.06)continue;
+      const dir=start?1:-1;
+      const dx=pts[k+dir][0]-x,dy=pts[k+dir][1]-y;
+      const sign=(dx*ny-dy*nx)*dir<0?-1:1;
+      axes[k]=[nx*sign,ny*sign];
+      if(width<=road.width)continue;
+      // Keep the surveyed centreline fixed. Broaden the narrower approach
+      // gradually, with zero width derivative at the join and far end.
+      const length=Math.max(12,8*(width-road.width));
+      let d=0;
+      for(let i=k;i>=0&&i<pts.length&&d<length;i+=dir){
+        const t=1-d/length;
+        factors[i]=Math.max(factors[i],1+(width/road.width-1)*t*t*(3-2*t));
+        const next=pts[i+dir];
+        if(next)d+=Math.hypot(next[0]-pts[i][0],next[1]-pts[i][1]);
+      }
+    }
+    return axes.map(([x,y],i)=>[x*factors[i],y*factors[i]]);
+  };
   const along=(pts:number[][],x:number,y:number)=>{let best=Infinity,d=0,s=0,total=0,px=x,py=y;
     for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);if(!len)continue;const t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(len*len))),distance=Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy);if(distance<best){best=distance;d=s+t*len;px=a[0]+t*dx;py=a[1]+t*dy;}s+=len;}total=s;return {distance:best,along:d,total,x:px,y:py};
   };

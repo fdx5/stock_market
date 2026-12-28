@@ -214,6 +214,21 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
   const crossing=crossingAt(a.a,group.map(e=>e.r));
   if(crossing<0||crossing>0&&a.r.layer!==b.r.layer)continue;
   coupled.push(group);
+  // A continuous ramp can change width and mapped layer at a bend.
+  // Both strips must terminate on the same cross-section, even when
+  // a level-filtered junction hull cannot be used. Keep forks separate.
+  if(group.length===2 && a.r.oneway && b.r.oneway && !!a.i!==!!b.i &&
+     Math.max(a.r.width,b.r.width)<=1.65*Math.min(a.r.width,b.r.width)){
+   const al=Math.hypot(a.u,a.v),bl=Math.hypot(b.u,b.v);
+   const dot=(a.u*b.u+a.v*b.v)/(al*bl);
+   if(al>.01&&bl>.01&&dot<-.91){
+    const dx=(a.u/al-b.u/bl)/(1-dot),dy=(a.v/al-b.v/bl)/(1-dot);
+    const sign=a.i?-1:1;
+    for(const e of group){
+     (e.r.deckJoins??=[]).push([e.a[0],e.a[1],-dy*sign,dx*sign,Math.max(a.r.width,b.r.width)]);
+    }
+   }
+  }
   const h=Math.max(...group.map(e=>e.r.profile_z![e.i]));
   const rise=Math.min(6.7,.075*Math.max(...group.map(e=>e.r.profile_s![e.r.profile_s!.length-1])));
   // The grade limit also applies across a survey split on a hillside.

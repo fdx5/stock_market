@@ -152,7 +152,7 @@ function roadWorkerMain() {
     };
     const linesOf = (geom: any): number[][][] => geom?.type === "LineString" ? [geom.coordinates] : geom?.type === "MultiLineString" ? geom.coordinates : [];
     const project = ([x, y]: number[]) => [(x - lon) * kx, (y - lat) * ky];
-    type Road = { motorway?:boolean; level?:number; pvqt?:string; rddv?:string; line: number[][]; width: number; lanes: number; oneway?: boolean };
+    type Road = { deckJoins?:RealEstateRoad['deckJoins']; motorway?:boolean; level?:number; pvqt?:string; rddv?:string; line: number[][]; width: number; lanes: number; oneway?: boolean };
     const roads: Road[] = [];
     await pages(e.data.urls, "roadCb", f => {
       const width = parseFloat(f.properties?.rvwd) || 0, lanes = Math.round(parseFloat(f.properties?.rdln) || 0);
@@ -400,7 +400,7 @@ function roadWorkerMain() {
           if(!m.motorway)continue;
           const record=eligible[Number(m.id!.split(':')[0])];
           replaced.add(record);
-          const pts=m.line,deck=m.structure==='bridge',r:Road={...record.r,line:pts,oneway:m.oneway,motorway:true,level:m.layer};
+          const pts=m.line,deck=m.structure==='bridge',r:Road={...record.r,line:pts,oneway:m.oneway,motorway:true,level:m.layer,deckJoins:m.deckJoins};
           const a=pts[0],b=pts[pts.length-1],id='motorway:'+m.id;
           const seg:Seg={ax:a[0],ay:a[1],bx:b[0],by:b[1],kind:deck?1:0,id,line:pts};
           if(deck){
@@ -510,7 +510,7 @@ function roadWorkerMain() {
       }
       // Include centrelines whose width reaches this tile. Final triangles are
       // clipped to tile bounds, so adjacent road/terrain owners meet exactly.
-      const normals=rules.miters(pts);
+      const normals=rules.miters(pts,r);
       const pad=r.width/2+(r.width>=30?5:r.width>=20?4:r.width>=12?3:2.25)+2;
       const roadBox=[box[0]-pad,box[1]-pad,box[2]+pad,box[3]+pad];
       let run:number[][]=[],runZ:number[]=[],runKind:number[]=[],runOwners:(Seg|null)[]=[],runNormals:number[][]=[];

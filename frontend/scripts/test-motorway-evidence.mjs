@@ -4,8 +4,8 @@ import {build} from 'esbuild';
 import {fileURLToPath} from 'node:url';
 import {readFileSync} from 'node:fs';
 const root=fileURLToPath(new URL('../src/components/',import.meta.url));
-const bundled=await build({stdin:{contents:"export * from './expresswayDecks';export * from './roadGroundGrade';",resolveDir:root},bundle:true,format:'esm',write:false,platform:'node'});
-const {supplementExpresswayDecks:apply,groundRoadHeight:grade,nearbyExpresswayDecks:near}=await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
+const bundled=await build({stdin:{contents:"export * from './expresswayDecks';export * from './roadGroundGrade';export {surfaceGeometry} from './surfaceGeometry';",resolveDir:root},bundle:true,format:'esm',write:false,platform:'node'});
+const {supplementExpresswayDecks:apply,groundRoadHeight:grade,nearbyExpresswayDecks:near,surfaceGeometry}=await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
 const road=(opts={})=>({id:'a',rddv:'RDD001',width:16,lanes:4,line:Array.from({length:61},(_,k)=>[k*5-150,0]),...opts});
 const main={way:1,level:1,ramp:false,line:[[-120,0],[120,0]]};
 const flat=()=>0;
@@ -98,4 +98,22 @@ test('an authored motorway profile and a tunnel stay untouched near a matching r
  const snapshot=structuredClone(survey);
  apply([survey],evidence,flat,grade);
  assert.deepEqual(survey,snapshot);
+});
+
+test('a curved ramp widens into a common edge across a layer change without moving its axis',()=>{
+ const w=road({id:'one',width:8.5,lanes:2,line:road().line.slice(0,31)});
+ const e=road({id:'two',width:13,lanes:3,line:road().line.slice(30).map(([x])=>[x,.18*x])});
+ const evidence=[{way:12,level:2,ramp:true,line:[[-150,0],[0,0]]},{way:13,level:1,ramp:true,line:[[0,0],[150,27]]}];
+ const [a,b]=apply([w,e],evidence,flat,grade);
+ assert.equal(a.layer,2);assert.equal(b.layer,1);
+ assert.deepEqual(w.line,a.line);assert.deepEqual(e.line,b.line);
+ const x=surfaceGeometry.miters(a.line,a),y=surfaceGeometry.miters(b.line,b);
+ for(const j of [0,1])assert.ok(Math.abs(x.at(-1)[j]*a.width-y[0][j]*b.width)<1e-5);
+ assert.ok(Math.abs(x[0][0])<1e-6 && x[0][1]===1);
+ assert.ok(x.at(-2)[1]>1.35 && x.at(-2)[1]<13/8.5);
+ const far=a.line.slice(0,9);
+ assert.deepEqual(surfaceGeometry.miters(far,a),surfaceGeometry.miters(far));
+ const fork=road({id:'fork',width:10,lanes:2,line:road().line.slice(30).map(([x])=>[0,x])});
+ const three=apply([w,e,fork],[...evidence,{way:14,level:1,ramp:true,line:[[0,0],[0,150]]}],flat,grade);
+ assert.ok(three.every(p=>!p.deckJoins));
 });

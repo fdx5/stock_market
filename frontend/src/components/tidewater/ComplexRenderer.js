@@ -220,8 +220,11 @@ async function device() {
     // while a complex is on screen)
     void warmCopies();
     GPU.format = navigator.gpu.getPreferredCanvasFormat();
+    const depthParallax=supportsLocalProbe();
     SceneLighting.set('envSpecular', new ShaderModule({ name: 'complex reflected surroundings', deps: [atmosphere],
-      bindings: { env: { uniform: EnvUniforms }, envCube: { texture: envTexture, viewDimension: 'cube' }, envPrev: { texture: envPrevTexture, viewDimension: 'cube' }, reflectedSky: { texture: skyReflectionTexture } }, code: `
+      bindings: { env: { uniform: EnvUniforms }, envCube: { texture: envTexture, viewDimension: 'cube' }, envPrev: { texture: envPrevTexture, viewDimension: 'cube' },
+        ...(depthParallax ? { rangeCube: {texture:envRangeTexture,viewDimension:'cube'}, rangePrev:{texture:prevRangeTexture,viewDimension:'cube'} } : {}),
+        reflectedSky: { texture: skyReflectionTexture } }, code: `
       var<private> envP: vec3f;
       fn reflectedProbeDirection(ray:vec3f, centre:vec4f) -> vec3f {
         let d=envP-centre.xyz;
@@ -233,6 +236,7 @@ async function device() {
         let t=sqrt(max(0.,b*b+centre.w*centre.w-dot(offset,offset)))-b;
         return normalize(offset+ray*t)*vec3f(1.,1.,-1.);
       }
+      ${depthParallax?LOCAL_PROBE_WGSL:''}
       fn hookEnvSpecular(R: vec3f, roughness: f32) -> vec3f {
         var sky = mix(skyBase(R), frame.horizonColor, roughness * 0.55) * frame.envIntensity;
         // The camera and the glass now see the same daylight panorama.
@@ -254,8 +258,13 @@ async function device() {
         // (a new capture fades in over a second: swapped at once, every window's reflection
         // changed in one frame — a flicker whenever the sun had moved on a few degrees)
         var previous = vec4f(0.0); var current = vec4f(0.0);
-        if (env.fade < 1.0) { previous = textureSampleLevel(envPrev, smpLinearClamp, reflectedProbeDirection(R,env.priorProbe), 0.0); }
-        if (env.fade > 0.0) { current = textureSampleLevel(envCube, smpLinearClamp, dir, 0.0); }
+        if (env.fade < 1.0) {
+          let last=reflectedProbeDirection(R,env.priorProbe);
+          previous=textureSampleLevel(envPrev,smpLinearClamp,${depthParallax?'rangeDirection(R,env.priorProbe,rangePrev,last,roughness)':'last'},0.);
+        }
+        if (env.fade > 0.0) {
+          current=textureSampleLevel(envCube,smpLinearClamp,${depthParallax?'rangeDirection(R,env.probe,rangeCube,dir,roughness)':'dir'},0.);
+        }
         let s = mix(previous, current, env.fade);
         // (leaves are drawn with a partial alpha: any cover counts)
         return mix(sky, s.rgb / max(s.a, 1e-3) * min(s.a, 1.0), w * min(s.a * 8.0, 1.0));
@@ -875,8 +884,56 @@ const RECESS_WGSL = /* wgsl */`
   }
 }
 `;
+// Depth belongs to a specific capture. Keep it paired with that cube
+// until all six replacement faces have been rendered and the pair swaps.
+const PROBE_RANGE_WGSL = /* wgsl */`
+  fn probeRadius(uv:vec2f) -> f32 {
+    let size=vec2i(textureDimensions(probeDepth));
+    let texel=clamp(vec2i(uv*vec2f(size)),vec2i(0),size-1);
+    let depth=textureLoad(probeDepth,texel,0).x;
+    if(depth<=.000001){return 320.;}
+    let ndc=vec2f(uv.x*2.-1.,1.-uv.y*2.);
+    let q=frame.invProj*vec4f(ndc,depth,1.);
+    return min(320.,length(q.xyz)/max(.000001,abs(q.w)));
+  }
+  fn fragment(in: FSIn) -> vec4f {
+    // Integrate a small neighbourhood in angular space. Using sharp
+    // single-texel depth made a reflected skyline split at thin occluders.
+    // Average in inverse metres. The displacement is proportional to
+    // inverse depth, so a narrow strip of sky cannot drag the near wall
+    // to infinity. The broad footprint also bounds the angular gradient.
+    var sum=0.;
+    for(var y=0;y<4;y++){
+      for(var x=0;x<4;x++){
+        let du=(vec2f(f32(x),f32(y))-1.5)/64.;
+        sum+=1./max(1.,probeRadius(in.uv+du));
+      }
+    }
+    return vec4f(16./sum,0.,0.,1.);
+  }
+`;
+const LOCAL_PROBE_WGSL = /* wgsl */`
+  fn rangeDirection(ray:vec3f, centre:vec4f, ranges:texture_cube<f32>, base:vec3f, roughness:f32) -> vec3f {
+    let offset = envP-centre.xyz;
+    let distance = length(offset);
+    if(env.localRange < .5 || distance>75. || roughness>=.235){return base;}
+    let radius=textureSampleLevel(ranges,smpLinearClamp,base,0.).r;
+    // Do not bend a distant sky ray or project the near face back onto itself.
+    if(radius<=distance+1.5 || radius>=centre.w){return base;}
+    let projected=reflectedProbeDirection(ray,vec4f(centre.xyz,radius));
+    let confidence=smoothstep(1.5,11.,radius-distance)
+       *(1.-smoothstep(28.,75.,distance))*(1.-smoothstep(.15,.235,roughness));
+    // Limit displacement at silhouettes and on thin, disoccluded geometry.
+    let delta=projected-base;
+    return normalize(base+delta*confidence*min(1.,.008/max(.0001,length(delta))));
+  }
+`;
+const supportsLocalProbe = () => (GPU.device?.limits.maxSampledTexturesPerShaderStage ?? 0) >= 24;
+const envRangeTexture = () => envView?.env?.range ?? envTexture();
+const prevRangeTexture = () => envView?.env?.rangeBack ?? envPrevTexture();
+
 const ENV_SIZE = 256;
-const EnvUniforms = new UniformBlock('Env', { probe: ['vec4f', [0, 25, 0, 320]], priorProbe: ['vec4f',[0,25,0,320]], on: ['f32', 0], fade: ['f32', 1], pad1: ['f32', 0], pad2: ['f32', 0] }, { label: 'complex env' });
+const EnvUniforms = new UniformBlock('Env', { probe: ['vec4f', [0, 25, 0, 320]], priorProbe: ['vec4f',[0,25,0,320]], on: ['f32', 0], fade: ['f32', 1], localRange: ['f32', 0], pad2: ['f32', 0] }, { label: 'complex env' });
 let envView = null, envBlank = null;
 const envTexture = () => envView?.env?.tex ?? (envBlank ??= new Texture({ width: 4, height: 4, dimension: 'cube', format: 'rgba16float', usage: ['sample', 'render'], label: 'complex env blank' }));
 // (the capture before the current one: the reflections fade from it — env.fade — not jump)
@@ -2326,6 +2383,15 @@ export class ComplexRenderer {
       face: -1, dirtyAt: performance.now(), key: '', meshes: 0, on: false,
       centre: [0,25,0,320], previous: [0,25,0,320], target: null, capturedAt: -Infinity,
     };
+    if(this.env && supportsLocalProbe() && quality.name==='high'){
+      const makeRange=()=>new Texture({width:16,height:16,dimension:'cube',format:'r16float',
+        usage:['sample','render'],label:'complex reflected distance'});
+      this.env.range=makeRange();
+      this.env.rangeBack=makeRange();
+      this.env.rangePass=new FullscreenPass({label:'complex reflected distance',colorFormats:['r16float'],
+        bindings:{probeDepth:{texture:()=>this.env.depth.depthTexture,sampleType:'unfilterable-float'}},
+        code:PROBE_RANGE_WGSL});
+    }
     this.finish = new FullscreenPass({ label: 'complex filmic resolve', modules: [new ShaderModule({ name: 'complex precipitation', code: PRECIP_WGSL })], code: finishCode, colorFormats: [GPU.format],
       defines: { AO: this.aoOn ? 1 : 0, AO_SHOW: lookParams.get('ao') === 'show' ? 1 : 0, TONEMAP_NEUTRAL: TONEMAP_NEUTRAL ? 1 : 0, BLOOM: this.bloomOn ? 1 : 0 },
       bindings: { src: { texture: () => this.resolved().texture }, sceneDepth: depthBinding, ...(this.aoOn ? { aoTex: { texture: () => this.ao.texture } } : {}),
@@ -3792,6 +3858,7 @@ export class ComplexRenderer {
     envView = this;
     EnvUniforms.set('on', e.on ? 1 : 0);
     EnvUniforms.set('probe', e.centre);
+    EnvUniforms.set('localRange',e.range && this.droneSky && this.quality.name==='high' ? 1 : 0);
     EnvUniforms.set('priorProbe', e.previous);
     EnvUniforms.set('fade', e.fadeAt ? Math.min(1, (now - e.fadeAt) / 1000) : 1);
     // (the sun in 3° steps: captured again each degree, the reflections changed every few minutes)
@@ -3832,7 +3899,12 @@ export class ComplexRenderer {
       depthView: e.depth.depthTexture.view(), depthFormat: 'depth32float', clearColors: [[0, 0, 0, 0]], clearDepth: 0,
     });
     GPU.getEncoder().copyTextureToTexture({ texture: e.faceRT.texture.getGPU() }, { texture: e.back.getGPU(), origin: [0, 0, e.face] }, [e.size, e.size, 1]);
+    if(e.rangePass){
+      const view=e.rangeBack.view({dimension:'2d',baseArrayLayer:e.face,arrayLayerCount:1,mipLevelCount:1});
+      e.rangePass.render({colorViews:[view],clear:POST_CLEAR,frameBlock:e.block});
+    }
     if (++e.face === 6) {
+      if(e.range)[e.range,e.rangeBack]=[e.rangeBack,e.range];
       e.previous=e.centre;e.centre=e.target;e.target=null;
       e.face=-1;e.on=true;[e.tex,e.back]=[e.back,e.tex];e.fadeAt=performance.now();
     }
@@ -3864,7 +3936,7 @@ export class ComplexRenderer {
     this.ao?.textures.forEach(t => t.destroy()); this.aoRaw?.textures.forEach(t => t.destroy()); this.aoTmp?.textures.forEach(t => t.destroy());
     this.bloomRT?.forEach(rt => rt.textures.forEach(t => t.destroy()));
     this.taaHist?.forEach(rt => rt.textures.forEach(t => t.destroy()));
-    if (this.env) { this.env.tex.destroy(); this.env.back.destroy(); this.env.faceRT.textures.forEach(t => t.destroy()); this.env.depth.depthTexture.destroy(); this.env.block.buffer?.destroy(); if (envView === this) envView = null; }
+    if (this.env) { this.env.tex.destroy(); this.env.back.destroy(); this.env.range?.destroy(); this.env.rangeBack?.destroy(); this.env.faceRT.textures.forEach(t => t.destroy()); this.env.depth.depthTexture.destroy(); this.env.block.buffer?.destroy(); if (envView === this) envView = null; }
     this.renderer.pipelines.clear(); this.materials.clear(); this.textures.clear(); this.meshes.clear(); this.casterLists = null;
     this.casterLists=null;
     this.surfaceCache?.clear();
