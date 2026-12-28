@@ -78,7 +78,8 @@ type Roofs = NonNullable<RingResult["roofs"]>;
 type TileGrid = { h: Float32Array; n: number; R: number; cell: number; ox: number; oy: number };
 type Tile = {
   // The registry and terrain have independent lifetimes from street jobs.
-  admitted?:{ring:RingResult;grid:TileGrid;wide:TileGrid|null};
+  admitted?:{ring:RingResult;grid:TileGrid;wide:TileGrid|null;
+    land?:{result:NonNullable<Awaited<ReturnType<typeof farGround>>>;material:THREE.MeshStandardMaterial}};
   underlay?:THREE.Mesh;
   view?: boolean;
   near?:NearBuildingTarget[];
@@ -226,11 +227,8 @@ export class DroneWorld {
   private loading = 0;
   private disposed = false;
   private slice = performance.now();
-  /** While the flight is held back by what is still loading ahead (set every frame by the drone):
-   * the tile work's slice (ms), let in first, once a frame. Otherwise 0: under load the ordinary
-   * queue let in one 1 ms slice per 100 ms — on a slow laptop a tile's road fitting and river took
-   * 20-60 s, the drone standing still for it. */
-  holding = 0;
+  // Request bounded frame-slice priority while the route is filling.
+  private urgentRoute = false;
   private buildings = 0;
   private lastMs = 0;
   private radius = 900;
@@ -341,7 +339,7 @@ export class DroneWorld {
   /** One millisecond continuations admitted after drawing, with a bounded
    * frame budget and starvation protection supplied by frameSlice. */
   private async pace(force = false) {
-    if (force || performance.now() - this.slice > (this.holding || 1)) { await frameSlice(6, this.holding > 0); this.slice = performance.now(); }
+    if (force || performance.now() - this.slice > 1) { await frameSlice(6, this.urgentRoute); this.slice = performance.now(); }
     return !this.disposed;
   }
 
@@ -489,11 +487,8 @@ export class DroneWorld {
     const i = Math.floor((x - r.x0) / r.cell), j = Math.floor((y - r.y0) / r.cell);
     return i < 0 || j < 0 || i >= r.nx || j >= r.ny ? -1e4 : r.h[j * r.nx + i];
   }
-  /** Whether a tile `d` m from the drone is fully on screen: its buildings and ground, and near
-   * the drone its trees too. */
+  /** Visual coverage diagnostics, independent of flight controls. */
   private shown(t: Tile) {
-    // (what holds the drone back: the tile's buildings, ground, roads and lane paint. The trees and
-    // the towers' surveyed shapes come in over it as it flies, nearest first.)
     return t.state === "ready";
   }
   /** The distance from (x, y) to the nearest tile not yet fully on screen within `max` (m). */
@@ -818,6 +813,7 @@ export class DroneWorld {
       this.seaCoverage.update(this.o.viewWater?.() ?? [], [sx - R, sy - R, sx + R, sy + R],this.region.field.coast?.data);
     }
     const plantWant: [number, Tile][] = [];
+    let urgent=false;
     const far: [number, Tile][] = [];
     for (const t of this.tiles.values()) {
       if (t.state === "placed" && this.placedReady(t)) { t.state = "ready"; t.readyAt = now;
@@ -827,11 +823,14 @@ export class DroneWorld {
       // so a tile on the edge is not loaded and freed by turns)
       if (d > R + 250) { this.drop(t); continue; }
       far.push([d, t]);
+      if (!urgent && t.state!=="ready" && t.state!=="failed" && d<600 &&
+          droneTilePriority(t.box,x,y,look,vx,vy)<150) urgent=true;
       // Trees: planted coming within reach, cleared going well past it.
       if (t.plants?.state === "placed" && t.plants.group && this.o.drawReady(t.plants.group)) t.plants.state = "ready";
       if (t.planting && t.state === "ready" && !t.plants && d <= plantR && !OFF.includes("plants")) plantWant.push([d + this.offView(t, x, y, look), t]);
       else if (t.plants && t.plants.state !== "building" && d > plantR + 200) this.unplant(t);
     }
+    this.urgentRoute=urgent;
     // Colours from the aerial photographs, two tiles at a time, nearest first.
     const colourR = this.o.hq ? COLOUR_R.hq : COLOUR_R.lite;
     let colourBusy = 0, colourNext: [number, Tile] | null = null;
@@ -907,10 +906,10 @@ export class DroneWorld {
       let t = this.tiles.get(id);
       if (!t) { t = this.make(i, j, box); this.tiles.set(id, t); }
       if (t.state === "queued" || (t.state === "failed" && now > t.retryAt))
-        want.push([droneTilePriority(box,x,y,look), t]);
+        want.push([droneTilePriority(box,x,y,look,vx,vy), t]);
     }
     want.sort((a, b) => a[0] - b[0]);
-    this.pumpWarm(x, y);
+    this.pumpWarm(x,y,look,vx,vy);
     // Eight tiles started up to 24 geometry workers at once. Bound decodes too.
     // (six at once on a desktop: a tile waits on its downloads in workers — not the page — most of
     // its two seconds; four left the ring round the drone filling at under two tiles a second)
@@ -946,13 +945,14 @@ export class DroneWorld {
    * once — two for each of some sixty tiles the moment the drone took off — they held up the asks
    * the near tiles were waiting on (and, on a page served over HTTP/1.1, the workers' own scripts,
    * 15 s). A tile gone from the reach before its turn is not asked for. */
-  private warmQueue: { k: string; cx: number; cy: number; urls: string[] }[] = [];
+  private warmQueue: { k: string; priority:number; urls: string[] }[] = [];
   private warmBusy = 0;
-  private pumpWarm(x: number, y: number) {
+  private pumpWarm(x:number,y:number,look:[number,number]|undefined,vx:number,vy:number) {
     if (!this.warmQueue.length || this.warmBusy >= 4) return;
     this.warmQueue = this.warmQueue.filter(w => this.tiles.has(w.k));
-    this.warmQueue.sort((a, b) => Math.hypot(a.cx - x, a.cy - y) - Math.hypot(b.cx - x, b.cy - y));
-    while (this.warmBusy < 4 && this.warmQueue.length) {
+    for(const w of this.warmQueue)w.priority=droneTilePriority(this.tiles.get(w.k)!.box,x,y,look,vx,vy);
+    this.warmQueue.sort((a,b)=>a.priority-b.priority);
+    while (this.warmBusy <= 2 && this.warmQueue.length) {
       const w = this.warmQueue.shift()!;
       for (const u of w.urls) { this.warmBusy++; void fetch(u).catch(() => {}).finally(() => { this.warmBusy--; }); }
     }
@@ -966,7 +966,7 @@ export class DroneWorld {
       const c = this.o.data.center!, la = +(c.lat + ((box[1] + box[3]) / 2) / this.ky).toFixed(4), lo = +(c.lon + ((box[0] + box[2]) / 2) / this.kx).toFixed(4);
       const q = `lat=${la.toFixed(4)}&lon=${lo.toFixed(4)}`;
       warmCrosswalks(la,lo);
-      this.warmQueue.push({ k: key(i, j), cx: (box[0] + box[2]) / 2, cy: (box[1] + box[3]) / 2,
+      this.warmQueue.push({ k: key(i, j), priority:0,
         urls: [`${location.origin}/api/realestate/crossings?${q}&r=260&v=3`, `${location.origin}/api/realestate/water?${q}&r=${Math.round((TILE_M / 2) * 1.5)}&v=3&fast=1`] });
     }
     return {
@@ -1131,7 +1131,9 @@ export class DroneWorld {
             { lat: data.center!.lat + t.cy / this.ky, lon: data.center!.lon + t.cx / this.kx }, { ...this.roadExtras(t), chains,footprints:buildings.footprints as [number,number][][] });
         });
       const tileLat = data.center!.lat + t.cy / this.ky, tileLon = data.center!.lon + t.cx / this.kx;
-      groundJob = t.inner || OFF.includes("ground") ? Promise.resolve(null) : farGround({ ...data, center: { lat: tileLat, lon: tileLon }, roads: [] } as RealEstateBuildingsResponse, localTerrain,
+      const savedLand=t.admitted?.land;
+      groundClaimed=!!savedLand;
+      groundJob = savedLand ? Promise.resolve(savedLand.result) : t.inner || OFF.includes("ground") ? Promise.resolve(null) : farGround({ ...data, center: { lat: tileLat, lon: tileLon }, roads: [] } as RealEstateBuildingsResponse, localTerrain,
         { half: TILE_M / 2, size: hq ? 1024 : 512, lawn: this.season.lawn, paddy: this.season.paddy, landscape: textureBudgetEnabled(), nearHalf: 0, footprints: [], signal: stop.signal, rivers: true, lakes: true, water: sea, waterSurface: !OFF.includes('rivers') });
       // Observe failures immediately even while waiting for the other worker.
       const fittedJob=roadJob.catch(()=>null);
@@ -1200,6 +1202,27 @@ export class DroneWorld {
       const zup=t.zup!;
       // The roads: asphalt to the road's surveyed width on the relief, lane lines, and the lanes for the cars.
       if (DTRACE) console.info(`[dtile] ${t.key} buildings ${Math.round(performance.now())}`);
+      // Both workers started above. Publish land independently of road
+      // fitting. A failed street must not discard valid parcels on every retry.
+      const fg=await groundJob;
+      if(stop.signal.aborted||this.disposed)return;
+      if(!t.inner&&!fg){fail();return;}
+      let land=savedLand;
+      if(fg && !land && t.underlay){
+        const tex = new THREE.Texture(fg.bitmap as unknown as HTMLImageElement);
+        tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8; tex.needsUpdate = true;
+        tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.userData.releaseAfterUpload = true;
+        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0 });
+        // (WebGPU: the same world-space grass, asphalt and paving detail as the view's ground)
+        mat.userData.groundDetail = true;
+        t.materials.push(mat);
+        t.dispose.push(tex.dispose.bind(tex),mat.dispose.bind(mat),fg.bitmap.close.bind(fg.bitmap));
+        t.underlay.material=mat;
+        t.underlay.receiveShadow=true;
+        land=t.admitted.land={result:fg,material:mat};
+        groundClaimed=true;
+      }
       const roads = await fittedJob;
       if (DTRACE) console.info(`[dtile] ${t.key} roadsin ${Math.round(performance.now())}`);
       if (stop.signal.aborted || this.disposed) return;
@@ -1213,9 +1236,7 @@ export class DroneWorld {
       }
       // Finish the fallible downloads before attaching any roads. A retry
       // must never double-register lanes, lamps or traffic.
-      const fg=await groundJob;
-      if(stop.signal.aborted||this.disposed)return;
-      if(!t.inner&&!fg){fail();return;}
+      if(!t.inner&&!land){fail();return;}
       t.admitted=undefined;
       // (the ground cut to the roads in the road worker: the same grid for the ground mesh, the trees
       // and everything stood on it from now on)
@@ -1289,23 +1310,15 @@ export class DroneWorld {
       // Outside the view's square: its own ground in its land use, and the trees on it.
       if (!t.inner) {
         if (DTRACE) console.info(`[dtile] ${t.key} groundin ${Math.round(performance.now())}`);
-        if (stop.signal.aborted || this.disposed) { fg?.bitmap.close(); groundClaimed = true; return; }
+        if (stop.signal.aborted || this.disposed) return;
         if (!fg) { fail(); return; }
         const ground = this.groundMesh(t, grid, local);
-        const tex = new THREE.Texture(fg.bitmap as unknown as HTMLImageElement);
-        tex.colorSpace = THREE.SRGBColorSpace; tex.flipY = false; tex.anisotropy = 8; tex.needsUpdate = true;
-        tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.userData.releaseAfterUpload = true;
-        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0 });
-        // (WebGPU: the same world-space grass, asphalt and paving detail as the view's ground)
-        mat.userData.groundDetail = true;
+        const mat=land!.material;
         const mesh = new THREE.Mesh(ground, mat);
         mesh.receiveShadow = true;
         mesh.name = "drone tile ground";
-        t.materials.push(mat);
         // Keep just the owners, never the temporary vegetation and road indexes.
-        t.dispose.push(ground.dispose.bind(ground),tex.dispose.bind(tex),mat.dispose.bind(mat),fg.bitmap.close.bind(fg.bitmap));
-        groundClaimed = true;
+        t.dispose.push(ground.dispose.bind(ground));
         if (!await this.pace(true)) return;
         if (DTRACE) console.info(`[dtile] ${t.key} groundmesh ${Math.round(performance.now())}`);
         if (!OFF.includes("sea")) await this.seaOn(t, ground, localTerrain, stop.signal);
@@ -1372,7 +1385,7 @@ export class DroneWorld {
   private region: { x: number; y: number; mesh: THREE.Mesh; field?: WaterField; dispose: () => void } | null = null;
   /** the region's answer (view frame): its sea rings with their islands, and the beaches */
   private regionWater: { x: number; y: number; R: number; rings: { ring: [number, number][]; islands: [number, number][][] }[]; beaches: [number, number][][]; works: NonNullable<SeaBody["works"]> } | null = null;
-  private regionWait: (() => void)[] = [];
+  private regionWait = new Set<() => void>();
   private regionBusy = false;
   private async regionSea(x: number, y: number) {
     if (typeof location === "undefined") return;
@@ -1393,7 +1406,7 @@ export class DroneWorld {
       // stands in the water)
       const big = (r: [number, number][]) => Math.abs(r.reduce((a, [px, py], i) => { const q = r[(i + 1) % r.length]; return a + px * q[1] - q[0] * py; }, 0) / 2) >= 2500;
       this.regionWater = { x, y, R, rings: (body.rings ?? []).filter(w => w.kind === "sea").map(w => ({ ring: shift(w.ring), islands: (w.islands ?? []).filter(big).map(shift) })), beaches: (body.beaches ?? []).map(b => shift(b.ring)), works: (body.works ?? []).map(w => ({ ...w, pts: shift(w.pts) })) };
-      for (const f of this.regionWait.splice(0)) f();
+      for (const f of this.regionWait) f();
       const seas = (body?.rings ?? []).filter(w => w.kind === "sea");
       if (!seas.length) { this.dropRegion(); this.region = { x, y, mesh: new THREE.Mesh(), dispose: () => {} }; return; }
       const parcels: RealEstateParcel[] = this.regionWater.rings.map(w => ({ kind: "유", sea: true, ring: w.ring, holes: w.islands, open: [x - R, y - R, x + R, y + R] }));
@@ -1492,7 +1505,19 @@ export class DroneWorld {
     const H = TILE_M / 2, c = this.o.data.center!;
     // (the region's answer, cut to the tile: waited for a few seconds as it comes)
     const covers = () => { const w = this.regionWater; return !!w && Math.max(Math.abs(t.cx - w.x), Math.abs(t.cy - w.y)) + H <= w.R; };
-    if (!covers()) await Promise.race([new Promise<void>(r => this.regionWait.push(r)), new Promise(r => setTimeout(r, 8000))]);
+    const signal=t.stop.signal;
+    if (!covers() && this.regionBusy && !signal.aborted) await new Promise<void>(resolve=>{
+      const finish=()=>{
+        clearTimeout(timer);
+        signal.removeEventListener("abort",finish);
+        this.regionWait.delete(finish);
+        resolve();
+      };
+      const timer=setTimeout(finish,1200);
+      this.regionWait.add(finish);
+      signal.addEventListener("abort",finish,{once:true});
+    });
+    if(signal.aborted||this.disposed)return null;
     if (covers()) {
       const w = this.regionWater!, box: [number, number, number, number] = [t.cx - H, t.cy - H, t.cx + H, t.cy + H];
       const local = (r: [number, number][]) => r.map(([px, py]) => [px - t.cx, py - t.cy] as [number, number]);
@@ -1509,7 +1534,7 @@ export class DroneWorld {
       return { rings, beaches, works };
     }
     const lat = c.lat + t.cy / this.ky, lon = c.lon + t.cx / this.kx;
-    return fetch(`${location.origin}/api/realestate/water?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&r=${H}&v=3&fast=1`, { signal: AbortSignal.timeout(12000) })
+    return fetch(`${location.origin}/api/realestate/water?lat=${lat.toFixed(6)}&lon=${lon.toFixed(6)}&r=${H}&v=3&fast=1`, { signal: AbortSignal.any([signal,AbortSignal.timeout(12000)]) })
       .then(r => (r.ok ? r.json() : null)).catch(() => null) as Promise<SeaBody | null>;
   }
   /** Whether the sea covers the whole tile (its islands, rocks and piers aside: under 0.5 %). */

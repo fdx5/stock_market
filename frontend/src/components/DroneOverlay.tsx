@@ -224,13 +224,13 @@ export default function DroneOverlay({ onExploreMove, sink, flight, signs, cctv,
         <b>{banner.on ? 'AUTOPILOT ENGAGED' : 'AUTOPILOT DISENGAGED'}</b><small>{banner.on ? '오토파일럿 켜짐' : '오토파일럿 꺼짐 · 수동 조종'}</small>
       </div>}
       {flight.walking && <DroneGameHud flight={flight} touch={touch} />}
-      <div className={`re-drone-hud${flight.walking ? " is-walking" : ""}`} role="status" data-autopilot={auto ? flight.autopilotStatus : 'off'} data-agl={h?.agl.toFixed(1) ?? ''} data-ahead={h ? Math.round(Math.min(h.ahead, 9999)) : ""} data-unready={h ? Math.round(h.unready) : ""} data-front={h ? Math.round(h.unreadyFront) : ""} data-kmh={h ? h.kmh.toFixed(1) : ""}>
+      <div className={`re-drone-hud${flight.walking ? " is-walking" : ""}`} role="status" data-autopilot={auto ? flight.autopilotStatus : 'off'} data-agl={h?.agl.toFixed(1) ?? ''} data-ahead={h ? Math.round(h.unreadyFront) : ""} data-unready={h ? Math.round(h.unready) : ""} data-front={h ? Math.round(h.unreadyFront) : ""} data-kmh={h ? h.kmh.toFixed(1) : ""}>
         <b className="re-drone-speed">{h ? Math.round(h.kmh) : 0}<small>km/h</small></b>
         <span className="re-drone-alt">고도 <b>{h ? Math.round(h.agl) : 0}</b>m</span>
         <span className="re-drone-dir">{dir} {h ? Math.round(h.heading) : 0}°</span>
         {h?.roadName && <span className="re-drone-dir" data-road-name={h.roadName} title="인근 도로 · 표준노드링크" style={{overflowWrap:"anywhere",minWidth:0}}>{h.roadName}</span>}
-        <span className={`re-drone-world${h?.limited ? " is-held" : ""}`} title="드론 주변 타일(340m) 중 화면에 모두 그려진 수 / 필요한 수">
-          {h ? (h.limited ? `앞쪽 렌더링 대기 · 최고 ${Math.round(h.limit)}km/h` : `주변 ${(h.radius / 1000).toFixed(1)}km 렌더링 ${h.ready}/${h.tiles}`) : "준비 중"}
+        <span className="re-drone-world" title="드론 주변 타일(340m) 중 화면에 모두 그려진 수 / 필요한 수">
+          {h ? `주변 ${(h.radius / 1000).toFixed(1)}km 렌더링 ${h.ready}/${h.tiles}` : "준비 중"}
         </span>
       </div>
       {!flight.walking&&<div className="re-speed-pad" role="group" aria-label="비행 속도 조절" onPointerDown={e=>e.stopPropagation()}>

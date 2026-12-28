@@ -4,7 +4,7 @@ import { cameraControlsPaused, viewPreferences } from "../walkmode/viewPreferenc
 /* The drone's flight (the 3D view's 드론 mode): a quadcopter flown in the usual "mode 2" way —
  * one stick climbs and turns, the other flies forward / back and sideways — from the keyboard,
  * two on-screen sticks, or a drag to look. Position in the scene's frame (x east, y up, z south);
- * the world answers for the ground, the roofs and how far ahead everything is on screen.
+ * the world answers for the ground and the roofs.
  *
  * A short input is precise. Holding a direction accelerates toward a
  * controllable cruise limit. Steering tracks the heading independently
@@ -18,21 +18,15 @@ export const AUTO_MIN_AGL = 10;
 export const AUTO_MAX_AGL = 1000;
 /** Default cruise when autopilot is engaged from a hover. */
 export const AUTO_SPEED = 100 / 3.6;
-/** Everything within this distance ahead must be on screen (droneWorld.clearAhead). */
-export const READY_AHEAD = 300;
-/** A hold for the world ahead never lasts: after HOLD_MAX seconds the drone may go on at
- * CRAWL_SPEED, so a slow machine (tiles taking a minute each) is never left unable to fly. */
-export const CRAWL_SPEED = 40 / 3.6, HOLD_MAX = 3;
 /** Gentle clockwise panorama: one revolution in ninety seconds. */
 export const AUTO_ROTATE_RATE = Math.PI * 2 / 90;
 
 const ACCEL=29, BRAKE=34, VACCEL=32, CLIMB=18, SINK=14, YAW_RATE=3.35, RADIUS=.45;
-const LIMIT_BRAKE=8;
 
 export interface DroneWorldQuery {
   groundAt(x: number, y: number): number;
   roofAt(x: number, y: number): number;
-  clearAhead(x: number, y: number, dx: number, dy: number, max: number): number;
+  clearAhead?(x: number, y: number, dx: number, dy: number, max: number): number;
   /** the road deck under a point, where a lane is (a car on a bridge rides the deck) */
   roadZ?(x: number, y: number): number | null;
   /** the surveyed outline of a building standing at a point (none: open ground) */
@@ -70,13 +64,6 @@ export class DroneFlight {
   private yawRate = 0;
   readonly keys = new Set<string>();
   readonly sticks: DroneSticks = { left: [0, 0], right: [0, 0] };
-  /** The fastest the drone may go now (the world still loading ahead), m/s. */
-  limit = MAX_SPEED;
-  /** seconds the world ahead has held the drone below CRAWL_SPEED */
-  private held = 0;
-  /** How far ahead along the flight everything is on screen (m; checked up to the stopping
-   * distance + 300 m). */
-  ahead = Infinity;
   /** height over the ground under it (m) and over whatever is under it (a roof) */
   agl = 0;
   clearance = 0;
@@ -147,7 +134,7 @@ export class DroneFlight {
   }
   toggleAutopilot() { return this.setAutopilot(!this.autopilot); }
 
-  /** Session-only user controls, also applied during an active cruise or loading hold. */
+  /** Session-only user controls, also applied during an active cruise. */
   setAutoSpeed(kmh: number) {
     if (!Number.isFinite(kmh)) return;
     this.autoSpeedSetting = THREE.MathUtils.clamp(kmh / 3.6, 0, MAX_SPEED);
@@ -290,12 +277,12 @@ export class DroneFlight {
     // (up a rise at once — feet never sink into the slope; down eased, like a step down)
     const eyeAt = g + (this.car ? this.car.eyeY : this.cycling ? BIKE_EYE : EYE);
     this.walkY = eyeAt > this.walkY ? eyeAt : this.walkY + (eyeAt - this.walkY) * Math.min(1, dt * 14); this.pos.y = this.walkY + this.hop;
-    this.agl = this.clearance = EYE; this.limit = MAX_SPEED; this.ahead = Infinity; this.load = 0;
+    this.agl = this.clearance = EYE; this.load = 0;
   }
 
   /** Start hovering at (x, y) of the view frame, `alt` over the ground, facing `yaw`. */
   place(x: number, y: number, ground: number, alt: number, yaw: number) {
-    this.stopping=false;this.held=0;this.limit=MAX_SPEED;this.pos.set(x, ground + alt, -y);
+    this.stopping=false;this.pos.set(x, ground + alt, -y);
     this.vel.set(0, 0, 0);
     this.yaw = yaw;
     this.pitchBody = this.roll = this.yawRate = 0;
@@ -392,7 +379,7 @@ export class DroneFlight {
       else{
         this.vel.set(0,0,0);this.yaw-=AUTO_ROTATE_RATE*rotationDt;
         this.pitchBody*=Math.exp(-dt*5);this.roll*=Math.exp(-dt*5);this.bumped=0;
-        this.limit=MAX_SPEED;this.ahead=Infinity;this.load=.35;
+        this.load=.35;
         const ground=world.groundAt(this.pos.x,-this.pos.z),under=Math.max(ground,world.roofAt(this.pos.x,-this.pos.z));
         this.pos.y=Math.min(Math.max(this.pos.y,under+MIN_AGL),ground+MAX_AGL);
         this.agl=this.pos.y-ground;this.clearance=this.pos.y-under;
@@ -448,31 +435,8 @@ export class DroneFlight {
     this.vel.y+=THREE.MathUtils.clamp(vy-this.vel.y,-climbStep,climbStep);
     if(this.stopping&&speed<.001&&Math.abs(this.vel.y)<.001)this.stopping=false;
 
-    // The world ahead: never faster than lets the drone stop 300 m short of what is not yet
-    // on screen (stopping distance v² / 2·BRAKE).
-    const x = this.pos.x, y = -this.pos.z;
-    let hs = Math.hypot(this.vel.x, this.vel.z);
-    if (hs > 0.001 || this.autopilot || input>0) {
-      const dx = hs > .001 ? this.vel.x / hs : fx, dy = hs > .001 ? -this.vel.z / hs : -fz;
-      const look = READY_AHEAD + (hs * hs) / (2 * LIMIT_BRAKE) + 40;
-      const clear = world.clearAhead(x, y, dx, dy, look);
-      this.ahead = clear;
-      this.limit = clear >= look ? MAX_SPEED : Math.sqrt(Math.max(0, 2 * LIMIT_BRAKE * (clear - READY_AHEAD)));
-      this.held = this.limit < CRAWL_SPEED ? this.held + dt : 0;
-      if (this.held > HOLD_MAX) this.limit = Math.max(this.limit, CRAWL_SPEED);
-    } else {
-      // (a hover between pushes keeps the hold counted: each push is braked back under 0.5 m/s)
-      this.limit = MAX_SPEED; this.ahead = Infinity;
-      if (this.held > 0 && this.held <= HOLD_MAX) this.held += dt;
-    }
-    const cap = Math.min(MAX_SPEED, Math.max(this.limit, 0));
-    hs = Math.hypot(this.vel.x, this.vel.z);
-    if (hs > cap) {
-      // (a firm brake, not a jump: the drone slows as it would with the stick pulled back)
-      const k = Math.min(hs,Math.max(cap,h-BRAKE*dt))/hs;
-      this.vel.x *= k; this.vel.z *= k;
-    }
-
+    // Streaming readiness is a rendering concern. Only pilot input, terrain
+    // and actual obstacles (including autoControls above) constrain flight.
     const ax=(this.vel.x-vx)/dt,az=(this.vel.z-vz)/dt;
     // Move, sliding along walls: x and z apart, against the roofs over the drone's height.
     let blockTop = -Infinity;

@@ -190,3 +190,15 @@ test('mapped motorway bridge remains continuous across a perpendicular road and 
   assert.ok(Math.min(...heights)<.2);
  }
 });
+
+test('a bridge ending inside a riverside road keeps both split pieces at their junctions',async()=>{
+  const bank=road([[0,-90],[0,90]],10);
+  const east={...road([[0,36],[96,36]],9),id:'east'};
+  const west={...road([[-96,-36],[0,-36]],9),id:'west'};
+  const chains=[{ids:['b'],line:[[-100,0],[0,0]],core:[0,100],s:[0,100],z:[0,0],deck:{w:10,off:0,lanes:2,twoWay:true}}];
+  const {out}=await run([bank,east,west],[],undefined,grid(),{chains});
+  assert.ok(out?.surface,'worker must return the entire tile');
+  assert.ok(out.banks.length>=4);
+  assert.ok(Array.from(out.surface.position).every(Number.isFinite));
+  assert.ok(out.roads>=5,'bridge, two halves of the bank and two side streets');
+});

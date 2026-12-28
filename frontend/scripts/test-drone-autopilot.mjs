@@ -29,9 +29,9 @@ test('engaging while moving captures and maintains the exact horizontal speed, i
   }
 });
 
-test('temporary loading holds preserve the captured speed and resume it when loading completes',()=>{
+test('incomplete tiles never override captured cruise speed',()=>{
   const f=new DroneFlight();f.place(0,0,0,175,0);f.vel.z=-157/3.6;f.setAutopilot(true);
-  run(f,{...flat,clearAhead:()=>0},8);assert.ok(f.kmh<=40.5,f.kmh);assert.ok(Math.abs(f.autoCruiseSpeed*3.6-157)<1e-9);
+  run(f,{...flat,clearAhead:()=>0},8,f=>assert.ok(Math.abs(f.kmh-157)<.01));assert.ok(Math.abs(f.autoCruiseSpeed*3.6-157)<1e-9);
   run(f,flat,15);assert.ok(Math.abs(f.kmh-157)<.01,f.kmh);
   f.setAutopilot(false);f.vel.z=-40/3.6;f.setAutopilot(true);run(f,flat,5);
   assert.ok(Math.abs(f.kmh-40)<.01,'re-engagement captures the new speed');
@@ -90,12 +90,12 @@ test('maximum-speed cruise still brakes before an impassable tower and resumes i
   f.look(-Math.PI/2/.0042,0);run(f,world,15);assert.ok(Math.abs(f.kmh-200)<.01,f.kmh);
 });
 
-test('unloaded terrain holds the autopilot briefly, then lets it crawl; loading lets it resume',()=>{
-  const f=new DroneFlight();f.place(0,0,0,175,0);f.setAutopilot(true);
-  run(f,{...flat,clearAhead:()=>0},2.5);assert.ok(Math.abs(f.pos.z)<.1);assert.equal(f.limit,0);
-  // (a slow machine: the tiles ahead still loading a minute later must not leave the drone stuck)
-  run(f,{...flat,clearAhead:()=>0},20);assert.ok(f.pos.z<-50,f.pos.z);assert.ok(f.kmh<=40.5,f.kmh);
-  run(f,flat,10);assert.ok(f.kmh>60,f.kmh);
+test('autopilot starts and accelerates without waiting for rendering',()=>{
+  const f=new DroneFlight();f.place(0,0,0,175,0);f.setAutoSpeed(200);f.setAutopilot(true);
+  const pending={...flat,clearAhead(){throw Error('GPU readiness queried by flight')}};
+  run(f,pending,2.5);assert.ok(-f.pos.z>70);assert.ok(f.kmh>199);
+  run(f,pending,20,f=>assert.ok(f.kmh>199));
+  run(f,flat,10);assert.ok(f.kmh>199);
 });
 
 test('manual movement and altitude inputs cancel autopilot; yaw remains available',()=>{
@@ -110,7 +110,7 @@ test('manual movement and altitude inputs cancel autopilot; yaw remains availabl
   f.toggleAutopilot();assert.equal(f.autopilot,true);f.toggleAutopilot();assert.equal(f.autopilot,false);
 });
 
-test('a user speed setting clamps to 200km/h, applies during cruise and survives holds and re-engagement',()=>{
+test('a user speed setting clamps to 200km/h, applies during cruise and survives loading and re-engagement',()=>{
   const f=new DroneFlight();f.place(0,0,0,175,0);f.setAutoSpeed(500);f.setAutopilot(true);
   assert.equal(f.autoCruiseSpeed,MAX_SPEED);run(f,flat,20);assert.ok(Math.abs(f.kmh-200)<.01);
   f.setAutoSpeed(42);run(f,flat,20);assert.ok(Math.abs(f.kmh-42)<.01);
@@ -149,10 +149,13 @@ test('manual keyboard, touch, altitude buttons and wheel can climb beyond 1000m 
   const f=new DroneFlight();f.place(0,0,0,12000,0);const camera=new THREE.PerspectiveCamera();f.apply(camera);assert.ok(camera.far>f.agl);
 });
 
-test('a pilot pushing toward unloaded terrain is held at most a few seconds, then crawls',()=>{
-  const f=new DroneFlight();f.place(0,0,0,175,0);f.keys.add('KeyW');
-  run(f,{...flat,clearAhead:()=>0},2);assert.ok(f.kmh<5,f.kmh);
-  run(f,{...flat,clearAhead:()=>0},10);assert.ok(f.kmh>30&&f.kmh<=40.5,f.kmh);
+test('a stalled render queue cannot brake manual forward, reverse or lateral input',()=>{
+  for(const key of ['KeyW','KeyS','KeyA','KeyD']){
+    const f=new DroneFlight();f.place(0,0,0,175,0);f.setManualSpeed(160);f.keys.add(key);
+    run(f,{...flat,clearAhead:()=>0},2);assert.ok(f.kmh>159,f.kmh);
+    run(f,{...flat,clearAhead:()=>0},10,f=>assert.ok(f.kmh>159));
+    f.keys.clear();run(f,flat,2);assert.ok(f.kmh<.01);
+  }
 });
 
 test('manual speed, direction and braking hold across frame rates',()=>{

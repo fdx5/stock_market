@@ -596,7 +596,6 @@
 .re-drone-alt b { font-size: 15px; color: #ffd27a; }
 .re-drone-dir { color: #bfe3f7; }
 .re-drone-world { grid-column: 1 / -1; color: #8fb6cc; font-size: 11px; }
-.re-drone-world.is-held { color: #ffb36b; }
 .re-drone-tools { position: absolute; right: 12px; top: 12px; display: flex; gap: 6px; pointer-events: auto; }
 .re-drone-tools button { min-width: 34px; height: 32px; padding: 0 10px; border: 1px solid #ffffff38; border-radius: 10px; background: #07131cc0; color: #eaf6ff; font: 700 13px var(--f-sans, sans-serif); cursor: pointer; }
 .re-drone-tools button:hover { background: #17303fe0; }

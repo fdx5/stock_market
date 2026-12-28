@@ -20,3 +20,16 @@ test('all directions retain finite priority and no look uses nearest distance',(
   assert.ok(boxes.every(box=>Number.isFinite(priority(box,0,0,[0,1]))));
   for(const box of boxes)assert.equal(priority(box,0,0),320);
 });
+
+test('travel corridor wins over lateral work even when looking behind at speed',()=>{
+  const rank=box=>priority(box,0,0,[0,-1],0,55);
+  assert.ok(rank([-170,510,170,850])<rank([170,0,510,340]));
+  assert.ok(rank([-170,170,170,510])<rank([-170,510,170,850]));
+  assert.ok(rank([-170,-170,170,170])<rank([-170,170,170,510]));
+  assert.ok(rank([-170,1200,170,1540])>rank([-170,-510,170,-170]));
+});
+test('diagonal corner crossings, tile seams and reverse travel use the velocity signs',()=>{
+  const seam=priority([-340,340,0,680],1,0,[1,0],0,50);
+  assert.ok(seam<1000 && seam<priority([-340,340,0,680],1,0,[1,0]));
+  assert.ok(priority([-680,-680,-340,-340],0,0,[1,0],-30,-30)<priority([340,-680,680,-340],0,0,[1,0],-30,-30));
+});

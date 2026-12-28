@@ -225,3 +225,34 @@ test('forest worker cleanup rejects pending builds and cancels their deadlines',
   assert.equal(scope.forestWorker,null);assert.equal(fw.jobs.size,0);assert.ok(fw.w.closed);
   assert.deepEqual(cleared,[1,2]);assert.deepEqual(rejected,[err,err]);
 });
+
+test('failed roads keep the land bitmap live and retries do not duplicate it',async()=>{
+  let requests=0,closed=0,roads=0;
+  const context={performance,AbortController,AbortSignal,OFF:['sea'],DTRACE:false,TILE_M:340,gridAt:()=>()=>0,
+    THREE:await import('three'),textureBudgetEnabled:()=>false,structureChains:async()=>[],
+    roadTile:async()=>{roads++;return null;},
+    farGround:async()=>{requests++;return {bitmap:{close:()=>closed++}};}};
+  vm.runInNewContext(transformSync('class W {'+worldMethod('tileTerrain')+worldMethod('load')+worldMethod('clear')+'};globalThis.W=W;',{loader:'ts'}).code,context);
+  const w=new context.W();Object.assign(w,{o:{data:{center:{lat:37,lon:127}}},kx:1,ky:1,loading:0,season:{},
+    roadExtras:()=>({}),baseHeight:async()=>0,unplant(){},traffic:{removeTile(){}},root:{remove(){}},
+    surveyRoofs:new Map(),surveySigs:new Map(),placeFootprints:{remove(){}}});
+  const t={key:'retry',cx:0,cy:0,box:[0,0,340,340],stop:new AbortController(),tries:0,
+    admitted:{grid:{},ring:{footprints:[]},wide:null},zup:{},underlay:new context.THREE.Mesh(),materials:[],dispose:[]};
+  for(let i=1;i<=3;i++){
+    await w.load(t);assert.equal(t.state,'failed');assert.equal(roads,i);assert.equal(requests,1);
+    assert.ok(t.underlay.material.map);assert.equal(t.underlay.material,t.materials[0]);
+    assert.equal(t.materials.length,1);assert.equal(closed,0);
+  }
+  w.clear(t);w.clear(t);assert.equal(closed,1);assert.equal(t.admitted,undefined);
+});
+
+test('evicting a tile cancels its regional water wait immediately',async()=>{
+  let timers=0,requests=0;
+  const context={location:{},TILE_M:340,setTimeout:()=>++timers,clearTimeout:()=>timers--,fetch:()=>requests++};
+  vm.runInNewContext(transformSync('class W {'+worldMethod('seaAnswer')+'};globalThis.W=W;',{loader:'ts'}).code,context);
+  const w=new context.W();Object.assign(w,{o:{data:{center:{}}},regionBusy:true,regionWait:new Set()});
+  const t={stop:new AbortController()},job=w.seaAnswer(t);
+  assert.equal(w.regionWait.size,1);assert.equal(timers,1);
+  t.stop.abort();assert.equal(await job,null);
+  assert.equal(w.regionWait.size,0);assert.equal(timers,0);assert.equal(requests,0);
+});

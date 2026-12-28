@@ -328,7 +328,7 @@ function roadWorkerMain() {
             const owners=record.owners.slice(a,b+1),kind=record.kind.slice(a,b+1);
             if(starts.has(a)){owners[0]=record.owners[a+1];kind[0]=record.kind[a+1];}
             if(stops.has(b)){owners[owners.length-1]=record.owners[b-1];kind[kind.length-1]=record.kind[b-1];}
-            const r={...record.r,line:record.pts.slice(a,b+1)};roads.push(r);
+            const r={...record.r,line:record.pts.slice(a,b+1)};
             next.push({r,pts:record.pts.slice(a,b+1),owners,kind});
           };
           cuts.sort((x,y)=>x.i0-y.i0);
@@ -346,7 +346,7 @@ function roadWorkerMain() {
           for(let i=1;i<d.line.length;i++){const a=d.line[i-1],b=d.line[i],L=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(L/rules.step));
             for(let k=i===1?0:1;k<=n;k++)pts.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}
           if(pts.length<2)continue;
-          const r:Road={line:pts,width:d.width,lanes:d.lanes,oneway:!d.twoWay};roads.push(r);
+          const r:Road={line:pts,width:d.width,lanes:d.lanes,oneway:!d.twoWay};
           next.push({r,pts,owners:pts.map(()=>o!),kind:pts.map(()=>1)});
         }
         // A bank can land inside an unsplit base-map road. Split its ground
@@ -409,7 +409,6 @@ function roadWorkerMain() {
             (e.data.chains??=[]).push({ids:[id],line:pts,s:m.profile_s!,z:m.profile_z!});
             bankPoints.push(...a,...b);
           }
-          roads.push(r);
           next.push({r,pts,kind:pts.map(()=>seg.kind),owners:pts.map(()=>seg)});
         }
         if(next.length)prepared.splice(0,prepared.length,...prepared.filter(a=>!replaced.has(a)),...next);
@@ -446,7 +445,10 @@ function roadWorkerMain() {
     const ownerRoad=(o:Seg):RealEstateRoad=>{let r=ownerRoads.get(o);if(!r){const c=o.kind===1?chainOf.get(o.id):undefined;
       r={line:o.line as [number,number][],profile_line:(c?.line??o.line) as [number,number][],profile_s:c?.s,profile_z:c?.z,link_id:o.id,width:0,lanes:0,structure:o.kind===1?'bridge':'elevated'};ownerRoads.set(o,r);}return r;};
     const ownerHeight=(o:Seg,x:number,y:number)=>{const r=ownerRoad(o);return approach?.(r,x,y)??baseline(r,x,y);};
-    for (const {r,pts,owners,kind} of prepared) {
+    // Bridge banks can split one survey line into new objects. Identify
+    // pieces by their final parent, including both halves of every split.
+    // Looking them up in the original survey returned -1 for every clone.
+    for (const [id,{r,pts,owners,kind}] of prepared.entries()) {
       const near = (p: number[]) => p[0] > bx0 - M && p[0] < bx1 + M && p[1] > by0 - M && p[1] < by1 + M;
       if (!pts.some(near)) continue;
       const z = pts.map((p,i)=>{const o=owners[i];return !o||kind[i]<=0?ground(p[0],p[1]):ownerHeight(o,p[0],p[1]);});
@@ -517,7 +519,7 @@ function roadWorkerMain() {
       const roadBox=[box[0]-pad,box[1]-pad,box[2]+pad,box[3]+pad];
       let run:number[][]=[],runZ:number[]=[],runKind:number[]=[],runOwners:(Seg|null)[]=[],runNormals:number[][]=[];
       const flush = () => {
-        if (run.length > 1) pieces.push({ ...r, line:run,z:runZ,kind:runKind,owners:runOwners,normals:runNormals,jn:run.map(()=>false),id:roads.indexOf(r) });
+        if (run.length > 1) pieces.push({ ...r, line:run,z:runZ,kind:runKind,owners:runOwners,normals:runNormals,jn:run.map(()=>false),id });
         run=[];runZ=[];runKind=[];runOwners=[];runNormals=[];
       };
       for(let k=1;k<pts.length;k++){
@@ -613,7 +615,7 @@ function roadWorkerMain() {
     for (const c of clusters.values()) {
       const cx = c.x / c.n, cy = c.y / c.n, cz = c.z / c.n, R = c.r + 1.5, base = Jn.p.length / 3;
       // Do not put an asphalt disk at the meeting of two dirt tracks.
-      const earth=!!c.roads?.size && [...c.roads.keys()].every(id=>rules.loose(roads[id]));
+      const earth=!!c.roads?.size && [...c.roads.keys()].every(id=>rules.loose(prepared[id].r));
       const fill=earth?32*640:0; // width zero = untracked junction infill
       for(let v=0;v<22;v++)Jn.uv.push(0,fill);
       // (a little under the roads' own surfaces and well under their paint)
@@ -675,7 +677,7 @@ function roadWorkerMain() {
         return a;
       };
       const total = cum[cum.length - 1];
-      const parent=roads[r.id]??r;
+      const parent=prepared[r.id].r;
       const taper=(col||out===S)&&r.oneway&&r.deckJoins?.length?rules.taperPaint(parent,r.lanes,
         rules.along(parent.line,l[0][0],l[0][1]).total):undefined;
       const station=taper?rules.along(parent.line,l[0][0],l[0][1]).along:0;
@@ -759,7 +761,7 @@ function roadWorkerMain() {
       if (!dash) { if (total > 0.05) range(0, total); return; }
       // (dashes placed along the whole road, from its own start: a road cut by the tiles, or
       // split where it changes, keeps one rhythm across the cuts)
-      const from = r.id >= 0 && roads[r.id] ? rules.along(roads[r.id].line as unknown as number[][], l[0][0], l[0][1]).along : 0;
+      const from = rules.along(parent.line, l[0][0], l[0][1]).along;
       for (let s0 = dash * Math.floor(from / dash) - from; s0 < total - 0.05; s0 += dash) {
         const e0 = Math.min(total, s0 + dash * (dash > 10 ? 0.3 : 0.375));
         if (e0 > Math.max(0, s0) + 0.05) range(Math.max(0, s0), e0);

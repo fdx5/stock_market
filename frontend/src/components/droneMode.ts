@@ -45,10 +45,10 @@ export type DroneHud = {
   roadName?:string;
   autoRotate:boolean;
   autopilot: boolean; autopilotStatus: DroneFlight['autopilotStatus']; autoTargetAgl: number;
-  kmh: number; agl: number; alt: number; heading: number; limited: boolean; limit: number;
+  kmh: number; agl: number; alt: number; heading: number;
   tiles: number; ready: number; loading: number; buildings: number; radius: number; clearance: number;
   /** on screen along the flight (m), and the nearest part of the world not yet on screen (m) */
-  ahead: number; unready: number;
+  unready: number;
   /** the nearest part not yet on screen in the half of the world ahead of the flight (m) */
   unreadyFront: number;
 };
@@ -405,9 +405,6 @@ export class DroneSession {
     if (!cameraControlsPaused()) f.step(dt, w);
     if (f.walking) this.landedMoved += f.moved;
     const x = f.pos.x, y = -f.pos.z;
-    // Keep urgent tiles ahead in the queue. A slow display frame should
-    // shorten its next build slice, never grant a still longer one.
-    w.holding = f.limit < MAX_SPEED - 0.5 ? Math.max(1, Math.min(2, 16.67 - dt * 1000)) : 0;
     const t1 = performance.now();
     w.update(x, y, f.vel.x, -f.vel.z, f.agl, [-Math.sin(f.yaw), Math.cos(f.yaw)]);
     const t2 = performance.now();
@@ -461,9 +458,9 @@ export class DroneSession {
         roadName:w.roadNameAt(x,y,-Math.sin(f.yaw),Math.cos(f.yaw)),
         autoRotate:f.autoRotate,
         autopilot: f.autopilot, autopilotStatus: f.autopilotStatus, autoTargetAgl: f.autoTargetAgl,
-        kmh: f.kmh, agl: f.agl, alt: f.pos.y, heading: f.heading, limited: f.limit < MAX_SPEED - 0.5, limit: f.limit * 3.6,
+        kmh: f.kmh, agl: f.agl, alt: f.pos.y, heading: f.heading,
         tiles: s.tiles, ready: s.ready, loading: s.loading, buildings: s.buildings, radius: s.radius, clearance: f.clearance,
-        ahead: f.ahead, unready: w.nearestUnready(x, y, 2000),
+        unready: w.nearestUnready(x, y, 2000),
         unreadyFront: Math.hypot(f.vel.x, f.vel.z) > 0.5 ? w.clearAhead(x, y, f.vel.x / Math.hypot(f.vel.x, f.vel.z), -f.vel.z / Math.hypot(f.vel.x, f.vel.z), 2000) : w.nearestUnready(x, y, 2000),
       });
     }
