@@ -41,7 +41,12 @@ export default function DroneUnderground({lat,lon,close,onExploreMove}:{lat:numb
   const q=model.q;
   Object.assign(p,{s:-Math.min(q.ramp,30),x:route.one&&q.lanes%2===1?0:q.lanes===1?0:q.laneWidth*.5,h:1.72,yaw:0,pitch:-.016});
   p.keys.clear();
+  let dirty=true;
+  let prevS=NaN,prevX=NaN,prevH=NaN,prevYaw=NaN,prevPitch=NaN;
+  const invalidate=()=>{dirty=true};
+  el.addEventListener('webglcontextrestored',invalidate);
   const size=()=>{
+   invalidate();
    const w=Math.max(1,el.clientWidth),h=Math.max(1,el.clientHeight);
    renderer.setPixelRatio(Math.min(devicePixelRatio,1.75,Math.sqrt(3456000/(w*h))));
    renderer.setSize(w,h,false);model.camera.aspect=w/h;model.camera.updateProjectionMatrix();
@@ -60,12 +65,17 @@ export default function DroneUnderground({lat,lon,close,onExploreMove}:{lat:numb
    p.x=clamp(p.x+dt*3.8*(k('KeyD','ArrowRight')-k('KeyA','ArrowLeft')),-q.half+.77,q.half-.77);
    p.h=clamp(p.h+dt*2.1*(k('KeyR')-k('KeyF')),.58,Math.min(q.clear-.5,q.crown(p.x)-.68));
    p.yaw+=dt*1.37*(k('KeyQ')-k('KeyE'));
-   model.pose(p.s,p.x,p.h,p.yaw,p.pitch);renderer.render(model.scene,model.camera);
+   // The scene is static between inputs. Retain the composited canvas while
+   // paused, but refresh after a resize, context restore or camera change.
+   if(dirty||prevS!==p.s||prevX!==p.x||prevH!==p.h||prevYaw!==p.yaw||prevPitch!==p.pitch){
+    model.pose(p.s,p.x,p.h,p.yaw,p.pitch);renderer.render(model.scene,model.camera);
+    prevS=p.s;prevX=p.x;prevH=p.h;prevYaw=p.yaw;prevPitch=p.pitch;dirty=false;
+   }
    if(now-last>90){report(p.s);last=now}
    id=requestAnimationFrame(tick);
   };
   id=requestAnimationFrame(tick);
-  return ()=>{cancelAnimationFrame(id);watch.disconnect();window.removeEventListener('blur',reset);model.dispose();renderer.dispose()};
+  return ()=>{cancelAnimationFrame(id);watch.disconnect();el.removeEventListener('webglcontextrestored',invalidate);window.removeEventListener('blur',reset);model.dispose();renderer.dispose()};
  },[data,route]);
  const p=controls.current;
  const toggle=()=>{if(q&&p.s>=q.length+q.ramp+12)p.s=-q.ramp;p.auto=!p.auto;play(p.auto)};
