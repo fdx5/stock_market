@@ -70,6 +70,33 @@ export function towerShell(ph:PhotoBuilding,x:number,y:number,z:number,error:num
     box:[x0,y0,z0,x1,y1,z1],sphere:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2,r]};
 }
 
+/** Area-weighted axes of the main elevations, including chamfered corners.
+ * Fit the eighth circular moment of wall tangents. Parallel, perpendicular
+ * and 45-degree faces contribute to the same axis. A round tower has no
+ * dominant axis, so it retains its measured tangents. Never rotate the
+ * mesh or the normals used for the lighting. */
+export function towerPanelAxis(part:Pick<SurveyPart,'position'|'index'>){
+  const p=part.position,ix=part.index;
+  let u=0,v=0,area=0;
+  for(let i=0;i+2<ix.length;i+=3){
+    const a=ix[i]*3,b=ix[i+1]*3,c=ix[i+2]*3;
+    const ax=p[b]-p[a],ay=p[b+1]-p[a+1],az=p[b+2]-p[a+2];
+    const bx=p[c]-p[a],by=p[c+1]-p[a+1],bz=p[c+2]-p[a+2];
+    // East/south components of (-N.z,N.x) in the renderer.
+    let x=az*bx-ax*bz,y=ay*bz-az*by;
+    const weight=Math.sqrt(x*x+y*y);
+    if(weight<2||Math.abs(ax*by-ay*bx)>.32*weight)continue;
+    x/=weight;y/=weight;
+    for(let k=0;k<3;k++){
+      const next=x*x-y*y;y=2*x*y;x=next;
+    }
+    u+=weight*x;v+=weight*y;area+=weight;
+  }
+  if(!area||u*u+v*v<.64*area*area)return [0,0];
+  const angle=Math.atan2(v,u)/8;
+  return [Math.cos(angle),Math.sin(angle)];
+}
+
 /** Two different records can share a podium. Use the shell height to
  * distinguish Parnas Tower (38 levels) from the hotel's registered 33.
  * The register does not describe individual mullions: spacings inferred. */
@@ -95,5 +122,9 @@ export function towerGlazing(part:SurveyPart,registered:number,apartment:boolean
   const width=office?1.48:hotel?1.82:apartment?3.18:1.55;
   // Uniforms use east, up, south. A roof house or an incompatible
   // annex gets the native photo alone, even if its parent is a tower.
-  return {finish:[...wall,finish],origin:[(x0+x1)*.5,z0,-(y0+y1)*.5,h],layout:[width,compatible?floors:0,family,preview?1:0]};
+  // The register identity survives tile reloads and different launch points.
+  const axis=part.position&&part.index?towerPanelAxis(part):[0,0];
+  const seed=appearance?.lightSeed??.5;
+  const frame=[...axis,seed,appearance?.variant??0];
+  return {frame,finish:[...wall,finish],origin:[(x0+x1)*.5,z0,-(y0+y1)*.5,h],layout:[width,compatible?floors:0,family,preview?1:0]};
 }

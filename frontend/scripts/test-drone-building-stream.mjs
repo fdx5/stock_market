@@ -343,7 +343,20 @@ test('photographic survey shells retain native UVs, wait for the GPU and release
  const context={module:{exports:{}},exports:{}};
  const text=readFileSync(new URL('../src/components/surveyTower.ts',import.meta.url),'utf8');
  vm.runInNewContext(transformSync(text,{loader:'ts',format:'cjs'}).code,context);
- const {parnasFootprint,towerShell,towerGlazing}=context.module.exports;
+ const {parnasFootprint,towerShell,towerGlazing,towerPanelAxis}=context.module.exports;
+ const walls=angles=>{
+   const position=[],index=[];
+   for(const degree of angles){
+     const a=degree*Math.PI/180,k=position.length/3;
+     position.push(0,0,0,10*Math.cos(a),-10*Math.sin(a),0,0,0,60);
+     index.push(k,k+1,k+2);
+   }
+   return {position:new Float32Array(position),index:new Uint32Array(index)};
+ };
+ const dirs=towerPanelAxis(walls([11.5,12.5,102,57,147]));
+ assert.ok(Math.abs(Math.atan2(dirs[1],dirs[0])*180/Math.PI-12)<.01);
+ assert.deepEqual([...towerPanelAxis(walls(Array.from({length:36},(_,i)=>10*i)))],[0,0]);
+ assert.deepEqual([...towerPanelAxis(walls([]))],[0,0]);
  assert.equal(parnasFootprint(rect(-15,-15,30,30),37.50913,127.06069),true);
  assert.equal(parnasFootprint(rect(-15,-15,30,30),37.50949,127.06127),true);
  assert.equal(parnasFootprint(rect(-15,-15,30,30),37.51,127.06127),false);

@@ -358,6 +358,18 @@ fn terrainHash(p:vec2f)->f32 {
   let n=xy.x*0x9e3779b9u+xy.y*0x3c6ef35fu;
   return terrainBits(vec4u(n)).x;
 }
+// Analytic ray versus solid indoor furnishings in metres. Hit.w stores
+// the nearest visible depth, initially the wall/floor/ceiling intersection.
+fn roomSolid(hit:vec4f,origin:vec3f,inv:vec3f,centre:vec3f,halfSize:vec3f,paint:vec3f)->vec4f {
+  let centreT = (centre-origin)*inv;
+  let radiusT = abs(inv)*halfSize;
+  let lo = centreT-radiusT;
+  let hi = centreT+radiusT;
+  let t = max(max(lo.x,lo.y),lo.z);
+  if(t<.02 || t>=hit.w || t>min(min(hi.x,hi.y),hi.z)){return hit;}
+  let lighting = select(select(.85,.57,lo.x>lo.z),select(.39,1.27,inv.y<0.),t==lo.y);
+  return vec4f(paint*lighting,t);
+}
 fn terrainCorners(p:vec2f)->vec4f {
   let xy=bitcast<vec2u>(vec2i(floor(p)));
   let key=xy.x*0x9e3779b9u+xy.y*0x3c6ef35fu;
@@ -1141,7 +1153,18 @@ const SURVEY_PHOTO = /* wgsl */`{
       let rel = in.P-mat.shellOrigin.xyz;
       let shellH = max(mat.shellOrigin.w,.01);
       let scale = vec2f(1./max(gridInfo.x,.1),gridInfo.y/shellH);
-      let east = vec2f(-in.N.z,in.N.x);
+      // A slight change in survey triangle angle must not shear a row
+      // of windows. Snap only within 5 degrees of the fitted axes.
+      let rawEast = vec2f(-in.N.z,in.N.x);
+      let azimuth = rawEast*inverseSqrt(max(.0001,dot(rawEast,rawEast)));
+      let axisX = mat.shellFrame.xy;
+      let axisY = vec2f(-axisX.y,axisX.x);
+      let comp = vec2f(dot(azimuth,axisX),dot(azimuth,axisY));
+      let major = select(axisY*sign(comp.y),axisX*sign(comp.x),abs(comp.x)>abs(comp.y));
+      let diag = (axisX*sign(comp.x)+axisY*sign(comp.y))*.70710678;
+      let aligned = select(major,diag,dot(azimuth,diag)>.996195);
+      let east = select(azimuth,aligned,dot(azimuth,aligned)>.996195);
+      let windowSeed = mat.shellFrame.zw*vec2f(137.7,41.3)+round(east*5.)*8.9;
       let face = vec2f(dot(rel.xz,east),rel.y)*scale;
       let px = max(fwidth(face),vec2f(.0001));
       // Continue through the lower storeys. The ungridded plinth,
@@ -1154,15 +1177,33 @@ const SURVEY_PHOTO = /* wgsl */`{
         let louvres = gridInfo.z==3.;
         let q = fract(face);
         let gap = min(q,1.-q);
-        let width = vec2f(select(.031,.088,residential),select(.096,.148,hotel||residential));
+        // Use the building identity for a repeatable opening rhythm. A
+        // thicker pier carries the slab edge between groups of apartments.
+        let identity = mat.shellFrame.w;
+        let pier = residential&&fract((floor(face.x)+identity)/3.)<.17;
+        let trim = select(.032,.086+.021*fract(identity*.37),residential);
+        let edgeWidth = select(trim,.166,pier);
+        let opaque = select(.112,.071,curtain);
+        let width = vec2f(edgeWidth,select(opaque,.143+.036*fract(identity*.41),hotel||residential));
         let sharp = 1.-smoothstep(vec2f(.15),vec2f(.68),px);
         let light = mix(1.-2.*width,smoothstep(width-.5*px,width+.5*px,gap),sharp);
         let seam = (1.-smoothstep(vec2f(.012)-px*.52,vec2f(.012)+px*.52,gap))*sharp;
         let bay = floor(face);
-        let tone = terrainHash(bay+mat.shellOrigin.xz*.13);
+        let tone = terrainHash(bay+windowSeed);
         let tall = select(1.,.72,residential);
         let divided = (1.-smoothstep(.012-px.x*.5,.012+px.x*.5,abs(q.x-.5)))*sharp.x;
-        let transparency = light.x*light.y*(1.-.72*divided*select(.11,1.,residential));
+        // Fixed reveal depth. Clip the glass where a side jamb occludes it
+        // from an oblique camera, without moving the measured exterior.
+        let eyeRay = in.P-frame.cameraPos;
+        let eyeDepth = max(.1,abs(dot(eyeRay,in.N)));
+        let inset = select(.057,.169,residential||hotel);
+        let offset = clamp(vec2f(dot(eyeRay.xz,east),eyeRay.y)/eyeDepth,vec2f(-5.),vec2f(5.))*scale*inset;
+        let recessed = .5-abs(q+offset-.5);
+        let inner = smoothstep(width-.5*px,width+.5*px,recessed);
+        let jamb = light.x*light.y*(1.-inner.x*inner.y)*sharp.x*sharp.y;
+        let transom = (1.-smoothstep(.006,.013+px.y*.58,abs(q.y-.327)))*sharp.y;
+        let sash = select(0.,transom,residential&&!pier);
+        let transparency = max(0.,light.x*light.y-jamb)*(1.-.83*divided*select(.11,1.,residential))*(1.-.82*sash);
         let wall = select(ink,mix(ink,masonry,.38),curtain);
         let tint = mix(vec3f(.058,.115,.149),vec3f(.096,.173,.2),tone);
         let closed = smoothstep(.65,.95,tone)*sharp.x*sharp.y;
@@ -1185,7 +1226,10 @@ const SURVEY_PHOTO = /* wgsl */`{
         let darkFrame = mix(vec3f(.071,.087,.093),vec3f(.085,.098,.102),tone);
         let edge = border*sharp.x*sharp.y;
         let glazing = transparency*tall;
-        let finish = mix(mix(mix(wall,darkFrame,.82*edge),glass,glazing)*shade,cap,metal*fins);
+        let frameFinish = mix(wall,darkFrame,.82*edge);
+        let shadowed = mix(frameFinish,frameFinish*.53,jamb);
+        let sashMetal = mix(shadowed,darkFrame,.83*sash*light.x);
+        let finish = mix(mix(sashMetal,glass,glazing)*shade,cap,metal*fins);
         s.albedo = mix(s.albedo,finish,weight);
         s.roughness = mix(s.roughness,mix(select(.63,.42,alloy),.145,glazing)-.045*fins,weight);
         s.metalness = mix(s.metalness,mix(select(0.,.36,alloy),.17,glazing)+.29*fins,weight);
@@ -1200,7 +1244,7 @@ const SURVEY_PHOTO = /* wgsl */`{
         // Photo shells have no emissive atlas. Use the sun, not the
         // visibility of stars, to light rooms on overcast nights too.
         let dusk = max(frame.night,1.-smoothstep(-.11,.055,frame.sunDir.y));
-        let seed = mat.shellOrigin.xz*.071;
+        let seed = windowSeed;
         let floorSeed = terrainHash(vec2f(bay.y,7.)+seed);
         let group = select(3.,1.,residential||hotel);
         let suite = vec2f(floor(face.x/group),bay.y);
@@ -1215,7 +1259,6 @@ const SURVEY_PHOTO = /* wgsl */`{
         // Keep detail below the bloom shoulder even on cool office glass.
         // The average at sub-pixel scale represents lit interior surfaces.
         var roomLight = vec3f(select(.31,.41,residential||hotel));
-        let eyeRay = in.P-frame.cameraPos;
         let nearRoom = (1.-smoothstep(50.,136.,length(eyeRay)))*(1.-smoothstep(.045,.145,cellPx));
         if(nearRoom*opening>.003){
           // Intersect the sight line with a metric room box behind the glass.
@@ -1242,34 +1285,79 @@ const SURVEY_PHOTO = /* wgsl */`{
           }else if(ceiling){
             let panel = abs(fract(vec2f(hit.x,dist)/vec2f(1.4,1.8))-.5);
             let fixture = 1.-smoothstep(.19-blur,.19+blur,max(panel.x,panel.y*1.7));
-            room=vec3f(.88)+vec3f(1.6)*fixture;
+            // Daylight reveals the diffuser, night reveals the lamp.
+            let trim = smoothstep(.482-blur,.496,panel.x)+smoothstep(.482-blur,.496,panel.y);
+            room=vec3f(.87-.077*trim)+vec3f(.12+1.65*dusk)*fixture;
           }else if(!side){
             let door = abs(local.x-.78)<.104&&hit.y<2.13;
-            let art = abs(local.x-.33)<.15&&abs(hit.y-1.64)<.31;
+            let artUV = abs(local-vec2f(.33,1.64/roomSize.y))*vec2f(1.,roomSize.y);
+            let art = artUV.x<.15&&artUV.y<.31;
             if(door){room*=vec3f(.46,.36,.29);}
-            if(art){room*=vec3f(.25,.43,.58);}
-          }
-          // Separate depth planes give furniture real view-dependent
-          // parallax relative to the rear wall and the window mullions.
-          let front = depth*(.38+.15*key);
-          if(dist>front){
-            let xy = start+slope*front;
-            let u = abs(xy.x/roomSize.x-.47);
-            if(residential||hotel){
-              let sofa = 1.-smoothstep(.0,blur,max((u-.32)*3.,abs(xy.y-.58)-.43));
-              room=mix(room,vec3f(.31,.35,.38)*select(.67,1.,xy.y>.53),sofa);
-            }else{
-              if(u<.39&&abs(xy.y-.83)<.061){room=vec3f(.32,.24,.17);}
-              if(abs(u-.18)<.074&&abs(xy.y-1.15)<.21){room=vec3f(.067,.09,.115);}
-              if(abs(u-.33)<.011&&xy.y<.8){room=vec3f(.19);}
+            if(art){
+              let frameEdge = max(artUV.x/.15,artUV.y/.31);
+              let artwork = mix(vec3f(.22,.39,.44),vec3f(.82,.65,.43),
+                smoothstep(1.54,1.59,hit.y+.14*sin(hit.x*4.5+key*12.)));
+              room*=select(artwork,vec3f(.16,.13,.12),frameEdge>.89);
             }
+          }
+          // Limit the solids to resolved near windows. This uses no
+          // meshes, texture arrays or per-room draw calls.
+          let objectFade = (1.-smoothstep(.028,.072,cellPx))*
+              (1.-smoothstep(55.,93.,length(eyeRay)));
+          var visibleDepth = dist;
+          var objectWeight = 0.;
+          if(objectFade>.001){
+            let origin = vec3f(start,0.);
+            let inv = vec3f(select(-1.,1.,slope.x>=0.)/max(abs(slope.x),.0001),
+                            select(-1.,1.,slope.y>=0.)/max(abs(slope.y),.0001),1.);
+            var solid = vec4f(room,dist);
+            let centre = roomSize.x*.5;
+            let timber = mix(vec3f(.31,.172,.099),vec3f(.65,.49,.33),fract(key*9.6));
+            let steel = vec3f(.113,.136,.172);
+            if(residential||hotel){
+              let fabric = mix(vec3f(.213,.277,.31),vec3f(.621,.451,.296),fract(key*5.9));
+              let seat = depth*.59;
+              let seatX = centre+select(-.18,.18,key>.5);
+              solid=roomSolid(solid,origin,inv,vec3f(seatX,.31,seat),vec3f(.994,.185,.411),fabric);
+              solid=roomSolid(solid,origin,inv,vec3f(seatX,.725,seat+.29),vec3f(.991,.25,.129),fabric*.93);
+              solid=roomSolid(solid,origin,inv,vec3f(seatX-.64,.69,seat+.05),vec3f(.191,.188,.095),fabric.bgr*1.41);
+              solid=roomSolid(solid,origin,inv,vec3f(centre,.371,seat-1.02),vec3f(.57,.037,.292),timber);
+              solid=roomSolid(solid,origin,inv,vec3f(centre,.173,seat-1.02),vec3f(.244,.173,.157),timber*.63);
+              // A side bookcase varies in height and side independently of occupancy.
+              let cabinetX = select(roomSize.x-.25,.25,key>.5);
+              let cabinetH = .52+.59*fract(key*11.9);
+              solid=roomSolid(solid,origin,inv,vec3f(cabinetX,cabinetH,depth-.67),vec3f(.22,cabinetH,.48),timber);
+              let curtainU = start.x+slope.x*.18;
+              let curtainW = .12+.43*fract(key*8.2);
+              let curtain = min(curtainU,roomSize.x-curtainU);
+              if(curtain<curtainW&&dist>.18){
+                let pleat = .85+.12*cos(curtainU*43.)+.03*cos(curtainU*93.);
+                solid=vec4f(vec3f(.75,.716,.661)*pleat,.18);
+              }
+            }else{
+              let deskZ = depth*(.31+.19*fract(key*4.7));
+              solid=roomSolid(solid,origin,inv,vec3f(centre,.786,deskZ),vec3f(1.79,.042,.418),timber);
+              for(var j=0u;j<2u;j++){
+                let offset = select(-1.,1.,j==1u);
+                let deskX = centre+offset*.89;
+                let screen = vec3f(deskX,1.193,deskZ);
+                solid=roomSolid(solid,origin,inv,screen,vec3f(.352,.211,.042),steel*.54);
+                solid=roomSolid(solid,origin,inv,screen-vec3f(0.,0.,.045),vec3f(.327,.184,.008),mix(steel,vec3f(.31,.54,.67),key));
+                solid=roomSolid(solid,origin,inv,vec3f(deskX,.923,deskZ),vec3f(.038,.11,.037),steel);
+                solid=roomSolid(solid,origin,inv,vec3f(centre+offset*1.644,.374,deskZ),vec3f(.053,.374,.316),steel);
+                solid=roomSolid(solid,origin,inv,vec3f(deskX,.847,deskZ+.734),vec3f(.273,.347,.07),steel*.76);
+              }
+            }
+            visibleDepth = solid.w;
+            objectWeight = select(0.,objectFade,solid.w<dist);
+            room = mix(room,solid.xyz,objectWeight);
           }
           let falloff = 1.-.40*dist/depth;
           let vertical = mix(.54,1.,smoothstep(.08,.92,local.y));
           let corner = min(min(local.x,1.-local.x),min(local.y,1.-local.y));
           let edgeAO = .72+.28*smoothstep(0.,.095,corner);
           let litWall = mix(vertical*edgeAO,1.,select(0.,1.,ceiling));
-          room*=falloff*litWall;
+          room*=mix(falloff*litWall, .91-.27*visibleDepth/depth, objectWeight);
           roomLight=mix(roomLight,room,nearRoom);
           let through=nearRoom*opening*smoothstep(.12,.61,inward);
           // Interior daylight arrives from the opening, even when the
@@ -3359,6 +3447,7 @@ export class ComplexRenderer {
       extra.shellOrigin=['vec4f',photo.origin??emptyPanel];
       extra.shellLayout=['vec4f',photo.layout??emptyPanel];
       extra.shellFinish=['vec4f',photo.finish??[.32,.35,.38,4]];
+      extra.shellFrame=['vec4f',photo.frame??emptyPanel];
       surface += SURVEY_PHOTO;
     }
     if (source.userData.kerbStone) surface += KERB_STONE;

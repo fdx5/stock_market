@@ -48,7 +48,7 @@ def main():
             // night=0 on purpose. Cloudy skies must not turn the rooms off.
             dev.queue.writeBuffer(frame,0,new Float32Array([eye,height+8,range,0,0,night?-.5:.5,0,0,shadow,0,height,0]));
             dev.queue.writeBuffer(mat,0,new Float32Array([0,0,0,96,home?3.18:1.55,floors,home?1:0,Number(preview),
-              .53,.51,.48,home?0:4]));
+              .53,.51,.48,home?0:4,1,0,.472,3]));
             const enc=dev.createCommandEncoder(),pass=enc.beginRenderPass({colorAttachments:[{
               view:tex.createView(),loadOp:'clear',clearValue:[0,0,0,0],storeOp:'store'}]});
             pass.setPipeline(pipe);pass.setBindGroup(0,group);pass.draw(3);pass.end();
