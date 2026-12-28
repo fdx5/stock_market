@@ -4,16 +4,80 @@ import type {BuildingAppearance} from './buildingAppearance';
 type Run={shift:number;nx:number;ny:number;plane:number;axis:number;lo:number;hi:number};
 type RGB=[number,number,number];
 
+/** Local coordinates for a complete run of curtain wall. Shares only
+ * physical spacing with the glass shader, never photographic UVs. */
+export type Elevation={
+  nx:number; ny:number; start:number; end:number;
+  width:number; panes:number; groups:number; profile:number;
+};
+
+/** A large pane on a short elevation must not simply be a cropped copy
+ * of the long elevation. Measure connected coplanar wall runs, sharing the
+ * grid across the triangulation but never across an offset or a courtyard. */
+export function curtainElevations(walls:THREE.BufferGeometry,p:BuildingAppearance){
+  const result=new Map<number,Elevation>();
+  const pos=walls.getAttribute('position'),norm=walls.getAttribute('normal');
+  if(!pos||!norm||walls.index||pos.count>6000||p.style!=='office'||p.finish!==4||p.layout||p.floors<22)return result;
+  type Slice={first:number;lo:number;hi:number;bottom:number;top:number};
+  type Plane={nx:number;ny:number;slices:Slice[]};
+  const planes=new Map<string,Plane>();
+  for(let i=0;i+2<pos.count;i+=3){
+    if(Math.abs(norm.getZ(i))>.002)continue;
+    const len=Math.hypot(norm.getX(i),norm.getY(i));
+    if(!(len>.99))continue;
+    const nx=norm.getX(i)/len,ny=norm.getY(i)/len,d=nx*pos.getX(i)+ny*pos.getY(i);
+    const key=Math.round(nx*1000)+','+Math.round(ny*1000)+','+Math.round(d*50);
+    const plane=planes.get(key)??{nx,ny,slices:[] as Slice[]};
+    const u=(k:number)=>plane.nx*pos.getY(k)-plane.ny*pos.getX(k);
+    const lo=Math.min(u(i),u(i+1),u(i+2)),hi=Math.max(u(i),u(i+1),u(i+2));
+    if(!(hi-lo>.02))continue;
+    const bottom=Math.min(pos.getZ(i),pos.getZ(i+1),pos.getZ(i+2));
+    const top=Math.max(pos.getZ(i),pos.getZ(i+1),pos.getZ(i+2));
+    plane.slices.push({first:i,lo,hi,bottom,top});
+    planes.set(key,plane);
+  }
+  for(const {nx,ny,slices} of planes.values()){
+    slices.sort((a,b)=>a.lo-b.lo);
+    for(let i=0,j=0;i<slices.length;i=j){
+      const start=slices[i].lo;
+      let end=slices[i].hi,top=slices[i].top,bottom=slices[i].bottom;
+      for(j=i+1;j<slices.length&&slices[j].lo<=end+.012;j++){
+        end=Math.max(end,slices[j].hi);
+        top=Math.max(top,slices[j].top);bottom=Math.min(bottom,slices[j].bottom);
+      }
+      const span=end-start;
+      if(span<18||span>155||top-bottom<12*p.storey)continue;
+      // RSQUARE exterior reference, Gangnam Finance Center (listing
+      // 105423206). Seven main spans, with a recessed centre on the
+      // return. Pane pitch is estimated, wall extents are measured.
+      const tall=p.curtainFamily==='blue-band'&&top-bottom>140;
+      const face=tall&&span>=68&&span<=74;
+      const side=tall&&span>=42&&span<=48;
+      const groups=face?7:side?3:Math.max(2,Math.round(span/9.9));
+      const panes=face?6:side?9:Math.max(4,Math.min(7,Math.round(span/(groups*p.bay))));
+      const width=span/(groups*panes);
+      if(!(width>=1.25&&width<=2.12))continue;
+      const run={nx,ny,start,end,width,panes,groups,profile:face?30:side?31:29};
+      for(let k=i;k<j;k++)result.set(slices[k].first,run);
+    }
+  }
+  return result;
+}
+
 /** Slice the measured window surfaces in their own metre coordinates. A
  * return, courtyard or a missing floor interrupts the extrusion. The original
  * survey remains untouched. All trim shares the existing opaque batch. */
-export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p:BuildingAppearance){
+export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p:BuildingAppearance,floorDatum=ground){
   const apartments=p.style==='apt' && p.finish===0 && p.floors>=7;
   const curtain=p.style==='office' && p.finish===4 && p.floors>=5;
   if(!walls||walls.index||(!apartments&&!curtain)||p.layout||!(p.bay>1&&p.storey>=2.4))return null;
   const pos=walls.getAttribute('position'),normal=walls.getAttribute('normal');
   if(!pos||!normal||pos.count>6000)return null;
   const original=walls.getAttribute('uv');
+  const fitted=curtain?curtainElevations(walls,p):null;
+  // Temporary fit data is consumed during facade finalisation. It never
+  // becomes a GPU attribute or part of a worker transfer.
+  if(fitted?.size)walls.userData.curtainGrid=fitted;
   // Match the shader's packed building seed at Float32 precision. A raised
   // pier frames the utility bay, never the centre of a glazed opening.
   const packed=Math.fround(p.variant+(p.lightSeed??0)*.99);
@@ -21,6 +85,7 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
   const step=apartments?(colour>.81?6:colour>.49?5:4):3+p.variant%3;
   const phase=apartments?Math.floor(step*.5):0;
   const fins=new Map<string,Run[]>(),heads=new Map<string,Run[]>();
+  const galleries=new Map<string,Run[]>();
   const canopy=Math.min(3.75,Math.max(2.78,p.storey*.79));
   let pieces=0;
   for(let i=0;i+2<pos.count;i+=3){
@@ -41,7 +106,7 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
     const lo=Math.min(...u),hi=Math.max(...u);
     if(hi-lo<.02)continue;
     const key=Math.round(nx*1000)+','+Math.round(ny*1000)+','+Math.round(plane*50);
-    function cut(a:number[],b:number[],axis:number,map:Map<string,Run[]>){
+    function cut(a:number[],b:number[],axis:number,map:Map<string,Run[]>,left=-Infinity,right=Infinity){
       const hits:number[]=[];
       for(let j=0;j<3;j++){
         const k=(j+1)%3;
@@ -49,12 +114,40 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
         hits.push(b[j]+(axis-a[j])*(b[k]-b[j])/(a[k]-a[j]));
       }
       if(hits.length!==2)return;
+      const from=Math.max(left,Math.min(...hits)),to=Math.min(right,Math.max(...hits));
+      if(to<=from)return;
       const tag=key+':'+axis;
       const list=map.get(tag)??[];
-      list.push({shift,nx,ny,plane,axis,lo:Math.min(...hits),hi:Math.max(...hits)});
+      list.push({shift,nx,ny,plane,axis,lo:from,hi:to});
       map.set(tag,list);pieces++;
     }
     if(curtain && Math.min(...z)<=canopy && Math.max(...z)>canopy)cut(z,u,canopy,heads);
+    const fit=fitted?.get(i);
+    if(fit){
+      // Recover each triangle's survey coordinates before cutting fins,
+      // but measure all panes from one origin for the entire facade.
+      const origin=fit.start+shift;
+      for(let group=1;group<fit.groups;group++){
+        const x=origin+group*fit.width*fit.panes;
+        if(x>=lo&&x<=hi)cut(u,z,x,fins);
+      }
+      if(fit.profile===31){
+        const bay=fit.width*fit.panes;
+        // The floor datum used in the shader can differ from the
+        // surveyed basement. The blades and recessed slots share it.
+        for(let k=0;k<32;k++){
+          const h=floorDatum-ground+(2+k*1.5)*p.storey;
+          if(h>Math.max(...z))break;
+          if(h>=Math.min(...z))cut(z,u,h,galleries,origin+bay+.19,origin+2*bay-.19);
+        }
+      }
+      if(pieces>600)return null;
+      continue;
+    }
+    // Narrow setbacks and roof returns cannot take full-height fins.
+    // Keep the measured runs inside the same fixed work budget even if
+    // hundreds of small service faces precede them in the triangle list.
+    if(fitted?.size)continue;
     // Same repeat and phase as the primary curtain-wall mullions.
     const first=Math.ceil((lo/p.bay+p.variant-phase-(apartments?1:0))/step);
     const last=Math.floor((hi/p.bay+p.variant-phase)/step);
@@ -79,9 +172,10 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
     return merged;
   }
   const xyz:number[]=[],color:number[]=[],uv:number[]=[],facade:number[]=[];
+  const blueBand=p.curtainFamily==='blue-band';
   const bronze=p.variant===2||p.variant===5;
   const graphite=p.variant===0||p.variant===7;
-  const metal:RGB=apartments?
+  const metal:RGB=blueBand?[.16,.19,.222]:apartments?
     (colour<.21?[.124,.168,.212]:colour>.74?[.39,.315,.246]:[.48,.49,.475]):bronze?[.38,.25,.147]:graphite?[.12,.146,.163]:[.47,.49,.51];
   // A local rectangular extrusion without the buried back face. u runs
   // along the facade, h points up, d is the outward normal.
@@ -103,12 +197,15 @@ export function surveyOfficeTrim(walls:THREE.BufferGeometry|null,ground:number,p
     side(0,1,5,4,.39,canopy?68:67);
   }
   const deep=[1,4,6].includes(p.variant);
-  const half=apartments ? .085 : deep ? .103 : bronze ? .076 : .041;
-  const width=apartments ? .183+.108*colour : deep ? .32 : bronze ? .21 : .135;
+  const half=blueBand ? .185 : apartments ? .085 : deep ? .103 : bronze ? .076 : .041;
+  const width=blueBand ? .27 : apartments ? .183+.108*colour : deep ? .32 : bronze ? .21 : .135;
   const start=p.storey*(apartments?2:1);
   const pillars=runs(fins).filter(r=>r.hi-Math.max(start,r.lo)>=p.storey*(apartments?3.9:1.8));
   if(pillars.length<=(apartments?32:64))for(const r of pillars){
     box(r,r.axis-half,r.axis+half,Math.max(start,r.lo)+.042,r.hi-.042,-.013,width);
+  }
+  for(const r of runs(galleries)){
+    if(r.hi-r.lo>.42)box(r,r.lo,r.hi,r.axis-.091,r.axis+.016,-.012,.32);
   }
   // Only a single broad, continuous ground-storey bay gets the cantilever.
   // Leave setbacks intact and keep the soffit above pedestrian head height.

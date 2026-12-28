@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import type {Elevation} from './surveyOfficeTrim';
 
 export type AppearanceInput={wallFinish?:string|null;wallColour?:string|null;roofColour?:string|null;id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
-export type BuildingAppearance={business?:{title?:string;parcel?:string};style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
+export type BuildingAppearance={business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
 
 /** Kept self-contained so the identical rule runs in the JSONP ring worker.
  * Structure/use/floors constrain materials; a stable identity varies compatible
@@ -100,6 +101,14 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     && !/아파트|주택|주차장|경비실|부속동|관리동|기계실|[\u0000-\u001f]/.test(title);
   const business=(office||shop)&&!residential&&!house&&(style==='office'||style==='shop')
     ?{title:named?title:undefined}:undefined;
+  // Architectural reference, never a geographic override. Require the
+  // registered name, tower height, storey count and matching use. Survey
+  // geometry independently checks each elevation before applying it.
+  const blueBand=style==='office'&&floors===45&&b.height>190&&b.height<211
+    &&/^(강남파이낸스센터|gangnamfinancecenter)$/i.test(title.replace(/\s/g,''))
+    &&(!surface||surface==='glass');
+  if(blueBand)return {business,style,finish:4,variant:1,layout:0,lightSeed:((hash>>>8)%8192+.5)/8192,
+    curtainFamily:'blue-band',bay:1.68,storey,floors,wall,roof,inferred:true};
   return {business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,inferred:true};
 }
 
@@ -219,6 +228,19 @@ export function applyBuildingAppearance(geometry:THREE.BufferGeometry,p:Building
       }
     }
     color.set(roof?p.roof:p.wall,i*3);facade.set(params,i*4);
+  }
+  const grid=geometry.userData.curtainGrid as ReadonlyMap<number,Elevation>|undefined;
+  if(grid){
+    geometry.userData.curtainGrid=undefined;
+    if(!deck&&!plain&&serviceRoof===undefined)for(const [start,fit] of grid){
+      for(let i=start;i<start+3;i++){
+        const along=fit.nx*pos.getY(i)-fit.ny*pos.getX(i);
+        uv[2*i]=(along-fit.start)/fit.width;
+        facade[4*i]=fit.profile;
+        facade[4*i+1]=params[1]+fit.panes*8;
+        facade[4*i+2]=fit.width;
+      }
+    }
   }
   if(!deck&&!plain&&serviceRoof===undefined)markEntry(geometry,p,ground,uv,facade);
   geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));

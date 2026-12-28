@@ -13,6 +13,121 @@ function load(name,globals={}){
 }
 const model=load('sceneCars');
 
+test('photographic reference requires an identified office tower and compatible measured runs',()=>{
+  const {buildingAppearanceProfile}=load('buildingAppearance');
+  const {curtainElevations}=load('surveyOfficeTrim');
+  const record={title:'강남파이낸스센터',use:'14000',height:202.65,floors:45,approved:2001};
+  const p=buildingAppearanceProfile(record);
+  assert.equal(p.curtainFamily,'blue-band');
+  for(const change of [{title:'파이낸스플라자'},{floors:4},{height:54},{use:'02000'},{wallFinish:'brick'}]){
+    assert.equal(buildingAppearanceProfile({...record,...change}).curtainFamily,undefined);
+  }
+  for(const [width,code,groups] of [[70.78,30,7],[45.05,31,3],[53,29,5]]){
+    const g=new THREE.PlaneGeometry(width,169,2,2).toNonIndexed();
+    g.rotateX(Math.PI/2).rotateZ(.356).translate(-405,120,86);
+    g.computeVertexNormals();
+    const runs=curtainElevations(g,p);
+    assert.equal(runs.size,g.attributes.position.count/3);
+    assert.equal(new Set(runs.values()).size,1);
+    const fit=runs.get(0);
+    assert.equal(fit.profile,code);
+    assert.equal(fit.groups,groups);
+    assert.ok(Math.abs(fit.width*fit.panes*fit.groups-width)<.001);
+    g.dispose();
+  }
+});
+
+test('service blades stop at the piers and align to the actual facade floor datum',()=>{
+  const {surveyOfficeTrim}=load('surveyOfficeTrim');
+  const {buildingAppearanceProfile,applyBuildingAppearance}=load('buildingAppearance');
+  const spec=buildingAppearanceProfile({title:'강남파이낸스센터',use:'14000',height:202.65,floors:45});
+  const g=new THREE.BufferGeometry();
+  const coords=[0,0,0,45,0,0,45,0,168,0,0,0,45,0,168,0,0,168];
+  g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+  g.computeVertexNormals();
+  const trims=surveyOfficeTrim(g,0,spec,2.325);
+  applyBuildingAppearance(g,spec,2.325);
+  assert.equal(g.attributes.facade.getX(0),31);
+  const positions=trims.getAttribute('position');
+  const heights=new Set();
+  for(let i=0;i<positions.count;i++){
+    if(positions.getY(i)>-.3||positions.getZ(i)<7)continue;
+    assert.ok(positions.getX(i)>15&&positions.getX(i)<30);
+    const y=(positions.getZ(i)-2.325)/spec.storey;
+    const index=Math.round((y-2)/1.5);
+    assert.ok(Math.abs(y-2-1.5*index)*spec.storey<.092);
+    heights.add(index);
+  }
+  assert.ok(heights.has(0)&&heights.size>=23);
+  trims.dispose();g.dispose();
+});
+
+test('a heavily faceted crown cannot exhaust the main wall grid or displace its pressure caps',()=>{
+  const {surveyOfficeTrim}=load('surveyOfficeTrim');
+  const {buildingAppearanceProfile,applyBuildingAppearance}=load('buildingAppearance');
+  const spec=buildingAppearanceProfile({title:'강남파이낸스센터',use:'14000',height:202.65,floors:45});
+  const g=new THREE.BufferGeometry(),coords=[];
+  const sheet=(w,d,base,top)=>coords.push(0,d,base,w,d,base,w,d,top,0,d,base,w,d,top,0,d,top);
+  for(let i=0;i<140;i++)sheet(49,i*.21,170+i*.18,170.18+i*.18);
+  sheet(70.78,-1,0,169);
+  g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+  g.computeVertexNormals();
+  const trims=surveyOfficeTrim(g,0,spec);
+  applyBuildingAppearance(g,spec,0);
+  const {facade,uv}=g.attributes;
+  assert.equal(facade.getX(0),28);
+  assert.equal(facade.getX(840),30);
+  assert.equal(uv.getX(841),42);
+  assert.ok(trims&&trims.attributes.position.count<600);
+  assert.equal(g.userData.curtainGrid,undefined);
+  trims.dispose();g.dispose();
+});
+
+test('translated curtain walls fit whole panels to each uninterrupted run and align real fins',()=>{
+  const {curtainElevations,surveyOfficeTrim}=load('surveyOfficeTrim');
+  const {applyBuildingAppearance}=load('buildingAppearance');
+  const spec={style:'office',finish:4,layout:0,floors:32,storey:4,bay:1.66,
+    variant:1,lightSeed:.235,wall:[.4,.4,.4],roof:[.38,.38,.38]};
+  for(const offset of [0,-213.625]){
+    const g=new THREE.BufferGeometry();
+    const quad=(a,b,h=128)=>[a,0,0,b,0,0,b,0,h,a,0,0,b,0,h,a,0,h];
+    const coords=[...quad(0,29),...quad(29,70),...quad(76,107),...quad(109,151,9)];
+    g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+    const uv=[];
+    for(let i=0;i<coords.length;i+=3)uv.push(coords[i]-16,coords[i+2]);
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    g.computeVertexNormals();g.translate(offset,23,9);
+    const runs=curtainElevations(g,spec);
+    assert.equal(runs.get(0).groups,7);
+    assert.equal(runs.get(0),runs.get(9));
+    assert.equal(runs.get(12).groups,3);
+    assert.ok(!runs.has(18));
+    assert.equal(curtainElevations(g,{...spec,layout:2}).size,0);
+    const fins=surveyOfficeTrim(g,9,spec);
+    const before=g.attributes.position.array.slice();
+    applyBuildingAppearance(g,spec,9);
+    const {facade,uv:grid}=g.attributes;
+    assert.deepEqual(g.attributes.position.array,before);
+    assert.equal(grid.getX(0),0);
+    assert.equal(grid.getX(1),grid.getX(6));
+    assert.equal(grid.getX(7),42);
+    assert.equal(grid.getX(12),0);
+    assert.equal(facade.getX(6),29);
+    assert.equal(facade.getX(18),28);
+    assert.equal(Math.floor(facade.getY(0)/8),6);
+    assert.equal(g.userData.curtainGrid,undefined);
+    const p=fins.getAttribute('position');
+    const centres=new Set();
+    for(let i=0;i<p.count;i++){
+      const x=p.getX(i)-offset;
+      assert.ok(x<70||x>76,'clear the courtyard');
+      if(p.getZ(i)>100&&x<70)centres.add(Math.round(x));
+    }
+    assert.deepEqual([...centres].sort((a,b)=>a-b),[10,20,30,40,50,60]);
+    g.dispose();fins.dispose();
+  }
+});
+
 test('vehicle lens heights and wheel coordinates preserve the full colour palette of every model',async()=>{
   const meta=JSON.parse(readFileSync(new URL('../public/3d/cars.json',import.meta.url),'utf8'));
   const bytes=readFileSync(new URL('../public/3d/cars.bin',import.meta.url));

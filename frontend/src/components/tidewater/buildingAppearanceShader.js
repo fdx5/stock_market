@@ -10,7 +10,12 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
   let finish = f.x % 8.0;
   let variant = floor(f.y % 8.0);
   let buildingSeed = fract(f.y) * 8192.0;
-  let windowLayout = floor(f.y / 8.0);
+  // Surveyed curtain-wall runs carry the actual number of panels
+  // between two piers in the otherwise unused layout field.
+  let fittedCurtain=f.x>=29. && f.x<32.;
+  let curtainPanes=select(3.+variant%3.,max(1.,floor(f.y/8.)),fittedCurtain);
+  let curtainOffset=select(variant,0.,fittedCurtain);
+  let windowLayout = select(floor(f.y / 8.0),0.,fittedCurtain);
   // Stable mineral paint families across the main wall, service bays and
   // blind gable. Multipliers retain the source wall colour underneath.
   let enamel=fract(buildingSeed*.618034+variant*.187);
@@ -620,8 +625,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     var metalFinish = vec3f(0.);
     var cassette = 0.;
     if (tower) {
-      let bayPeriod = 3.+variant%3.;
-      let groupU = fract((in.uv.x+variant)/bayPeriod);
+      let bayPeriod = curtainPanes;
+      let groupU = fract((in.uv.x+curtainOffset)/bayPeriod);
       let edgeM = min(groupU,1.-groupU)*bayPeriod*f.z;
       let span = footprint*f.zw;
       let vertical = variant==1. || variant==4. || variant==6.;
@@ -1503,10 +1508,56 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     }
     s.roughness = mix(s.roughness,.34,railing);
     s.metalness = mix(s.metalness,.53,railing);
+    // Continuous blue solar-control units, two horizontal rows per
+    // storey. Keep the probe continuous across the slab cover. The
+    // horizontal pressure cap and vertical silicone joint differ in width.
+    var bandTransmission=1.;
+    if(tower && f.x>=30. && f.x<32.){
+      let px=max(vec2f(.0001),footprint*f.zw);
+      let seamM=min(q.x,1.-q.x)*f.z;
+      let rowM=(fract(in.uv.y*2.+.5)-.5)*.5*f.w;
+      let railWidth=select(.048,.081,abs(q.y-.5)>.25);
+      let rail=(1.-smoothstep(railWidth-px.y,railWidth+px.y,abs(rowM)))*min(1.,2.*railWidth/px.y);
+      let seal=(1.-smoothstep(.016-px.x,.016+px.x,seamM))*min(1.,.032/px.x);
+      let bead=(1.-smoothstep(.009-px.y,.009+px.y,abs(rowM-railWidth+.014)))*min(1.,.018/px.y);
+      let joint=max(rail,seal);
+      let daylight=smoothstep(.02,.29,frame.sunDir.y)*(1.-frame.night);
+      let reflected=reflect(normalize(in.P-frame.cameraPos),in.N);
+      let sky=smoothstep(-.18,.53,reflected.y);
+      let backing=mix(vec3f(.012,.044,.089),vec3f(.061,.163,.32),sky);
+      let unit=backing*(.966+.068*sectionTone)*transmittance;
+      let strip=vec3f(.029,.047,.071)+vec3f(.15,.18,.218)*bead;
+      let vision=unit+glass*glazing*mix(.46,.132,daylight);
+      s.albedo=mix(vision,strip,joint);
+      s.normal=normalize(mix(in.N,s.normal,.62*glazing*(1.-joint)));
+      s.roughness=mix(.067+.019*sectionTone,.315,joint);
+      s.metalness=.48*rail;
+      s.specularIntensity=mix(min(1.57,.96/(fr*3.25)),.72,joint);
+      s.envIntensity=mix(1.17+2.08*daylight,1.,max(joint,pier));
+      metalFinish=vec3f(.164,.19,.223);
+      bandTransmission=(1.-joint)*(1.-.56*daylight);
+      // The central register of the shorter return has dark recessed
+      // ventilation screens with individual slats and projecting ledges.
+      if(f.x==31. && in.uv.y>=2.){
+        let reach=(curtainPanes*.5-abs(in.uv.x-1.5*curtainPanes))*f.z;
+        let local=fract((in.uv.y-2.)/1.5)*1.5*f.w;
+        let signedY=min(local,.43*f.w-local);
+        let opening=smoothstep(-px.x,px.x,reach)*smoothstep(-px.y,px.y,signedY);
+        let louvre=fract(local/.157);
+        let ridges=(1.-smoothstep(.04,.125,px.y))*(smoothstep(.32,.86,louvre)-.41);
+        let reveal=smoothstep(.01,.34+px.y,min(reach,signedY));
+        let screen=vec3f(.013,.022,.032)*(.29+.71*reveal)*(1.+.94*ridges);
+        s.albedo=mix(s.albedo,screen,opening);
+        s.roughness=mix(s.roughness,.53,opening);
+        s.specularIntensity*=1.-.81*opening;
+        s.envIntensity=mix(s.envIntensity,.67,opening);
+        bandTransmission*=1.-opening;
+      }
+    }
     if (pier > .001) {
       // Brushed projecting fin, with a lit return facing the real sun.
-      let bayPeriod=3.+variant%3.;
-      let side=sign(.5-fract((in.uv.x+variant)/bayPeriod));
+      let bayPeriod=curtainPanes;
+      let side=sign(.5-fract((in.uv.x+curtainOffset)/bayPeriod));
       let U=normalize(grad+vec3f(1e-8))*side;
       let bevel=4.*pier*(1.-pier)*resolved;
       let shine=clamp(dot(U,frame.sunDir),0.,1.);
@@ -1747,7 +1798,7 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     }
     s.emissive += light;
     }
-    s.emissive*=(1.-latch)*transmittance;
+    s.emissive*=(1.-latch)*transmittance*bandTransmission;
     // Vertical rain wets glass and leaves trails in porous cladding.
     // Coordinates are fixed to the building and band-limited in metres.
     if(frame.debug.y>.001 && resolved>.001){
