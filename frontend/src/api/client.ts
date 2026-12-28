@@ -658,7 +658,7 @@ export interface MoverNews { title: string; summary: string; press: string; at: 
 export interface MoverStock {
   code: string; name: string; market: string; close: number; change_pct: number; limit: string;
   turnover_100m: number; marcap_100m: number; direction: "up" | "down"; reason: string; theme: string;
-  news: MoverNews[]; line: number[]; line_dates?: string[]; ret_20d?: number | null;
+  news: MoverNews[]; line: number[]; line_dates?: string[]; ret_20d?: number | null; ret_20d_from?: string | null; ret_20d_to?: string | null;
   price_label?: string; turnover_label?: string; marcap_label?: string;
 }
 export interface MoversEdition {
