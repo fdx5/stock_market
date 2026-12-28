@@ -66,3 +66,16 @@ test('bank and grade across the joint preserve the footprint and the road undern
  const [clear]=findBridges([road,crossing],[],[],terrain);
  assert.equal(clear.piers.length/4,2);
 });
+test('the departure bridge hand grip respects missing sidewalks and open ramps and releases its mesh',()=>{
+ const road={line:[[0,0],[60,0]],width:12,lanes:4,structure:'bridge',structure_source:'fixture'};
+ const [b]=findBridges([road],[],[],terrain);
+ b.openL=Array(b.x.length-1).fill(true);
+ const a=buildBridges([b]),grip=a.group.getObjectByName('bridge handrails');
+ assert.ok(grip);
+ const coords=grip.geometry.attributes.position;
+ for(let i=0;i<coords.count;i++)assert.ok(coords.getZ(i)>8.9);
+ let disposed=0;for(const resource of [grip.geometry,grip.material])resource.addEventListener('dispose',()=>disposed++);
+ a.dispose();assert.equal(disposed,2);
+ b.sw=0;
+ const fast=buildBridges([b]);assert.equal(fast.group.getObjectByName('bridge handrails'),undefined);fast.dispose();
+});

@@ -579,3 +579,38 @@ test('drone edge coverage uses the four existing axial samples with no new textu
  assert.equal(shader.match(/alongY \+= q/g)?.length,2);
  assert.equal(shader.match(/m1 \+= q/g)?.length,9);
 });
+
+test('streamed contacts preserve cross-boundary footprints in both tile frames',()=>{
+ const {localTileFootprints}=load('components/landDetail');
+ const crossing=[[335,-2],[345,-2],[345,10],[335,10]];
+ const outline=JSON.stringify(crossing);
+ for(const ox of [170,510]){
+   const rings=localTileFootprints([crossing,[],[[890,1],[900,4],[949,8]]],[ox,-170],170);
+   assert.equal(rings.length,1);
+   assert.equal(JSON.stringify(rings[0].map(([x,y])=>[x+ox,y-170])),outline);
+ }
+ assert.equal(JSON.stringify(crossing),outline);
+});
+test('floodplain finishing preserves alpha, hard surfaces and unknown elevations',()=>{
+ const {bankColour}=load('components/landDetail');
+ const colour=(rgba,z,x=1,y=2)=>{const a=new Uint8ClampedArray(rgba);bankColour(a,0,z,x,y);return [...a];};
+ const turf=[107,122,79,255];
+ for(const rgba of [[31,61,73,128],[150,144,118,255],[80,80,80,255]])assert.deepEqual(colour(rgba,1),rgba);
+ for(const height of [NaN,Infinity,-Infinity])assert.deepEqual(colour(turf,height),turf);
+ assert.notDeepEqual(colour(turf,.75),colour(turf,3));
+ assert.deepEqual(colour(turf,2,170+170),colour(turf,2,510-170));
+ assert.equal(colour(turf,2)[3],255);
+});
+test('a streamed school uses the original path with holes, safe off-tile and at seams',()=>{
+ const {schoolSurface}=load('components/landDetail');
+ const calls=[];
+ const ctx=new Proxy({createRadialGradient(...args){calls.push(['gradient',...args]);return {addColorStop(){}};}},{get:(o,k)=>o[k]??((...args)=>calls.push([k,...args]))});
+ const paint=ring=>schoolSurface(ctx,ring,170,1024,'#7f9463');
+ paint([]);paint([[171,5],[200,5],[200,45]]);paint([[1,1],[1,2],[1,4]]);
+ assert.equal(calls.length,0);
+ paint([[155,0],[235,0],[235,70],[155,70]]);
+ assert.deepEqual(calls[1],['clip','evenodd']);assert.equal(calls.at(-1)[0],'restore');
+ const g=calls.find(row=>row[0]==='gradient');
+ assert.ok(Math.abs(g[6]-70*.48*1024/340)<1e-6);
+ assert.ok(calls.flat().every(v=>typeof v!=='number'||Number.isFinite(v)));
+});

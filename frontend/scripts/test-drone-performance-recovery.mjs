@@ -256,3 +256,43 @@ test('evicting a tile cancels its regional water wait immediately',async()=>{
   t.stop.abort();assert.equal(await job,null);
   assert.equal(w.regionWait.size,0);assert.equal(timers,0);assert.equal(requests,0);
 });
+
+test('land workers receive the registry after starting, never after abort or timeout',async()=>{
+  for(const kind of ['complete','abort','timeout','rejected']){
+    const w=new FakeWorker(),stop=new AbortController();
+    let send,reject;
+    const registry=new Promise((resolve,fail)=>{send=resolve;reject=fail;});
+    const job=sceneWorkerOnce(()=>w,{land:true},stop.signal,kind==='timeout'?8:1000,registry);
+    assert.equal(w.jobs.length,1);
+    if(kind==='abort')stop.abort();
+    if(kind==='timeout')assert.equal(await job,null);
+    if(kind==='rejected')reject(new Error('registry failed'));
+    else send([[1,2]]);
+    await Promise.resolve();
+    assert.equal(w.jobs.length,kind==='complete'?2:1);
+    if(kind==='complete')w.onmessage({data:1});
+    assert.equal(await job,kind==='complete'?1:null);
+    assert.ok(w.closed);
+  }
+});
+
+test('a streamed route bounds warm requests and retains only recently requested tile keys',async()=>{
+  const requests=[];
+  const context={AbortController,AbortSignal,droneTilePriority:b=>b[0],fetch:(u,{signal})=>new Promise((resolve,reject)=>{
+    requests.push({u,resolve});signal.addEventListener('abort',()=>reject(new Error('done')),{once:true});
+  })};
+  vm.runInNewContext(transformSync('class W {'+worldMethod('pumpWarm')+'};globalThis.W=W;',{loader:'ts'}).code,context);
+  const w=new context.W();
+  Object.assign(w,{warmStop:new AbortController(),warmBusy:0,warmed:new Set(Array.from({length:480},(_,i)=>String(i))),
+    tiles:new Map(),warmQueue:[]});
+  for(let i=4;i>=0;i--){
+    w.warmQueue.push({k:'t'+i,priority:0,urls:[i,i]});
+    if(i>0)w.tiles.set('t'+i,{box:[i,0,0,0]});
+  }
+  w.pumpWarm(0,0);assert.deepEqual(requests.map(r=>r.u),[1,1,2,2]);
+  assert.equal(w.warmed.size,480);assert.equal(w.warmed.has('t0'),false);
+  requests[0].resolve({ok:true});await new Promise(r=>setImmediate(r));
+  w.pumpWarm(0,0);assert.equal(w.warmBusy,3);
+  w.warmStop.abort();await new Promise(r=>setImmediate(r));
+  assert.equal(w.warmBusy,0);assert.equal(w.warmed.has('t1'),false);
+});

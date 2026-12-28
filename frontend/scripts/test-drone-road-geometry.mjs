@@ -202,3 +202,25 @@ test('a bridge ending inside a riverside road keeps both split pieces at their j
   assert.ok(Array.from(out.surface.position).every(Number.isFinite));
   assert.ok(out.roads>=5,'bridge, two halves of the bank and two side streets');
 });
+
+test('bridge handrails follow the sloped sidewalk edges, clip at tile seams and never cross lanes',async()=>{
+  const roads=[road([[-120,0],[120,0]],12)],links=[link('deck',[[-120,0],[120,0]],'교량')];
+  const at=async box=>(await run(roads,links,box,grid(x=>x*.017))).out;
+  const [west,east]=await Promise.all([at([-90,-20,0,20]),at([0,-20,90,20])]);
+  function edge(tile,sign){
+    const a=tile.handrails?.position;assert.ok(a?.length);
+    const rim=new Set();
+    for(let k=0;k<a.length;k+=3){
+      const [x,y,z]=a.subarray(k,k+3);
+      assert.ok([x,y,z].every(Number.isFinite));
+      assert.ok(sign*x>=-.0001);
+      assert.ok(Math.abs(y)>8.9&&Math.abs(y)<9.35);
+      assert.ok(z-.017*x>.98 && z-.017*x<1.43);
+      if(Math.abs(x)<1e-4)rim.add(y.toFixed(3));
+    }
+    return [...rim].sort();
+  }
+  const a=edge(west,-1),b=edge(east,1);
+  assert.ok(a.length>=6);assert.deepEqual(a,b);
+  assert.equal((await run(roads)).out.handrails,null);
+});

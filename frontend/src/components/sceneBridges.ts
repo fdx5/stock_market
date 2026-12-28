@@ -109,7 +109,8 @@ export function roadGround(terrain: Terrain, bridges: Bridge[]): Terrain {
  * the slab's underside, the deck's top under the carriageway and sidewalks (there from the moment
  * the bridge is placed, before the asphalt), the piers. */
 export function buildBridges(bridges:Bridge[]){
- const st:number[]=[],top:number[]=[];
+ const st:number[]=[],top:number[]=[],rails:number[]=[];
+ const railQuad=(a:number[],b:number[],c:number[],d:number[])=>rails.push(...a,...b,...c,...a,...c,...d);
  const quad=(a:number[],b:number[],c:number[],d:number[])=>st.push(...a,...b,...c,...a,...c,...d);
  for(const b of bridges){
   const sw=b.sw??sidewalkOf(b.road.width),hw=b.half+sw+DECK.margin;
@@ -128,8 +129,10 @@ export function buildBridges(bridges:Bridge[]){
     quad(pt(k-1,o,-.32),pt(k,o,-.32),pt(k,lip,-.26),pt(k-1,lip,-.26));
     quad(pt(k-1,lip,-.26),pt(k,lip,-.26),pt(k,lip,-.08),pt(k-1,lip,-.08));
     quad(pt(k-1,lip,-.08),pt(k,lip,-.08),pt(k,o,0),pt(k-1,o,0));
-    surfaceGeometry.parapet((end,h,off)=>pt(k-1+end,o+side*off,h),quad,
-      !!open?.[k-2],!!open?.[k]);
+    const edge=(end:number,h:number,off:number)=>pt(k-1+end,o+side*off,h);
+    surfaceGeometry.parapet(edge,quad,!!open?.[k-2],!!open?.[k]);
+    if(sw>0)surfaceGeometry.handrail(edge,railQuad,b.s[k-1],b.s[k],
+      k===1||!!open?.[k-2],k===b.x.length-1||!!open?.[k]);
    }
    quad(pt(k-1,-hw,-DECK.slab),pt(k,-hw,-DECK.slab),pt(k,hw,-DECK.slab),pt(k-1,hw,-DECK.slab));
    const l0=pt(k-1,hw,-.06),l1=pt(k,hw,-.06),r0=pt(k-1,-hw,-.06),r1=pt(k,-hw,-.06);
@@ -155,5 +158,10 @@ export function buildBridges(bridges:Bridge[]){
  const deckMat=new THREE.MeshStandardMaterial({color:'#4a4b4e',roughness:.95,side:THREE.DoubleSide});
  deckMat.userData.asphalt=true;
  if(top.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(top,3));g.computeVertexNormals();const m=new THREE.Mesh(g,deckMat);m.name='bridge deck';m.receiveShadow=true;group.add(m);}
- return {group,dispose:()=>{group.traverse(o=>{if((o as THREE.Mesh).isMesh)(o as THREE.Mesh).geometry.dispose();});mat.dispose();deckMat.dispose();}};
+ const rail=rails.length?new THREE.MeshStandardMaterial({color:'#8fa5af',roughness:.32,metalness:.67,side:THREE.DoubleSide}):null;
+ if(rail){
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(rails,3));g.computeVertexNormals();
+  const m=new THREE.Mesh(g,rail);m.name='bridge handrails';m.castShadow=m.receiveShadow=true;group.add(m);
+ }
+ return {group,dispose:()=>{rail?.dispose();group.traverse(o=>{if((o as THREE.Mesh).isMesh)(o as THREE.Mesh).geometry.dispose();});mat.dispose();deckMat.dispose();}};
 }

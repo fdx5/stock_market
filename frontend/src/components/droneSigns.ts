@@ -200,7 +200,7 @@ export class DroneSigns {
     }
     this.dirtyTop=Infinity;this.dirtyBottom=-Infinity;
     // (gathered again at most twice a second: tiles arrive in bursts)
-    if (this.dirty && (!this.merged.length||performance.now() - this.mergedAt > 500)) { this.merge(); this.mergedAt = performance.now(); }
+    this.visibleSigns(performance.now());
     const cam = camera.position;
     this.clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     const seen = this.seen;
@@ -288,5 +288,13 @@ export class DroneSigns {
   }
 
   /** Every sign now known (for the radar). */
+  // The radar and the label canvas share a snapshot. Reading a radar
+  // tick must not force a complete spatial merge each time a tile arrives.
+  visibleSigns(now:number):readonly Sign[]{
+    if(this.dirty&&(!this.merged.length||now-this.mergedAt>500)){
+      this.merge();this.mergedAt=now;
+    }
+    return this.merged;
+  }
   all(): readonly Sign[] { if (this.dirty) this.merge(); return this.merged; }
 }

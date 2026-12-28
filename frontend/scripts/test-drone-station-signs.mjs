@@ -78,3 +78,14 @@ test('projection rows follow the camera and expire when labels change',()=>{
  assert.equal(signs.projections.length,0);
  assert.equal(signs.boxes.length,0);
 });
+
+test('the radar shares the overlay snapshot during a streaming burst',()=>{
+ const signs=new DroneSigns();
+ signs.set('a',[{name:'entry',kind:'station',x:5,y:0,top:18,n:1}]);
+ const current=signs.visibleSigns(10);
+ signs.set('b',[{name:'exit',kind:'station',x:600,y:25,top:18,n:1}]);
+ assert.equal(signs.visibleSigns(150),current);
+ assert.equal(signs.visibleSigns(511).length,2);
+ signs.set('b',null);
+ assert.equal(signs.all().length,1);
+});

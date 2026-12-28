@@ -37,6 +37,7 @@ export type RoadTileResult = {
   marksFar: (Arr & { color: Float32Array }) | null;
   /** bridge decks' slabs, parapets and piers */
   structure: Arr | null;
+  handrails?: Arr | null;
   /** tunnels' mouths (터널 links): the portals' concrete, and the dark of their bores */
   portals: { concrete: Arr | null; dark: Arr | null };
   /** the live traffic layer's bands: triangles (6 vertices a quad), each vertex's link (an index
@@ -636,6 +637,7 @@ function roadWorkerMain() {
     };
     const Mk = { p: [] as number[], n: [] as number[], i: [] as number[], c: [] as number[],level:[] as number[] };
     const Mf = { p: [] as number[], n: [] as number[], i: [] as number[], c: [] as number[],level:[] as number[] };
+    const Rail = { p: [] as number[], n: [] as number[], i: [] as number[] };
     const St = { p: [] as number[], n: [] as number[], i: [] as number[] };
     const Wk = { p: [] as number[], n: [] as number[], i: [] as number[],level:[] as number[] };
     const kerbs:number[][]=[];
@@ -768,13 +770,14 @@ function roadWorkerMain() {
       }
     };
     // A box (a pier, a slab edge) between two points of the deck, for the structures.
-    const quad = (a: number[], b: number[], c: number[], d: number[]) => {
-      const base = St.p.length / 3;
+    const emitFace = (out:typeof St) => (a: number[], b: number[], c: number[], d: number[]) => {
+      const base = out.p.length / 3;
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
       let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const L = Math.hypot(nx, ny, nz) || 1; nx /= L; ny /= L; nz /= L;
-      for (const p of [a, b, c, d]) { St.p.push(p[0], p[1], p[2]); St.n.push(nx, ny, nz); }
-      St.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      for (const p of [a, b, c, d]) { out.p.push(p[0], p[1], p[2]); out.n.push(nx, ny, nz); }
+      out.i.push(base, base + 1, base + 2, base, base + 2, base + 3);
     };
+    const quad=emitFace(St),railQuad=emitFace(Rail);
     const PIER_SPAN = 45;
     // (a point on a road's carriageway at ground level, kerb included)
     const onCarriageway = (self:Piece,x: number, y: number, m: number,top:number) => (segAt.get(Math.floor(x / 15) + "," + Math.floor(y / 15)) ?? []).some(([qi, qk]) => {
@@ -842,6 +845,8 @@ function roadWorkerMain() {
       for (let k = 0; k < r.line.length - 1; k++) {
         if (r.kind[k] <= 0 || r.kind[k + 1] <= 0 || r.kind[k] === 3 || r.kind[k + 1] === 3) continue;
         const A = r.line[k], B = r.line[k + 1], na = normalAt(r.line, k), nb = normalAt(r.line, k + 1), za = r.z[k] + rules.surfaceLift, zb = r.z[k + 1] + rules.surfaceLift;
+        const owner = r.owners[k], chain = owner && owner.kind === 1 ? chainOf.get(owner.id) : undefined, line = chain?.line ?? owner?.line;
+        const sa = line ? rules.along(line, A[0], A[1]).along : k * rules.step, sb = line ? rules.along(line, B[0], B[1]).along : (k + 1) * rules.step;
         for (const side of [-1, 1]) {
           const ha=outerWidth(na)*side,hb=outerWidth(nb)*side;
           const a0=[A[0]+na[0]*ha,A[1]+na[1]*ha],b0=[B[0]+nb[0]*hb,B[1]+nb[1]*hb];
@@ -860,6 +865,11 @@ function roadWorkerMain() {
           // inside batter have the same profile as the departure mesh.
           quad(outer(0,-1.4,0),outer(1,-1.4,0),outer(1,-.32,0),outer(0,-.32,0));
           rules.parapet(outer,quad,!!open[side][k-side],!!open[side][k+side]);
+          if(sw>0){
+            const start=k===0||!!open[side][k-1]||r.kind[k-1]<=0||r.kind[k-1]===3;
+            const end=k===r.line.length-2||!!open[side][k+1]||r.kind[k+2]<=0||r.kind[k+2]===3;
+            rules.handrail(outer,railQuad,side>0?sa:sb,side>0?sb:sa,side>0?start:end,side>0?end:start);
+          }
         }
         // the slab's underside
         const ha=outerWidth(na),hb=outerWidth(nb);
@@ -867,8 +877,6 @@ function roadWorkerMain() {
              [B[0]+nb[0]*hb,B[1]+nb[1]*hb,zb-1.4],[A[0]+na[0]*ha,A[1]+na[1]*ha,za-1.4]);
         // Piers at a fixed spacing along the whole official bridge (its chain: the same stations
         // in every tile), standing on the ground or the river bed — never on a road under the deck.
-        const owner = r.owners[k], chain = owner && owner.kind === 1 ? chainOf.get(owner.id) : undefined, line = chain?.line ?? owner?.line;
-        const sa = line ? rules.along(line, A[0], A[1]).along : k * rules.step, sb = line ? rules.along(line, B[0], B[1]).along : (k + 1) * rules.step;
         if (Math.floor(sa / PIER_SPAN) !== Math.floor(sb / PIER_SPAN)) {
           const f = Math.max(0, Math.min(1, (Math.max(Math.floor(sa / PIER_SPAN), Math.floor(sb / PIER_SPAN)) * PIER_SPAN - sa) / ((sb - sa) || 1)));
           const px = A[0] + (B[0] - A[0]) * f, py = A[1] + (B[1] - A[1]) * f, pz = za + (zb - za) * f, pn = [na[0] + (nb[0] - na[0]) * f, na[1] + (nb[1] - na[1]) * f];
@@ -1278,8 +1286,8 @@ function roadWorkerMain() {
     const portals = { concrete: portalArr(portal.concrete), dark: portalArr(portal.dark) };
     for (const a of [portals.concrete, portals.dark]) if (a) transfer.push(a.position.buffer as ArrayBuffer, a.normal.buffer as ArrayBuffer, a.index.buffer as ArrayBuffer);
     const ownedTrees:number[]=[];for(let k=0;k<streetTrees.length;k+=3)if(streetTrees[k]>=box[0]&&streetTrees[k]<box[2]&&streetTrees[k+1]>=box[1]&&streetTrees[k+1]<box[3])ownedTrees.push(streetTrees[k],streetTrees[k+1],streetTrees[k+2]);
-    const out = { names, surface, marks:nearPaint, marksFar:farPaint, structure: clearance.clipBox(arr(St),box), portals, traffic, walks:clearance.clipBox(walks,box), walkPaths: new Float32Array(clipPaths(walkPaths,2,1)), streetTrees: new Float32Array(ownedTrees), clear: new Float32Array(clear), ground: g.h, junctions: null, lanes: paths, banks:new Float32Array(bankPoints), stops: new Float32Array(stops), signals: sig.length, roads: pieces.length, bridges, ms: performance.now() - t0 };
-    for(const a of [out.surface,out.marks,out.marksFar,out.structure,out.walks])if(a)for(const value of Object.values(a))if(value instanceof Float32Array||value instanceof Uint32Array)transfer.push(value.buffer as ArrayBuffer);
+    const out = { names, surface, marks:nearPaint, marksFar:farPaint, structure: clearance.clipBox(arr(St),box), handrails:clearance.clipBox(arr(Rail),box), portals, traffic, walks:clearance.clipBox(walks,box), walkPaths: new Float32Array(clipPaths(walkPaths,2,1)), streetTrees: new Float32Array(ownedTrees), clear: new Float32Array(clear), ground: g.h, junctions: null, lanes: paths, banks:new Float32Array(bankPoints), stops: new Float32Array(stops), signals: sig.length, roads: pieces.length, bridges, ms: performance.now() - t0 };
+    for(const a of [out.surface,out.marks,out.marksFar,out.structure,out.handrails,out.walks])if(a)for(const value of Object.values(a))if(value instanceof Float32Array||value instanceof Uint32Array)transfer.push(value.buffer as ArrayBuffer);
     transfer.push(out.lanes.buffer, out.banks.buffer, out.stops.buffer, out.walkPaths.buffer, out.streetTrees.buffer, out.clear.buffer);
     (self as unknown as Worker).postMessage(out, transfer);
     }catch{(self as unknown as Worker).postMessage(null);}

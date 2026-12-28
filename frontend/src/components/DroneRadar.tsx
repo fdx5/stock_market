@@ -11,7 +11,8 @@ import {cameraRadarZoom,radarCameraPoint} from './droneRadarCctv';
 export type DroneWhere = { lat: number; lon: number; heading: number; kmh: number; agl: number };
 
 const TILE = 256;
-const tiles = new Map<string, ImageBitmap | null | Promise<void>>();
+let tileRevision=0;
+const tiles = new Map<string, ImageBitmap | number | Promise<void>>();
 const DOT: Record<string, string> = { gov: "#7fb6ff", major: "#e8eef5", apt: "#ffcf5c", hospital: "#ff8a96", school: "#8fe0b0", station:'#86e5f2' };
 
 function tileUrl(key: string, z: number, row: number, col: number) {
@@ -20,11 +21,15 @@ function tileUrl(key: string, z: number, row: number, col: number) {
 function getTile(key: string, z: number, x: number, y: number, redraw: () => void): ImageBitmap | null {
   const k = `${z}/${x}/${y}`, hit = tiles.get(k);
   if (hit instanceof ImageBitmap) { tiles.delete(k); tiles.set(k, hit); return hit; }
-  if (hit !== undefined) return null;
-  tiles.set(k, fetch(tileUrl(key, z, y, x), { mode: "cors", referrerPolicy: "no-referrer" })
+  if (hit !== undefined && (typeof hit!=="number" || performance.now()<hit)) return null;
+  const pending:Promise<void> = fetch(tileUrl(key, z, y, x), { mode: "cors", referrerPolicy: "no-referrer",signal:AbortSignal.timeout(6500) })
     .then(r => (r.ok && (r.headers.get("content-type") ?? "").startsWith("image") ? r.blob() : null))
     .then(b => (b ? createImageBitmap(b) : null))
-    .then(bmp => { tiles.set(k, bmp); redraw(); }, () => { tiles.set(k, null); }));
+    .then(bmp => {
+      if(tiles.get(k)!==pending){bmp?.close();return;}
+      tiles.set(k,bmp??performance.now()+8000);tileRevision++;redraw();
+    },()=>{if(tiles.get(k)===pending)tiles.set(k,performance.now()+8000);});
+  tiles.set(k,pending);
   // (about a hundred tiles kept: ~25 MB at most, decoded)
   if (tiles.size > 100) for (const [old, v] of tiles) { if (tiles.size <= 80) break; if (v instanceof ImageBitmap) v.close(); tiles.delete(old); }
   return null;
@@ -99,6 +104,8 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
   // The map, about 15 times a second (it follows the flight; a full frame rate is not needed).
   useEffect(() => {
     let raf = 0, at = 0, hud = 0;
+    let last:{lat:number;lon:number;heading:number;north:boolean;size:number;dpr:number;z:number;
+      signs:readonly Sign[];revision:number;at:number}|undefined;
     // Reading clientWidth after moving hundreds of label anchors forced
     // a synchronous document layout on the flight frame. The radar's
     // square follows CSS. Observe the result of the browser's own layout.
@@ -114,15 +121,25 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
       at = now;
       const c = cv.current, w = where();
       if (!c || !w) return;
-      if (now - hud > 250) { hud = now; setPos(w); }
+      if (now - hud > 250) {
+        hud = now;
+        setPos(old=>old && old.lat===w.lat && old.lon===w.lon && Math.round(old.agl)===Math.round(w.agl)?old:w);
+      }
       const css = observed??c.clientWidth, dpr = Math.min(2, window.devicePixelRatio || 1), S = Math.round(css * dpr);
       if (S<2*dpr)return;
       if (c.width !== S) { c.width = c.height = S; }
       const ctx = c.getContext("2d");
       if (!ctx) return;
-      const allSigns=signs.all();
+      const allSigns=signs.visibleSigns(now);
       if(!autoFitted.current&&!manualZoom.current&&allSigns.some(s=>s.camera))fitCameras(css);
       const z = zoomRef.current, n = 2 ** z * TILE;
+      // Hovering over an unchanged map does not require repainting every
+      // marker at 15 Hz. Any movement, resize, loaded map image or new sign
+      // snapshot invalidates it. Periodically refresh in-place tint changes.
+      if(last && now-last.at<500 && last.lat===w.lat && last.lon===w.lon &&
+        last.heading===w.heading && last.north===northRef.current && last.size===S &&
+        last.dpr===dpr && last.z===z && last.signs===allSigns && last.revision===tileRevision)return;
+      last={lat:w.lat,lon:w.lon,heading:w.heading,north:northRef.current,size:S,dpr,z,signs:allSigns,revision:tileRevision,at:now};
       // the drone in global pixels at this zoom
       const sin = Math.sin((w.lat * Math.PI) / 180);
       const gx = ((w.lon + 180) / 360) * n, gy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * n;
@@ -166,7 +183,7 @@ export default function DroneRadar({ vkey, domain, where, signs, origin,onPick,c
           continue;
         }
         const px = ((s.x - dxo) / mpp) * scale, py = (-(s.y - dyo) / mpp) * scale;
-        if (Math.hypot(px, py) > R * 1.5) continue;
+        if (px*px+py*py > (R+5*dpr)**2) continue;
         ctx.fillStyle = s.tint ?? DOT[s.kind] ?? "#fff";
         ctx.beginPath(); ctx.arc(px, py, (s.kind === "gov" || s.kind === "er" ? 3.2 : s.kind === "train" ? 3.6 : 2.4) * dpr, 0, Math.PI * 2); ctx.fill();
         if (s.kind === "train" || s.kind === "er") { ctx.strokeStyle = "#fff"; ctx.lineWidth = dpr; ctx.stroke(); }

@@ -221,6 +221,57 @@ export function surfaceGeometryRules(){
       }
     }
   };
-  return {parapet,parapetProfile,pierShell,deckOffset,taperPaint,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
+  // Raised hand grip on a pedestrian edge only. The same endpoint
+  // sampler serves both world axes and the worker's east/north/up frame.
+  // Post positions use the parent road station, never the tile boundary.
+  const handrail=(point:(end:number,height:number,offset:number)=>number[],
+    emit:(a:number[],b:number[],c:number[],d:number[])=>void,
+    from:number,to:number,capA:boolean,capB:boolean)=>{
+    let span=Math.abs(to-from);
+    if(!Number.isFinite(span))return;
+    if(span<.001||span>24){
+      const p=point(0,1,-.11),q=point(1,1,-.11);
+      span=Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2]);
+      if(!Number.isFinite(span)||span<.001)return;
+      to=from+span;
+    }
+    const cross=(end:number)=>[
+      point(end,1.235,-.143),point(end,1.235,-.077),point(end,1.25,-.061),
+      point(end,1.298,-.061),point(end,1.317,-.080),point(end,1.317,-.14),
+      point(end,1.298,-.159),point(end,1.25,-.159)];
+    const a=cross(0),b=cross(1);
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8;
+      emit(a[i],b[i],b[j],a[j]);
+    }
+    for(const end of [0,1]){
+      if(!(end?capB:capA))continue;
+      const p=end?b:a;
+      for(const [i,j,k,l] of [[0,1,2,7],[7,2,3,6],[6,3,4,5]]){
+        if(end)emit(p[i],p[l],p[k],p[j]);else emit(p[i],p[j],p[k],p[l]);
+      }
+    }
+    const lo=Math.min(from,to),hi=Math.max(from,to);
+    // Bound pathological projections at folded or duplicated link vertices.
+    if(span>24)return;
+    for(let s=Math.ceil((lo-1)/2)*2+1;s<hi;s+=2){
+      const t=(s-from)/(to-from);
+      const section=(z:number,r:number)=>{
+        const sample=(u:number,v:number)=>{
+          const p=point(0,z,v-.11),q=point(1,z,v-.11);
+          return p.map((c,i)=>c+(q[i]-c)*Math.max(0,Math.min(1,t+u/span)));
+        };
+        return [sample(-r,-r),sample(r,-r),sample(r,r),sample(-r,r)];
+      };
+      const bottom=section(1,.061),flange=section(1.032,.061),stem=section(1.032,.031),head=section(1.235,.031);
+      for(let i=0;i<4;i++){
+        const j=(i+1)%4;
+        emit(bottom[i],bottom[j],flange[j],flange[i]);
+        emit(flange[i],flange[j],stem[j],stem[i]);
+        emit(stem[i],stem[j],head[j],head[i]);
+      }
+    }
+  };
+  return {handrail,parapet,parapetProfile,pierShell,deckOffset,taperPaint,laneLayout,registered,loose,alley,streetLayout,miters,along,profileHeight,profileAt,clipSegment,deckCoversLine,surfaceLift:.08,paintLift:.16,step:3};
 }
 export const surfaceGeometry=surfaceGeometryRules();

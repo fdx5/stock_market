@@ -245,6 +245,7 @@ export class DroneWorld {
   private asphaltMap:THREE.Texture|null=null;
   private paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, emissive: "#ffffff", emissiveIntensity: 0.12 });
   /** Bridge slabs, parapets and piers. */
+  private handrail = new THREE.MeshStandardMaterial({color:'#8fa5af',roughness:.32,metalness:.67,side:THREE.DoubleSide});
   private concrete = new THREE.MeshStandardMaterial({ color: "#b9b6ae", roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
   /** A tunnel's bore past its portal (the portal itself: concrete). */
   private bore = new THREE.MeshStandardMaterial({ color: "#101213", roughness: 1, metalness: 0, side: THREE.DoubleSide });
@@ -892,13 +893,22 @@ export class DroneWorld {
     // again, frame after frame, was what ran the memory out and kept the ones ahead from loading.)
     const cap = this.o.hq ? 90 : 45;
     const keep = this.nearestPlaces(x, y, ax, ay, R, cap,lx,ly);
-    if (far.length > cap) {
+    // Include the new places about to be created. Otherwise a fast turn
+    // temporarily holds two full sets, including their workers and textures.
+    let occupied=far.length;
+    for(const id of keep.keys())if(!this.tiles.has(id))occupied++;
+    if (occupied > cap) {
       far.sort((a, b) => b[0] - a[0]);
-      let over = far.length - cap;
+      let over = occupied - cap;
       for (const [, t] of far) { if (over <= 0) break; if (!keep.has(t.key)) { this.drop(t); over--; } }
     }
     plantWant.sort((a, b) => a[0] - b[0]);
-    for (let k = 0; k < Math.min((this.o.hq ? 4 : 2) - this.planting, plantWant.length); k++) void this.plant(plantWant[k][1]);
+    const plantSlots=(this.o.hq?4:2)-this.planting;
+    for(let i=0,started=0;i<plantWant.length&&started<plantSlots;i++){
+      const t=plantWant[i][1];
+      if(this.tiles.get(t.key)!==t)continue;
+      void this.plant(t);started++;
+    }
     const want: [number, Tile][] = [];
     // Use exactly the selection that protected tiles from eviction. Only
     // queued work needs a priority calculation, never the active city.
@@ -939,7 +949,8 @@ export class DroneWorld {
     for(const place of all)keep.set(place.id,place);
     return keep;
   }
-  /** The places whose OpenStreetMap answers were asked for already (each once a page). */
+  /** Recent asks only. Long flights may cross thousands of tile keys. */
+  private readonly warmStop=new AbortController();
   private warmed = new Set<string>();
   /** The asks warming the server's cache, sent nearest the drone first, four at a time: all at
    * once — two for each of some sixty tiles the moment the drone took off — they held up the asks
@@ -948,13 +959,22 @@ export class DroneWorld {
   private warmQueue: { k: string; priority:number; urls: string[] }[] = [];
   private warmBusy = 0;
   private pumpWarm(x:number,y:number,look:[number,number]|undefined,vx:number,vy:number) {
-    if (!this.warmQueue.length || this.warmBusy >= 4) return;
+    if (!this.warmQueue.length) return;
     this.warmQueue = this.warmQueue.filter(w => this.tiles.has(w.k));
+    if(this.warmBusy>2)return;
     for(const w of this.warmQueue)w.priority=droneTilePriority(this.tiles.get(w.k)!.box,x,y,look,vx,vy);
     this.warmQueue.sort((a,b)=>a.priority-b.priority);
     while (this.warmBusy <= 2 && this.warmQueue.length) {
       const w = this.warmQueue.shift()!;
-      for (const u of w.urls) { this.warmBusy++; void fetch(u).catch(() => {}).finally(() => { this.warmBusy--; }); }
+      if(this.warmed.has(w.k))continue;
+      this.warmed.add(w.k);
+      if(this.warmed.size>480)this.warmed.delete(this.warmed.values().next().value!);
+      const signal=AbortSignal.any([this.warmStop.signal,AbortSignal.timeout(6000)]);
+      for(const u of w.urls){
+        this.warmBusy++;
+        void fetch(u,{signal}).then(r=>{if(!r.ok)this.warmed.delete(w.k);},()=>this.warmed.delete(w.k))
+          .finally(()=>{this.warmBusy--;});
+      }
     }
   }
   private make(i: number, j: number, box: [number, number, number, number]): Tile {
@@ -962,7 +982,6 @@ export class DroneWorld {
     // The site's OpenStreetMap answers (water, crossings) asked now, unawaited: the server fetches
     // them on a first ask, and by the time this tile is built they are in its cache.
     if (typeof location !== "undefined" && !this.warmed.has(key(i, j))) {
-      this.warmed.add(key(i, j));
       const c = this.o.data.center!, la = +(c.lat + ((box[1] + box[3]) / 2) / this.ky).toFixed(4), lo = +(c.lon + ((box[0] + box[2]) / 2) / this.kx).toFixed(4);
       const q = `lat=${la.toFixed(4)}&lon=${lo.toFixed(4)}`;
       warmCrosswalks(la,lo);
@@ -1134,7 +1153,8 @@ export class DroneWorld {
       const savedLand=t.admitted?.land;
       groundClaimed=!!savedLand;
       groundJob = savedLand ? Promise.resolve(savedLand.result) : t.inner || OFF.includes("ground") ? Promise.resolve(null) : farGround({ ...data, center: { lat: tileLat, lon: tileLon }, roads: [] } as RealEstateBuildingsResponse, localTerrain,
-        { half: TILE_M / 2, size: hq ? 1024 : 512, lawn: this.season.lawn, paddy: this.season.paddy, landscape: textureBudgetEnabled(), nearHalf: 0, footprints: [], signal: stop.signal, rivers: true, lakes: true, water: sea, waterSurface: !OFF.includes('rivers') });
+        { half: TILE_M / 2, size: hq ? 1024 : 512, lawn: this.season.lawn, paddy: this.season.paddy, landscape: textureBudgetEnabled(), nearHalf: 0,
+          tileRegistry: {x:t.cx,y:t.cy,buildings:ringJob}, signal: stop.signal, rivers: true, lakes: true, water: sea, waterSurface: !OFF.includes('rivers') });
       // Observe failures immediately even while waiting for the other worker.
       const fittedJob=roadJob.catch(()=>null);
       groundJob=groundJob.catch(()=>null);
@@ -1294,7 +1314,7 @@ export class DroneWorld {
         t.traffic = { mesh: me, link: tr.link, ids: tr.ids, highway: tr.ranks.map(r => /고속/.test(r)), shown: 0, dirty: this.trafficOn };
         if (this.trafficOn) this.trafficDirty++;
       }
-      t.fine = [mesh(roads?.structure ?? null, this.concrete, "drone tile bridges", true), mesh(roads?.walks ?? null, this.paving, "drone tile ground")].filter(m => !!m) as THREE.Mesh[];
+      t.fine = [mesh(roads?.handrails ?? null,this.handrail,"drone bridge handrails",true), mesh(roads?.structure ?? null, this.concrete, "drone tile bridges", true), mesh(roads?.walks ?? null, this.paving, "drone tile ground")].filter(m => !!m) as THREE.Mesh[];
       if(roads?.names?.length)t.dispose.push(this.roadIndex().add(roads.names,t.box));
       if (roads?.walkPaths.length) t.walkPaths = roads.walkPaths;
       t.tracks=roads?.tracks;
@@ -2086,6 +2106,7 @@ export class DroneWorld {
   }
   dispose() {
     this.disposed = true;
+    this.warmStop.abort();this.warmQueue.length=0;this.warmed.clear();
     for (const t of [...this.tiles.values()]) this.drop(t);
     for (const t of this.viewTiles.values()) { t.stop.abort(); this.clear(t); }
     this.viewTiles.clear(); this.adoptedView = null;
@@ -2100,8 +2121,8 @@ export class DroneWorld {
     this.surveyRoofs.clear();
     this.plantPool.dispose();
     if (this.treeLod) groveLeavesLod(false);
-    this.o.forget?.(new Set([this.reliefBase,this.plain, this.asphalt, this.paint, this.concrete, this.bore, this.trafficMat, this.paving, ...this.traffic.materials()]));
-    this.reliefBase.dispose(); this.plain.dispose(); this.asphalt.dispose(); this.paint.dispose(); this.concrete.dispose(); this.bore.dispose(); this.trafficMat.dispose(); this.paving.dispose();
+    this.o.forget?.(new Set([this.reliefBase,this.plain, this.asphalt, this.paint, this.concrete, this.handrail, this.bore, this.trafficMat, this.paving, ...this.traffic.materials()]));
+    this.reliefBase.dispose(); this.plain.dispose(); this.asphalt.dispose(); this.paint.dispose(); this.concrete.dispose(); this.handrail.dispose(); this.bore.dispose(); this.trafficMat.dispose(); this.paving.dispose();
     this.asphaltMap?.dispose();this.asphaltMap=null;
     this.traffic.dispose();
     this.surveyPool?.dispose(); this.surveyPool = null;
