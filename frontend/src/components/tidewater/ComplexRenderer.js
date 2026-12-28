@@ -806,7 +806,7 @@ const POST_CLEAR = [0, 0, 0, 0];
 // resolved over frames). Each frame is drawn a sub-pixel off (Halton 2,3) and blended into the
 // history, reprojected by depth and last frame's camera; the history is held to the colour range
 // of the pixel's neighbours (no trails behind cars and people) and read with Catmull-Rom (no blur).
-const TaaUniforms = new UniformBlock('Taa', { valid: ['f32', 0], moving: ['f32', 0], reproject: 'mat4x4f' }, { label: 'complex taa' });
+const TaaUniforms = new UniformBlock('Taa', { valid: ['f32', 0], moving: ['f32', 0], settled: ['f32', 0], reproject: 'mat4x4f' }, { label: 'complex taa' });
 const TAA_CODE = /* wgsl */`
 fn taaY(c: vec3f) -> vec3f { return vec3f(dot(c, vec3f(0.25, 0.5, 0.25)), dot(c, vec3f(0.5, 0.0, -0.5)), dot(c, vec3f(-0.25, 0.5, -0.25))); }
 fn taaRgb(c: vec3f) -> vec3f { return vec3f(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
@@ -849,6 +849,7 @@ fn fragment(in: FSIn) -> vec4f {
   let centerY = taaY(taaTm(cur));
   // the neighbours' colour range (mean and spread)
   var m1 = vec3f(0.0); var m2 = vec3f(0.0);
+  var alongX=vec3f(0.); var alongY=vec3f(0.); var contrast=vec2f(0.);
   ${taaNeighbourhoodCode()}
   m1 /= 9.0; m2 /= 9.0;
   let sigma = sqrt(max(m2 - m1 * m1, vec3f(0.0)));
@@ -856,7 +857,18 @@ fn fragment(in: FSIn) -> vec4f {
   // (more of the new frame while the view moves fast: less to reproject wrongly)
   let moved = length((puv - in.uv) * vec2f(size));
   let k = mix(0.1, 0.3, clamp(moved / 6.0, 0.0, 1.0));
-  return vec4f(taaItm(taaRgb(mix(h, centerY, k))), 1.0);
+  // Restore edge coverage as the stationary pattern settles. Reuse
+  // the four cardinal taps, smoothing along an edge more than across it.
+  // Horizontal or vertical mullions retain their full contrast. Moving
+  // views keep the original temporal reconstruction and disocclusion.
+  var observed=centerY;
+  if(taa.settled>0.){
+    let direction=(contrast.x+.002)/(contrast.x+contrast.y+.004);
+    let tangent=.5*mix(alongX,alongY,direction);
+    let coverage=mix(.31,.47,smoothstep(.006,.075,sigma.x));
+    observed=mix(centerY,tangent,coverage*taa.settled);
+  }
+  return vec4f(taaItm(taaRgb(mix(h, observed, k))), 1.0);
 }`;
 // The surroundings in the reflections: what glass, car paint and wet paving reflect was the sky
 // alone; a city's windows show the towers across from them. The scene is captured once into a
@@ -3826,6 +3838,7 @@ export class ComplexRenderer {
       const moving = historyTransform(vp, this.taaPrevVP, reprojection);
       this.taaRest = moving || !this.taaValid ? 0 : Math.min(20,(this.taaRest ?? 0)+1);
       TaaUniforms.set('moving', moving ? 1 : 0);
+      TaaUniforms.set('settled', moving ? 0 : 1-sampling);
       TaaUniforms.set('reproject', reprojection);
     }
     this.taaPrevVP = vp;

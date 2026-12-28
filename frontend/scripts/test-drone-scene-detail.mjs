@@ -545,3 +545,12 @@ test('the measured diagonal of a warped roof storey has one glazing grid and lig
  assert.deepEqual(p,g.attributes.position.array);
  g.dispose();
 });
+
+test('drone edge coverage uses the four existing axial samples with no new texture loads',async()=>{
+ const {taaNeighbourhoodCode}=await import('../src/components/tidewater/PostShaders.js');
+ const shader=taaNeighbourhoodCode();
+ assert.equal(shader.match(/textureLoad\(src/g)?.length,8);
+ assert.equal(shader.match(/alongX \+= q/g)?.length,2);
+ assert.equal(shader.match(/alongY \+= q/g)?.length,2);
+ assert.equal(shader.match(/m1 \+= q/g)?.length,9);
+});

@@ -75,6 +75,7 @@ fn fragment(in: FSIn) -> vec4f {
 export const taaNeighbourhoodCode = () => [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => `{
   let q = ${dx === 0 && dy === 0 ? 'centerY' : `taaY(taaTm(textureLoad(src, clamp(p + vec2i(${dx}, ${dy}), vec2i(0), size - 1), 0).rgb))`};
   m1 += q; m2 += q * q;
+  ${Math.abs(dx)+Math.abs(dy)===1 ? `along${dx?'X':'Y'} += q; contrast.${dx?'x':'y'} += abs(q.x-centerY.x);` : ''}
 }`)).join('\n');
 
 
