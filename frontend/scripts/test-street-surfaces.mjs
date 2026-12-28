@@ -365,6 +365,28 @@ test('pedestrians turn at an asphalt gap even when the source centreline spans b
  assert.equal(paths.length,1);
  assert.equal(paths[0].heights.at(-1),1);
 });
+test('bridge paving only covers the median up to the neighbouring sloped traffic lane, never another level',async()=>{
+ const slab=(x0,x1,w,z)=>{
+  const xyz=[[x0,-w],[x1,-w],[x1,w],[x0,w]];
+  return {position:Float32Array.from(xyz.flatMap(([x,y])=>[x,y,z+.09*x])),
+   uv:Float32Array.from(xyz.flatMap(([x,y])=>[y+w,x+40])),
+   normal:Float32Array.from(xyz.flatMap(()=>[0,0,1])),index:Uint16Array.of(0,1,2,0,2,3),level:new Float32Array(4).fill(1)};
+ };
+ for(const dz of [0,4,-4]){
+  const data=await cutTileStreets({surface:slab(-3,3,3,14),walks:slab(-40,40,1.5,14.15+dz),
+   marks:null,marksFar:null,walkPaths:Float32Array.of(2,-40,0,40,0),buildings:[rectangle(8,-2,14,2)]},go);
+  const {position:p,index:idx,uv}=data.walks;
+  assert.equal(data.tracks.length,0,'do not project a ground-level pedestrian route onto the elevated median');
+  let area=0;
+  for(let i=0;i<idx.length;i+=3){
+   const [a,b,c]=Array.from(idx.slice(i,i+3),id=>id*3);
+   area+=Math.abs((p[b]-p[a])*(p[c+1]-p[a+1])-(p[b+1]-p[a+1])*(p[c]-p[a]))/2;
+   if(!dz)assert.ok(Math.max(p[a],p[b],p[c])<=-2.999||Math.min(p[a],p[b],p[c])>=2.999);
+  }
+  assert.ok(Math.abs(area-(dz?240:222))<.0001);
+  for(let k=0;k<p.length/3;k++)assert.ok(Math.abs(uv[2*k+1]-p[3*k]-40)<.0001);
+ }
+});
 test('streamed NPC routes follow the final paving after footprint and road exclusion',async()=>{
  const quad=(a,b,w)=>({position:new Float32Array([a,-w,0,b,-w,0,b,w,0,a,w,0]),
   normal:new Float32Array([0,0,1,0,0,1,0,0,1,0,0,1]),index:new Uint32Array([0,1,2,0,2,3])});

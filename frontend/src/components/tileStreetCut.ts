@@ -15,7 +15,8 @@ export type TileStreetsResult={tracks:WalkPath[];surface:StreetArrays|null;marks
  * triangles (the guard for the measured buildings that replace the coarse ones later). One job: in
  * the scene worker it is the whole of it (tileStreetSurfaces.ts), on the page in slices. */
 export async function cutTileStreets(a:TileStreetsArgs,pace:()=>Promise<boolean>):Promise<TileStreetsResult|null>{
- const cut=async(s:StreetArrays|null,rings:Ring[]):Promise<StreetArrays|null>=>{
+ type Obstacle=[number,number,number?][];
+ const cut=async(s:StreetArrays|null,rings:Obstacle[],hasDecks=false):Promise<StreetArrays|null>=>{
   if(!s)return null;
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(s.position,3));g.setAttribute('normal',new THREE.BufferAttribute(s.normal,3));
@@ -23,7 +24,7 @@ export async function cutTileStreets(a:TileStreetsArgs,pace:()=>Promise<boolean>
   if(s.color)g.setAttribute('color',new THREE.BufferAttribute(s.color,3));
   if(s.level)g.setAttribute('roadLevel',new THREE.BufferAttribute(s.level,1));
   g.setIndex(new THREE.BufferAttribute(s.index,1));
-  await excludeSurface(g,rings,pace,true);
+  await excludeSurface(g,rings,pace,true,hasDecks);
   const position=g.getAttribute('position').array as Float32Array,out:StreetArrays={position,normal:g.getAttribute('normal').array as Float32Array,
    index:g.index?g.index.array as Uint32Array|Uint16Array:Uint32Array.from({length:position.length/3},(_,i)=>i)};
   if(s.uv)out.uv=g.getAttribute('uv').array as Float32Array;
@@ -34,14 +35,21 @@ export async function cutTileStreets(a:TileStreetsArgs,pace:()=>Promise<boolean>
  };
  const surface=await cut(a.surface,a.buildings);
  if(!await pace())return null;
- const ground:Ring[]=[],p=surface?.position,idx=surface?.index,levels=surface?.level;
+ const decks:Obstacle[]=[],ground:Ring[]=[],p=surface?.position,idx=surface?.index,levels=surface?.level;
  if(p&&idx)for(let k=0;k<idx.length;k+=3){
   if(k%1536===0&&!await pace())return null;
-  if(levels?.[idx[k]])continue;
+  if(levels?.[idx[k]]){
+   // Include deck triangles only in the walk cut. Building guards and
+   // street-level crossings must not inherit another elevation's paving.
+   if(a.walks)decks.push([0,1,2].map(i=>{
+    const v=3*idx[k+i];return [p[v],p[v+1],p[v+2]] as [number,number,number];
+   }));
+   continue;
+  }
   ground.push([0,1,2].map(i=>[p[idx[k+i]*3],p[idx[k+i]*3+1]] as [number,number]));
  }
  const marks=await cut(a.marks,a.buildings),marksFar=await cut(a.marksFar,a.buildings);
- const walks=await cut(a.walks,[...a.buildings,...ground]);
+ const walks=await cut(a.walks,[...a.buildings,...ground,...decks],decks.length>0);
  if(!await pace())return null;
  const tracks=a.walkPaths?.length&&walks?sidewalkTracks(unpackTracks(a.walkPaths),[{...walks,zUp:true}]):[];
  return {surface,marks,marksFar,walks,tracks,ground:packRings(ground)};

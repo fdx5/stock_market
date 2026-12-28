@@ -1636,7 +1636,7 @@ export class DroneWorld {
     const F = this.o.extent.farHalf;
     const cut = seaOutsideBox(water.mesh.geometry, [-F - t.cx, -F - t.cy, F - t.cx, F - t.cy]);
     water.mesh.geometry = cut;
-    t.dispose.push(() => cut.dispose());
+    t.dispose.push(cut.dispose.bind(cut));
     // the tile's ground under the sea: below its surface (the DEM's coast rises through it)
     if(ground&&!regional&&water.field.coast){
       const data=water.field.coast.data,shift=(ring:[number,number][])=>ring.map(([x,y])=>[x+t.cx,y+t.cy] as [number,number]);
@@ -1659,14 +1659,14 @@ export class DroneWorld {
       if (sw) {
         yup.add(sw.group);
         sw.group.traverse(o => { const m = (o as THREE.Mesh).material; if (m) for (const x of Array.isArray(m) ? m : [m]) t.materials.push(x); });
-        t.dispose.push(() => sw.dispose());
+        t.dispose.push(sw.dispose.bind(sw));
       }
     }
     yup.updateMatrixWorld(true);
     staticSceneTransforms(yup);
     t.yup = yup;
     t.materials.push(water.mesh.material as THREE.Material);
-    t.dispose.push(() => water.dispose());
+    t.dispose.push(water.dispose.bind(water));
   }
 
   /** The tile's rivers, streams and ponds as the view's own water (sceneWater: the same surface,
@@ -1729,7 +1729,7 @@ export class DroneWorld {
     staticSceneTransforms(yup);
     t.yup = yup;
     t.materials.push(made.mesh.material as THREE.Material);
-    t.dispose.push(() => made.dispose());
+    t.dispose.push(made.dispose.bind(made));
   }
 
   /** The tile's ground: a 4 m grid on its relief, uv over the land-use picture (north at v 0),
@@ -1883,7 +1883,7 @@ export class DroneWorld {
       }
       (t as unknown as { surveyInfo: unknown }).surveyInfo = { models: res.models, matched: res.matched, expected: n, retry: res.retry, tall: res.tall,misses:res.misses };
       if (!res.parts.length) {defer([],res.retry);nextState();return;}
-      if(!t.surveyStore){t.surveyStore=new SurveyGeometryStore(this);const store=t.surveyStore;t.dispose.push(()=>store.dispose());}
+      if(!t.surveyStore){t.surveyStore=new SurveyGeometryStore(this);const store=t.surveyStore;t.dispose.push(store.dispose.bind(store));}
       const store=t.surveyStore,transaction=store.append(res.parts);
       const group=t.surveyGroup??new THREE.Group(),newMeshes:THREE.Mesh[]=[];
       group.name = `drone tile ${t.key} surveyed`;
@@ -1896,14 +1896,7 @@ export class DroneWorld {
         mat.userData.surveyPhoto=res.glazing?.[photoMats.length]??true;
         photoMats.push(mat);
       }
-      let released=false;
-      const releasePhotos=()=>{
-        if(released)return;released=true;
-        this.o.forget?.(new Set(photoMats));
-        for(const mat of photoMats){
-          (mat.map?.image as ImageBitmap|undefined)?.close?.();mat.map?.dispose();mat.dispose();
-        }
-      };
+      const releasePhotos=this.photoCleanup(photoMats);
       if(photoMats.length)t.dispose.push(releasePhotos);
       for (const entry of transaction.newEntries) {
         const material=entry.material < -1 ? photoMats[-entry.material-2] :
@@ -1944,7 +1937,8 @@ export class DroneWorld {
       t.surveyGroup=group;t.surveyGeos=store.entries.map(e=>e.geo);t.surveyPaint=store.entries;
       t.survey = "placed";
       this.surveyCheckAt = 0;
-      const hide = res.hide;
+      // Never retain the incoming parts while waiting for a GPU upload.
+      const {hide,fronts,retry}=res;
       const uploadedAt=performance.now();
       const retryUpload=()=>{rollback();t.surveyGeos=store.entries.map(e=>e.geo);t.surveyPaint=store.entries;defer([],true);nextState();};
       // (the boxes go once the shapes are drawn: never a frame with neither)
@@ -1960,14 +1954,14 @@ export class DroneWorld {
           if(t.near){t.near[hide[k+1]]?.hide();t.surveyHidden??=new Set();t.surveyHidden.add(hide[k]+':'+hide[k+1]);continue;}
           const g = t.styleGeo[SURVEY_STYLES[hide[k]]];
           if (!g?.index) continue;
-          if (t.view) { t.surveyUndo ??= []; t.surveyUndo.push({ geo:g, start:hide[k+1], indices:new Uint32Array(g.index.array.slice(hide[k+1], hide[k+1]+hide[k+2])) }); }
+          if (t.view) { t.surveyUndo ??= []; t.surveyUndo.push({ geo:g, start:hide[k+1], indices:new Uint32Array(g.index.array.subarray(hide[k+1], hide[k+1]+hide[k+2])) }); }
           (g.index.array as Uint32Array).fill(0, hide[k + 1], hide[k + 1] + hide[k + 2]);
           g.index.addUpdateRange(hide[k+1],hide[k+2]);
           g.index.needsUpdate = true;
           t.surveyHidden ??= new Set(); t.surveyHidden.add(hide[k]+':'+hide[k + 1]);
         }
-        for(const [source,front] of res.fronts??[])(t.surveyFronts??=new Map()).set(source,front);
-        defer(hide,res.retry);
+        for(const [source,front] of fronts??[])(t.surveyFronts??=new Map()).set(source,front);
+        defer(hide,retry);
         transaction.commit();
         nextState();
       };
@@ -1978,6 +1972,22 @@ export class DroneWorld {
       this.surveying--;
       if(t.survey==='running'){defer([],true);nextState();}
     }
+  }
+  // Tile disposal callbacks outlive the GPU handshake. A closure created in
+  // surveyTile can otherwise pin the worker result, its transfer buffers
+  // and the entire append transaction for the lifetime of the resident tile.
+  private photoCleanup(photoMats:THREE.MeshStandardMaterial[]){
+    let released=false;
+    return ()=>{
+      if(released)return;
+      released=true;
+      this.o.forget?.(new Set(photoMats));
+      for(const mat of photoMats){
+        (mat.map?.image as ImageBitmap|undefined)?.close?.();
+        mat.map?.dispose();
+        mat.dispose();
+      }
+    };
   }
   /** Bounded colour evidence, with a neutral per-building fallback for uncertain
    * roof medians. Constructed facades retain their registered material profile. */

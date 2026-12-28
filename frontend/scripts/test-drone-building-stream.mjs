@@ -101,12 +101,39 @@ const method=name=>cls.members.find(n=>n.name?.getText(ast)===name).getText(ast)
 function harness(extra={}) {
   const raf=[];
   const scope={THREE,SurveyGeometryStore,packedRoadGuard,performance,console,droneDetailPriority,observedRoofColour,LANDMARK_SITES:[],TOWER:9,SURVEY_STYLES:['apt','villa','shop','office'],requestAnimationFrame:f=>raf.push(f),staticSceneTransforms:()=>{},sharedContextMaterial:()=>new THREE.MeshStandardMaterial(),photoAtlasMaterial:()=>({mat:new THREE.MeshStandardMaterial(),dispose(){}}),castShadows:()=>{},...extra};
-  vm.runInNewContext(transformSync('class W {'+method('surveyTile')+method('paintSurvey')+method('colourTile')+'};globalThis.W=W;',{loader:'ts'}).code,scope);
+  vm.runInNewContext(transformSync('class W {'+method('surveyTile')+method('photoCleanup')+method('paintSurvey')+method('colourTile')+'};globalThis.W=W;',{loader:'ts'}).code,scope);
   const w=new scope.W();Object.assign(w,{o:{data:{center:{lat:37,lon:127},vworld_key:'synthetic'},drawReady:()=>false},landmarks:{},tiles:new Map(),liveTile:t=>w.tiles.get(t.key)===t,disposed:false,surveying:0,scheduleX:0,scheduleY:0,aheadX:0,aheadY:0,pace:async()=>true,plain:new THREE.MeshStandardMaterial()});
   const base=new THREE.BufferGeometry().setAttribute('color',new THREE.Float32BufferAttribute([.7,.6,.5,.1,.2,.3,.7,.6,.5],3)).setIndex([0,1,2]);
   const t={key:'fixture',stop:new AbortController(),towers:new Float32Array([0,0,30,0,0,3,0,0,400]),styleGeo:{apt:base},spanRings:[rect(-10,-10,20,20)],spans:new Float32Array([0,0,1,1,1]),zup:new THREE.Group(),survey:'none',dispose:[],materials:[],castB:true};
   w.tiles.set(t.key,t);return{w,t,raf};
 }
+// Run with node --expose-gc --test scripts/test-drone-building-stream.mjs.
+// Keep tiles live during collection. The source must go away even before
+// the player leaves the neighbourhood or closes the scene.
+if(globalThis.gc)test('GPU-ready tiles release transferred survey payloads including photographic owners',async()=>{
+ const bodies=[],buffers=[],worlds=[];let closed=0;
+ for(const material of [0,-2]){
+  const {w,t,raf}=harness();
+  w.surveyWork=async()=>{
+   const part={material,position:new Float32Array(9000),normal:new Float32Array(9000),color:new Float32Array(9000),
+    uv:new Float32Array(6000),index:Uint32Array.of(0,1,2),paintSpans:new Uint32Array(),box:[0,0,0,1,1,0],sphere:[0,0,0,2]};
+   const response={parts:[part],hide:Float32Array.of(0,0,3),models:1,matched:1,retry:false,
+    atlases:material===-2?[{width:256,height:256,close(){closed++;}}]:[]};
+   bodies.push(new WeakRef(response));buffers.push(new WeakRef(part.position.buffer));return response;
+  };
+  w.o.drawReady=()=>true;
+  await w.surveyTile(t);raf.shift()();worlds.push({w,t});
+ }
+ for(let i=0;i<5;i++){await new Promise(r=>setImmediate(r));globalThis.gc();}
+ assert.equal(bodies.filter(x=>x.deref()).length,0);
+ assert.equal(buffers.filter(x=>x.deref()).length,0);
+ assert.equal(closed,0);
+ for(const {t} of worlds){
+  assert.equal(t.surveyGroup.children[0].geometry.drawRange.count,3);
+  for(const release of t.dispose){release();release();}
+ }
+ assert.equal(closed,1);
+});
 test('download failure remains retryable instead of completing an empty detail tile',async()=>{
   const {w,t}=harness();w.surveyWork=async()=>({parts:[],retry:true,models:0,matched:0});await w.surveyTile(t);
   assert.equal(t.survey,'unavailable');assert.ok(t.surveyRetryAt>performance.now());assert.equal(w.surveying,0);assert.equal(t.surveyDeferred.size,1);
