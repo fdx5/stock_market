@@ -926,30 +926,51 @@ const PROBE_RANGE_WGSL = /* wgsl */`
     // Average in inverse metres. The displacement is proportional to
     // inverse depth, so a narrow strip of sky cannot drag the near wall
     // to infinity. The broad footprint also bounds the angular gradient.
-    var sum=0.;
+    // Two moments of inverse radius survive linear filtering across cube
+    // texels. Scale to keep distant values in the normal range of fp16.
+    var sum=vec2f(0.);
     for(var y=0;y<4;y++){
       for(var x=0;x<4;x++){
-        let du=(vec2f(f32(x),f32(y))-1.5)/64.;
-        sum+=1./max(1.,probeRadius(in.uv+du));
+        let du=(vec2f(f32(x),f32(y))-1.5)/128.;
+        let inverse=64./max(1.,probeRadius(in.uv+du));
+        sum+=vec2f(inverse,inverse*inverse);
       }
     }
-    return vec4f(16./sum,0.,0.,1.);
+    return vec4f(sum/16.,0.,1.);
   }
 `;
 const LOCAL_PROBE_WGSL = /* wgsl */`
+  // A footprint crossing the skyline contains two incompatible depths.
+  // Reject its warp using the relative variance instead of interpreting
+  // the filtered radius as a wall. This also handles grazing silhouettes.
+  fn reflectedRange(m:vec2f)->vec2f {
+    let mean=max(.0001,m.x);
+    let spread=max(0.,m.y/(mean*mean)-1.);
+    return vec2f(64./mean,1.-smoothstep(.003,.065,spread));
+  }
   fn rangeDirection(ray:vec3f, centre:vec4f, ranges:texture_cube<f32>, base:vec3f, roughness:f32) -> vec3f {
     let offset = envP-centre.xyz;
     let distance = length(offset);
     if(env.localRange < .5 || distance>75. || roughness>=.235){return base;}
-    let radius=textureSampleLevel(ranges,smpLinearClamp,base,0.).r;
+    let first=reflectedRange(textureSampleLevel(ranges,smpLinearClamp,base,0.).rg);
+    let radius=first.x;
     // Do not bend a distant sky ray or project the near face back onto itself.
-    if(radius<=distance+1.5 || radius>=centre.w){return base;}
+    if(radius<=distance+1.5 || radius>=centre.w || first.y<=0.){return base;}
     let projected=reflectedProbeDirection(ray,vec4f(centre.xyz,radius));
-    let confidence=smoothstep(1.5,11.,radius-distance)
+    let confidence=first.y*smoothstep(1.5,11.,radius-distance)
+       *(1.-smoothstep(.82,1.,radius/centre.w))
        *(1.-smoothstep(28.,75.,distance))*(1.-smoothstep(.15,.235,roughness));
-    // Limit displacement at silhouettes and on thin, disoccluded geometry.
+    // One bounded reprojection to test the candidate against the same
+    // capture. Never use a new foreground occluder as a continuation of
+    // the first wall. Smoothly retreat at depth and confidence transitions.
     let delta=projected-base;
-    return normalize(base+delta*confidence*min(1.,.008/max(.0001,length(delta))));
+    let limit=mix(.031,.008,smoothstep(.09,.18,roughness));
+    let shift=delta*min(1.,limit/max(.0001,length(delta)));
+    if(dot(shift,shift)<.000001){return normalize(base+shift*confidence);}
+    let next=reflectedRange(textureSampleLevel(ranges,smpLinearClamp,base+shift,0.).rg);
+    let agrees=next.y*(1.-smoothstep(.055,.23,abs(next.x-radius)/radius));
+    let weight=mix(1.,agrees,smoothstep(.001,.006,length(shift)));
+    return normalize(base+shift*confidence*weight);
   }
 `;
 const supportsLocalProbe = () => (GPU.device?.limits.maxSampledTexturesPerShaderStage ?? 0) >= 24;
@@ -2538,11 +2559,11 @@ export class ComplexRenderer {
       centre: [0,25,0,320], previous: [0,25,0,320], target: null, capturedAt: -Infinity,
     };
     if(this.env && supportsLocalProbe() && quality.name==='high'){
-      const makeRange=()=>new Texture({width:16,height:16,dimension:'cube',format:'r16float',
+      const makeRange=()=>new Texture({width:32,height:32,dimension:'cube',format:'rg16float',
         usage:['sample','render'],label:'complex reflected distance'});
       this.env.range=makeRange();
       this.env.rangeBack=makeRange();
-      this.env.rangePass=new FullscreenPass({label:'complex reflected distance',colorFormats:['r16float'],
+      this.env.rangePass=new FullscreenPass({label:'complex reflected distance',colorFormats:['rg16float'],
         bindings:{probeDepth:{texture:()=>this.env.depth.depthTexture,sampleType:'unfilterable-float'}},
         code:PROBE_RANGE_WGSL});
     }

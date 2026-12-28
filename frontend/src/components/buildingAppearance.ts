@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type {Elevation} from './surveyOfficeTrim';
 
 export type AppearanceInput={wallFinish?:string|null;wallColour?:string|null;roofColour?:string|null;id?:string;title?:string|null;name?:string|null;use?:string|null;structureCode?:string|null;structureName?:string|null;approved?:number|null;height:number;floors:number;height_source?:string;registeredFloors?:boolean;style?:string;ring?:number[][]};
-export type BuildingAppearance={business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
+export type BuildingAppearance={business?:{title?:string;parcel?:string};curtainFamily?:'blue-band';wallKnown?:boolean;style:string;finish:number;variant:number;layout?:number;lightSeed?:number;bay:number;storey:number;floors:number;wall:[number,number,number];roof:[number,number,number];inferred:boolean};
 
 /** Kept self-contained so the identical rule runs in the JSONP ring worker.
  * Structure/use/floors constrain materials; a stable identity varies compatible
@@ -82,7 +82,8 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     if(typeof hex!=='string'||!/^#[0-9a-f]{6}$/.test(hex))return;
     return [1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)/255)) as [number,number,number];
   };
-  const wall=explicit(b.wallColour)??paint.map(linear) as [number,number,number];
+  const registeredWall=explicit(b.wallColour);
+  const wall=registeredWall??paint.map(linear) as [number,number,number];
   // Roof slabs have their own mineral/coating palette; neither the wall's brand
   // accent nor an unknown rooftop finish is evidence for green waterproofing.
   const roofs=[[.48,.48,.47],[.56,.55,.53],[.40,.42,.44],[.61,.60,.57],[.46,.45,.43],[.52,.53,.54],[.37,.38,.39],[.58,.57,.55]];
@@ -109,7 +110,7 @@ export function buildingAppearanceProfile(b:AppearanceInput):BuildingAppearance{
     &&(!surface||surface==='glass');
   if(blueBand)return {business,style,finish:4,variant:1,layout:0,lightSeed:((hash>>>8)%8192+.5)/8192,
     curtainFamily:'blue-band',bay:1.68,storey,floors,wall,roof,inferred:true};
-  return {business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,inferred:true};
+  return {business,style,finish,variant,layout,lightSeed:((hash>>>8)%8192+.5)/8192,bay,storey,floors,wall,roof,wallKnown:!!registeredWall,inferred:true};
 }
 
 /** Satellite medians are sRGB, while vertex colours are linear. A registered

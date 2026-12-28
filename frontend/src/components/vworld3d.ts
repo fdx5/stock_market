@@ -4,6 +4,7 @@ import { sharedVworldBytes } from './vworldBytes';
 import { onSceneMemoryRelease } from './sceneMemory';
 import {surveySearch,surveySourceOverlaps} from './surveySearch';
 import {SurveyModelCache} from './surveyModelCache';
+import {readWallSwatch,type SurveySwatch} from './surveySwatch';
 import {downloadSurveyModels} from './surveyDownloads';
 import { mainRoofOf, planeKey, around, type Rhythm, type Colours, type WallPaint } from "./photoAnalysis";
 export { mainRoofOf, planeKey, type Rhythm, type Colours, type WallPaint };
@@ -30,6 +31,7 @@ export const surveyModelCacheStats=()=>shapeCache.stats();
 export type SurveyFailure={kind:'model'|'list'|'unknown';x?:number;y?:number;box?:[number,number,number,number]};
 export interface PhotoBuilding {
   key: string;
+  swatch?:SurveySwatch;
   /** Local metres (x east, y north, z up) about the complex centre; ground at z = 0. */
   geometry: THREE.BufferGeometry;
   texture: THREE.Texture | null;
@@ -105,7 +107,7 @@ function hull(pts: [number, number][]) {
   return lo.slice(0, -1).concat(hi.slice(0, -1));
 }
 
-async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex: number | ((g: THREE.BufferGeometry) => number), signal?: AbortSignal, photo = false): Promise<PhotoBuilding | null> {
+async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex: number | ((g: THREE.BufferGeometry) => number), signal?: AbortSignal, photo = false,swatchView?:readonly [number,number,number]): Promise<PhotoBuilding | null> {
   if(signal?.aborted)throw new DOMException('Survey batch stopped','AbortError');
   const cacheKey=e.x+','+e.y+':'+e.data+':'+lat0+','+lon0;
   if(!photo){const hit=shapeCache.get(cacheKey);if(hit)return hit;}
@@ -118,6 +120,7 @@ async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex
   const faces = r.u8();
   const pos: number[] = [], nor: number[] = [], uv: number[] = [], idx: number[] = [];
   let img = "", thumbnail: ArrayBuffer | null = null;
+  let singleAtlas=true;
   const cl = Math.cos((lat0 * Math.PI) / 180), la0 = (lat0 * Math.PI) / 180, lo0 = (lon0 * Math.PI) / 180;
   // Registered buildings, roads and flight tiles use this same local frame.
   // R * latitudeRadians diverged from 110540 * latitudeDegrees by ~7m/km,
@@ -150,9 +153,10 @@ async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex
     r.u32(); r.u8();
     const name = r.str();
     const firstImage = !!name && !img;
+    if(!name||img&&name!==img)singleAtlas=false;
     if (firstImage) img = name;
     // (a face with no image has no thumbnail either: nothing more to skip)
-    if (name) { const nail = r.u32(); if (firstImage && nail) thumbnail = b.slice(r.o, r.o + nail); r.o += nail; }
+    if (name) { const nail = r.u32(); if (firstImage && nail && (photo||swatchView&&nail<=32768)) thumbnail = b.slice(r.o, r.o + nail); r.o += nail; }
   }
   if (!idx.length) return null;
   // ground: the model's lowest point; heights from it
@@ -171,7 +175,13 @@ async function model(token: string, e: Entry, lat0: number, lon0: number, maxTex
   g.setIndex(idx);
   g.computeBoundingSphere();
   const texture = img && photo ? await photoTexture(() => bytes(url(token, e.x, e.y, img), signal), thumbnail, typeof maxTex === "function" ? maxTex(g) : maxTex, signal, typeof maxTex === "function") : null;
-  const result={ key: e.key, geometry: g, texture, cx, cy, ground: zmin, hull: h, src: { x: e.x, y: e.y, img } };
+  // Optional evidence from the embedded survey preview only. No new
+  // network request, GPU texture or outgoing image data for drone models.
+  const sample=!photo&&singleAtlas&&thumbnail&&swatchView&&!signal?.aborted&&
+    Math.hypot(cx-swatchView[0],cy-swatchView[1])<=swatchView[2];
+  const swatch=sample&&thumbnail?await readWallSwatch(g,thumbnail,signal):undefined;
+  if(!photo&&signal?.aborted){g.dispose();throw new DOMException('Survey batch stopped','AbortError');}
+  const result={ key: e.key, geometry: g, texture, cx, cy, ground: zmin, hull: h, src: { x: e.x, y: e.y, img },swatch };
   if(!photo)shapeCache.put(cacheKey,result);
   return result;
 }
@@ -205,6 +215,7 @@ export async function photoTextureAt(key: string, src: PhotoBuilding["src"], max
 /** Every VWorld 3D building whose centre is within `radius` m of the centre. `maxTex`: the
  * photographs' longest side, or that for each model's shape. */
 export async function photoBuildings(key: string, lat0: number, lon0: number, radius: number, opts: { maxTex?: number | ((g: THREE.BufferGeometry) => number); signal?: AbortSignal; onBuilding?: (b: PhotoBuilding) => void; photo?: boolean;
+  swatchView?:readonly [number,number,number];
   /** Round another point (a landmark), the models still placed about (lat0, lon0). */
   at?: { lat: number; lon: number };
   /** models fetched at once (4) */
@@ -230,7 +241,7 @@ export async function photoBuildings(key: string, lat0: number, lon0: number, ra
   const worker = async () => {
     while (next < entries.length) {
       const e = entries[next++];
-      const b = await model(token, e, lat0, lon0, opts.maxTex ?? 2048, opts.signal, opts.photo).catch(() => null);
+      const b = await model(token, e, lat0, lon0, opts.maxTex ?? 2048, opts.signal, opts.photo,opts.swatchView).catch(() => null);
       if (b) { out.push(b); opts.onBuilding?.(b); }
     }
   };
@@ -241,7 +252,7 @@ export async function photoBuildings(key: string, lat0: number, lon0: number, ra
 /** The surveyed shapes near some points only (the 1 km ring's apartment blocks): the tiles that
  * hold the points, and of their buildings those within 40 m of one, shapes only (no photograph),
  * nearest first, four at a time. Points in local metres about (lat0, lon0). */
-export async function photoBuildingsNear(key: string, lat0: number, lon0: number, points: { x: number; y: number }[], opts: { signal?: AbortSignal; onBuilding?: (b: PhotoBuilding) => void; onFailure?: (failure:SurveyFailure) => void; deadlineMs?: number;outlines?:readonly (readonly (readonly number[])[])[] } = {}): Promise<PhotoBuilding[]> {
+export async function photoBuildingsNear(key: string, lat0: number, lon0: number, points: { x: number; y: number }[], opts: { signal?: AbortSignal; onBuilding?: (b: PhotoBuilding) => void; onFailure?: (failure:SurveyFailure) => void; deadlineMs?: number;outlines?:readonly (readonly (readonly number[])[])[];swatchView?:readonly [number,number,number] } = {}): Promise<PhotoBuilding[]> {
   if (!points.length) return [];
   // One stalled file must not discard all successful models when the enclosing
   // worker deadline expires. Return the completed subset and retry the remainder.
@@ -263,7 +274,7 @@ export async function photoBuildingsNear(key: string, lat0: number, lon0: number
   const distance=(e:Entry)=>{const x=(e.lon-lon0)*kx,y=(e.lat-lat0)*ky;let d=Infinity;for(const p of points)d=Math.min(d,(p.x-x)**2+(p.y-y)**2);return d;};
   return await downloadSurveyModels(lists,{signal,key:e=>e.key,rank:distance,
     load:async e=>{
-      const b = await model(token, e, lat0, lon0, 0, signal, false).catch(() => { opts.onFailure?.({kind:'model',x:(e.lon-lon0)*kx,y:(e.lat-lat0)*ky}); return null; });
+      const b = await model(token, e, lat0, lon0, 0, signal, false,opts.swatchView).catch(() => { opts.onFailure?.({kind:'model',x:(e.lon-lon0)*kx,y:(e.lat-lat0)*ky}); return null; });
       if(b)opts.onBuilding?.(b);return b;
     },onPending:e=>opts.onFailure?.({kind:'model',x:(e.lon-lon0)*kx,y:(e.lat-lat0)*ky})});
   } finally { if(timer!==undefined)clearTimeout(timer);opts.signal?.removeEventListener('abort',abort); }

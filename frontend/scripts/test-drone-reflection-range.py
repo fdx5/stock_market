@@ -10,7 +10,7 @@ def wgsl(name):
     return re.search(r'const '+name+r' = /\* wgsl \*/`([^`]+)`',src)[1]
 
 with sync_playwright() as p:
-    b=p.chromium.launch(channel='chrome',headless=True,args=['--enable-gpu'])
+    b=p.chromium.launch(channel='chrome',headless=True,args=['--enable-gpu','--mute-audio'])
     page=b.new_page()
     page.route('http://127.0.0.1/**',lambda route:route.fulfill(status=200,content_type='text/html',body='<title>GPU QA</title>'))
     page.goto('http://127.0.0.1/')
@@ -46,7 +46,7 @@ with sync_playwright() as p:
           result[i]=answer.x;
         }`);
       const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'main'}});
-      const cube=device.createTexture({size:[4,4,6],format:'r16float',
+      const cube=device.createTexture({size:[4,4,6],format:'rg16float',
         usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.RENDER_ATTACHMENT});
       const buffer=device.createBuffer({size:20,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
       const read=device.createBuffer({size:20,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
@@ -55,10 +55,12 @@ with sync_playwright() as p:
         {binding:1,resource:device.createSampler({minFilter:'linear',magFilter:'linear'})},
         {binding:2,resource:{buffer}}]});
       const values=[];
-      for(const depth of [20,0,1,500]){
+      // flat wall, missing, self, sky, occlusion boundary, slight noise
+      for(const [depth,spread] of [[20,0],[0,0],[1,0],[320,0],[20,.5],[20,.0005]]){
+        const inv=depth>0?64/depth:0;
         const enc=device.createCommandEncoder();
         for(let k=0;k<6;k++)enc.beginRenderPass({colorAttachments:[{view:cube.createView({dimension:'2d',baseArrayLayer:k,arrayLayerCount:1}),
-          loadOp:'clear',clearValue:[depth,0,0,1],storeOp:'store'}]}).end();
+          loadOp:'clear',clearValue:[inv,inv*inv*(1+spread),0,1],storeOp:'store'}]}).end();
         const pass=enc.beginComputePass();
         pass.setPipeline(pipe);pass.setBindGroup(0,group);pass.dispatchWorkgroups(5);pass.end();
         enc.copyBufferToBuffer(buffer,0,read,0,20);device.queue.submit([enc.finish()]);
@@ -68,7 +70,8 @@ with sync_playwright() as p:
     }""",[ray,wgsl('LOCAL_PROBE_WGSL'),wgsl('PROBE_RANGE_WGSL')])
     b.close()
     for n,row in enumerate(values):
-        expected=[.12/20 if n==0 else .12/320,.12/320,.12/320,0]
+        stable=n in (0,5)
+        expected=[.12/20 if stable else .12/320,.12/320,.12/320,0]
         assert all(abs(x-y)<.0001 for x,y in zip(row[:4],expected)), (n,row)
-        assert (.0172<row[4]<.0176) if n==0 else abs(row[4]-3/320)<.0001, (n,row)
-    print('Chrome WebGPU passed 20 clamped, near, sky, matte, centred and fallback probe cases')
+        assert (.0401<row[4]<.0407) if stable else abs(row[4]-3/320)<.0001, (n,row)
+    print('Chrome WebGPU passed 30 flat, noisy, mixed, near, sky, matte and fallback probe cases')

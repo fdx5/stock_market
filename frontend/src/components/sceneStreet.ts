@@ -1536,8 +1536,13 @@ export async function buildTraffic(roads: RealEstateRoad[], seed: number, hq: bo
   // and shared by every car after it, and blended)
   type HeightMemo=WeakMap<RealEstateRoad,Map<number,number>>;
   let gridRevision:unknown=null,gridMemo:HeightMemo=new WeakMap(),previousGrid:HeightMemo|undefined,gridCount=0;
+  // The four half-metre wheel samples usually lie within 8 km of the
+  // view origin. Pack that square in 30 bits to avoid a boxed double
+  // on each Map probe. Distant cells retain full grid coordinates.
+  const roadCornerKey=(x:number,y:number)=>x>=-16384&&x<16384&&y>=-16384&&y<16384
+    ? ((x+16384)<<15)+(y+16384) : (x+1e6)*4e6+(y+1e6);
   const corner=(r:RealEstateRoad,memo:Map<number,number>,gx:number,gy:number)=>{
-    const k=(gx+1e6)*4e6+(gy+1e6);
+    const k=roadCornerKey(gx,gy);
     const hit=memo.get(k);
     if(hit!==undefined)return hit;
     const h=previousGrid?.get(r)?.get(k)??roadHeight(r,terrain,gx/2,gy/2);

@@ -1524,12 +1524,21 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let daylight=smoothstep(.02,.29,frame.sunDir.y)*(1.-frame.night);
       let reflected=reflect(normalize(in.P-frame.cameraPos),in.N);
       let sky=smoothstep(-.18,.53,reflected.y);
-      let backing=mix(vec3f(.012,.044,.089),vec3f(.061,.163,.32),sky);
+      let backing=mix(vec3f(.011,.041,.075),vec3f(.048,.134,.259),sky);
       let unit=backing*(.966+.068*sectionTone)*transmittance;
       let strip=vec3f(.029,.047,.071)+vec3f(.15,.18,.218)*bead;
       let vision=unit+glass*glazing*mix(.46,.132,daylight);
       s.albedo=mix(vision,strip,joint);
-      s.normal=normalize(mix(in.N,s.normal,.62*glazing*(1.-joint)));
+      // Pressure bows each sealed insulating unit between its own four
+      // restraints, not between the floor and the ceiling. Differentiate
+      // a shallow (1-x²)(1-y²) patch in metres. Keep the shared aluminium
+      // cap planar and fade the slope as the pane becomes subpixel.
+      let cell=vec2f(2.*q.x-1.,fract(in.uv.y*2.)*2.-1.);
+      let flexM=.00112+.00086*sectionTone;
+      let slope=cell*(1.-cell.yx*cell.yx)*4.*flexM/vec2f(f.z,.5*f.w);
+      let axis=vec3f(-in.N.z,0.,in.N.x);
+      let roll=(1.-joint)*(1.-smoothstep(.018,.106,max(footprint.x,2.*footprint.y)));
+      s.normal=normalize(in.N+(axis*slope.x+vec3f(0.,slope.y,0.))*roll);
       s.roughness=mix(.067+.019*sectionTone,.315,joint);
       s.metalness=.48*rail;
       s.specularIntensity=mix(min(1.57,.96/(fr*3.25)),.72,joint);
@@ -1546,7 +1555,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let louvre=fract(local/.157);
         let ridges=(1.-smoothstep(.04,.125,px.y))*(smoothstep(.32,.86,louvre)-.41);
         let reveal=smoothstep(.01,.34+px.y,min(reach,signedY));
-        let screen=vec3f(.013,.022,.032)*(.29+.71*reveal)*(1.+.94*ridges);
+        let postM=abs(fract(in.uv.x/3.+.5)-.5)*3.*f.z;
+        let post=(1.-smoothstep(.031-px.x,.031+px.x,postM))*min(1.,.062/px.x);
+        let anodised=vec3f(.026,.04,.055)*(.29+.71*reveal)*(1.+.94*ridges);
+        let screen=mix(anodised,vec3f(.069,.084,.096),post);
         s.albedo=mix(s.albedo,screen,opening);
         s.roughness=mix(s.roughness,.53,opening);
         s.specularIntensity*=1.-.81*opening;

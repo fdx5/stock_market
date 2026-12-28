@@ -67,6 +67,7 @@ import { buildKids, schoolBorders } from "./sceneKids";
 import type { Palette } from "./complexScene";
 import { convexHull, photoBuildings, photoBuildingsNear, photoColours, photoRhythm, photoWallPaint, surveyedShape, type PhotoBuilding, type WallPaint } from "./vworld3d";
 import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings} from './surveyOfficeTrim';
+import {withWallSwatch} from './surveySwatch';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyLedges} from './surveyLedges';
 import {boardMaterial} from './droneBusinessSigns';
@@ -2487,7 +2488,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       const extra = new Set<PhotoBuilding>();
       try {
         // (the complex and the blocks round it: ~220 m, 130 on phones — beyond, the modelled ones)
-        photos = await photoBuildings(data.vworld_key!, data.center!.lat, data.center!.lon, autoDrone||stage.drone?reach+30:Math.min(reach, stage.hq ? 220 : 130), { photo: false,signal:nearPassStop.signal });
+        photos = await photoBuildings(data.vworld_key!, data.center!.lat, data.center!.lon, autoDrone||stage.drone?reach+30:Math.min(reach, stage.hq ? 220 : 130), { photo: false,signal:nearPassStop.signal,swatchView:constructedDrone?[0,0,stage.hq?235:125]:undefined });
         // A landmark's area: every surveyed building within its radius (shapes only).
         for (const lm of landmarksNear) {
           const got = await photoBuildings(data.vworld_key!, data.center!.lat, data.center!.lon, lm.radius, { photo: false, at: lm }).catch(() => [] as PhotoBuilding[]);
@@ -2777,7 +2778,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           if (style === "apt") c.lerp(new THREE.Color("#ffffff"), 0.65);
           const m = sharedContextMaterial(style);
           if(realDroneAppearance){
-            const profile=buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style});
+            const profile=withWallSwatch(buildingAppearanceProfile({id:ph.key,height,floors:Math.round(height/CONTEXT_FLOOR_M[style]),style}),ph.swatch);
             const trim=surveyLedges(shape.walls,shape.z0,profile);
             if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
             put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));
@@ -2831,7 +2832,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           const f=fits.find(f=>f.owner.startsWith('b'))??fits[0];
           const b=f.owner.startsWith('b')?data.buildings[Number(f.owner.slice(1))]:neighbours[Number(f.owner.slice(1))];
           const body=shape.roofZ===null?height:shape.roofZ-shape.z0;
-          const profile=surveyedAppearance(appearanceFor(b),body),m=sharedContextMaterial(profile.style as ContextStyle);
+          const profile=withWallSwatch(surveyedAppearance(appearanceFor(b),body),ph.swatch),m=sharedContextMaterial(profile.style as ContextStyle);
           const trim=surveyLedges(shape.walls,shape.z0,profile);
           if(trim)put(m,applyBuildingAppearance(trim,profile,shape.z0,true));
           put(m,surveyRoofEdges(shape.roofs,shape.z0,profile,[shape.walls,shape.ends,shape.bands,shape.cores]));

@@ -10,6 +10,72 @@ function load(source,extra={}){const scope={module:{exports:{}},exports:{},THREE
 const {SurveyModelCache}=load(read('surveyModelCache.ts'));
 const analysis=load(read('photoAnalysis.ts')),survey=load(read('vworld3d.ts'),{...analysis,SurveyModelCache});
 
+test('survey swatches ignore roofs, the street, blank UVs, vegetation and sparse source pixels',()=>{
+ const {wallSwatch}=load(read('surveySwatch.ts'));
+ const wall=new THREE.PlaneGeometry(12,16,2,2);
+ wall.rotateX(Math.PI/2).translate(0,0,8);
+ const data=new Uint8ClampedArray(96*96*4);
+ const paint=(rgb,limit=96)=>{for(let i=0;i<96*limit;i++)data.set([...rgb,255],i*4);};
+ paint([153,118,99]);
+ paint([51,60,68],15);
+ assert.deepEqual(Array.from(wallSwatch(wall,data)),[153,118,99]);
+ for(const rgb of [[180,255,160],[241,242,242],[11,11,11],[40,72,55]]){
+   paint(rgb);assert.equal(wallSwatch(wall,data),undefined);
+ }
+ paint([120,138,147]);
+ const flat=new THREE.PlaneGeometry(10,10).translate(0,0,12);
+ assert.equal(wallSwatch(flat,data),undefined);
+ const uv=wall.getAttribute('uv');
+ for(let i=0;i<uv.count;i++)uv.setXY(i,.53,.25);
+ assert.equal(wallSwatch(wall,data),undefined);
+ flat.dispose();wall.dispose();
+});
+
+test('a colour observation does not alter the original profile, a known colour, glass, or the roof',()=>{
+ const {withWallSwatch}=load(read('surveySwatch.ts'));
+ const {buildingAppearanceProfile}=load(read('buildingAppearance.ts'));
+ const b={height:15,floors:4,use:'01000'},warm=[145,114,91],cool=[140,149,154];
+ const p=buildingAppearanceProfile(b),before=JSON.stringify(p);
+ const a=withWallSwatch(p,warm),c=withWallSwatch(p,cool);
+ assert.equal(a.roof,p.roof);assert.equal(a.finish,p.finish);
+ assert.ok(a.wall[0]-a.wall[2]>c.wall[0]-c.wall[2]);
+ assert.equal(before,JSON.stringify(p));
+ for(const skip of [buildingAppearanceProfile({...b,wallColour:'#acc'}),{...p,finish:4},{...p,inferred:false}]){
+  assert.equal(withWallSwatch(skip,warm),skip);
+ }
+ assert.equal(withWallSwatch(p),p);
+ assert.equal(withWallSwatch(p,[80,96,153]),p);
+});
+
+test('a small embedded atlas is released on abort, canvas failure and success, with oversized JPEGs skipped',async()=>{
+ const g=new THREE.PlaneGeometry(14,14,4,4).rotateX(Math.PI/2).translate(0,0,7);
+ const data=new Uint8Array(512);
+ data.set([255,216,255,192,0,17,8,0,128,0,128]);
+ let calls=0,closed=0,fail=false,interrupt=false,release,cleared=0;
+ const controller=new AbortController();
+ const {readWallSwatch}=load(read('surveySwatch.ts'),{Blob,onSceneMemoryRelease:fn=>{release=fn;},createImageBitmap:async()=>{
+    calls++;if(interrupt)controller.abort();if(calls===4)release();
+    return {width:128,height:128,close(){closed++;}};
+ },OffscreenCanvas:class{getContext(){return {clearRect(){cleared++;},drawImage(){if(fail)throw Error('unavailable');},getImageData(){
+   const pixels=new Uint8ClampedArray(96*96*4);
+   for(let i=0;i<pixels.length;i+=4)pixels.set([140,128,111,255],i);
+   return {data:pixels};
+ }};}}});
+ assert.deepEqual(Array.from(await readWallSwatch(g,data.buffer)),[140,128,111]);
+ data[9]=128;
+ assert.equal(await readWallSwatch(g,data.buffer),undefined);
+ assert.equal(calls,1);
+ data[9]=0;fail=true;
+ assert.equal(await readWallSwatch(g,data.buffer),undefined);
+ fail=false;interrupt=true;
+ assert.equal(await readWallSwatch(g,data.buffer,controller.signal),undefined);
+ assert.equal(await readWallSwatch(g,data.buffer,controller.signal),undefined);
+ interrupt=false;
+ assert.equal(await readWallSwatch(g,data.buffer),undefined);
+ assert.equal(calls,4);assert.equal(closed,calls);assert.equal(cleared,2);
+ g.dispose();
+});
+
 test('source geometry shares the registered road/building frame after a kilometre of travel, with all source vertices retained',async()=>{
  const lat=37.66,lon=127.02,R=6378137,kx=111320*Math.cos(lat*Math.PI/180),expected=[[0,0,5],[500,1000,50],[510,1010,50]];
  const points=expected.map(([x,y,z])=>{const la=(lat+y/110540)*Math.PI/180,lo=(lon+x/kx)*Math.PI/180,r=R+z;return[r*Math.cos(la)*Math.cos(lo),-r*Math.cos(la)*Math.sin(lo),r*Math.sin(la)];});

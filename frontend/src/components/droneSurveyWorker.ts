@@ -12,6 +12,7 @@ import {ringIndex} from './footprintIndex';
 import {alignSurveyWallFrames} from './surveyWallFrames';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings} from './surveyOfficeTrim';
+import {withWallSwatch} from './surveySwatch';
 import {surveyLedges} from './surveyLedges';
 import {measuredFascia,type Fascia} from './droneFascia';
 import {applyBuildingAppearance,surveyedAppearance,type BuildingAppearance} from './buildingAppearance';
@@ -94,13 +95,13 @@ async function survey(e: MessageEvent<SurveyJob>) {
   const T = 9;
   const blocks = Array.from({ length: towers.length / T }, (_, i) => ({
     x: towers[i * T], y: towers[i * T + 1], h: towers[i * T + 2], g: towers[i * T + 3], s: towers[i * T + 4], n: towers[i * T + 5], style: towers[i * T + 6],
-    c: new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]), sourceTints:surfaceTints?.subarray(i*6,i*6+6), scale: facadeScale?.[i] ?? 1, source: towers[i * T + 7], outline: outlines[i] ?? [],appearance:appearances?.[i],floors:appearances?.[i]?.floors,
+    c: new THREE.Color(tints[i * 3], tints[i * 3 + 1], tints[i * 3 + 2]), sourceTints:surfaceTints?.subarray(i*6,i*6+6), scale: facadeScale?.[i] ?? 1, source: towers[i * T + 7], outline: outlines[i] ?? [],appearance:appearances?.[i],floors:appearances?.[i]?.floors,observedWall:false,
   }));
   // (a large complex's whole outline is looked over, not just round its centre)
   const probes: { x: number; y: number }[] = [...blocks];
   let photos: PhotoBuilding[] = [];
   const failures:SurveyFailure[]=[];
-  try { photos = await photoBuildingsNear(key, lat0, lon0, probes, { onFailure: f=>failures.push(f), deadlineMs: 8000,outlines }); } catch { failures.push({kind:'unknown'}); }
+  try { photos = await photoBuildingsNear(key, lat0, lon0, probes, { onFailure: f=>failures.push(f), deadlineMs: 8000,outlines,swatchView:e.data.trimView }); } catch { failures.push({kind:'unknown'}); }
   photos.forEach(ph=>ph.geometry.computeBoundingBox());
   const measured=photos.map(({cx,cy,hull,geometry})=>({cx,cy,hull,height:geometry.boundingBox!.max.z}));
   const [ox,oy]=surveyAlignment(blocks,measured);
@@ -153,9 +154,13 @@ async function survey(e: MessageEvent<SurveyJob>) {
     if (!g.getAttribute("normal")) g.computeVertexNormals();
     const shared = fastMergeVertices(g);
     if (shared !== g) g.dispose();
-    paintSurveySourceColour(shared.getAttribute('color').array as Float32Array,surface,bl.sourceTints);
+    // A reliable measured wall colour is already baked into the mesh.
+    // Exclude it from coarse tint replay. The independent roof still
+    // accepts late aerial paint, as do walls without enough evidence.
+    const observed=surface!==1&&bl.observedWall;
+    if(!observed)paintSurveySourceColour(shared.getAttribute('color').array as Float32Array,surface,bl.sourceTints);
     let list = byMat.get(m); if (!list) byMat.set(m, list = []);
-    list.push({ g: shared, style: bl.style, source: bl.source, surface, key:modelKey, error:heightError });
+    list.push({ g: shared, style: bl.style, source: bl.source, surface:observed?3:surface, key:modelKey, error:heightError });
   };
   const fronts=new Map<number,Fascia>();
   const hide: number[] = [];
@@ -164,13 +169,18 @@ async function survey(e: MessageEvent<SurveyJob>) {
   const groups = !roadRejected.size ? preliminary : matchSurveyBuildings(blocks, photos.map(ph => ({ ...ph, height: ph.geometry.boundingBox!.max.z })), ox, oy, complete);
   const misses=e.data.debug?blocks.flatMap((bl,i)=>groups.has(i)?[]:[{source:bl.source,x:bl.x,y:bl.y,complete:complete[i],nearest:diagnostics.map(ph=>({x:ph.x,y:ph.y,height:ph.height,hull:ph.hull,distance:Math.hypot(bl.x-ph.x,bl.y-ph.y),roadRejected:roadRejected.has(ph.key),conflict:roadConflicts.get(ph.key)})).sort((a,b)=>a.distance-b.distance).slice(0,3)}]):undefined;
   for (const [bi, models] of groups) {
-    const bl = blocks[bi];
     for (const mi of models) {
+      const bl = {...blocks[bi]};
       const ph = photos[mi], top = ph.geometry.boundingBox!.max.z;
       modelKey=ph.key;
       heightError=Math.abs(bl.h-top);
       const shape = surveyedShape(ph, bl.g - 0.25, undefined, 1.0, undefined, top < 150||bl.appearance?.style==='apt');
-      if(bl.appearance){const body=shape.roofZ===null?top:shape.roofZ-shape.z0;bl.appearance=surveyedAppearance(bl.appearance,body);}
+      if(bl.appearance){
+        const body=shape.roofZ===null?top:shape.roofZ-shape.z0;
+        const profile=surveyedAppearance(bl.appearance,body);
+        bl.appearance=withWallSwatch(profile,ph.swatch);
+        bl.observedWall=bl.appearance!==profile;
+      }
       if(bl.appearance){
         for(const g of [shape.walls,shape.ends,shape.cores,shape.bands])alignSurveyWallFrames(g);
       }
@@ -189,6 +199,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
       shape.painted?.dispose();
     }
     matched++;
+    const bl=blocks[bi];
     hide.push(bl.style, bl.s, bl.n);
   }
   const parts: SurveyPart[] = [];

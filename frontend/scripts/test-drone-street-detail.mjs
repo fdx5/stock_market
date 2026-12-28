@@ -13,6 +13,20 @@ function load(name,globals={}){
 }
 const model=load('sceneCars');
 
+test('packed wheel heights keep all four corners distinct across negative and distant tile boundaries',()=>{
+  const source=readFileSync(new URL('../src/components/sceneStreet.ts',import.meta.url),'utf8');
+  const key=source.slice(source.indexOf('const roadCornerKey='),source.indexOf('const corner=(r:RealEstateRoad,memo'));
+  const cell=vm.runInNewContext(transformSync(key+';roadCornerKey;',{loader:'ts'}).code);
+  const seen=new Set();
+  for(const x of [-230000,-16385,-16384,-16383,-1,0,1,16382,16383,16384,241000]){
+    for(const y of [-220000,-16385,-16384,-16383,-1,0,1,16382,16383,16384,246000]){
+      assert.ok(!seen.has(cell(x,y)));
+      seen.add(cell(x,y));
+      if(Math.max(Math.abs(x),Math.abs(y))<16384)assert.ok(cell(x,y)<2**30);
+    }
+  }
+});
+
 test('photographic reference requires an identified office tower and compatible measured runs',()=>{
   const {buildingAppearanceProfile}=load('buildingAppearance');
   const {curtainElevations}=load('surveyOfficeTrim');
