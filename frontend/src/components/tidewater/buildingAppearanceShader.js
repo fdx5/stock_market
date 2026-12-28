@@ -101,7 +101,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
         let veinUV=uv.y*3.4+uv.x*(.9+slab)+1.55*bed;
         let vein=(1.-smoothstep(.015,.135+3.*px.y,abs(fract(veinUV)-.5)))
           *(1.-smoothstep(.006,.055,max(px.x,px.y)));
-        let grit=(skyNoise(uv*17.)-.5)*(1.-smoothstep(.009,.052,max(px.x,px.y)));
+        var grit=0.;
+        if(max(px.x,px.y)<.052){
+          grit=(skyNoise(uv*17.)-.5)*(1.-smoothstep(.009,.052,max(px.x,px.y)));
+        }
         paint *= vec3f(1.)+vec3f(.135,.111,.09)*bed*wallDetail+.105*grit-.092*vein;
         rough=clamp(rough+.28*grit-.08*vein,.32,.88);
         relief += .0011*grit+.00055*bed;
@@ -241,7 +244,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let shade = (skyHash(floor(ruv))-.5)*sharp;
     let roofTone = skyNoise(roofM*vec2f(.47,.29));
     let roofWear = smoothstep(.46,.82,roofTone)*smoothstep(.22,.72,skyNoise(roofM*1.23))*sharp;
-    let grain = (skyNoise(roofM*6.4)-.5)*(1.-smoothstep(.032,.14,max(roofPixel.x,roofPixel.y)));
+    var grain=0.;
+    if(max(roofPixel.x,roofPixel.y)<.14){
+      grain=(skyNoise(roofM*6.4)-.5)*(1.-smoothstep(.032,.14,max(roofPixel.x,roofPixel.y)));
+    }
     let bond = max(lap.x,lap.y);
     rough = clamp(.75+.18*roofTone-.29*roofWear+.13*grain,.38,.97);
     paint *= (.82+.31*roofTone+.13*shade+.15*grain)*(1.-.29*roofWear-.23*bond);
@@ -261,7 +267,10 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     // Use one signed lip so the two sides do not both catch a highlight.
     let weldDist=(fract(ruv.x+.5)-.5)*spanM.x-.039;
     let weld=(1.-smoothstep(.006-raa.x,.012+raa.x,abs(weldDist)))*min(1.,.018/roofPixel.x);
-    let granules=(terrainNoise(roofM*35.7)-.5)*(1.-smoothstep(.01,.048,deckPx));
+    var granules=0.;
+    if(deckPx<.048){
+      granules=(terrainNoise(roofM*35.7)-.5)*(1.-smoothstep(.01,.048,deckPx));
+    }
     let lapTint=terrainHash(vec2f(strip,floor(ruv.y)))-.5;
     paint*=1.+.16*lapTint*sharp+.39*granules-.46*weld;
     rough=clamp(rough+.21*granules-.24*weld,.29,.98);
@@ -550,6 +559,12 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let anodic=select(bronzeTrim,vec3f(.53,.556,.548),silver);
     let bayNumber = floor(in.uv.x);
     let bayGroup = floor((bayNumber+variant)/3.);
+    // One fit-out per occupied suite. The same partition grid controls
+    // the ceiling, the shades and the colour of the light behind them.
+    var suiteTone=.5;
+    if(officeWall && (distant<1. || frame.night>.0)){
+      suiteTone=skyHash(vec2f(bayGroup,floor(in.uv.y))+buildingSeed*.039);
+    }
     let sectionTone = fract(sin(bayGroup*73.15+buildingSeed)*4827.4);
     let closeBlock = 1.0-smoothstep(.09,.55,max(footprint.x,footprint.y));
     if (officeWall && !tower && !lobby && plain<.5 && in.uv.y>=1. && finish<3.5){
@@ -988,7 +1003,6 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
           let ceiling = hitsSide*smoothstep(-soft,soft,sideT.x-sideT.y)*step(.0,rayIn.y);
           // Fit-out is shared by a whole suite. Square panels and long
           // battens sit in the same ceiling grid, behind the glass.
-          let suiteTone=skyHash(vec2f(bayGroup,floor(in.uv.y))+buildingSeed*.039);
           let modular=suiteTone>.57;
           let pitch=select(vec2f(2.4,1.8),vec2f(1.8,1.8),modular);
           let size=select(vec2f(.62,.13),vec2f(.295),modular);
@@ -1106,10 +1120,29 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let below=smoothstep(-metric.y,.012+metric.y,dist);
       let occlusion=below*(1.-smoothstep(.065,.17+metric.y,dist));
       let shadow=below*(1.-smoothstep(shadeLength+.038-metric.y,shadeLength+.07+metric.y,dist));
-      let flow=skyNoise(vec2f(wallM.x*6.8,wallM.y*.55)+buildingSeed*.013);
-      let wash=below*(1.-smoothstep(.07,.47+metric.y,dist))*smoothstep(.46,.83,flow);
+      var wash=0.;
+      if(below>.001 && dist<.47+metric.y){
+        let flow=skyNoise(vec2f(wallM.x*6.8,wallM.y*.55)+buildingSeed*.013);
+        wash=below*(1.-smoothstep(.07,.47+metric.y,dist))*smoothstep(.46,.83,flow);
+      }
       paint*=1.-closeBlock*(.24*occlusion+.19*shadow*smoothstep(.05,.33,face)+.115*wash);
       rough=clamp(rough+.16*wash*closeBlock,.19,.95);
+      // A folded sill pan ends just outside each jamb. Its turned
+      // edge, recessed drip and end dam resolve independently in metres.
+      let lipPx=max(metric.x,metric.y);
+      if(dist>-.02-metric.y && dist<.18+metric.y && lipPx<.145){
+        let over=(edge.x-width)*f.z;
+        let cap=1.-smoothstep(.054-metric.x,.067+metric.x,over);
+        let nose=1.-smoothstep(.034-metric.y,.043+metric.y,abs(dist-.041));
+        let hem=1.-smoothstep(.007-metric.y,.012+metric.y,abs(dist-.062));
+        let dam=1.-smoothstep(.006-metric.x,.012+metric.x,abs(over-.039));
+        let band=cap*nose*openings*(1.-smoothstep(.036,.145,lipPx));
+        let glint=1.-smoothstep(.0,.037+metric.y,dist);
+        let aluminium=mix(anodic,vec3f(.49,.49,.46),.23+.42*glint);
+        paint=mix(paint,aluminium*(1.-.49*hem-.33*dam),band);
+        metal=mix(metal,.63,band);
+        rough=mix(rough,.29,band);
+      }
     }
     paint = mix(paint * mix(1.,revealLight,pocket), framePaint * paneShade, trim);
     s.normal = normalize(mix(s.normal,revealNormal,pocket));
@@ -1163,11 +1196,20 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       // panes: each its own reflection (tint, sharpness) — and blinds or curtains drawn part way in some
       glass *= (0.82 + 0.36 * life) * interiorLight;
       glassRough = mix(0.16, 0.06 + 0.2 * tone, nearBy);
-      let blindDown = select(0.0, 0.25 + 0.6 * fract(life * 7.31), life > 0.58 && !lobby);
+      var blindDown = select(0.0, 0.25 + 0.6 * fract(life * 7.31), life > 0.58 && !lobby);
+      var blindColour = select(vec3f(0.42, 0.39, 0.33), vec3f(0.30, 0.31, 0.32), tone > 0.6);
+      if(officeWall && !lobby){
+        // A motorised bank shares its drop. Manually adjusted shades
+        // differ by at most a few centimetres across adjacent windows.
+        let sun=smoothstep(.02,.65,dot(in.N,frame.sunDir))*smoothstep(.0,.23,frame.sunDir.y);
+        let drop=smoothstep(.32,.94,suiteTone+.17*sun);
+        let slack=select(0.,(life-.5)*.056,elevation>.42);
+        blindDown=drop*(.91+slack);
+        blindColour=mix(vec3f(.29,.318,.329),vec3f(.51,.455,.36),.78*elevation+.22*suiteTone);
+      }
       let paneTop = centre.y + height;
       let blindEdge = paneTop - blindDown * 2.0 * height - blindOffset/max(f.w,.5);
-      let blind = smoothstep(blindEdge - footprint.y, blindEdge + footprint.y, paneUV.y) * step(0.001, blindDown) * nearBy;
-      let blindColour = select(vec3f(0.42, 0.39, 0.33), vec3f(0.30, 0.31, 0.32), tone > 0.6);
+      let blind = smoothstep(blindEdge - footprint.y, blindEdge + footprint.y, paneUV.y) * smoothstep(0.,.035,blindDown) * nearBy;
       // Folded blinds behind the pane, band-limited in storey coordinates.
       let slats = 1.0 - smoothstep(0.18,0.55,footprint.y*f.w*12.0);
       let fold = 1.0 + 0.13*cos((paneUV.y-blindEdge)*f.w*75.398)*slats;
@@ -1391,8 +1433,11 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
       let tint=mix(vec3f(.79,.90,.94),vec3f(.48,.82,.79),thickness);
       let rollOff=smoothstep(.04,.35,frame.sunDir.y)*(1.-frame.night);
       let lower=1.-smoothstep(.008,.079+footprint.y,q.y-centre.y+height);
-      let residue=terrainNoise(vec2f(wallM.x*4.26,wallM.y*.44)+vec2f(variant,.1));
-      let film=lower*outside*rollOff*smoothstep(.26,.79,residue);
+      var film=lower*outside*rollOff;
+      if(film>0.){
+        let residue=terrainNoise(vec2f(wallM.x*4.26,wallM.y*.44)+vec2f(variant,.1));
+        film*=smoothstep(.26,.79,residue);
+      }
       glass*=mix(vec3f(1.),tint,band);
       glass+=vec3f(.014,.015,.014)*film;
       glassRough=clamp(glassRough+.054*band+.122*film,.035,.88);
@@ -1652,7 +1697,8 @@ export const BUILDING_APPEARANCE_WGSL = /* wgsl */`{
     let occupancy = clamp(0.22 + building * 0.32 + office * 0.14 + (floorLight - 0.5) * 0.28 + (suite - 0.5) * 0.3, 0.12, 0.88);
     let zone = select(room,fract(sin(dot(vec2f(bayGroup,cell.y),vec2f(31.17,57.03))+buildingSeed)*43758.54),officeWall);
     let occupied = mix(select(0.0, 1.0, zone < occupancy), occupancy, distant);
-    let temperature = fract(building * 2.7 + suite * 0.22 + room * 0.16);
+    let temperature = select(fract(building * 2.7 + suite * 0.22 + room * 0.16),
+        mix(.29,.98,mix(suiteTone,.5,distant)),officeWall && !lobby);
     let warm = mix(vec3f(1.0, 0.51, 0.22), vec3f(1.0, 0.82, 0.58), smoothstep(0.0, 0.55, temperature));
     let tint = mix(warm, vec3f(0.70, 0.84, 1.0), smoothstep(0.55, 1.0, temperature));
     let brightness = (0.24 + building * 0.60 + office * 0.42) * (0.55 + floorLight * 0.50 + room * 0.38);

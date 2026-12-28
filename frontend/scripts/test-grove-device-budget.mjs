@@ -17,14 +17,42 @@ const grove=bounded=>load('sceneGroves.ts',{...landscape,...pool,treeFoliageTone
 test('lower tree detail preserves every branch and shares the same leaf indices',()=>{
  const {crownIndices}=grove(true);
  const order=Array.from({length:192*12},(_,i)=>i);
- const medium=crownIndices(order,96),far=crownIndices(order,48);
+ const full=crownIndices(order,192),medium=crownIndices(order,96),far=crownIndices(order,48);
+ assert.equal(new Set(full).size,order.length);
+ assert.deepEqual(full.slice(0,medium.length),medium);
+ assert.deepEqual(medium.slice(0,far.length),far);
  assert.equal(new Set(medium).size,96*12);
  assert.equal(new Set(far).size,48*12);
  for(let i=0;i<48;i++){
   const first=far[i*12];
   assert.equal(Math.floor(first/48),i);
   assert.equal(first%12,0);
-  assert.deepEqual(far.slice(i*12,i*12+12),medium.slice(i*24,i*24+12));
+  for(let k=0;k<4;k++){
+   const start=(i+k*48)*12;
+   assert.equal(Math.floor(full[start]/48),i);
+   assert.deepEqual(Array.from(full.slice(start,start+12)),order.slice(full[start],full[start]+12));
+  }
+ }
+});
+
+test('flight crowns retain branches around the trunk and outward shading at every scale',()=>{
+ const {treeMeshModel}=grove(false);
+ for(let species=0;species<5;species++)for(const count of [192,96,48,24]){
+  const g=treeMeshModel(species,1,count,3),{position,normal}=g.attributes;
+  const read=(attr,i)=>new THREE.Vector3().fromBufferAttribute(attr,i);
+  const sectors=new Set();
+  for(let i=0;i<count*12;i+=3){
+   const a=read(position,i),b=read(position,i+1),c=read(position,i+2),n=read(normal,i);
+   assert.ok(Math.abs(n.length()-1)<1e-6);
+   assert.ok(b.sub(a).cross(c.sub(a)).dot(n)>0);
+   if(i%12===0){
+    const p=new THREE.Vector3();
+    for(let j=0;j<12;j++)p.add(read(position,i+j));
+    sectors.add(Math.floor(Math.atan2(p.z,p.x)*6/Math.PI));
+   }
+  }
+  assert.ok(sectors.size>=10);
+  g.dispose();
  }
 });
 

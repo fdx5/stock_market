@@ -57,7 +57,7 @@ function tube(out:Buffers,start:THREE.Vector3,end:THREE.Vector3,r0:number,r1:num
 export const TREE_LEAVES=192,TREE_LEAF_TRIANGLES=TREE_LEAVES*4,TREE_TRIANGLES=TREE_LEAF_TRIANGLES+32;
 /** Closed sprays with a raised, off-centre vein. Matching corner UVs are
  * required by the native four-vertex packing path, including at the folds. */
-function leaf(out:Buffers,center:THREE.Vector3,width:number,length:number,q:THREE.Quaternion,cell:number,tint:number){
+function leaf(out:Buffers,center:THREE.Vector3,width:number,length:number,q:THREE.Quaternion,cell:number,tint:number,crown:THREE.Vector3){
  const fold=width*(.13+.055*Math.sin(center.x*7+center.y)),skew=.12*Math.sin(center.z*11+center.x);
  const points=[new THREE.Vector3(skew*width,fold*.74,length*.53),new THREE.Vector3(0,fold,-length*.47),new THREE.Vector3(-width*.5,0,length*skew),new THREE.Vector3(width*.5,fold*.22,-length*skew)].map(p=>p.applyQuaternion(q).add(center));
  const uv=[[.5,1],[.5,0],[0,.5],[1,.5]],faces=[[0,1,2],[0,3,1],[0,2,3],[1,3,2]];
@@ -65,6 +65,10 @@ function leaf(out:Buffers,center:THREE.Vector3,width:number,length:number,q:THRE
  const u0=cell%8/8+4/1024,u1=(cell%8+1)/8-4/1024,v0=1-(Math.floor(cell/8)+1)/3+4/576,v1=1-Math.floor(cell/8)/3-4/576;
  for(const f of faces){let[a,b,c]=f;const normal=points[b].clone().sub(points[a]).cross(points[c].clone().sub(points[a])),mid=points[a].clone().add(points[b]).add(points[c]).multiplyScalar(1/3).sub(centroid);
   if(normal.dot(mid)<0){[b,c]=[c,b];normal.negate();}normal.normalize();const base=out.position.length/3;
+  // Light a spray as part of the crown. Project the outward direction
+  // into the face tangent plane before bending the shading normal so
+  // even the underside retains a positive dot with its geometric normal.
+  normal.multiplyScalar(1-1.48*normal.dot(crown)).addScaledVector(crown,1.48).normalize();
   for(const k of [a,b,c]){out.position.push(...points[k].toArray());out.normal.push(...normal.toArray());const light=k===0?1.14:k===1?.73:.98;out.color.push(tint*light*(k===0?1.06:1),tint*light,tint*light*.96);out.uv.push(u0+uv[k][0]*(u1-u0),v0+uv[k][1]*(v1-v0));}
   out.index.push(base,base+1,base+2);
  }
@@ -74,10 +78,14 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
  const style=PARK_TREE_STYLES[styleIndex],random=rng(seed+71),shape=styleIndex===2?[17,4,6.4]:styleIndex===4?[22,7.3,3.8]:styleIndex===1?[20,6.1,4.9]:styleIndex===3?[15,4.5,5.4]:[19,5.4,6.5];
  const[height,ry,radius]=shape,cy=height-ry,out:Buffers={position:[],normal:[],uv:[],color:[],index:[]};
  const leafScale=Math.min(maxLeafScale,Math.sqrt(TREE_LEAVES/leafCount));
- for(let n=0;n<leafCount/4;n++){
+ // The flight models keep fewer sprays. Distribute them around the
+ // entire envelope instead of enlarging four leaves at just six points.
+ const perBranch=leafCount>=192?4:leafCount>=96?2:1;
+ const branches=leafCount/perBranch;
+ for(let n=0;n<branches;n++){
   // Species silhouettes: tiered conifers, spreading pine and offset
-  // broadleaf limbs. Keep four closed leaflets per spray at every LOD.
-  const level=1-2*(n+.5)/(leafCount/4),a=n*2.3999632297+seed*.37;
+  // broadleaf limbs. Each folded leaf retains four closed faces.
+  const level=1-2*(n+.5)/branches,a=n*2.3999632297+seed*.37;
   const tiered=styleIndex===4||styleIndex===2;
   const whorl=.5+.5*Math.cos((level+1)*Math.PI*(styleIndex===4?6:4));
   const limb=.5+.5*Math.sin(a*3+level*1.8+seed);
@@ -86,15 +94,17 @@ export function treeMeshModel(styleIndex:number,seed=1,leafCount=TREE_LEAVES,max
   const rad=radius*Math.sqrt(1-level*level)*edge*(.74+random()*.31);
   const rise=tiered?.14*Math.sin(level*19):.36*(limb-.5);
   const branch=new THREE.Vector3(Math.cos(a)*rad+level*.48,cy+level*ry+rise,Math.sin(a)*rad);
-  const exposure=.71+.31*(level+1)*.5+.115*rad/radius;
-  for(let j=0;j<4;j++){
+  const crown=new THREE.Vector3(branch.x/radius,level*radius/ry+.23,branch.z/radius).normalize();
+  const exposure=.51+.42*(level+1)*.5+.17*rad/radius;
+  for(let k=0;k<perBranch;k++){
+   const j=perBranch===4?k:(n*3+k)%4;
    const p=branch.clone().add(new THREE.Vector3(Math.cos(a+j*.9)*(.15+j*.24),(random()-.5)*.60,Math.sin(a+j*.9)*(.15+j*.24)));
    // Give the outer twigs a rising branch and the inner pair a droop.
    // A horizontal fan became edge-on at street height.
    const yaw=a+(j%2?1:-1)*(.50+random()*.5);
    const tilt=(j%2===0?1:-1)*(.42+random()*.89)+(tiered?.31:-level*.18);
    const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt,yaw,(random()-.5)*.6)),needle=styleIndex===2||styleIndex===4;
-   leaf(out,p,leafScale*(needle?1.42:1.87)*(.86+random()*.52),leafScale*(needle?2.61:2.38)*(.82+random()*.59),q,style.cell+((n+j)&1),exposure*(.89+random()*.22));
+   leaf(out,p,leafScale*(needle?1.42:1.87)*(.86+random()*.52),leafScale*(needle?2.61:2.38)*(.82+random()*.59),q,style.cell+((n+k)&1),exposure*(.89+random()*.22),crown);
   }
  }
  const leafVertices=out.position.length/3;let low=Infinity;for(let i=1;i<out.position.length;i+=3)low=Math.min(low,out.position[i]);
@@ -108,12 +118,12 @@ type TreeBank={key:string;refs:number;geometries:THREE.BufferGeometry[];leaves:T
 const treeBanks=new Map<string,Promise<TreeBank>>();
 /** Keep one or two intact leaf meshes on every limb at distance.
  * Coarser levels are subsets of finer levels and share their vertices. */
-export function crownIndices(full:ArrayLike<number>,count:48|96){
+export function crownIndices(full:ArrayLike<number>,count:48|96|192){
  const ids:number[]=[];
- for(let branch=0;branch<48;branch++){
+ for(let k=0;k<count/48;k++){
+  for(let branch=0;branch<48;branch++){
   // Rotate the retained pair, alternating pitch and side around the trunk.
   const start=(branch*3+Math.floor(branch/5))%4;
-  for(let k=0;k<count/48;k++){
    const offset=(branch*4+(start+k)%4)*12;
    for(let j=0;j<12;j++)ids.push(full[offset+j]);
   }
@@ -149,14 +159,10 @@ async function acquireBank(texture:THREE.Texture|null,pause:()=>Promise<void>,bo
   // Far models for the drone's woodland on a phone (dronePlantPool): the tree made with a half, a
   // quarter and an eighth of its sprays, each leaf √2, 2 and 2.8× the size (treeMeshModel) — the
   // crown's cover kept, not thinned.
-  // The existing 48 and 96 spray subsets are nested. Reorder only whole
-  // sprays once so one bound index buffer can serve all three draw counts.
+  // Prefix draws and separate LOD buffers use the same nested subsets.
   if(!bounded&&!flightLod&&hybridSceneEnabled()){
-   const ids=full!.index!.array,source=ids.slice();
-   let offset=0;
-   for(const [start,step] of [[0,4],[2,4],[1,2]])for(let i=start;i<48;i+=step){
-    ids.set(source.subarray(i*48,i*48+48),offset);offset+=48;
-   }
+   const ids=full!.index!.array;
+   ids.set(crownIndices(ids,192));
    full!.userData.crownPrefixes=true;
   }
   full!.userData.lods=[];

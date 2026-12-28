@@ -69,6 +69,7 @@ def measure(page, cycles=6):
 
     meta = page.evaluate("""()=>{const n=__holoNative;return {
       canvas:[n.canvas.width,n.canvas.height],quality:n.quality.name,
+      viewport:[innerWidth,innerHeight],pixelRatio:n.canvas.width/innerWidth,
       renderer:document.querySelector('.re-holo-stage').dataset.renderer
     }}""")
     print(json.dumps({**meta, "chrome": page.context.browser.version}), flush=True)
@@ -104,10 +105,18 @@ if __name__ == "__main__":
         tab.route("**/*", lambda route: route.continue_() if route.request.method in
                   ("GET", "HEAD", "OPTIONS") else route.abort())
         errors = []
-        tab.on("pageerror", lambda _: errors.append(True))
+        # Escape opens the property map. Separate errors on the destination
+        # from flight errors, without logging URLs, API payloads or stacks.
+        def record_error(_):
+            path = tab.url.split("?", 1)[0].rstrip("/")
+            errors.append("flight" if path.endswith("/drone-explore") else
+                          "map" if path.endswith("/realestate-map") else "other")
+
+        tab.on("pageerror", record_error)
         tab.goto(f"http://127.0.0.1:{args.port}/drone-explore?{query}", wait_until="domcontentloaded")
         passed = measure(tab, args.cycles)
-        print(json.dumps({"pageErrors": len(errors)}))
+        print(json.dumps({"pageErrors": len(errors),
+                          "errorsByPage": {key: errors.count(key) for key in sorted(set(errors))}}))
         browser.close()
         if not passed or errors:
             raise SystemExit(1)

@@ -2026,13 +2026,18 @@ const TWIG_FALLBACK = /* wgsl */`    {
 `;
 const CANOPY = /* wgsl */`{
   // Stable world-space variation shared by near clusters and distant crowns.
+  let tint = terrainNoise(in.P.xz * 0.16 + in.P.y * 0.062);
+  // Reuse the clump lattice for its slope. At distance a cluster of
+  // folded leaves shares one soft lobe instead of blinking face by face.
+  let cluster = turfRelief(in.P.xz * 0.82 - in.P.y * 0.33);
+  let clumps = cluster.x;
+  let close = 1.0-smoothstep(.07,.39,length(fwidth(in.P)));
+  let broad=normalize(vec3f(-cluster.y,.88,-cluster.z));
+  s.normal=normalize(s.normal+(.63*(1.-close))*broad);
   let lightSide = clamp(dot(s.normal, frame.sunDir), -1.0, 1.0);
   let high = smoothstep(-0.55, 0.8, s.normal.y);
-  let tint = terrainNoise(in.P.xz * 0.16 + in.P.y * 0.062);
-  let clumps = terrainNoise(in.P.xz * 0.82 - in.P.y * 0.33);
   let shade = mix(vec3f(0.56,0.68,0.69),vec3f(1.08,1.04,0.87),high);
   let warm = vec3f(0.80,0.92,0.94) + tint * vec3f(0.37,0.15,0.01);
-  let close = 1.0-smoothstep(.07,.39,length(fwidth(in.P)));
   var dapple=1.;
   if(close>.001){
     let leaves = terrainNoise(in.P.xz*4.8 + in.P.y*vec2f(3.1,-4.5));
@@ -2047,7 +2052,7 @@ const CANOPY = /* wgsl */`{
   // shaded foliage keeps the silhouette from breaking into bright bands.
   let screenChroma=1.-close;
   let undergrowth=mix(vec3f(.68,.81,.72),vec3f(1.06,1.02,.89),inner);
-  s.albedo=mix(s.albedo,luminance(s.albedo)*undergrowth,.25*screenChroma);
+  s.albedo=mix(s.albedo,luminance(s.albedo)*undergrowth,.43*screenChroma);
   s.albedo *= shade * warm * (0.59 + 0.72 * clumps)*dapple*(1.-.105*screenChroma);
   s.translucency *= warm * (0.52 + 0.78 * high) * (1.0 - 0.22 * lightSide);
   // Broad skylight through the crown, strongest on the outside of
