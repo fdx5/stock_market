@@ -157,3 +157,24 @@ test('only the estimated deck can trim intrusive terrain in a grade separation',
  for(const structure of ['tunnel','underpass','elevated'])assert.equal(roadCutsTerrain({...bridge,structure}),false);
  assert.equal(roadCutsTerrain({structure:'ground'}),true);
 });
+
+test('fitted DEM motorway uses the final lower street and limits the grade at both banks',()=>{
+ const s=Array.from({length:49},(_,i)=>i*5),line=s.map(x=>[x,0]);
+ const deck=road('estimated',line,'bridge',{motorway:true,profile_line:line,profile_s:s,
+   profile_z:s.map(x=>x<120?6:7),structure_source:'OSM motorway bridge · estimated DEM profile'});
+ const original=structuredClone(deck);
+ const lower=road('below',[[120,-50],[120,50]],'unknown',{layer:0});
+ const a=road('a',[[-40,0],[0,0]]),b=road('b',[[240,0],[300,0]]);
+ const t=roadApproachTerrain([deck,a,b,lower],{...terrain,at:(x)=>x<50?2:x>180?4:5});
+ const z=s.map(x=>roadHeight(deck,t,x,0));
+ near(z[0],2);near(z.at(-1),4);
+ assert.ok(z[24]>=11.9);
+ for(let i=1;i<z.length;i++)assert.ok(Math.abs(z[i]-z[i-1])<=.561);
+ assert.deepEqual(deck,original);
+});
+test('a split downhill street does not become the bank of a continuous motorway',()=>{
+ const span=(id,x1,x2)=>road(id,[[x1,0],[x2,0]],'bridge',{motorway:true,profile_line:[[x1,0],[x2,0]],profile_z:[8,8],profile_s:[0,100],structure_source:'OSM motorway bridge · estimated DEM profile'});
+ const a=span('in',-100,0),b=span('out',0,100),street=road('below',[[0,0],[90,-50]]);
+ const t=roadApproachTerrain([a,b,street],{...terrain,at:()=>0});
+ near(roadHeight(a,t,0,0),8);near(roadHeight(b,t,0,0),8);
+});

@@ -4,7 +4,7 @@ import {nearestRoadPoint, roadHeight, roadProfileKey} from './roadLevels';
 
 /** Match a deck to ground only at a physical endpoint confirmed by both roads.
  * Match its bank height/crossfall and outward ground slope with a Hermite blend.
- * This changes neither source XY nor the bank-to-bank interior height profile. */
+ * Retain source XY and the interiors of all supplied survey profiles. */
 export function roadApproachHeight(roads: RealEstateRoad[], o: {
   at: (x:number,y:number)=>number;
   height: (road:RealEstateRoad,x:number,y:number)=>number;
@@ -71,11 +71,69 @@ export function roadApproachHeight(roads: RealEstateRoad[], o: {
       anchors.set(key, list);
     }
   }
-  if (!anchors.size) return null;
+  // Fit only generated profiles to the final terrain, which may have a
+  // different sampling interval and water level from the source DEM.
+  // Surveyed profiles continue to use the bank-only correction below.
+  const fitted=new Map<string,{s:number[];z:number[]}>();
+  const estimated=roads.filter(r=>r.structure==='bridge'&&r.profile_s&&r.profile_z&&r.profile_line&&
+    (r.structure_source?.startsWith('OSM motorway bridge')||r.link_id?.startsWith('motorway:')));
+  if(estimated.length){
+    const streets=roads.filter(r=>!r.layer&&r.line.length>=2&&
+      (r.structure==='ground'||r.structure==='unknown'||!r.structure)).map(r=>{
+      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+      for(const [x,y] of r.line){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+      return {r,x0,x1,y0,y1};
+    });
+    for(const r of estimated){
+      const key=profileKey(r),s=r.profile_s!,z=r.profile_z!.slice(),p=r.profile_line!,last=s.length-1,total=s[last];
+      if(fitted.has(key)||last<1||p.length!==s.length||z.length!==s.length||!(total>.01))continue;
+      for(const a of anchors.get(key)??[]){
+        const k=a.direction===1?0:last;
+        if(Math.abs(s[k]-a.along)<.1)z[k]=o.height(a.bankRoad,...a.point);
+      }
+      // Re-check lower surface streets against the terrain actually used by
+      // the scene. A projection onto a nearby parallel road is not a crossing.
+      for(let i=1;i<=last;i++){
+        const [x,y]=p[i-1],[x2,y2]=p[i],dx=x2-x,dy=y2-y,len=s[i]-s[i-1];
+        for(const {r:other,x0,y0,x1,y1} of streets){
+          if(x0>Math.max(x,x2)||x1<Math.min(x,x2)||y0>Math.max(y,y2)||y1<Math.min(y,y2))continue;
+          for(let j=1;j<other.line.length;j++){
+            const [a,b]=other.line[j-1],[c,d]=other.line[j],u=c-a,v=d-b,den=dx*v-dy*u;
+            if(!den||Math.abs(den)<.3*Math.hypot(u,v)*len)continue;
+            const t=((a-x)*v-(b-y)*u)/den,f=((a-x)*dy-(b-y)*dx)/den;
+            if(t<0||t>1||f<0||f>1)continue;
+            const at=s[i-1]+t*len;
+            if(Math.min(at,total-at)<18)continue;
+            const h=o.height(other,x+dx*t,y+dy*t)+6.95;
+            const margin=other.width*.5+4;
+            for(let k=i-1;k>0&&at-s[k]<margin;k--)z[k]=Math.max(z[k],h);
+            for(let k=i;k<last&&s[k]-at<margin;k++)z[k]=Math.max(z[k],h);
+          }
+        }
+      }
+      // Propagate clearance in both directions, limiting the grade from
+      // each fixed endpoint. Never move a physical bank to satisfy a target.
+      const grade=Math.max(.112,Math.abs(z[last]-z[0])/total);
+      for(let i=1;i<last;i++)z[i]=Math.min(z[i],z[0]+grade*s[i],z[last]+grade*(total-s[i]));
+      for(let i=1;i<last;i++)z[i]=Math.max(z[i],z[i-1]-grade*(s[i]-s[i-1]));
+      for(let i=last-1;i>0;i--)z[i]=Math.max(z[i],z[i+1]-grade*(s[i+1]-s[i]));
+      fitted.set(key,{s,z});
+    }
+  }
+  if (!anchors.size&&!fitted.size) return null;
   return (road: RealEstateRoad, x:number, y:number) => {
+    if (road.structure!=='bridge'&&road.structure!=='elevated')return o.height(road,x,y);
+    const key=profileKey(road),fit=fitted.get(key);
+    if(fit){
+      const {s,z}=fit,at=o.nearest(road.profile_line??road.line,x,y).along;
+      let l=0,h=s.length-1;
+      while(h-l>1){const m=(l+h)>>1;if(s[m]<=at)l=m;else h=m;}
+      const u=Math.max(0,Math.min(1,(at-s[l])/(s[h]-s[l]||1)));
+      return z[l]+u*(z[h]-z[l]);
+    }
     const baseline = o.height(road, x, y);
-    const list = anchors.get(profileKey(road));
-    if (!list || !['bridge', 'elevated'].includes(road.structure ?? '')) return baseline;
+    const list = anchors.get(key);
+    if (!list) return baseline;
     const p = o.nearest(road.profile_line ?? road.line, x, y);
     let correction = 0, closest = Infinity,lower=-Infinity,upper=Infinity;
     for (const anchor of list) {
