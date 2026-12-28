@@ -639,7 +639,7 @@ function roadWorkerMain() {
     const Mf = { p: [] as number[], n: [] as number[], i: [] as number[], c: [] as number[],level:[] as number[] };
     const Rail = { p: [] as number[], n: [] as number[], i: [] as number[] };
     const St = { p: [] as number[], n: [] as number[], i: [] as number[] };
-    const Wk = { p: [] as number[], n: [] as number[], i: [] as number[],level:[] as number[] };
+    const Wk = { uv: [] as number[], p: [] as number[], n: [] as number[], i: [] as number[],level:[] as number[] };
     const kerbs:number[][]=[];
     const walkPaths: number[] = [];
     const lanes: number[] = [];
@@ -682,7 +682,7 @@ function roadWorkerMain() {
       const parent=prepared[r.id].r;
       const taper=(col||out===S)&&r.oneway&&r.deckJoins?.length?rules.taperPaint(parent,r.lanes,
         rules.along(parent.line,l[0][0],l[0][1]).total):undefined;
-      const station=taper?rules.along(parent.line,l[0][0],l[0][1]).along:0;
+      const station=(taper||out===Wk)?rules.along(parent.line,l[0][0],l[0][1]).along:0;
       const at = (s: number) => {
         const k=segmentAt(s);
         const f = Math.min(1, Math.max(0, (s - cum[k]) / ((cum[k + 1] - cum[k]) || 1)));
@@ -750,6 +750,8 @@ function roadWorkerMain() {
               const h=col?pavedAt(P.s,offset):heightAt(P,offset);
               out.p.push(px,py,h+lift);
               if(out===S)S.uv.push(offset/r.width,taper&&layout===-r.lanes?taper.asphalt(station+P.s):layout);
+              // Metres from the asphalt edge and along the unsplit parent.
+              else if(out===Wk)Wk.uv.push(Math.abs(offset)-r.width*.5,station+P.s);
               out.level?.push(r.kind[P.k]>0?1:0);
               out.n.push(0, 0, 1);
               if (out.c && col) out.c.push(col[0], col[1], col[2]);
@@ -917,12 +919,14 @@ function roadWorkerMain() {
         };
         band(r, w / 2 + sw / 2, sw, rules.surfaceLift+.15, Wk, null, 0, across(1));
         band(r, -(w / 2 + sw / 2), sw, rules.surfaceLift+.15, Wk, null, 0, across(-1));
+        const start=rules.along(prepared[r.id].r.line,r.line[0][0],r.line[0][1]).along;
+        const cum=lengths.get(r)!;
         for (const side of [1, -1]) {
           for (let k = 0; k < r.line.length - 1; k++) {
             if (flat(k)||across(side)(k)) continue;
             const A = r.line[k], B = r.line[k + 1], na = normalAt(r.line, k), nb = normalAt(r.line, k + 1), e = w / 2;
             const a = [A[0] + na[0] * side * e, A[1] + na[1] * side * e], b = [B[0] + nb[0] * side * e, B[1] + nb[1] * side * e];
-            kerbs.push([...a,r.z[k]+rules.surfaceLift,...b,r.z[k+1]+rules.surfaceLift,-na[0]*side,-na[1]*side,side]);
+            kerbs.push([...a,r.z[k]+rules.surfaceLift,...b,r.z[k+1]+rules.surfaceLift,-na[0]*side,-na[1]*side,side,start+cum[k],start+cum[k+1]]);
           }
           // street trees by the kerb, one every ~12 m (one species along a road)
           for (let k = 1; k < r.line.length; k += 2) {
@@ -1078,6 +1082,7 @@ function roadWorkerMain() {
       if (!o.i.length) return null;
       const a: any = { position: new Float32Array(o.p), normal: new Float32Array(o.n), index: new Uint32Array(o.i) };
       if (o===S) a.uv=new Float32Array(S.uv);
+      else if(o===Wk)a.uv=new Float32Array(Wk.uv);
       if (o.c) a.color = new Float32Array(o.c);
       if(o.level)a.level=new Float32Array(o.level);
       return a;
@@ -1107,17 +1112,22 @@ function roadWorkerMain() {
     }
     const clearance=(self as unknown as {__terrainClearance:ReturnType<typeof terrainSurfaceClearance>}).__terrainClearance;
     const surface=clearance.clipBox(clearance.drape(arr(S),g),box),nearPaint=clearance.clipBox(clearance.drape(arr(Mk),g,rules.paintLift),box),farPaint=clearance.clipBox(clearance.drape(arr(Mf),g,rules.paintLift),box);
-    const walks=clearance.drape(arr(Wk),g,.17);
+    const walks=clearance.drape(arr(Wk),g,.17,true);
     if(surface&&walks&&kerbs.length){
       const lookup=clearance.index(surface),p=Array.from(walks.position),n=Array.from(walks.normal),idx=Array.from(walks.index),levels=Array.from(walks.level??new Float32Array(p.length/3));
+      const kerbUV=Array.from(walks.uv!);
       for(const edge of kerbs){const line=lookup.trace(edge.slice(0,3),edge.slice(3,6));
+        const dx=edge[3]-edge[0],dy=edge[4]-edge[1],scale=(edge[10]-edge[9])/Math.max(1e-9,dx*dx+dy*dy);
+        const station=(v:number[])=>edge[9]+((v[0]-edge[0])*dx+(v[1]-edge[1])*dy)*scale;
         for(let k=3;k<line.length;k+=3){const a=line.slice(k-3,k),b=line.slice(k,k+3),base=p.length/3;
+          const u=station(a),v=station(b);
+          kerbUV.push(-.15,u,-.15,v,0,v,0,u);
           p.push(...a,...b,b[0],b[1],b[2]+.15,a[0],a[1],a[2]+.15);
           for(let j=0;j<4;j++){n.push(edge[6],edge[7],0);levels.push(0);}
           if(edge[8]>0)idx.push(base,base+2,base+1,base,base+3,base+2);else idx.push(base,base+1,base+2,base,base+2,base+3);
         }
       }
-      walks.position=new Float32Array(p);walks.normal=new Float32Array(n);walks.index=new Uint32Array(idx);walks.level=new Float32Array(levels);
+      walks.uv=new Float32Array(kerbUV);walks.position=new Float32Array(p);walks.normal=new Float32Array(n);walks.index=new Uint32Array(idx);walks.level=new Float32Array(levels);
     }
     const clipPaths=(packed:number[],stride:number,header:number)=>{
       const result:number[]=[];

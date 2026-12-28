@@ -89,8 +89,10 @@ test('channel edges refine locally without retriangulating all open water',async
  let max=-Infinity,large=0;
  for(let i=0;i<a.pos.length;i+=3)max=Math.max(max,a.pos[i]+.3*a.pos[i+2]);
  for(let i=0;i<a.index.length;i+=3){
-  const p=a.index[i]*3,q=a.index[i+1]*3;
+  const p=a.index[i]*3,q=a.index[i+1]*3,r=a.index[i+2]*3;
+  const cross=(a.pos[q+2]-a.pos[p+2])*(a.pos[r]-a.pos[p])-(a.pos[q]-a.pos[p])*(a.pos[r+2]-a.pos[p+2]);
+  assert.ok(cross>0,'preserve water winding after clipping');
   if(Math.hypot(a.pos[p]-a.pos[q],a.pos[p+2]-a.pos[q+2])>2)large++;
  }
- assert.ok(max<1.6);assert.ok(large>5);
+ assert.ok(max<=.001&&max>-.01);assert.ok(large>5);
 });

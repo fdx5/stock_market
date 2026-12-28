@@ -303,6 +303,8 @@ export class DroneWorld {
     this.asphalt.userData.asphalt = true;
     this.asphalt.userData.laneWear = true;
     this.concrete.userData.civilConcrete = true;
+    this.paving.userData.walkFinish = true;
+    this.paving.userData.streetPaving = true;
     this.paint.userData.lanePaint = true;
     void paintedTexture('asphalt',1024).then(map=>{if(this.disposed){map.dispose();return;}this.asphaltMap=map;this.asphalt.map=map;this.asphalt.color.set('#ffffff');this.asphalt.needsUpdate=true;});
     this.traffic = makeDroneTraffic(o.seed + 31, !o.hq);
@@ -1286,12 +1288,13 @@ export class DroneWorld {
         zup.add(mesh);
         t.dispose.push(geo.dispose.bind(geo));
       }
-      const mesh = (a: { position: Float32Array; normal: Float32Array; index: Uint16Array|Uint32Array; color?: Float32Array;level?:Float32Array } | null, m: THREE.Material, name: string, cast = false) => {
+      const mesh = (a: { position: Float32Array; normal: Float32Array; index: Uint16Array|Uint32Array; color?: Float32Array;level?:Float32Array;uv?:Float32Array } | null, m: THREE.Material, name: string, cast = false) => {
         if (!a) return null;
         const geo = new THREE.BufferGeometry();
         geo.setAttribute("position", new THREE.BufferAttribute(a.position, 3));
         geo.setAttribute("normal", new THREE.BufferAttribute(a.normal, 3));
         if (a.color) geo.setAttribute("color", new THREE.BufferAttribute(a.color, 3));
+        if(a.uv)geo.setAttribute('uv',new THREE.BufferAttribute(a.uv,2));
         if(a.level)geo.setAttribute('roadLevel',new THREE.BufferAttribute(a.level,1));
         geo.setIndex(new THREE.BufferAttribute(a.index, 1));
         geo.computeBoundingSphere();

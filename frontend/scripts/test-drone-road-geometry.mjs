@@ -36,6 +36,21 @@ test('streamed paving clears saddle terrain and keeps each vertical kerb exactly
   else {tops++;for(const w of [[1/3,1/3,1/3],[.6,.2,.2],[.2,.6,.2],[.2,.2,.6]]){const q=[0,1,2].map(k=>a.reduce((s,p,i)=>s+p[k]*w[i],0));assert.ok(q.every(Number.isFinite));assert.ok(q[2]>=ground(q[0],q[1])+.1699);}}
  }assert.ok(tops>20&&kerbs>20);
 });
+test('paving joints follow physical distance through ground cuts, vertical kerbs and adjacent tiles',async()=>{
+ const r=road([[-150,0],[150,0]],24);
+ for(const box of [[-100,-100,0,100],[0,-100,100,100]]){
+  const {out}=await run([r],[],box);
+  const {position:p,uv}=out.walks;
+  assert.equal(uv.length*3,p.length*2);
+  let side=0,top=0;
+  for(let i=0;i<p.length/3;i++){
+   assert.ok(Math.abs(uv[2*i+1]-(150+p[3*i]))<.001,'continuous chainage');
+   if(uv[i*2]<-.001)side++;
+   else {top++;assert.ok(Math.abs(uv[2*i]-(Math.abs(p[3*i+1])-12))<.001);}
+  }
+  assert.ok(side>0&&top>0);
+ }
+});
 test('road width crossing a tile boundary is complete even when its centreline lies outside that tile',async()=>{
  const box=[-100,-100,100,0],{out}=await run([road([[-150,10],[150,10]],24)],[],box);assert.ok(out?.surface);
  const p=out.surface.position;let low=Infinity,high=-Infinity;for(let k=0;k<p.length;k+=3){low=Math.min(low,p[k+1]);high=Math.max(high,p[k+1]);assert.ok(p[k]>=-100.0001&&p[k]<=100.0001);}

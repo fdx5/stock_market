@@ -2278,6 +2278,41 @@ const WALK_FINISH = /* wgsl */`{
   let bump=(gradient.x*vec2f(dy.y,-dy.x)+gradient.y*vec2f(-dx.y,dx.x))*sign(det)/max(abs(det),.00001);
   s.normal=normalize(s.normal-vec3f(bump.x,0.,bump.y)*.0016);
 }`;
+// The same longitudinal joint meets the top and the vertical stone face.
+// UV gradients are evaluated before quantisation so joints disappear at
+// grazing angles, without changing pixel ratio or rebuilding distant tiles.
+const STREET_PAVING = /* wgsl */`{
+  let p=in.uv;
+  let pixel=max(.0004,length(fwidth(p)));
+  let fade=1.-smoothstep(.025,.135,pixel);
+  var relief=0.;
+  if(fade>0.){
+    let stone=p.x<.20;
+    let row=floor((p.x-.20)*5.);
+    let span=select(.40,1.,stone);
+    let run=p.y+select(fract(row*.5)*.20,0.,stone);
+    let course=select((.5-abs(fract(p.x*5.)-.5))*.20,min(abs(p.x),.20-p.x),stone);
+    let joint=(.5-abs(fract(run/span)-.5))*span;
+    let seed=terrainHash(vec2f(select(row,-3.,stone),floor(run/span)));
+    let d=min(course,joint);
+    let gap=(1.-smoothstep(.001,.005+pixel*.56,d))*.006/(.006+pixel*.48);
+    let chamfer=1.-smoothstep(.001,.011+pixel*.36,d);
+    let bevel=chamfer*(1.-gap);
+    let aggregate=terrainHash(floor(in.P.xz*211.))*(1.-smoothstep(.001,.012,pixel));
+    let tone=select(vec3f(.86,.87,.88)+vec3f(.23,.19,.14)*seed,
+                    vec3f(.83,.89,.96)*(.93+.16*seed+.19*aggregate),stone);
+    let damp=1.-smoothstep(-.15,.018,p.x);
+    s.albedo*=mix(vec3f(1.),tone*(1.-.76*gap+.095*bevel-.39*damp),fade);
+    s.roughness=mix(s.roughness,clamp(.81+.10*seed-.15*damp-.12*bevel,.48,.98),fade);
+    relief=fade*(.0014*seed-.003*chamfer-.004*gap);
+  }
+  let n=normalize(in.N);
+  let a=cross(dpdy(in.P),n);
+  let b=cross(n,dpdx(in.P));
+  let det=dot(dpdx(in.P),a);
+  let grad=(dpdx(relief)*a+dpdy(relief)*b)*sign(det)/max(abs(det),.000004);
+  s.normal=normalize(s.normal-grad*min(.84,.44/max(length(grad),.001)));
+}`;
 const STRIPE = /* wgsl */`{
   let visibility = 1.0 - smoothstep(0.025,0.16,length(fwidth(in.P.xz)));
   let weathering = terrainNoise(in.P.xz * 0.92);
@@ -3452,6 +3487,7 @@ export class ComplexRenderer {
     }
     if (source.userData.kerbStone) surface += KERB_STONE;
     if (source.userData.walkFinish) surface += WALK_FINISH;
+    if (source.userData.streetPaving) surface += STREET_PAVING;
     if (source.userData.asphalt) surface += STREET_SURFACE;
     if (source.userData.laneWear) surface += scans ? LANE_WEAR.replace('// STREET_SCAN', STREET_SCAN) : LANE_WEAR;
     if (source.userData.civilConcrete) surface += CIVIL_CONCRETE;

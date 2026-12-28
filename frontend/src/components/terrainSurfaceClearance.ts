@@ -65,11 +65,13 @@ export function terrainSurfaceClearance(){
   }
   return changed?{position:new Float32Array(p),normal:new Float32Array(n),index:new Uint32Array(idx),...(input.uv?{uv:new Float32Array(uv)}:{}),...(input.color?{color:new Float32Array(c)}:{}),...(input.level?{level:new Float32Array(l)}:{})}:input;
  };
- const drape=(input:Surface|null,g:Grid,lift=.02):Surface|null=>{
+ // Road UV.y carries a discrete lane layout. Paving uses two continuous
+ // coordinates, both of which must follow cuts across terrain triangles.
+ const drape=(input:Surface|null,g:Grid,lift=.02,metricUV=false):Surface|null=>{
   if(!input)return null;
   const uv:number[]=[];
   const positions:number[]=[],normals:number[]=[],colours:number[]=[],levels:number[]=[],indices:number[]=[],originals=new Map<number,number>(),p=input.position,x0=g.ox-g.R,y0=g.oy-g.R;let changed=false;
-  const emit=(q:P,z:number,w:number[],ids:number[])=>{const k=positions.length/3;positions.push(q[0],q[1],z);for(let n=0;n<3;n++){normals.push(ids.reduce((s,id,i)=>s+input.normal[id*3+n]*w[i],0));if(input.color)colours.push(ids.reduce((s,id,i)=>s+input.color![id*3+n]*w[i],0));}if(input.uv)uv.push(ids.reduce((s,id,i)=>s+input.uv![id*2]*w[i],0),input.uv[ids[0]*2+1]);if(input.level)levels.push(input.level[ids[0]]);indices.push(k);};
+  const emit=(q:P,z:number,w:number[],ids:number[])=>{const k=positions.length/3;positions.push(q[0],q[1],z);for(let n=0;n<3;n++){normals.push(ids.reduce((s,id,i)=>s+input.normal[id*3+n]*w[i],0));if(input.color)colours.push(ids.reduce((s,id,i)=>s+input.color![id*3+n]*w[i],0));}if(input.uv)uv.push(ids.reduce((s,id,i)=>s+input.uv![id*2]*w[i],0),metricUV?ids.reduce((s,id,i)=>s+input.uv![id*2+1]*w[i],0):input.uv[ids[0]*2+1]);if(input.level)levels.push(input.level[ids[0]]);indices.push(k);};
   for(let k=0;k<input.index.length;k+=3){
    const ids=Array.from(input.index.subarray(k,k+3)),triangle:P[]=ids.map(id=>[p[id*3],p[id*3+1]]),heights=ids.map(id=>p[id*3+2]);
    if(Math.abs(cross(triangle[0],triangle[1],triangle[2]))<1e-9)continue;

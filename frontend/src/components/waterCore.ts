@@ -446,6 +446,36 @@ export async function waterSurface(rings: [number, number][][], field: WaterFiel
         seaA.push(1 + (sh < 80 && gl > 1e-3 ? shelter(x, y, gx / gl, gy / gl) : 0));
       } else { flow.push(ux, -uy); seaA.push(0); }
     };
+    // The collision grid is deliberately binary. Interpolate its coverage
+    // only for the visible shoreline, inside the surveyed polygon and its
+    // already triangulated holes. Do not alter the flood or road queries.
+    const coverage=(x:number,y:number)=>{
+      const d=field.data;
+      if(!d||d.coast)return field.wet(x,y)?1:0;
+      const u=(x-d.x0)/d.s,v=(y-d.y0)/d.s;
+      const i=Math.floor(u),j=Math.floor(v);
+      if(i<0||j<0||i+1>=d.nx||j+1>=d.ny)return field.wet(x,y)?1:0;
+      const k=j*d.nx+i,fx=u-i,fy=v-j,w=d.wet;
+      return ((1-fx)*w[k]+fx*w[k+1])*(1-fy)+((1-fx)*w[k+d.nx]+fx*w[k+d.nx+1])*fy;
+    };
+    // Always bisect from wet to dry so neighbouring triangles obtain
+    // identical intersections even when they traverse an edge in reverse.
+    const crossing=(inside:THREE.Vector2,outside:THREE.Vector2)=>{
+      let x=inside.x,y=inside.y,u=outside.x,v=outside.y;
+      for(let j=0;j<8;j++){
+        const m=(x+u)*.5,n=(y+v)*.5;
+        if(coverage(m,n)>=.5){x=m;y=n;}else{u=m;v=n;}
+      }
+      return new THREE.Vector2(x,y);
+    };
+    const emit=(a:THREE.Vector2,b:THREE.Vector2,c:THREE.Vector2)=>{
+      const area=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+      if(area<=1e-6)return;
+      const count=index.length;
+      push(a.x,a.y);push(b.x,b.y);push(c.x,c.y);
+      // Sub-millimetre slivers can collapse under the shared vertex key.
+      if(index[count]===index[count+1]||index[count]===index[count+2]||index[count+1]===index[count+2])index.length=count;
+    };
     const split = (a: THREE.Vector2, b: THREE.Vector2, c: THREE.Vector2, depth: number): void => {
       const ab = a.distanceTo(b), bc = b.distanceTo(c), ca = c.distanceTo(a), m = Math.max(ab, bc, ca);
       // (the open sea, past its surf zone, in larger triangles: it is all one level)
@@ -464,15 +494,28 @@ export async function waterSurface(rings: [number, number][][], field: WaterFiel
           Math.abs(field.shore((a.x+b.x+c.x)/3,(a.y+b.y+c.y)/3)-(da+db+dc)/3));
         if (error > .25) step = 4;
       }
-      // A centroid alone omitted wedges up to six metres wide at a
-      // river bank. Resolve mixed wet/dry triangles locally while leaving
-      // open water, coastlines, islands and the source wet field intact.
-      if(!isSea && m<step && m>1.45 && depth<=18){
-        const centre=wet(a,b,c);
-        if(field.wet(a.x,a.y)!==centre||field.wet(b.x,b.y)!==centre||field.wet(c.x,c.y)!==centre)
-          step=1.45;
+      if(m<step||depth>18){
+        if(isSea){push(a.x,a.y);push(b.x,b.y);push(c.x,c.y);return;}
+        const wa=coverage(a.x,a.y)>=.5,wb=coverage(b.x,b.y)>=.5,wc=coverage(c.x,c.y)>=.5;
+        if(wa===wb&&wa===wc){
+          if(m<=1.45||depth>18||wet(a,b,c)===wa){
+            if(wa)emit(a,b,c);
+            return;
+          }
+        }else if(m<=1.45||depth>18){
+          // Rotate, preserving winding, until the lone vertex comes first.
+          const v=wb===wc?a:wa===wc?b:c;
+          const u=wb===wc?b:wa===wc?c:a;
+          const w=wb===wc?c:wa===wc?a:b;
+          const loneWet=wb===wc?wa:wa===wc?wb:wc;
+          if(loneWet)emit(v,crossing(v,u),crossing(v,w));
+          else{
+            const s=crossing(u,v),t=crossing(w,v);
+            emit(s,u,w);emit(s,w,t);
+          }
+          return;
+        }
       }
-      if (m < step || depth > 18) { if (isSea || wet(a, b, c)) { push(a.x, a.y); push(b.x, b.y); push(c.x, c.y); } return; }
       if (m === ab) { const d = a.clone().lerp(b, 0.5); split(a, d, c, depth + 1); split(d, b, c, depth + 1); }
       else if (m === bc) { const d = b.clone().lerp(c, 0.5); split(a, b, d, depth + 1); split(a, d, c, depth + 1); }
       else { const d = c.clone().lerp(a, 0.5); split(a, b, d, depth + 1); split(d, b, c, depth + 1); }

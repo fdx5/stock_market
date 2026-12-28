@@ -55,6 +55,7 @@ MATERIALS = [
 
 def main():
     shaders = {name: PRELUDE + snippet(name) + END for name in MATERIALS}
+    shaders["WALK_FINISH"] = PRELUDE + snippet("WALK_FINISH") + snippet("STREET_PAVING") + END
     shaders["paved"] = shaders["GROUND_DETAIL"].replace(
         "// GROUND_SCAN", snippet("GROUND_SCAN").replace("GROUND_METRES", "2.000"))
     shaders["green"] = shaders["paved"].replace("// GREEN_SCAN", snippet("GREEN_SCAN"))
