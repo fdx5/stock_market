@@ -14,12 +14,31 @@ export function roadApproachHeight(roads: RealEstateRoad[], o: {
   type Anchor = {along: number; direction: number; span: number; point: [number,number];
     normal: [number,number]; cross: number; outside: [number,number]; probe: number; baseline: number; grade: number; bankRoad: RealEstateRoad;inner?:{band:number;height:number}};
   const anchors = new Map<string, Anchor[]>();
+  // Survey link IDs can be shared by multiple independent motorway spans.
+  // Stations restart at zero on each. A neighbouring bank's slope and height
+  // must never clamp another ramp that happens to have the same link ID.
+  const express = (r: RealEstateRoad) => r.motorway || r.link_id?.startsWith('motorway:');
+  const profileKey = (r: RealEstateRoad) => {
+    const line=r.profile_line??r.line, id=o.key(r);
+    return express(r) ? id+'|'+line[0]+'|'+line[line.length-1] : id;
+  };
   const ground = roads.filter(r => r.structure === 'ground' && r.line.length > 1);
   for (const road of roads) {
     if (!['bridge', 'elevated'].includes(road.structure ?? '') || !road.structure_source || road.line.length < 2) continue;
     const profile = road.profile_line ?? road.line;
     for (const start of [true, false]) {
       const endpoint = start ? road.line[0] : road.line[road.line.length-1];
+      // A planar source can split two independent through roads at the
+      // same XY. A continuous upper profile is not an abutment there.
+      if (express(road) && road.profile_z && roads.some(other=>{
+        if(other===road || !express(other) || !other.profile_z || other.line.length<2 ||
+           other.profile_line===road.profile_line)return false;
+        const near=(q:readonly number[])=>Math.hypot(q[0]-endpoint[0],q[1]-endpoint[1])<.1;
+        const end=near(other.line[0])?0:near(other.line[other.line.length-1])?-1:null;
+        if(end===null)return false;
+        return Math.abs(road.profile_z![start?0:road.profile_z!.length-1]-
+          other.profile_z[end===0?0:other.profile_z.length-1])<.05;
+      }))continue;
       const inside = start ? road.line[1] : road.line[road.line.length-2];
       const dx = inside[0] - endpoint[0], dy = inside[1] - endpoint[1], len = Math.hypot(dx, dy);
       if (!len) continue;
@@ -43,7 +62,7 @@ export function roadApproachHeight(roads: RealEstateRoad[], o: {
       // brought down here: the road at grade there is laid along it instead)
       if (road.profile_z && p.along > 6 && p.along < p.total - 6) continue;
       const direction = dx * p.dir[0] + dy * p.dir[1] >= 0 ? 1 : -1;
-      const key = o.key(road), list = anchors.get(key) ?? [];
+      const key = profileKey(road), list = anchors.get(key) ?? [];
       if (!list.some(a => Math.abs(a.along - p.along) < .01 && a.direction === direction))
         list.push({along: p.along, direction, span: p.total, point: endpoint, normal: [-p.dir[1],p.dir[0]],
           cross: (endpoint[0]-p.point[0])*(-p.dir[1])+(endpoint[1]-p.point[1])*p.dir[0], outside, probe, bankRoad,
@@ -55,7 +74,7 @@ export function roadApproachHeight(roads: RealEstateRoad[], o: {
   if (!anchors.size) return null;
   return (road: RealEstateRoad, x:number, y:number) => {
     const baseline = o.height(road, x, y);
-    const list = anchors.get(o.key(road));
+    const list = anchors.get(profileKey(road));
     if (!list || !['bridge', 'elevated'].includes(road.structure ?? '')) return baseline;
     const p = o.nearest(road.profile_line ?? road.line, x, y);
     let correction = 0, closest = Infinity,lower=-Infinity,upper=Infinity;
@@ -64,7 +83,10 @@ export function roadApproachHeight(roads: RealEstateRoad[], o: {
       if (inward < -1.5) continue;
       const other = list.filter(a => a !== anchor && (a.along - anchor.along) * anchor.direction > .01);
       const available = Math.min(anchor.span, ...other.map(a => Math.abs(a.along - anchor.along)));
-      const band = Math.min(90, available / 3);
+      // Estimated motorway profiles already follow the terrain and clearance
+      // envelope. Only blend their last ground smoothing window, so an
+      // interior crest stays above the lower road.
+      const band = Math.min(express(road) ? 16 : 90, available / 3);
       if (!(band > .01)) continue;
       const u = Math.max(0, Math.min(1, inward / band));
       if (u >= 1 || inward >= closest) continue;

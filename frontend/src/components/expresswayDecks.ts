@@ -155,10 +155,34 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
  // A short connector inside an interchange may have too few samples
  // to match in isolation. Require mapped decks of the same level at
  // both physical ends, a continuous direction, and no ground branch.
- const confirmed=out.filter(r=>r.motorway&&r.profile_z&&r.layer);
+ // A planar survey may split both the motorway and the street at a
+ // crossing. Treat it as two through roads only when both pairs line
+ // up, the cross street keeps its width and no third ground arm joins.
+ const generated=(r:RealEstateRoad)=>r.motorway&&r.structure_source?.startsWith('OSM motorway bridge');
+ const confirmed=out.filter(r=>generated(r)&&r.profile_z&&r.layer);
+ const local=context?[...out,...context]:out;
+ const crossingAt=(p:XY,arms:RealEstateRoad[],skip?:RealEstateRoad)=>{
+  const dir=(r:RealEstateRoad)=>{
+   const line=r.line,end=Math.hypot(line[0][0]-p[0],line[0][1]-p[1])>1.5;
+   const a=line[end?line.length-1:0],b=line[end?line.length-2:1];
+   const u=b[0]-a[0],v=b[1]-a[1],len=Math.hypot(u,v)||1;
+   return [u/len,v/len];
+  };
+  const streets=local.filter(o=>o!==skip&&!o.layer&&o.line.length>=2&&
+   [o.line[0],o.line[o.line.length-1]].some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<1.5));
+  if(!streets.length)return 0;
+  if(streets.length!==2||arms.length!==2||streets.some(o=>o.rddv==='RDD001'||o.motorway||o.profile_z||
+    (o.structure&&o.structure!=='unknown'&&o.structure!=='ground'))||
+    Math.abs(streets[0].width-streets[1].width)>1.5)return -1;
+  const [a,b]=arms.map(dir),[u,v]=streets.map(dir);
+  if(a[0]*b[0]+a[1]*b[1]>-.94||u[0]*v[0]+u[1]*v[1]>-.94||
+    Math.abs(u[0]*a[1]-u[1]*a[0])<.42)return -1;
+  return 1;
+ };
  for(let index=0;index<out.length;index++){
   const r=out[index];
-  if(r.rddv!=='RDD001'||r.layer||r.profile_z||r.motorway||r.width>=14||r.line.length<2)continue;
+  if(r.rddv!=='RDD001'||r.layer||r.profile_z||r.motorway||r.width>=14||r.line.length<2||
+    r.lift_line||(r.structure&&r.structure!=='unknown'&&r.structure!=='ground'))continue;
   const p=r.line,s=[0];
   for(let i=1;i<p.length;i++)s.push(s[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));
   if(s[s.length-1]>42||s[s.length-1]<2)continue;
@@ -166,7 +190,7 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
   const adjacent=ends.map(([x,y])=>confirmed.filter(o=>[o.line[0],o.line[o.line.length-1]].some(q=>Math.hypot(q[0]-x,q[1]-y)<.1)));
   const a=adjacent[0][0],b=adjacent[1][0];
   if(!a||!b||a===b||a.layer!==b.layer||a.layer!<2)continue;
-  if(ends.some(([x,y])=>out.some(o=>o!==r&&!o.layer&&[o.line[0],o.line[o.line.length-1]].some(q=>Math.hypot(x-q[0],y-q[1])<1.5))))continue;
+  if(ends.some((p,i)=>crossingAt(p,[r,...adjacent[i]],r)<0))continue;
   if(!adjacent[0].some(o=>Math.hypot(o.line[o.line.length-1][0]-p[0][0],o.line[o.line.length-1][1]-p[0][1])<.1)||
      !adjacent[1].some(o=>Math.hypot(o.line[0][0]-ends[1][0],o.line[0][1]-ends[1][1])<.1))continue;
   const z=s.map(t=>grade(p,t,ground));
@@ -177,7 +201,7 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
  // Across a change of road width the two mapped decks can still be the
  // same ramp. Carry the grade through their shared endpoint instead of
  // forcing both halves down to the underlying road.
- const joins=decks.filter(r=>r.motorway).flatMap(r=>[false,true].map(end=>{
+ const joins=decks.filter(generated).flatMap(r=>[false,true].map(end=>{
   const line=r.line,i=end?line.length-1:0,a=line[i],b=line[end?i-1:1];
   return {r,i,a,u:b[0]-a[0],v:b[1]-a[1]};
  }));
@@ -187,7 +211,8 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
   if(group.length<2||group[0]!==a)continue;
   const b=group[1];
   if(a.r===b.r)continue;
-  if(out.some(r=>!r.layer&&[r.line[0],r.line[r.line.length-1]].some(p=>Math.hypot(p[0]-a.a[0],p[1]-a.a[1])<1.5)))continue;
+  const crossing=crossingAt(a.a,group.map(e=>e.r));
+  if(crossing<0||crossing>0&&a.r.layer!==b.r.layer)continue;
   coupled.push(group);
   const h=Math.max(...group.map(e=>e.r.profile_z![e.i]));
   const rise=Math.min(6.7,.075*Math.max(...group.map(e=>e.r.profile_s![e.r.profile_s!.length-1])));
@@ -199,7 +224,7 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
   for(const e of group){
    const z=e.r.profile_z!,s=e.r.profile_s!;
    const other=e.i?0:s.length-1;
-   const target=Math.max(h+rise,continuation);
+   const target=Math.max(h+rise,continuation,crossing>0?ground(...a.a)+6.9:-Infinity);
    for(let k=0;k<s.length;k++){
     const blend=Math.abs(s[k]-s[e.i])/s[s.length-1];
     z[k]=Math.max(z[k],target*(1-blend)+z[other]*blend);
@@ -215,7 +240,7 @@ export function supplementExpresswayDecks(roads:RealEstateRoad[],evidence:DeckEv
     return {o,x0,x1,y0,y1};
    });
  const targets=new Map<RealEstateRoad,number[]>();
- const upper=decks.filter(r=>r.motorway).sort((a,b)=>a.layer!-b.layer!);
+ const upper=decks.filter(generated).sort((a,b)=>a.layer!-b.layer!);
  for(const r of upper){
   const z=r.profile_z!,s=r.profile_s!,p=r.profile_line!,last=z.length-1;
   const lower=decks.filter(o=>o.layer!<r.layer!);

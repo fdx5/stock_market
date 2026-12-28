@@ -4,7 +4,7 @@ import type {Terrain} from './sceneTerrain';
 import {fieldFrom,gridAt,type FieldData} from './waterCore';
 import {roadApproachTerrain} from './roadApproaches';
 import {nearestRoadPoint,roadHeight,roadLevel,roadProfileKey} from './roadLevels';
-import {cutGroundToRoads,drapeRoadSurface,roadSurfaceHeight} from './roadDrape';
+import {cutGroundToRoads,roadCutsTerrain,drapeRoadSurface,roadSurfaceHeight} from './roadDrape';
 import {buildRoadMarkings,carriagewayGeometry,type ArmLayout,type TrafficArms} from './sceneStreet';
 import {sidewalkGeometry,type Run,type TreePit} from './sceneSidewalk';
 import {excludeSurface} from './surfaceExclusion';
@@ -100,7 +100,7 @@ export async function asphaltGeometry(job:AsphaltJob):Promise<AsphaltResult>{
     const normal=new Float32Array(ground.length);
     grid.setAttribute('position',position);
     grid.setAttribute('normal',new THREE.BufferAttribute(normal,3));
-    const atGrade=job.carriageways.filter(r=>!['bridge','elevated','tunnel','underpass'].includes(r.structure??''));
+    const atGrade=job.carriageways.filter(roadCutsTerrain);
     await cutGroundToRoads(grid,atGrade,(i,x,y)=>roadHeight(atGrade[i],terrain,x,y),async()=>true);
     if(position.version){
       const b=grid.boundingSphere!;

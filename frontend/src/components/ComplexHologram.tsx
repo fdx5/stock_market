@@ -93,7 +93,7 @@ import { frameSlice,sceneFrameStarted,sliceDeadline } from "./frameSlice";
 import { createFramePace } from "./framePace";
 import { SceneResources } from "./sceneResources";
 import { makeGroundGeometry } from "./groundGeometry";
-import { cutGroundToRoads,drapeRoadSurface,raiseRoadPaint,roadSurfaceHeight } from "./roadDrape";
+import { cutGroundToRoads,roadCutsTerrain,drapeRoadSurface,raiseRoadPaint,roadSurfaceHeight } from "./roadDrape";
 import { drapeRoadOffThread } from './roadDrapeClient';
 import {buildRoadBvh,roadBvhEnabled} from './roadBvhClient';
 import {roadBvhIndex} from './roadBvh';
@@ -3861,7 +3861,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
       try {
       // (the ground cut to the roads at grade first: the asphalt is then laid smooth on it, nothing
       // of the relief to lift it onto)
-      const atGrade=arms.roads.filter(r=>!['bridge','elevated','tunnel','underpass'].includes(r.structure??''));
+      const atGrade=arms.roads.filter(roadCutsTerrain);
       // Sample the same terrain for the cut and for the fitted road deck.
       // A revised grid or water field invalidates both results together.
       let graded:THREE.BufferGeometry|undefined,workerMs='fallback';

@@ -69,3 +69,33 @@ test('motorway approach samples uphill road edges, not only its centre',()=>{
  assert.equal(deck.profile_z[0],0);
  assert.equal(deck.profile_z.at(-1),0);
 });
+test('two independent through roads can share a planar survey split without dropping the deck',()=>{
+ const left=road({id:'west',width:10,lanes:2,line:road().line.slice(0,31)});
+ const right=road({id:'east',width:10,lanes:2,line:road().line.slice(30)});
+ const south=road({rddv:'RDD000',width:8,line:[[0,-90],[0,0]]});
+ const north=road({rddv:'RDD000',width:8,line:[[0,0],[0,90]]});
+ const evidence=[{...main,level:2,ramp:true,line:[[-150,0],[150,0]]}];
+ for(const streamed of [false,true]){
+  const streets=[south,north],input=streamed?[left,right]:[left,right,...streets];
+  const result=apply(input,evidence,flat,grade,streamed?streets:undefined);
+  assert.ok(result[0].profile_z.at(-1)>=6.89);
+  assert.equal(result[0].profile_z.at(-1),result[1].profile_z[0]);
+  if(!streamed)assert.deepEqual(result.slice(2),streets);
+ }
+ for(const streets of [[south],[south,{...north,width:14}],[south,{...north,line:[[0,0],[50,5]]}],[south,north,{...south,line:[[0,0],[30,40]]}]]){
+  const [a,b]=apply([left,right,...streets],evidence,flat,grade);
+  assert.equal(a.profile_z.at(-1),0);
+  assert.equal(b.profile_z[0],0);
+ }
+});
+test('an authored motorway profile and a tunnel stay untouched near a matching ramp',()=>{
+ const left=road({id:'west',width:10,lanes:2,line:road().line.slice(0,28)});
+ const right=road({id:'east',width:10,lanes:2,line:road().line.slice(33)});
+ const evidence=[{...main,level:2,ramp:true,line:[[-150,0],[-15,0]]},{...main,way:2,level:2,ramp:true,line:[[15,0],[150,0]]}];
+ const gap=road({width:10,lanes:2,structure:'tunnel',line:road().line.slice(27,34)});
+ assert.equal(apply([left,gap,right],evidence,flat,grade)[1],gap);
+ const survey=road({structure:'bridge',motorway:true,structure_source:'survey',layer:2,profile_line:road().line,profile_s:[0,300],profile_z:[9,10]});
+ const snapshot=structuredClone(survey);
+ apply([survey],evidence,flat,grade);
+ assert.deepEqual(survey,snapshot);
+});

@@ -8,6 +8,7 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 
 // Pure source logic, fresh temporary bundle; no backend, network or saved DB.
 const bundle=await build({stdin:{contents:`
+ export {roadCutsTerrain} from './src/components/roadDrape';
  export {roadApproachTerrain} from './src/components/roadApproaches';
  export {roadHeight} from './src/components/roadLevels';
  export {findBridges,buildBridges} from './src/components/sceneBridges';
@@ -15,7 +16,7 @@ const bundle=await build({stdin:{contents:`
 `,resolveDir:fileURLToPath(new URL('..',import.meta.url))},bundle:true,write:false,platform:'node',format:'esm'});
 const dir=await mkdtemp(join(tmpdir(),'road-approaches-'));
 const entry=join(dir,'logic.mjs');await writeFile(entry,bundle.outputFiles[0].text,{flag:'wx'});
-const {roadApproachTerrain,roadHeight,findBridges,buildBridges,surfaceGeometry,surfaceGeometryRules}=await import(pathToFileURL(entry));
+const {roadCutsTerrain,roadApproachTerrain,roadHeight,findBridges,buildBridges,surfaceGeometry,surfaceGeometryRules}=await import(pathToFileURL(entry));
 const road=(id,line,structure='ground',extra={})=>({id,line,width:8,lanes:2,structure,layer:structure==='ground'?0:1,structure_source:'fixture',...extra});
 const profile=[[-8,0],[300,0]];
 const bridge=road('bridge',[[0,2],[300,2]],'bridge',{link_id:'official',profile_line:profile});
@@ -137,4 +138,22 @@ test('repeated bridge samples reuse bank searches and a new water revision refre
  for(let i=0;i<100;i++)near(sample(revision),10);
  assert.equal(calls,first,'no repeated DEM/shore search on road vertices or traffic frames');
  bank=20;near(sample({}),20);assert.ok(calls>first);
+});
+
+test('estimated motorway banks do not clamp a separate span on the same official link',()=>{
+ const deck=(id,y,z)=>road(id,[[0,y],[60,y],[120,y]],'bridge',{motorway:true,link_id:'same',profile_line:[[0,y],[60,y],[120,y]],profile_s:[0,60,120],profile_z:[z,z+4,z]});
+ const west=deck('west',0,0),east=deck('east',100,14);
+ const approach=road('bank',[[-60,0],[0,0]]);
+ const t=roadApproachTerrain([west,approach,east],{...terrain,at:()=>1});
+ near(roadHeight(west,t,0,0),1);
+ near(roadHeight(east,t,0,100),14);
+ near(roadHeight(east,t,5,100),14+4/12);
+ near(roadHeight(west,t,20,0),4/3);
+});
+test('only the estimated deck can trim intrusive terrain in a grade separation',()=>{
+ const bridge={motorway:true,structure:'bridge',structure_source:'OSM motorway bridge · estimated DEM profile'};
+ assert.equal(roadCutsTerrain(bridge),true);
+ assert.equal(roadCutsTerrain({...bridge,structure_source:'survey'}),false);
+ for(const structure of ['tunnel','underpass','elevated'])assert.equal(roadCutsTerrain({...bridge,structure}),false);
+ assert.equal(roadCutsTerrain({structure:'ground'}),true);
 });

@@ -2,6 +2,14 @@ import * as THREE from 'three';
 import type {RoadTriangleIndex} from './roadBvh';
 import {gridNormals} from './sceneTerrain';
 
+// Limit earthwork to surface roads and DEM-based motorway approaches.
+// The cut is one-sided. It never fills the opening below a bridge or
+// excavates the ground above a tunnel or a supplied survey profile.
+export function roadCutsTerrain(r: {structure?:string|null;motorway?:boolean;structure_source?:string|null}) {
+  return !['bridge','elevated','tunnel','underpass'].includes(r.structure??'') ||
+    (r.structure==='bridge' && !!r.motorway && !!r.structure_source?.startsWith('OSM motorway bridge'));
+}
+
 type Point = [number, number];
 const cross = (a: Point,b: Point,p: Point) => (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);
 function clip(polygon: Point[], triangle: Point[]) {

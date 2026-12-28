@@ -1066,7 +1066,8 @@ function roadWorkerMain() {
       for (const r of pieces) {
         const w = r.width, sw = r.motorway?0:(!rules.loose(r) && w >= 8) || r.kind.some(k => k > 0 && k !== 3) ? (w >= 30 ? 5 : w >= 20 ? 4 : w >= 12 ? 3 : 2.25) : 0, half = w / 2 + sw + 0.5;
         for (let k = 1; k < r.line.length; k++) {
-          if (r.kind[k - 1] !== 0 || r.kind[k] !== 0) continue;
+          const estimated = r.motorway && r.kind[k - 1] === 1 && r.kind[k] === 1;
+          if (!estimated && (r.kind[k - 1] !== 0 || r.kind[k] !== 0)) continue;
           const a = r.line[k - 1], b = r.line[k], ex = b[0] - a[0], ey = b[1] - a[1], L2 = ex * ex + ey * ey || 1;
           const i0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - half - x0) / G.cell)), i1 = Math.min(n - 1, Math.ceil((Math.max(a[0], b[0]) + half - x0) / G.cell));
           const j0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - half - y0) / G.cell)), j1 = Math.min(n - 1, Math.ceil((Math.max(a[1], b[1]) + half - y0) / G.cell));
