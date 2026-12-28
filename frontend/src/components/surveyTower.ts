@@ -1,3 +1,4 @@
+import type {BuildingAppearance} from './buildingAppearance';
 import type {PhotoBuilding} from './vworld3d';
 import type {SurveyPart} from './droneSurveyWorker';
 
@@ -72,15 +73,27 @@ export function towerShell(ph:PhotoBuilding,x:number,y:number,z:number,error:num
 /** Two different records can share a podium. Use the shell height to
  * distinguish Parnas Tower (38 levels) from the hotel's registered 33.
  * The register does not describe individual mullions: spacings inferred. */
-export function towerGlazing(part:SurveyPart,registered:number,apartment:boolean,parnas:boolean,preview:boolean){
+export function towerGlazing(part:SurveyPart,registered:number,apartment:boolean,parnas:boolean,preview:boolean,
+  appearance?:BuildingAppearance,swatch?:readonly number[]){
   const [x0,y0,z0,x1,y1,z1]=part.box,h=z1-z0;
   const office=parnas&&h>=170&&h<=203;
   const hotel=parnas&&h>=102&&h<128;
   const floors=office?38:hotel?33:registered;
-  const compatible=Number.isInteger(floors)&&floors>=18&&h/floors>=2.36&&h/floors<5.6;
+  // Tall office podiums and mechanical floors may raise the mean pitch.
+  // Do not stretch a window grid onto short annexes or rooftop equipment.
+  const compatible=Number.isInteger(floors)&&floors>=18&&h/floors>=2.36&&h/floors<(appearance?.style==='office'?6:5.6);
+  // Derive one diffuse reflectance for the whole model. A validated wall
+  // swatch contributes chromaticity only, never the exposure of the capture.
+  const finish=office?4:hotel?2:appearance?.finish??(apartment?0:4);
+  const base=appearance?.wall??(apartment?[.57,.55,.51]:[.29,.34,.39]);
+  const wall=base.slice();
+  if(!appearance?.wallKnown&&swatch?.length===3){
+    const mean=(swatch[0]+swatch[1]+swatch[2])/3;
+    if(mean>50)for(let i=0;i<3;i++)wall[i]*=1+Math.max(-.17,Math.min(.17,(swatch[i]-mean)/mean));
+  }
   const family=office?3:hotel?2:apartment?1:0;
   const width=office?1.48:hotel?1.82:apartment?3.18:1.55;
   // Uniforms use east, up, south. A roof house or an incompatible
   // annex gets the native photo alone, even if its parent is a tower.
-  return {origin:[(x0+x1)*.5,z0,-(y0+y1)*.5,h],layout:[width,compatible?floors:0,family,preview?1:0]};
+  return {finish:[...wall,finish],origin:[(x0+x1)*.5,z0,-(y0+y1)*.5,h],layout:[width,compatible?floors:0,family,preview?1:0]};
 }

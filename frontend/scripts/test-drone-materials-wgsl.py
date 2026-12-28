@@ -23,7 +23,7 @@ def snippet(name):
 PRELUDE = snippet("ATMOSPHERE_NOISE") + """
 fn luminance(a:vec3f)->f32 {return dot(a, vec3f(.2126,.7152,.0722));}
 struct Frame {cameraPos:vec3f,sunDir:vec3f,night:f32,debug:vec4f,horizonColor:vec3f,windDir:vec2f}
-struct Material {shellOrigin:vec4f,shellLayout:vec4f,panelPower:f32,panelHue:vec4f,panel0:vec4f,panel1:vec4f,panel2:vec4f,panel3:vec4f,side0:vec4f,side1:vec4f,side2:vec4f,side3:vec4f,kitLevel:f32,emissive:vec3f,scanA:f32,scanB:f32,soilLevel:f32}
+struct Material {shellOrigin:vec4f,shellLayout:vec4f,shellFinish:vec4f,panelPower:f32,panelHue:vec4f,panel0:vec4f,panel1:vec4f,panel2:vec4f,panel3:vec4f,side0:vec4f,side1:vec4f,side2:vec4f,side3:vec4f,kitLevel:f32,emissive:vec3f,scanA:f32,scanB:f32,soilLevel:f32}
 @group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var<uniform> mat:Material;
 @group(0) @binding(2) var detailMap:texture_2d<f32>;

@@ -371,6 +371,17 @@ test('photographic survey shells retain native UVs, wait for the GPU and release
  assert.deepEqual([...facade(114).layout],[1.82,33,2,1]);
  assert.equal(facade(114,false).layout[3],0);
  assert.equal(facade(16).layout[1],0,'a connected annex is not a tower');
+ const office={wall:[.21,.31,.39],style:'office',finish:4};
+ const project=(style,swatch,h=186)=>towerGlazing({box:[10,20,4,50,80,h+4]},32,false,false,true,style,swatch);
+ assert.equal(project(office).layout[1],32,'tall office storeys still receive lights');
+ assert.equal(project(office,undefined,14).layout[1],0,'no grids on short annexes');
+ for(const shadow of [[0,0,0],[11,12,13],[24,24,24],[186,186,186]]){
+  assert.deepEqual([...project(office,shadow).finish],[.21,.31,.39,4],'photo exposure does not set glass colour');
+ }
+ assert.deepEqual([...project({...office,wallKnown:true},[93,123,137]).finish],[.21,.31,.39,4]);
+ const adjusted=project(office,[93,123,137]).finish;
+ assert.ok(adjusted[0]<.21&&adjusted[2]>.39&&adjusted[2]<.46);
+ assert.deepEqual(office.wall,[.21,.31,.39],'do not mutate shared profiles');
  assert.deepEqual([...part.uv],[...geo.attributes.uv.array]);
  assert.equal(geo.attributes.position.getX(0),0);assert.equal(part.position[0],12);
  const {w,t,raf}=harness();let closed=0;

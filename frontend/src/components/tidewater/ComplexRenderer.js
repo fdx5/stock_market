@@ -1110,19 +1110,30 @@ const FAR_BANK = /* wgsl */`{
 // Ground: the painted land use tells the surface — grass (clumps, dry patches, blades),
 // asphalt (aggregate grain, worn tone), light paving (20 x 10 cm blocks in running bond,
 // joints and per-block tone, as on apartment-complex walks).
-    // Preserve full atlases. Restore only under-resolved glass and
-    // frames for low-resolution source images, using each measured shell.
+// Source photography includes lighting. Use its colour and pattern as
+// evidence for the finish, not a second layer of shadows in the albedo.
 const SURVEY_PHOTO = /* wgsl */`{
-      let ink = s.albedo;
-      let val = dot(ink,vec3f(.2126,.7152,.0722));
+      let photo = max(s.albedo,vec3f(0.));
+      let val = dot(photo,vec3f(.2126,.7152,.0722));
       let upright = 1.-smoothstep(.12,.62,abs(in.N.y));
-      let cool = smoothstep(.006,.075,ink.b-ink.r);
-      let neutral = 1.-smoothstep(.012,.085,max(ink.r,ink.g)-ink.b);
-      let pane = upright * smoothstep(.008,.044,val) * (1.-smoothstep(.29,.62,val))
-        * max(cool,.48*neutral*(1.-smoothstep(.10,.24,val)));
-      s.roughness = mix(.76,.155,pane);
-      s.metalness = .14*pane;
-      s.albedo = ink*(1.-.13*pane);
+      let preview = mat.shellLayout.w>.5;
+      let curtain = mat.shellFinish.w==4.;
+      let alloy = mat.shellFinish.w==3.;
+      let masonry = clamp(mat.shellFinish.xyz,vec3f(.045),vec3f(.86));
+      let film = mix(vec3f(.079,.151,.208),masonry,vec3f(.15,.19,.21));
+      // Suppress exposure variation across floors, especially JPEG blacks.
+      // Near zero there is no reliable hue. Do not amplify colour noise.
+      let chroma = clamp((photo-vec3f(val))/(.085+val),vec3f(-.32),vec3f(.32));
+      let detail = (val-.17)/(val+.17);
+      let pigment = (vec3f(1.)+chroma*select(.68,.30,preview))*
+          (1.+detail*select(.40,.095,preview));
+      let ink = mix(photo,select(masonry,film,curtain)*pigment,upright);
+      let cool = smoothstep(.012,.19,chroma.b-chroma.r);
+      let pane = upright * select(cool*select(.6,.18,preview),.82+.14*cool,curtain);
+      s.roughness = mix(select(.73,.42,alloy),.16,pane);
+      s.metalness = mix(select(0.,.36,alloy),.14,pane);
+      s.envIntensity = mix(s.envIntensity,1.82,pane);
+      s.albedo = ink;
       // A thumbnail covers the entire building, not just this elevation.
       // Project the measured shell in metres before applying subpixel
       // coverage. All faces use the same vertical datum and floor count.
@@ -1133,9 +1144,11 @@ const SURVEY_PHOTO = /* wgsl */`{
       let east = vec2f(-in.N.z,in.N.x);
       let face = vec2f(dot(rel.xz,east),rel.y)*scale;
       let px = max(fwidth(face),vec2f(.0001));
-      let valid = upright * smoothstep(.08,.15,rel.y/shellH) *
+      // Continue through the lower storeys. The ungridded plinth,
+      // roof house and distant LOD share the same unlit finish.
+      let valid = upright * smoothstep(.22,.75,face.y) *
           (1.-smoothstep(.937,.985,rel.y/shellH));
-      if(gridInfo.w>.5 && gridInfo.y>0. && valid>.001){
+      if(gridInfo.y>0. && valid>.001){
         let hotel = gridInfo.z==2.;
         let residential = gridInfo.z==1.;
         let louvres = gridInfo.z==3.;
@@ -1150,9 +1163,7 @@ const SURVEY_PHOTO = /* wgsl */`{
         let tall = select(1.,.72,residential);
         let divided = (1.-smoothstep(.012-px.x*.5,.012+px.x*.5,abs(q.x-.5)))*sharp.x;
         let transparency = light.x*light.y*(1.-.72*divided*select(.11,1.,residential));
-        let brass = clamp(ink.r-ink.b,0.,.16);
-        let wall = mix(ink,select(vec3f(.24,.25,.256),vec3f(.42,.392,.34),hotel||residential),
-             select(.37,.58,hotel||residential));
+        let wall = select(ink,mix(ink,masonry,.38),curtain);
         let tint = mix(vec3f(.058,.115,.149),vec3f(.096,.173,.2),tone);
         let closed = smoothstep(.65,.95,tone)*sharp.x*sharp.y;
         let shadeHeight = .25+.65*fract(tone*13.77);
@@ -1160,23 +1171,24 @@ const SURVEY_PHOTO = /* wgsl */`{
         let rim = (1.-smoothstep(.01,.025+px.y,abs(q.y-shadeHeight)))*closed;
         let reveal = (1.-smoothstep(.0,.08+px.x,abs(q.x-width.x)))*sharp.x;
         let anodized = (1.-smoothstep(.011,.025+px.x,abs(q.x-1.+width.x)))*sharp.x;
-        let interior = mix(ink*.61+tint*.48,vec3f(.302,.302,.277),.67*blinds);
+        let interior = mix(mix(tint,film*pigment,.68),vec3f(.302,.302,.277),.67*blinds);
         let glass = interior*(1.-.29*reveal-.32*rim)+vec3f(.126,.134,.143)*anodized;
         let fins = (1.-smoothstep(.009-.5*px.y,.021+.5*px.y,abs(q.y-.168)))*sharp.y;
         let under = (1.-smoothstep(.02,.12+px.y,abs(q.y-.116)))*sharp.y;
-        let masks = 1.-smoothstep(.05,.14,brass);
+        let masks = 1.-.45*smoothstep(.11,.32,chroma.r-chroma.b);
         let shade = 1.-.28*max(seam.x,seam.y)-.18*under;
         let metal = select(.24,.76,louvres);
         let cap = vec3f(.435,.481,.505);
-        let weight = valid*masks*(1.-smoothstep(.53,1.1,max(px.x,px.y)));
+        let cellPx = max(px.x,px.y);
+        let weight = valid*masks*(1.-smoothstep(.53,1.1,cellPx))*select(.22,1.,preview);
         let border = 1.-smoothstep(.03,.074+px.x*.15,min(gap.x,gap.y));
         let darkFrame = mix(vec3f(.071,.087,.093),vec3f(.085,.098,.102),tone);
         let edge = border*sharp.x*sharp.y;
         let glazing = transparency*tall;
         let finish = mix(mix(mix(wall,darkFrame,.82*edge),glass,glazing)*shade,cap,metal*fins);
         s.albedo = mix(s.albedo,finish,weight);
-        s.roughness = mix(s.roughness,mix(.58,.145,glazing)-.045*fins,weight);
-        s.metalness = mix(s.metalness,.17*glazing+.29*fins,weight);
+        s.roughness = mix(s.roughness,mix(select(.63,.42,alloy),.145,glazing)-.045*fins,weight);
+        s.metalness = mix(s.metalness,mix(select(0.,.36,alloy),.17,glazing)+.29*fins,weight);
         s.envIntensity = mix(s.envIntensity,1.+1.26*glazing,weight);
         // Subtle pane bow and a bright top lip. Avoid changing the
         // silhouette, the depth buffer or the original survey normals.
@@ -1185,8 +1197,80 @@ const SURVEY_PHOTO = /* wgsl */`{
         let bend = (vec3f(east.x*bow.x,bow.y,east.y*bow.x)*.023+
           vec3f(east.x,1.,east.y)*warp)*glazing;
         s.normal=normalize(s.normal+weight*(bend+vec3f(0.,.16*fins*metal,0.)));
-        s.emissive+=vec3f(.52,.35,.213)*frame.night*weight*glazing*
-          smoothstep(.77,.81,tone)*sharp.x*sharp.y;
+        // Photo shells have no emissive atlas. Use the sun, not the
+        // visibility of stars, to light rooms on overcast nights too.
+        let dusk = max(frame.night,1.-smoothstep(-.11,.055,frame.sunDir.y));
+        let seed = mat.shellOrigin.xz*.071;
+        let floorSeed = terrainHash(vec2f(bay.y,7.)+seed);
+        let group = select(3.,1.,residential||hotel);
+        let suite = vec2f(floor(face.x/group),bay.y);
+        let key = terrainHash(suite+seed);
+        let fill = select(.29,.43,residential||hotel)+.26*floorSeed;
+        let distant = smoothstep(.17,.72,cellPx);
+        let occupied = mix(1.-smoothstep(fill-.035,fill+.035,key),fill,distant);
+        let warm = mix(vec3f(1.,.49,.23),vec3f(1.,.84,.62),fract(key*13.7));
+        let lamp = select(mix(vec3f(.71,.87,1.),vec3f(1.,.89,.71),floorSeed),warm,residential||hotel);
+        let power = dusk*occupied*mix(.64+floorSeed*.69,1.,distant);
+        let opening = valid*glazing*(1.-.68*blinds);
+        var roomLight = vec3f(.59);
+        let eyeRay = in.P-frame.cameraPos;
+        let nearRoom = (1.-smoothstep(50.,136.,length(eyeRay)))*(1.-smoothstep(.045,.145,cellPx));
+        if(nearRoom*opening>.003){
+          // Intersect the sight line with a metric room box behind the glass.
+          // Shared office bays see the same room, including its furniture.
+          let view = eyeRay/max(.001,length(eyeRay));
+          let inward = max(.065,abs(dot(view,in.N)));
+          let slope = vec2f(dot(view.xz,east),view.y)/inward;
+          let roomSize = vec2f(gridInfo.x*group,shellH/gridInfo.y);
+          let start = vec2f(fract(face.x/group),q.y)*roomSize;
+          let travel = select(start,roomSize-start,slope>vec2f(0.))/max(abs(slope),vec2f(.0001));
+          let depth = select(5.8,3.8,residential||hotel)+.87*key;
+          let dist = min(depth,min(travel.x,travel.y));
+          let hit = start+slope*dist;
+          let local = hit/roomSize;
+          let blur = clamp(cellPx*2.1,.014,.12);
+          let side = travel.x<min(depth,travel.y);
+          let ceiling = travel.y<min(depth,travel.x)&&slope.y>0.;
+          let ground = travel.y<min(depth,travel.x)&&slope.y<=0.;
+          var room = mix(vec3f(.57,.54,.48),vec3f(.87,.86,.82),fract(7.*key));
+          if(side){room*=.67;}
+          if(ground){
+            let board = fract(hit.x*4.+.08*dist);
+            room=mix(vec3f(.29,.19,.12),vec3f(.42,.42,.41),select(1.,.1,residential||hotel))*(.86+.14*board);
+          }else if(ceiling){
+            let panel = abs(fract(vec2f(hit.x,dist)/vec2f(1.4,1.8))-.5);
+            let fixture = 1.-smoothstep(.19-blur,.19+blur,max(panel.x,panel.y*1.7));
+            room=vec3f(.88)+vec3f(1.6)*fixture;
+          }else if(!side){
+            let door = abs(local.x-.78)<.104&&hit.y<2.13;
+            let art = abs(local.x-.33)<.15&&abs(hit.y-1.64)<.31;
+            if(door){room*=vec3f(.46,.36,.29);}
+            if(art){room*=vec3f(.25,.43,.58);}
+          }
+          // Separate depth planes give furniture real view-dependent
+          // parallax relative to the rear wall and the window mullions.
+          let front = depth*(.38+.15*key);
+          if(dist>front){
+            let xy = start+slope*front;
+            let u = abs(xy.x/roomSize.x-.47);
+            if(residential||hotel){
+              let sofa = 1.-smoothstep(.0,blur,max((u-.32)*3.,abs(xy.y-.58)-.43));
+              room=mix(room,vec3f(.31,.35,.38)*select(.67,1.,xy.y>.53),sofa);
+            }else{
+              if(u<.39&&abs(xy.y-.83)<.061){room=vec3f(.32,.24,.17);}
+              if(abs(u-.18)<.074&&abs(xy.y-1.15)<.21){room=vec3f(.067,.09,.115);}
+              if(abs(u-.33)<.011&&xy.y<.8){room=vec3f(.19);}
+            }
+          }
+          room*=1.-.32*dist/depth;
+          roomLight=mix(roomLight,room,nearRoom);
+          let through=nearRoom*opening*smoothstep(.12,.61,inward);
+          s.albedo=mix(s.albedo,room*.129+film*.12,through);
+          s.metalness=mix(s.metalness,.015,through);
+          s.roughness=mix(s.roughness,.094,through);
+          s.envIntensity=mix(s.envIntensity,1.08,through);
+        }
+        s.emissive+=lamp*roomLight*power*opening*1.22;
       }
     }`;
 
@@ -3263,6 +3347,7 @@ export class ComplexRenderer {
       const photo=source.userData.surveyPhoto;
       extra.shellOrigin=['vec4f',photo.origin??emptyPanel];
       extra.shellLayout=['vec4f',photo.layout??emptyPanel];
+      extra.shellFinish=['vec4f',photo.finish??[.32,.35,.38,4]];
       surface += SURVEY_PHOTO;
     }
     if (source.userData.kerbStone) surface += KERB_STONE;

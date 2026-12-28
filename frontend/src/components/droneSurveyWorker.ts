@@ -189,7 +189,7 @@ async function survey(e: MessageEvent<SurveyJob>) {
         tex?.dispose();
         if(!bitmap||signal.aborted){bitmap?.close();failed=true;break;}
         const preview=!!tex?.userData.embeddedThumbnail||Math.max(bitmap.width,bitmap.height)<384;
-        finishes.push(towerGlazing(shell,target.floors??0,target.appearance?.style==='apt',parnas,preview));
+        finishes.push(towerGlazing(shell,target.floors??0,target.appearance?.style==='apt',parnas,preview,target.appearance,ph.swatch));
         shells.push(shell);images.push(bitmap);
       }
       if(shells.length&&shells.length===models.length){
