@@ -18,7 +18,7 @@ import { CityMesh as Mesh } from './CityMesh.js';
 import { waterMaterial, updateWaveTile } from './ComplexWater.js';
 import { GpuFrameHealth } from './GpuFrameHealth.js';
 import { GpuTimer } from './GpuTimer.js';
-import {aoCode, aoBlurCode, taaNeighbourhoodCode, historyTransform} from './PostShaders.js';
+import {aoCode, aoBlurCode, taaNeighbourhoodCode, historyTransform, stationaryJitter} from './PostShaders.js';
 import { packInto, warmPack } from './texturePack.js';
 import { sharedTexturesFor } from './sharedTextures.js';
 import { canEncodeBC7, encodeBC7 } from './bc7Encode.js';
@@ -3761,13 +3761,15 @@ export class ComplexRenderer {
     const camAt = c.position.clone();
     if (this.taaNow && this.taaPrevAt && (camAt.distanceTo(this.taaPrevAt) > 40 || c.fov !== this.taaPrevFov)) this.taaValid = false;
     const k = (this.frameNo % 8) + 1;
+    const sampling = this.droneSky && this.taaValid ? stationaryJitter(this.taaRest ?? 0) : 1;
     setFrameCamera(c, this.canvas.width, this.canvas.height, this.taaNow
-      ? { jitterX: HALTON(k, 2) - 0.5, jitterY: HALTON(k, 3) - 0.5, prevViewProj: this.taaPrevVP ?? null }
+      ? { jitterX: (HALTON(k, 2) - 0.5)*sampling, jitterY: (HALTON(k, 3) - 0.5)*sampling, prevViewProj: this.taaPrevVP ?? null }
       : {});
     const vp = f.viewProjNoJitter.value;
     if (this.taaNow) {
       const reprojection = this.taaMatrix ??= vp.clone();
       const moving = historyTransform(vp, this.taaPrevVP, reprojection);
+      this.taaRest = moving || !this.taaValid ? 0 : Math.min(20,(this.taaRest ?? 0)+1);
       TaaUniforms.set('moving', moving ? 1 : 0);
       TaaUniforms.set('reproject', reprojection);
     }

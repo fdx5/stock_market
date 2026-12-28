@@ -9,6 +9,7 @@ import { matchSurveyBuildings,surveyCompleteFor,surveyAlignment,type SurveyBlock
 import type {SurveyShapeModel} from './surveyShapeModel';
 import {modelBlocksRoad} from './roadModelConflict';
 import {ringIndex} from './footprintIndex';
+import {alignSurveyWallFrames} from './surveyWallFrames';
 import {surveyRoofEdges} from './surveyRoofEdges';
 import {surveyOfficeTrim,surveyHouseEntry,surveySillFlashings} from './surveyOfficeTrim';
 import {surveyLedges} from './surveyLedges';
@@ -170,6 +171,9 @@ async function survey(e: MessageEvent<SurveyJob>) {
       heightError=Math.abs(bl.h-top);
       const shape = surveyedShape(ph, bl.g - 0.25, undefined, 1.0, undefined, top < 150||bl.appearance?.style==='apt');
       if(bl.appearance){const body=shape.roofZ===null?top:shape.roofZ-shape.z0;bl.appearance=surveyedAppearance(bl.appearance,body);}
+      if(bl.appearance){
+        for(const g of [shape.walls,shape.ends,shape.cores,shape.bands])alignSurveyWallFrames(g);
+      }
       for (const gg of [shape.walls, shape.roofs, shape.cores, shape.ends, shape.bands, shape.painted]) gg?.translate(ox, oy, 0);
       if(bl.appearance?.business && shape.walls){
         const wall=measuredFascia(shape.walls,bl.g-.25,bl.appearance.storey);

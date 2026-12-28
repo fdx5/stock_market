@@ -513,3 +513,35 @@ test('a narrow surveyed wedge cannot turn the coping inside out',()=>{
  }
  trim.dispose();g.dispose();
 });
+
+test('stationary drone sampling completes the full jitter cycle then converges without disabling history',async()=>{
+ const {stationaryJitter}=await import('../src/components/tidewater/PostShaders.js');
+ for(let i=0;i<=8;i++)assert.equal(stationaryJitter(i),1);
+ for(let i=9;i<=20;i++){
+   assert.ok(stationaryJitter(i)<stationaryJitter(i-1));
+   assert.ok(stationaryJitter(i)>=0);
+ }
+ assert.equal(stationaryJitter(2000),0);
+ assert.equal(stationaryJitter(0),1);
+});
+test('the measured diagonal of a warped roof storey has one glazing grid and lighting normal',()=>{
+ const {alignSurveyWallFrames}=load('components/surveyWallFrames');
+ const a=[26.413,-49.109,182.272],b=[-17.556,-69.758,192.638],c=[23.946,-54.15,192.638],d=[-23.141,-66.955,182.272];
+ const coords=[a,b,c,a,d,b,c,b,a,a,c,[27,-53,182.272]];
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(coords.flat(),3));
+ g.computeVertexNormals();
+ const n=g.attributes.normal;
+ const uv=coords.flatMap(([x,y,z],i)=>[(n.getX(i)*y-n.getY(i)*x)/Math.hypot(n.getX(i),n.getY(i)),z]);
+ g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+ const p=g.attributes.position.array.slice(),initial=g.attributes.uv.array.slice(),normal=n.array.slice();
+ assert.ok(Math.abs(initial[0]-initial[6])>.3);
+ alignSurveyWallFrames(g);
+ assert.equal(g.attributes.uv.getX(0),g.attributes.uv.getX(3));
+ assert.equal(g.attributes.uv.getX(1),g.attributes.uv.getX(5));
+ assert.deepEqual(n.array.slice(0,3),n.array.slice(9,12));
+ assert.deepEqual(n.array.slice(18),normal.slice(18));
+ assert.deepEqual(g.attributes.uv.array.slice(12),initial.slice(12));
+ assert.deepEqual(p,g.attributes.position.array);
+ g.dispose();
+});

@@ -89,3 +89,12 @@ export function historyTransform(current, previous, out) {
   out.copy(current).invert().premultiply(previous);
   return true;
 }
+
+// The first cycle resolves the new view. Once the camera has stopped,
+// settle the footprint at the pixel centre instead of continually
+// toggling subpixel roof edges between background and foreground.
+// History and disocclusion clipping stay live for vehicles and light.
+export function stationaryJitter(stillFrames) {
+  const t=Math.min(1,Math.max(0,(stillFrames-8)/12));
+  return 1-t*t*(3-2*t);
+}
