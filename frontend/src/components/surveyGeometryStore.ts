@@ -94,7 +94,9 @@ export class SurveyGeometryStore{
     // blocks limit speculative storage to 128 KiB across all attributes.
     // Keep the conservative 32-bit ceiling even when indices fit in 16 bits.
     const used=Math.max(1,totalV*floats*4+totalI*4);
-    const scale=Math.min(1.25,1+131072/used,CHUNK_BYTES/used);
+    // A photo atlas has one immutable owner and can never be appended
+    // to. Do not reserve speculative capacity for every high-rise.
+    const scale=dedicated?1:Math.min(1.25,1+131072/used,CHUNK_BYTES/used);
     const vc=Math.max(totalV,Math.floor(totalV*scale)),ic=Math.max(totalI,Math.floor(totalI*scale));
     for(const [name,size,src] of [['position',3,p.position],['normal',3,p.normal],['color',3,p.color],['uv',2,p.uv],['facade',4,p.facade]] as const){
      if(!src)continue;const previous=e.geo.getAttribute(name),array=new Float32Array(vc*size);

@@ -105,3 +105,15 @@ test('only the matching subrange is suppressed in a merged chunk across successi
  assert.deepEqual(indices(a),[0,1,2,0,0,0,6,7,8]);
  a.dispose();
 });
+
+test('dedicated photo owners have exact capacities, including reused negative slots',()=>{
+ const s=new SurveyGeometryStore();
+ s.append([part(0,960,-2)]).commit();
+ s.append([part(2,480,-2)]).commit();
+ assert.equal(s.entries.length,2);
+ for(const e of s.entries){
+  assert.equal(e.vertexCapacity,e.vertices);assert.equal(e.indexCapacity,e.indices);
+  assert.equal(e.geo.drawRange.count,e.indices);
+ }
+ s.dispose();assert.equal(s.entries.length,0);
+});

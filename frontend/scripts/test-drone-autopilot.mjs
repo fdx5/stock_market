@@ -18,7 +18,7 @@ test('engaging from a hover cruises at the default 100km/h',()=>{
 });
 
 test('engaging while moving captures and maintains the exact horizontal speed, including low speeds',()=>{
-  for(const kmh of [1,30,70,100,145.5,200]){
+  for(const kmh of [1,30,70,100,145.5,200,300]){
     const f=new DroneFlight();const yaw=.63;f.place(0,0,0,175,yaw);
     f.vel.set(-Math.sin(yaw)*kmh/3.6,12,-Math.cos(yaw)*kmh/3.6);
     f.setAutopilot(true);assert.ok(Math.abs(f.autoCruiseSpeed*3.6-kmh)<1e-9);
@@ -87,7 +87,7 @@ test('maximum-speed cruise still brakes before an impassable tower and resumes i
   const f=new DroneFlight();f.place(0,0,0,175,0);f.vel.z=-MAX_SPEED;f.setAutopilot(true);
   run(f,world,30,f=>{assert.equal(f.bumped,0);assert.ok(-f.pos.z<230);assert.ok(f.agl>=100&&f.agl<=250)});
   assert.equal(f.autopilotStatus,'obstacle');assert.ok(f.kmh<1);assert.equal(f.autoCruiseSpeed,MAX_SPEED);
-  f.look(-Math.PI/2/.0042,0);run(f,world,15);assert.ok(Math.abs(f.kmh-200)<.01,f.kmh);
+  f.look(-Math.PI/2/.0042,0);run(f,world,15);assert.ok(Math.abs(f.kmh-300)<.01,f.kmh);
 });
 
 test('autopilot starts and accelerates without waiting for rendering',()=>{
@@ -110,9 +110,9 @@ test('manual movement and altitude inputs cancel autopilot; yaw remains availabl
   f.toggleAutopilot();assert.equal(f.autopilot,true);f.toggleAutopilot();assert.equal(f.autopilot,false);
 });
 
-test('a user speed setting clamps to 200km/h, applies during cruise and survives loading and re-engagement',()=>{
+test('a user speed setting clamps to 300km/h, applies during cruise and survives loading and re-engagement',()=>{
   const f=new DroneFlight();f.place(0,0,0,175,0);f.setAutoSpeed(500);f.setAutopilot(true);
-  assert.equal(f.autoCruiseSpeed,MAX_SPEED);run(f,flat,20);assert.ok(Math.abs(f.kmh-200)<.01);
+  assert.equal(f.autoCruiseSpeed,MAX_SPEED);run(f,flat,20);assert.ok(Math.abs(f.kmh-300)<.01);
   f.setAutoSpeed(42);run(f,flat,20);assert.ok(Math.abs(f.kmh-42)<.01);
   run(f,{...flat,clearAhead:()=>0},8);f.setAutoSpeed(128);run(f,flat,20);assert.ok(Math.abs(f.kmh-128)<.01);
   f.setAutopilot(false);f.vel.z=-20/3.6;f.setAutopilot(true);assert.ok(Math.abs(f.autoCruiseSpeed*3.6-128)<1e-9);
@@ -172,7 +172,7 @@ test('manual speed, direction and braking hold across frame rates',()=>{
   assert.ok(f.vel.x< -24.9&&Math.abs(f.vel.z)<.01);
   f.keys.clear();advance(1);assert.ok(f.kmh<.01);
   f.sticks.right=[0,.5];advance(2);assert.ok(f.kmh>20&&f.kmh<45);
-  f.setManualSpeed(500);assert.equal(f.manualKmh,200);
+  f.setManualSpeed(500);assert.equal(f.manualKmh,300);
   f.changeSpeed(-500);assert.equal(f.manualKmh,10);
  }
 });
@@ -184,4 +184,38 @@ test('brake takes over from cruise and clears held controls',()=>{
  assert.equal(f.autopilot,false);assert.equal(f.keys.size,0);
  assert.ok(f.vel.length()<.01);
  f.keys.add('KeyW');run(f,flat,1);assert.ok(f.kmh>20);
+});
+
+test('300 km/h full thrust, brake and reversals stay responsive at 20 to 120 Hz',()=>{
+ for(const hz of [20,30,60,120]){
+  const f=new DroneFlight();f.place(0,0,0,180,0);
+  const step=seconds=>{for(let i=0;i<Math.round(seconds*hz);i++)f.step(1/hz,flat)};
+  assert.equal(f.manualKmh,300);
+  f.keys.add('KeyW');step(1.7);assert.ok(Math.abs(f.kmh-300)<.01);
+  f.keys.add('KeyD');step(.25);assert.ok(f.vel.x>57&&f.vel.z< -57&&f.kmh<=300.001);
+  f.keys.clear();step(1.15);assert.ok(f.kmh<.01);
+  f.sticks.right=[0,1];step(1.7);assert.ok(f.kmh>=299.99);
+  f.sticks.right=[0,-1];step(1);assert.ok(f.vel.z>3&&Math.abs(f.vel.x)<.01);
+  step(1.7);const start=f.pos.z;f.brake();step(.6);
+  assert.ok(f.kmh<.001&&f.pos.z-start<24);
+ }
+});
+test('300 km/h sweep catches a thin wall in a long frame and slides tangentially',()=>{
+ const wall={groundAt:()=>0,roofAt:(_x,y)=>y>1.4&&y<2.3?220:0};
+ for(const yaw of [0,.38,-.73]){
+  const f=new DroneFlight();f.place(0,0,0,150,yaw);
+  f.keys.add('KeyW');f.vel.set(-Math.sin(yaw)*MAX_SPEED,0,-Math.cos(yaw)*MAX_SPEED);
+  f.step(.05,wall);
+  assert.ok(f.bumped>0&&-f.pos.z<1.4);
+  assert.ok(Math.abs(f.pos.x+Math.sin(yaw)*MAX_SPEED*.05)<1e-6);
+ }
+});
+test('new steering takes over after a stop and a quick yaw tap settles without drift',()=>{
+ const f=new DroneFlight();f.place(0,0,0,150,0);
+ f.keys.add('KeyW');run(f,flat,2);f.brake();f.step(1/60,flat);
+ f.keys.add('KeyD');run(f,flat,.25);assert.ok(f.vel.x>78);
+ f.keys.clear();run(f,flat,1.3);
+ f.keys.add('KeyE');run(f,flat,.1);f.keys.clear();const leading=f.yaw;
+ run(f,flat,.25);assert.ok(Math.abs(f.yaw-leading)<.06);
+ assert.ok(Math.abs(f.yaw)>.24&&Math.abs(f.yaw)<.38);
 });

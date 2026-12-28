@@ -1212,7 +1212,9 @@ const SURVEY_PHOTO = /* wgsl */`{
         let lamp = select(mix(vec3f(.71,.87,1.),vec3f(1.,.89,.71),floorSeed),warm,residential||hotel);
         let power = dusk*occupied*mix(.64+floorSeed*.69,1.,distant);
         let opening = valid*glazing*(1.-.68*blinds);
-        var roomLight = vec3f(.59);
+        // Keep detail below the bloom shoulder even on cool office glass.
+        // The average at sub-pixel scale represents lit interior surfaces.
+        var roomLight = vec3f(select(.31,.41,residential||hotel));
         let eyeRay = in.P-frame.cameraPos;
         let nearRoom = (1.-smoothstep(50.,136.,length(eyeRay)))*(1.-smoothstep(.045,.145,cellPx));
         if(nearRoom*opening>.003){
@@ -1262,15 +1264,24 @@ const SURVEY_PHOTO = /* wgsl */`{
               if(abs(u-.33)<.011&&xy.y<.8){room=vec3f(.19);}
             }
           }
-          room*=1.-.32*dist/depth;
+          let falloff = 1.-.40*dist/depth;
+          let vertical = mix(.54,1.,smoothstep(.08,.92,local.y));
+          let corner = min(min(local.x,1.-local.x),min(local.y,1.-local.y));
+          let edgeAO = .72+.28*smoothstep(0.,.095,corner);
+          let litWall = mix(vertical*edgeAO,1.,select(0.,1.,ceiling));
+          room*=falloff*litWall;
           roomLight=mix(roomLight,room,nearRoom);
           let through=nearRoom*opening*smoothstep(.12,.61,inward);
-          s.albedo=mix(s.albedo,room*.129+film*.12,through);
+          // Interior daylight arrives from the opening, even when the
+          // exterior wall is in shadow. Preserve the reflected sky.
+          s.albedo=mix(s.albedo,room*.107+film*.10,through);
+          s.emissive+=room*through*(1.-dusk)*.033;
           s.metalness=mix(s.metalness,.015,through);
           s.roughness=mix(s.roughness,.094,through);
           s.envIntensity=mix(s.envIntensity,1.08,through);
         }
-        s.emissive+=lamp*roomLight*power*opening*1.22;
+        let transmission = select(.58,.94,residential||hotel);
+        s.emissive+=lamp*roomLight*power*opening*transmission;
       }
     }`;
 

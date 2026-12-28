@@ -81,6 +81,7 @@ import {sceneWorkerOnce} from './sceneWorkerPool';
 import type {FacadeResult} from './droneSurveyWorker';
 import { aerialColours } from "./aerial";
 import { buildBalloon, type Balloon } from "./sceneBalloon";
+import { MAX_KMH } from "./droneFlight";
 import { DroneSession, type DroneHud, type DroneResume } from "./droneMode";
 import { cameraControlsPaused } from "../walkmode/viewPreferences";
 import { localCrosswalks, warmCrosswalks, type RegisteredCrosswalk } from './streetCrosswalks';
@@ -5053,7 +5054,7 @@ export default function ComplexHologram({ complexId: homeId, complexName: homeNa
           <button type="button" className="re-holo-balloon-btn re-holo-drone-btn" aria-pressed={droneOn && !droneWalking} onClick={() => (droneOn && droneWalking ? window.dispatchEvent(new Event("drone-take-off")) : droneOn ? exitDrone() : enterDrone())}
             disabled={!droneOn && !sceneReady} aria-busy={!droneOn && !sceneReady}
             onPointerEnter={warmDeskBgm} onFocus={warmDeskBgm} onTouchStart={warmDeskBgm}
-            title={droneOn && droneWalking ? "이 자리 상공으로 드론 이륙 (Esc)" : droneOn ? "드론 착륙 (원래 시점으로)" : !sceneReady ? "드론 준비 중 · 단지 장면을 만드는 중입니다" : "드론으로 이 지역을 날아다니기 (키보드·터치, 최고 200km/h, 수동 고도 상한 없음)"}>
+            title={droneOn && droneWalking ? "이 자리 상공으로 드론 이륙 (Esc)" : droneOn ? "드론 착륙 (원래 시점으로)" : !sceneReady ? "드론 준비 중 · 단지 장면을 만드는 중입니다" : `드론으로 이 지역을 날아다니기 (키보드·터치, 최고 ${MAX_KMH}km/h, 수동 고도 상한 없음)`}>
             <i aria-hidden="true">🚁</i><span>{droneOn && !droneWalking ? "착륙" : droneOn || sceneReady ? "드론" : "준비 중"}</span>
           </button>
           {driveEnabled && <button type="button" className="re-holo-balloon-btn re-holo-drive-btn" onClick={openDrive}

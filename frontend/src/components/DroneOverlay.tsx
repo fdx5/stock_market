@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type MutableRefObject, type PointerEvent as RPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { DroneHud } from "./droneMode";
-import { AUTO_MIN_AGL, AUTO_MAX_AGL, MAX_SPEED, type DroneFlight } from "./droneFlight";
+import { AUTO_MIN_AGL, AUTO_MAX_AGL, MAX_KMH, type DroneFlight } from "./droneFlight";
 import { DroneSigns, type Sign } from "./droneSigns";
 import DroneBuildingCard from "./DroneBuildingCard";
 import DroneRadar, { type DroneWhere } from "./DroneRadar";
@@ -281,22 +281,22 @@ export default function DroneOverlay({ onExploreMove, sink, flight, signs, cctv,
           <button type="button" className="re-flight-settings-close" onClick={()=>setAutoSettings(false)} aria-label="설정 닫기">×</button></header>
         <section className="re-flight-setting-section">
           <div className="re-flight-setting-row"><label htmlFor="manual-max">수동 최고 속도</label><b>{flight.manualKmh} km/h</b></div>
-          <input id="manual-max" type="range" min="10" max="200" step="10" value={flight.manualKmh}
+          <input id="manual-max" type="range" min="10" max={MAX_KMH} step="10" value={flight.manualKmh}
             onChange={e=>{flight.setManualSpeed(e.target.valueAsNumber);updateFlight();}}/>
           <div className="re-flight-setting-presets" role="group" aria-label="수동 비행 속도">
-            {[30,90,200].map((v,i)=><button key={v} type="button" aria-pressed={flight.manualKmh===v}
+            {[30,90,MAX_KMH].map((v,i)=><button key={v} type="button" aria-pressed={flight.manualKmh===v}
               onClick={()=>{flight.setManualSpeed(v);updateFlight();}}>{['정밀','일반','고속'][i]} {v}</button>)}
           </div>
         </section>
         <section className="re-flight-setting-section">
-        <div className="re-flight-setting-row"><label htmlFor="drone-cruise-speed">자동 순항 속도</label><div className="re-flight-setting-value"><input id="drone-cruise-speed" aria-label="오토파일럿 속도" type="number" min={0} max={MAX_SPEED * 3.6} step={1}
+        <div className="re-flight-setting-row"><label htmlFor="drone-cruise-speed">자동 순항 속도</label><div className="re-flight-setting-value"><input id="drone-cruise-speed" aria-label="오토파일럿 속도" type="number" min={0} max={MAX_KMH} step={1}
           value={speedDraft ?? Math.round(flight.autoCruiseSpeed * 3.6)} onFocus={e => setSpeedDraft(e.target.value)}
           onChange={e => {setSpeedDraft(e.target.value);if(e.target.value!==''&&e.target.validity.valid)flight.setAutoSpeed(e.target.valueAsNumber);updateFlight();}}
           onBlur={e => {if(e.target.value!=='')flight.setAutoSpeed(e.target.valueAsNumber);setSpeedDraft(null);updateFlight();}}
           onKeyDown={e => {if(e.key==='Enter')e.currentTarget.blur();}} /><span>km/h</span></div></div>
-        <input aria-label="오토파일럿 속도 슬라이더" type="range" min={0} max={MAX_SPEED * 3.6} step={1}
+        <input aria-label="오토파일럿 속도 슬라이더" type="range" min={0} max={MAX_KMH} step={1}
           value={Math.round(flight.autoCruiseSpeed * 3.6)} onChange={e=>chooseSpeed(e.target.valueAsNumber)} />
-        <div className="re-flight-setting-limits"><span>0 km/h</span><span>200 km/h</span></div>
+        <div className="re-flight-setting-limits"><span>0 km/h</span><span>{MAX_KMH} km/h</span></div>
         <div className="re-flight-setting-presets" role="group" aria-label="속도 빠른 설정">{[30,60,120].map(v=><button type="button" key={v} aria-pressed={Math.round(flight.autoCruiseSpeed*3.6)===v} onClick={()=>chooseSpeed(v)}>{v} km/h</button>)}</div>
         </section>
         <section className="re-flight-setting-section">
@@ -333,8 +333,8 @@ export default function DroneOverlay({ onExploreMove, sink, flight, signs, cctv,
         {touch
           ? <><b>왼쪽 스틱</b> ↕ 상승·하강 ↔ 회전<br /><b>오른쪽 스틱</b> ↕ 전진·후진 ↔ 좌우 이동<br />화면 드래그: 카메라 각도 · <b>빛나는 팻말</b>을 누르면 건물 정보</>
           : <><b>W S</b> 전진·후진 · <b>A D</b> 좌우 이동 · <b>Q E</b>·<b>← →</b> 회전 · <b>Space</b>/<b>R</b>/<b>PgUp</b>/휠↑ 상승 · <b>Shift</b>/<b>F</b>/<b>PgDn</b>/휠↓ 하강 · <b>V</b> 1인칭/3인칭 · 드래그: 카메라 각도 · <b>Esc</b> 착륙 · <b>빛나는 팻말</b> 클릭: 건물 정보</>}
-        <span>+ / − 또는 Alt + 휠로 속도 조절 · X로 정지 · 드래그로 방향 전환</span><span>최고 200km/h · 지면·건물 위 2m 이상 · 수동 고도 상한 없음</span>
-        <span>오토 파일럿: 속도 0~200km/h · 목표 고도 10~1,000m 설정 · 시선 방향 전진 · 이동·고도 조작 시 수동 전환</span>
+        <span>+ / − 또는 Alt + 휠로 속도 조절 · X로 정지 · 드래그로 방향 전환</span><span>최고 {MAX_KMH}km/h · 지면·건물 위 2m 이상 · 수동 고도 상한 없음</span>
+        <span>오토 파일럿: 속도 0~{MAX_KMH}km/h · 목표 고도 10~1,000m 설정 · 시선 방향 전진 · 이동·고도 조작 시 수동 전환</span>
       </div>}
       {!flight.walking && <div className="re-drone-alt-buttons" aria-label="고도 조절">
         {([["BtnUp", "▲", "상승 (누르고 있기)"], ["BtnDown", "▼", "하강 (누르고 있기)"]] as const).map(([code, label, title]) => (
