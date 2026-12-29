@@ -122,7 +122,7 @@
     "/wreckfang",
     "/wreckfang/"
   ],
-  "source_files": 1292,
+  "source_files": 1293,
   "workers": [
     "frontend/src/components/budgetForestWorker.ts",
     "frontend/src/components/coastGeometryWorker.ts",

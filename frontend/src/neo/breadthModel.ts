@@ -7,9 +7,11 @@ export type Column =
   | "turnover"
   | "volume"
   | "marcap"
+  | "weight"
   | "activity"
   | "rank";
 export interface Entry extends MarketMapItem {
+  weight?: number;
   rank: number;
   capRank: number;
   valueRank: number | null;
@@ -157,4 +159,41 @@ export function usSample(rows: MarketMapItem[], pre: boolean) {
       .map((q) => ({ ...q, marcap: q.market_cap ?? 0, turnover: undefined })),
     true,
   );
+}
+
+// Home uses the Composite and the Dow maps. Their weights represent
+// capitalization share and price share respectively, never traded dollars.
+export function homeUsSample(rows: MarketMapItem[]) {
+  const pre = rows.some((q) => q.extended_headline === true);
+  const sample = rows.filter(
+    (q) =>
+      !q.map_extra &&
+      (pre
+        ? q.extended_headline === true
+        : q.change_pct !== 0 || !!q.quote_time || !!q.volume || !!q.quote_received_at),
+  );
+  const market = buildMarket(
+    sample.map((q) => ({
+      ...q,
+      weight: amountKnown(q.marcap) ? q.marcap : undefined,
+      marcap: q.market_cap ?? 0,
+      turnover: undefined,
+    })),
+    true,
+  );
+  let weight = 0,
+    up = 0,
+    weighted = 0;
+  for (const q of market.ordered) {
+    if (!q.weight) continue;
+    weight += q.weight;
+    if (q.change_pct > 0) up += q.weight;
+    weighted += q.weight * q.change_pct;
+  }
+  return {
+    market,
+    pre,
+    upWeight: weight ? (100 * up) / weight : null,
+    weightedMean: weight ? weighted / weight : null,
+  };
 }

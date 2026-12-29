@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "../router";
 import { useLanguage } from "../i18n/LanguageContext";
 import { useMarketSnapshot } from "../useMarketSnapshot";
 import type { UsMarketSnapshot } from "../useUsMarketSnapshot";
 import {
   usSample,
+  homeUsSample,
   amountKnown,
   buildMarket,
   bucketIndex,
@@ -16,10 +17,17 @@ import {
   type Market,
   type Stats,
 } from "./breadthModel";
+import { api, type MarketMapResponse } from "../api/client";
+import { useMarketIndices } from "../useMarketIndices";
+import { useMarketTicker } from "../useMarketTicker";
+import { startVisibilityAwareInterval } from "../pollVisibility";
+import { useAtlasMiniMaps, type AtlasMarket, isUsAtlas } from "./useAtlasMiniMaps";
+import { quoteChange, quotePct, tickerChangePct } from "./marketQuote";
+import { usSectorNames } from "./usSectorNames";
 import "./breadth.css";
 
 type Board = "kospi" | "kosdaq";
-type View = { page: "home" | "comparison" } | { page: "stock"; code: string };
+type View = { page: "comparison" } | { page: "stock"; code: string };
 const useLabels = () => {
   const { lang } = useLanguage();
   return (ko: string, en: string) => (lang === "ko" ? ko : en);
@@ -214,35 +222,35 @@ function Overview({
     </Panel>
   );
 }
-function Stock({ q }: { q: Entry }) {
+function Stock({ q, us }: { q: Entry; us?: boolean }) {
   return (
     <Link to={"/stock/" + q.code} title={q.name + " · " + q.code} className="br-name">
-      {q.name}
+      {us ? q.code : q.name}
     </Link>
   );
 }
-function Leaders({ label, rows }: { label: string; rows: Entry[] }) {
+function Leaders({ label, rows, us }: { label: string; rows: Entry[]; us?: boolean }) {
   const L = useLabels();
   return (
-    <Panel label={label} aside={L("거래대금 · 억 원", "Value · ₩100M")}>
+    <Panel label={label} aside={us ? L("가격 · USD", "Price · USD") : L("거래대금 · 억 원", "Value · ₩100M")}>
       <table>
         <thead>
           <tr>
             <th>{L("종목", "Stock")}</th>
             <th>{L("현재가", "Price")}</th>
             <th>{L("등락률", "Move")}</th>
-            <th>{L("대금", "Value")}</th>
+            <th>{us ? L("맵 비중", "Weight") : L("대금", "Value")}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((q) => (
             <tr key={q.code}>
               <td>
-                <Stock q={q} />
+                <Stock q={q} us={us} />
               </td>
-              <td>{val(q.close)}</td>
+              <td>{us ? fmt(q.close, 2) : val(q.close)}</td>
               <td>{pct(q.change_pct)}</td>
-              <td>{amount(q.turnover)}</td>
+              <td>{us ? percent(q.weight ?? null, 2) : amount(q.turnover)}</td>
             </tr>
           ))}
         </tbody>
@@ -251,7 +259,15 @@ function Leaders({ label, rows }: { label: string; rows: Entry[] }) {
     </Panel>
   );
 }
-function Sectors({ m, onSelect }: { m: Market; onSelect: (s: string) => void }) {
+function Sectors({
+  m,
+  onSelect,
+  sectorLabel,
+}: {
+  m: Market;
+  onSelect: (s: string) => void;
+  sectorLabel: (s: string) => string;
+}) {
   const L = useLabels();
   return (
     <Panel
@@ -272,7 +288,9 @@ function Sectors({ m, onSelect }: { m: Market; onSelect: (s: string) => void }) 
           {m.sectors.map((s) => (
             <tr key={s.name} onClick={() => onSelect(s.name)}>
               <td>
-                <button type="button">{s.name}</button>
+                <button type="button" title={sectorLabel(s.name)}>
+                  {sectorLabel(s.name)}
+                </button>
               </td>
               <td>
                 {s.up}/{s.n}
@@ -291,7 +309,8 @@ function Sectors({ m, onSelect }: { m: Market; onSelect: (s: string) => void }) 
     </Panel>
   );
 }
-const columnKeys: Column[] = [
+const usColumns: Column[] = ["close", "change_pct", "weight", "change", "rank"];
+const krColumns: Column[] = [
   "close",
   "change_pct",
   "turnover",
@@ -301,15 +320,19 @@ const columnKeys: Column[] = [
   "activity",
   "rank",
 ];
-function value(q: Entry, key: Column) {
+function value(q: Entry, key: Column, us = false) {
   switch (key) {
+    case "weight":
+      return percent(q.weight ?? null, 2);
+    case "close":
+      return us ? fmt(q.close, 2) : val(q.close);
     case "change_pct":
       return pct(q.change_pct);
     case "change":
       return Number.isFinite(q.change) ? (
         <span className={q.change > 0 ? "br-up" : q.change < 0 ? "br-down" : ""}>
           {q.change > 0 ? "+" : ""}
-          {fmt(q.change)}
+          {fmt(q.change, us ? 2 : 0)}
         </span>
       ) : (
         "—"
@@ -323,7 +346,17 @@ function value(q: Entry, key: Column) {
       return val(q[key]);
   }
 }
-function Home({ m, initialSector }: { m: Market; initialSector: string }) {
+function Home({
+  m,
+  initialSector,
+  usa,
+}: {
+  m: Market;
+  initialSector: string;
+  usa?: ReturnType<typeof homeUsSample>;
+}) {
+  const us = !!usa;
+  const columnKeys = us ? usColumns : krColumns;
   const L = useLabels(),
     table = useRef<HTMLDivElement>(null);
   const [sector, setSector] = useState(initialSector),
@@ -332,8 +365,10 @@ function Home({ m, initialSector }: { m: Market; initialSector: string }) {
   const [col, setCol] = useState<Column>("change_pct"),
     [asc, setAsc] = useState(false),
     [page, setPage] = useState(0);
+  const sectorLabel = (s: string) => (us ? L(usSectorNames[s] ?? s, s) : s);
   const columns: Record<Column, string> = {
-    close: L("현재가", "Price"),
+    weight: L("맵 비중", "Weight"),
+    close: us ? L("현재가($)", "Price($)") : L("현재가", "Price"),
     change_pct: L("등락률", "Move"),
     turnover: L("대금(억)", "Value"),
     change: L("전일비", "Change"),
@@ -373,7 +408,7 @@ function Home({ m, initialSector }: { m: Market; initialSector: string }) {
   const compact: Column[] = [
     "close",
     "change_pct",
-    col === "close" || col === "change_pct" ? "turnover" : col,
+    col === "close" || col === "change_pct" ? (us ? "weight" : "turnover") : col,
   ];
   const laggard = m.ordered[m.n - 1];
   const advancingValue = m.ordered.reduce(
@@ -387,33 +422,47 @@ function Home({ m, initialSector }: { m: Market; initialSector: string }) {
       <Strip
         data={[
           [L("동일가중 평균", "Equal weight"), pct(m.mean), m.n + L("종목", " stocks")],
-          [L("최저 등락률", "Bottom return"), pct(laggard.change_pct), <Stock q={laggard} />],
-          [
-            L("상승주 대금 비중", "Advancing value"),
-            percent(m.total ? (100 * advancingValue) / m.total : null),
-            L("집계 대금 대비", "Of known value"),
-          ],
+          [L("최저 등락률", "Bottom return"), pct(laggard.change_pct), <Stock q={laggard} us={us} />],
+          usa
+            ? [
+                L("상승주 비중", "Advancing weight"),
+                percent(usa.upWeight),
+                L("표본 가중치 기준", "Of sample weight"),
+              ]
+            : [
+                L("상승주 대금 비중", "Advancing value"),
+                percent(m.total ? (100 * advancingValue) / m.total : null),
+                L("집계 대금 대비", "Of known value"),
+              ],
           [L("상승 우위 업종", "Strong sectors"), sectorRatio(m), L("상승 비율 > 50%", "Over 50% up")],
-          [L("거래대금", "Traded value"), money(m.total, L), m.covered + " / " + m.n + L("종목", " covered")],
-          [L("최고 등락률", "Top return"), pct(lead.change_pct), <Stock q={lead} />],
+          usa
+            ? [L("가중 평균", "Weighted mean"), pct(usa.weightedMean), L("맵 비중 기준", "Map weights")]
+            : [
+                L("거래대금", "Traded value"),
+                money(m.total, L),
+                m.covered + " / " + m.n + L("종목", " covered"),
+              ],
+          [L("최고 등락률", "Top return"), pct(lead.change_pct), <Stock q={lead} us={us} />],
         ]}
       />
       <div className="br-trio">
         <div className="br-stack">
           <Overview s={m} label={L("시장 폭", "Breadth")} select={(i) => filter("", i)} active={bin} />
           <div className="br-note">
-            <b>{best.name}</b>　{best.up} / {best.n} {L("상승", "up")}
+            <b>{sectorLabel(best.name)}</b>　{best.up} / {best.n} {L("상승", "up")}
             <br />
             {L("시장 상승 비율 대비", "vs market breadth")} {pct(best.breadth! - m.breadth!, "%p")}
           </div>
         </div>
-        <Sectors m={m} onSelect={(s) => filter(s)} />
+        <Sectors m={m} sectorLabel={sectorLabel} onSelect={(s) => filter(s)} />
         <div className="br-stack br-winners">
           <Leaders
+            us={us}
             label={L("상승 상위", "Top gainers")}
             rows={m.ordered.filter((x) => x.change_pct > 0).slice(0, 6)}
           />
           <Leaders
+            us={us}
             label={L("하락 상위", "Top losers")}
             rows={m.ordered
               .filter((x) => x.change_pct < 0)
@@ -449,7 +498,9 @@ function Home({ m, initialSector }: { m: Market; initialSector: string }) {
           >
             <option value="">{L("전체 업종", "All sectors")}</option>
             {m.sectors.map((s) => (
-              <option key={s.name}>{s.name}</option>
+              <option key={s.name} value={s.name}>
+                {sectorLabel(s.name)}
+              </option>
             ))}
           </select>
           <select
@@ -487,12 +538,12 @@ function Home({ m, initialSector }: { m: Market; initialSector: string }) {
             {filtered.slice(pos * 12, pos * 12 + 12).map((q) => (
               <tr key={q.code}>
                 <td>
-                  <Stock q={q} />
+                  <Stock q={q} us={us} />
                 </td>
-                <td className="br-wide">{q.sector}</td>
+                <td className="br-wide">{sectorLabel(q.sector)}</td>
                 {columnKeys.map((k) => (
                   <td key={k} className={compact.includes(k) ? "" : "br-wide"}>
-                    {value(q, k)}
+                    {value(q, k, us)}
                   </td>
                 ))}
               </tr>
@@ -702,14 +753,244 @@ function Detail({ m, q, board }: { m: Market; q: Entry; board: Board }) {
   );
 }
 const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" });
+const boards = ["kospi", "kosdaq", "nasdaq", "dow"] as const;
+const boardNames = { kospi: "코스피", kosdaq: "코스닥", nasdaq: "나스닥", dow: "다우" };
+const asOfIndex = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Seoul",
+  hourCycle: "h23",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+// The scanner shares the Dow 30 feed. Fetch the larger Composite roster only
+// while that tab is visible. Never replace another market with a late reply.
+function useComposite(active: boolean) {
+  const [data, setData] = useState<MarketMapResponse | null>(null);
+  const received = useRef(0);
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let pending = false;
+    async function load() {
+      if (pending || signal.aborted || document.hidden) return;
+      pending = true;
+      try {
+        const next = await api.nasdaqMap(500, true, signal);
+        if (signal.aborted) return;
+        if (!next.items?.length || !Number.isFinite(Date.parse(next.generated_at))) {
+          setDelayed(true);
+          return;
+        }
+        received.current = Date.now();
+        setData(next);
+        setDelayed(false);
+      } catch {
+        if (!signal.aborted) setDelayed(true);
+      } finally {
+        pending = false;
+      }
+    }
+    // A rapid return to this tab can reuse the sample from this refresh cycle.
+    if (Date.now() - received.current >= 20000) {
+      if (received.current) setDelayed(true);
+      void load();
+    }
+    const stop = startVisibilityAwareInterval(() => void load(), 20000);
+    return () => {
+      controller.abort();
+      stop();
+    };
+  }, [active]);
+  return { data, delayed };
+}
+
+function IndexReading({ board }: { board: AtlasMarket }) {
+  const L = useLabels();
+  const indices = useMarketIndices(),
+    tickers = useMarketTicker();
+  const kr = board === "kospi" || board === "kosdaq" ? indices[board] : null;
+  const ticker = isUsAtlas(board)
+    ? tickers.find((t) => t.symbol === (board === "dow" ? "^DJI" : "^IXIC"))
+    : undefined;
+  const level = kr?.close ?? ticker?.price;
+  const change = kr?.change ?? ticker?.change;
+  const pctMove = kr?.change_pct ?? tickerChangePct(ticker);
+  const time = kr?.updated_at ? Date.parse(kr.updated_at) : (ticker?.quote_time ?? 0) * 1000;
+  const hasLevel = level != null && Number.isFinite(level) && level > 0;
+  const sign = change || pctMove || 0;
+  const label =
+    board === "nasdaq"
+      ? L("나스닥 종합", "NASDAQ Composite")
+      : board === "dow"
+        ? L("다우 산업", "Dow Jones")
+        : title(board, L);
+  return (
+    <div className="br-index-reading" role="status" aria-atomic="true">
+      <div className="br-index-line">
+        <b>{label}</b>
+        <strong>{hasLevel ? fmt(level, 2) : "—"}</strong>
+        <span className={!hasLevel || !sign ? "br-even" : sign > 0 ? "br-up" : "br-down"}>
+          {hasLevel && Number.isFinite(change) ? quoteChange(change) + "P" : "—"}
+          <em>{hasLevel ? quotePct(pctMove) : "—"}</em>
+        </span>
+      </div>
+      <small>
+        {hasLevel ? L("전일 대비", "vs previous close") : L("지수 시세 확인 중", "Waiting for index")}
+        {hasLevel && time > 0 && Number.isFinite(time) && (
+          <>
+            {" "}
+            ·{" "}
+            <time dateTime={new Date(time).toISOString()}>{asOfIndex.format(time).replace(",", "")} KST</time>
+          </>
+        )}
+      </small>
+    </div>
+  );
+}
+
+export function HomeBreadth() {
+  const L = useLabels();
+  const params = new URLSearchParams(window.location.search);
+  const [board, choose] = useState<AtlasMarket>(
+    () => boards.find((b) => b === params.get("board")) ?? "kospi",
+  );
+  const [sector, clearSector] = useState(params.get("sector") || "");
+  const kr = useMarketSnapshot();
+  const { dow } = useAtlasMiniMaps();
+  const composite = useComposite(board === "nasdaq");
+  const us = isUsAtlas(board);
+  const raw = board === "nasdaq" ? composite.data?.items : board === "dow" ? dow.items : kr[board];
+  const stamp =
+    board === "nasdaq"
+      ? composite.data?.generated_at
+      : board === "dow"
+        ? dow.generatedAt
+        : board === "kosdaq"
+          ? kr.kosdaqAt
+          : kr.generatedAt;
+  const delayed = board === "nasdaq" ? composite.delayed : board === "dow" ? dow.delayed : kr.failed;
+  const usa = useMemo(() => (us ? homeUsSample(raw ?? []) : undefined), [raw, us]);
+  const m = useMemo(() => usa?.market ?? buildMarket(raw ?? []), [raw, usa]);
+  const heading = L("시장 확산도", "Market breadth");
+  const source =
+    board === "nasdaq"
+      ? L("나스닥 시총 상위 500", "NASDAQ top 500")
+      : board === "dow"
+        ? L("다우 30", "Dow 30")
+        : board.toUpperCase();
+  return (
+    <section
+      className={"br-root" + (us ? " br-us" : "")}
+      aria-label={heading}
+      data-mode="home"
+      data-quote={us ? "us" : "kr"}
+    >
+      <div className="br-home-head">
+        <h2>{heading}</h2>
+        <IndexReading board={board} />
+        <div className="br-switch" role="group" aria-label={L("확산도 지수 선택", "Breadth index")}>
+          {boards.map((k) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={k === board}
+              onClick={() => {
+                if (k !== board) {
+                  clearSector("");
+                  choose(k);
+                }
+              }}
+            >
+              {L(boardNames[k], k.toUpperCase())}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="br-skip" onClick={() => jump("breadth-scanner")}>
+          {L("시장 스캐너", "Scanner")} ↓
+        </button>
+      </div>
+      {m.n ? (
+        <>
+          <div className="br-time">
+            {delayed && (
+              <strong role="status">{L("갱신 지연 · 직전 표본", "Delayed · last sample")}　</strong>
+            )}
+            {source} · {L("맵 표본", "Map sample")} {m.n}
+            {L("종목", " stocks")} · {L("집계", "As of")} {clock(stamp ?? null)} KST
+            {usa ? (
+              <span>
+                {" "}
+                · {usa.pre
+                  ? L("프리마켓 체결분", "Pre-market prints")
+                  : L("정규장 기준", "Regular session")}{" "}
+                · USD
+              </span>
+            ) : (
+              !!m.extended && (
+                <span>
+                  {" "}
+                  · {L("시간외 대표가 포함", "Extended prices included")} {m.extended}
+                </span>
+              )
+            )}
+          </div>
+          <Home
+            key={board}
+            m={m}
+            usa={usa}
+            initialSector={m.sectors.some((s) => s.name === sector) ? sector : ""}
+          />
+        </>
+      ) : (
+        <div className="br-state" role="status">
+          {delayed
+            ? L("시세를 가져오지 못했습니다. 자동으로 다시 확인합니다.", "Quotes unavailable. Retrying.")
+            : L("유효한 종목 시세를 확인하고 있습니다.", "Waiting for valid quotes.")}
+        </div>
+      )}
+      <details className="br-info">
+        <summary>{L("집계 시각과 산출 기준", "Timing & methodology")}</summary>
+        <p>
+          {L(
+            "상단 지수는 최근 제공된 지수 시세입니다. 아래 통계는 맵의 유효 시세를 종목 코드별로 한 번씩 집계하며 각 종목의 체결 시각은 다를 수 있습니다. 상승 비율의 분모에는 보합을 포함합니다. 동일가중 평균은 표본 등락률의 단순 평균입니다.",
+            "The index is the latest supplied quote. Statistics use one valid quote per map ticker. Flat names count in breadth. The equal-weight mean is the arithmetic average of returns.",
+          )}
+        </p>
+        {us ? (
+          <p>
+            {L(
+              "나스닥은 시가총액 상위 500종목의 시총 비중, 다우는 30종목의 주가 비중을 사용합니다. 상승주 비중과 가중 평균은 유효 표본의 비중 합계를 기준으로 계산합니다. 프리마켓 체결분은 지수와 기준 시각이 다를 수 있습니다.",
+              "NASDAQ uses capitalization weights of its 500 largest listings. Dow uses price weights of its 30 stocks. Advancing weight and weighted returns use the sum of eligible weights. Pre-market trades may differ in time from the index.",
+            )}
+          </p>
+        ) : (
+          <p>
+            {L(
+              "미제공 거래대금은 합산과 순위에서 제외합니다.",
+              "Missing turnover is excluded from totals and ranks.",
+            )}
+          </p>
+        )}
+        <p>
+          {L(
+            "같은 등락률은 같은 순위입니다. 분포는 표시한 하한부터 다음 구간 미만이며 0은 보합, 0⁺는 0 초과 1% 미만입니다.",
+            "Ties share rank. Bins include the lower bound. Zero is flat, 0⁺ is strictly between 0 and 1%.",
+          )}
+        </p>
+      </details>
+    </section>
+  );
+}
+
 export default function Breadth(props: View) {
   const L = useLabels(),
     snap = useMarketSnapshot();
   const a = useMemo(() => buildMarket(snap.kospi), [snap.kospi]);
   const b = useMemo(() => buildMarket(snap.kosdaq), [snap.kosdaq]);
-  const params = new URLSearchParams(window.location.search);
-  const [selected, choose] = useState<Board>(params.get("board") === "kosdaq" ? "kosdaq" : "kospi");
-  const [initialSector, clearSector] = useState(params.get("sector") || "");
   if (!a.n || !b.n)
     return (
       <div className="br-state" role="status">
@@ -722,7 +1003,7 @@ export default function Breadth(props: View) {
       </div>
     );
   const code = props.page === "stock" ? props.code : null;
-  const board = code ? (b.ordered.some((q) => q.code === code) ? "kosdaq" : "kospi") : selected;
+  const board = b.ordered.some((q) => q.code === code) ? "kosdaq" : "kospi";
   const m = board === "kospi" ? a : b,
     x = code ? m.ordered.find((q) => q.code === code) : undefined;
   if (code && !x)
@@ -736,11 +1017,9 @@ export default function Breadth(props: View) {
     );
   const both = props.page === "comparison";
   const session = both ? a.extended + b.extended : m.extended;
-  const heading = x
-    ? L("상대 강도", "Relative returns")
-    : both
-      ? L("코스피·코스닥 확산도", "Market breadth comparison")
-      : L("시장 확산도", "Market breadth");
+  const heading = both
+    ? L("코스피·코스닥 확산도", "Market breadth comparison")
+    : L("상대 강도", "Relative returns");
   return (
     <section className="br-root" aria-label={heading} data-mode={props.page}>
       <div className="br-top">
@@ -749,26 +1028,9 @@ export default function Breadth(props: View) {
           <h2>{heading}</h2>
         </div>
         <div className="br-tools">
-          {props.page === "home" && (
-            <div className="br-switch">
-              {(["kospi", "kosdaq"] as const).map((k) => (
-                <button
-                  type="button"
-                  key={k}
-                  aria-pressed={board === k}
-                  onClick={() => {
-                    clearSector("");
-                    choose(k);
-                  }}
-                >
-                  {title(k, L)}
-                </button>
-              ))}
-            </div>
-          )}
-          {!x && (
-            <button className="br-skip" onClick={() => jump(both ? "d2-front" : "breadth-scanner")}>
-              {both ? L("시장 요약", "Summary") : L("시장 스캐너", "Scanner")} ↓
+          {both && (
+            <button className="br-skip" onClick={() => jump("d2-front")}>
+              {L("시장 요약", "Summary")} ↓
             </button>
           )}
         </div>
@@ -789,17 +1051,7 @@ export default function Breadth(props: View) {
           </span>
         )}
       </div>
-      {x ? (
-        <Detail q={x} board={board} m={m} />
-      ) : both ? (
-        <Comparison a={a} b={b} />
-      ) : (
-        <Home
-          key={board + initialSector}
-          m={m}
-          initialSector={m.sectors.some((s) => s.name === initialSector) ? initialSector : ""}
-        />
-      )}
+      {x ? <Detail q={x} board={board} m={m} /> : <Comparison a={a} b={b} />}
       <details className="br-info">
         <summary>{L("집계 시각과 산출 기준", "Timing & methodology")}</summary>
         <p>

@@ -133,3 +133,33 @@ test("ad bootstrap runs only once for normal visitors and stays off in preview o
   assert.deepEqual(run("/?ads=on", true), []);
   assert.deepEqual(run("/desk", false, true), []);
 });
+
+test("Composite and Dow use only traded premarket quotes and normalize weights over eligible tickers", async () => {
+  const { homeUsSample } = await import("../src/neo/breadthModel.ts");
+  const rows = [
+    row(0, 2, { code: "AAPL", marcap: 3, extended_headline: true }),
+    row(1, -1, { code: "GS", marcap: 1, extended_headline: true }),
+    row(2, 0, { code: "INTC", marcap: 8, extended_headline: false }),
+    row(3, 0, { code: "MSFT", marcap: 1, extended_headline: true }),
+    row(4, 1, { code: "SKHY", marcap: 5, extended_headline: true, map_extra: true }),
+  ];
+  const sample = homeUsSample(rows);
+  assert.equal(sample.pre, true);
+  assert.deepEqual([sample.market.n, sample.market.flat, sample.market.up, sample.market.down], [3, 1, 1, 1]);
+  assert.equal(sample.upWeight, 60);
+  assert.equal(sample.weightedMean, 1);
+  assert.equal(sample.market.total, null);
+  assert.equal(sample.market.ordered[0].capRank, 0);
+  assert.equal(sorted(sample.market.ordered, "weight", false)[0].code, "AAPL");
+  assert.equal(rows[0].marcap, 3);
+});
+test("US sample excludes unknown zeroes, preserves confirmed flat quotes and handles absent weights", async () => {
+  const { homeUsSample } = await import("../src/neo/breadthModel.ts");
+  const a = { code: "AAPL", name: "Apple", sector: "IT", close: 100, change_pct: 0, marcap: 0 };
+  const sample = homeUsSample([a, { ...a, code: "GS", quote_time: 10 }]);
+  assert.equal(sample.pre, false);
+  assert.equal(sample.market.n, 1);
+  assert.equal(sample.market.flat, 1);
+  assert.equal(sample.weightedMean, null);
+  assert.equal(sample.upWeight, null);
+});

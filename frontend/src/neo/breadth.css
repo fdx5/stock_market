@@ -703,3 +703,146 @@ html[data-design="neo"] .ng-content .br-root,
 .br-us-sector .br-pair[tabindex] {
   scroll-margin-top: 210px;
 }
+
+.br-root .br-home-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "title reading tabs skip";
+  align-items: center;
+  gap: 12px;
+  padding-block: 6px 10px;
+}
+.br-home-head h2 {
+  grid-area: title;
+  font: 750 23px/1.2 var(--f-sans);
+  letter-spacing: -0.05em;
+}
+.br-home-head .br-switch {
+  grid-area: tabs;
+}
+.br-home-head .br-skip {
+  grid-area: skip;
+}
+.br-home-head .br-index-reading {
+  grid-area: reading;
+  padding-left: 18px;
+  border-left: 1px solid var(--line-soft);
+}
+.br-index-reading .br-index-line {
+  display: flex;
+  align-items: baseline;
+  column-gap: 10px;
+  row-gap: 0;
+  flex-wrap: wrap;
+}
+.br-index-line b {
+  color: var(--mint);
+  font: 700 15px/1.3 var(--f-sans);
+}
+.br-index-line strong {
+  font: 750 clamp(30px, 4cqi, 40px) / 1.12 var(--f-num);
+  letter-spacing: -0.045em;
+}
+.br-index-line span {
+  font: 680 17px/1.3 var(--f-num);
+  white-space: nowrap;
+}
+.br-root .br-home-head .br-index-line em {
+  color: inherit;
+  font: inherit;
+  margin-left: 7px;
+}
+.br-index-reading small {
+  display: block;
+  color: var(--text-muted);
+  font: 500 11px/1.4 var(--f-sans);
+  margin-top: 3px;
+}
+.br-home-head .br-switch button {
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding-inline: 13px;
+}
+.br-home-head .br-switch button:hover:not([aria-pressed="true"]) {
+  background: var(--bg-hover);
+}
+.br-root.br-us .br-ledger td:nth-child(2) {
+  max-width: 140px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+@container (max-width:1050px) {
+  .br-root .br-home-head {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "title tabs skip" "reading tabs skip";
+    gap: 4px 10px;
+  }
+  .br-home-head h2 {
+    font-size: 19px;
+  }
+  .br-home-head .br-index-reading {
+    padding: 0;
+    border: 0;
+  }
+  .br-home-head .br-switch button {
+    padding-inline: 10px;
+  }
+  .br-index-line span {
+    font-size: 15px;
+  }
+}
+@container (max-width:800px) {
+  .br-root .br-home-head {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "title tabs tabs" "reading reading skip";
+    gap: 9px 6px;
+  }
+  .br-home-head .br-switch {
+    justify-self: end;
+  }
+  .br-home-head h2 {
+    font-size: 19px;
+  }
+  .br-home-head .br-switch button {
+    min-height: 36px;
+  }
+  .br-index-line span {
+    font-size: 16px;
+  }
+}
+@container (max-width:465px) {
+  .br-root .br-home-head {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "title skip" "reading reading" "tabs tabs";
+    gap: 7px 4px;
+  }
+  .br-home-head .br-switch {
+    justify-self: stretch;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .br-root .br-home-head .br-switch button {
+    font-size: 14px;
+    min-height: 38px;
+    padding: 6px 2px;
+  }
+  .br-index-line strong {
+    font-size: clamp(24px, 8.4cqi, 32px);
+  }
+  .br-index-line span {
+    font-size: clamp(13px, 4.1cqi, 16px);
+  }
+  .br-index-line b {
+    font-size: 14px;
+  }
+  .br-index-reading .br-index-line {
+    column-gap: 7px;
+  }
+  .br-home-head .br-index-reading small {
+    margin-top: 4px;
+  }
+}

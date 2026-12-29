@@ -1,4 +1,4 @@
-import Breadth from "./Breadth";
+import { HomeBreadth } from "./Breadth";
 import AdZone, { SHELL_RAIL_MEDIA, useMediaQuery } from "./AdZone";
 import MoneyFlow3D from "./MoneyFlow3D";
 import MoversEntry from "./MoversEntry";
@@ -72,7 +72,7 @@ export default function NeoAtlasHome() {
       {rightColumn && !wide && <AdZone kind="side" />}
     </div>
     <h1 className="sr-only">{L("관제 홈 — 국내외 증시 한눈에 보기", "Command home — markets at a glance")}</h1>
-    {current && <Breadth page="home" />}
+    {current && <HomeBreadth />}
     {current && <div id="breadth-scanner" />}
     <MarketScanner market={market} onMarketChange={chooseMarket} overview={current ? HomeOverview : null} />
     {current && <HomeEvents market={market} />}
