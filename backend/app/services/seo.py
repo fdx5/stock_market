@@ -790,7 +790,7 @@ def is_public_spa_path(path: str) -> bool:
                     "/support", "/admin"}
         or path.startswith("/admin/")
         or re.fullmatch(
-            r"/(?:walk/.+|global/treasuries/(?:2|5|10)|investors/[a-z]+|investor/[0-9]{6}|"
+            r"/(?:global/treasuries/(?:2|5|10)|investors/[a-z]+|investor/[0-9]{6}|"
             r"stock/[A-Za-z0-9.-]{1,16}(?:/report)?|stock/[0-9]{6}/(?:outlook|news|investor)|"
             r"etf/compare/[A-Za-z0-9.-]+/[A-Za-z0-9.-]+|"
             r"market-brief/latest/(?:kosdaq|samsung|hynix|hyundai|sksquare|semco)|"
@@ -1075,12 +1075,9 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
     document = _replace_meta(document, 'property="og:image:secure_url"', page_image)
     document = _replace_meta(document, 'property="og:image:type"', "image/jpeg" if page_image.lower().endswith((".jpg", ".jpeg")) else "image/png")
     document = _replace_meta(document, 'property="og:image:alt"', image_alt or (f"{brief_day} {brief_market.upper()} 오늘 브리핑 핵심 지표" if brief else "K-Stock Hub 시장 데이터"))
-    if social and social.get("width") and social.get("height") and not is_walk:
+    if social and social.get("width") and social.get("height"):
         document = _replace_meta(document, 'property="og:image:width"', str(social["width"]))
         document = _replace_meta(document, 'property="og:image:height"', str(social["height"]))
-    if is_walk:
-        document = _replace_meta(document, 'property="og:image:width"', "1729")
-        document = _replace_meta(document, 'property="og:image:height"', "910")
     document = _replace_meta(document, 'name="twitter:title"', title)
     document = _replace_meta(document, 'name="twitter:description"', description)
     document = _replace_meta(document, 'name="twitter:image"', page_image)
