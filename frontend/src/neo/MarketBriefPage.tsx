@@ -289,6 +289,15 @@ export default function MarketBriefPage({ initialDate = "", initialMarket = "KOS
           <b>{data.index.close.toLocaleString(undefined, { maximumFractionDigits: 2 })}{isStock && <span>원</span>}</b>
           <em className={`is-${tone(chg)}`}>{data.index.change > 0 ? "▲" : data.index.change < 0 ? "▼" : "■"} {Math.abs(data.index.change).toLocaleString(undefined, { maximumFractionDigits: 2 })} ({pct(chg)})</em>
           <span className={`mb-mood is-${tone(chg)}`}>{mood}</span>
+          {(story?.tomorrow?.length || data.checkpoints?.length) ? <Section kicker="NEXT SESSION" title={L("다음 거래일 일정과 체크포인트", "Next session")}>
+            {story?.tomorrow?.length ? <ol className="mb-calendar">{story.tomorrow.map((t, n) => <li key={n}><time>{t.when}</time><b>{t.event}</b><p>{t.why}</p></li>)}</ol>
+              : <ol className="mb-checks">{(data.checkpoints || []).map((c, n) => <li key={n}>{c}</li>)}</ol>}
+          </Section> : null}
+
+          {story?.watch?.length ? <Section kicker="WATCH" title={L("관전 포인트", "What to watch")}>
+            <ul className="mb-watch">{story.watch.map((w, n) => <li key={n}><b>{w.signal}</b><p>{w.read}</p></li>)}</ul>
+          </Section> : null}
+
           {!isStock && landing?.chart && <Spark values={landing.chart.slice(-20).map(r => r.close)} />}
         </div>
       </header>
@@ -366,6 +375,15 @@ export default function MarketBriefPage({ initialDate = "", initialMarket = "KOS
         </div>
 
         <aside className="mb-side">
+          {(story?.tomorrow?.length || data.checkpoints?.length) ? <Section kicker="NEXT SESSION" title={L("다음 거래일 일정과 체크포인트", "Next session")}>
+            {story?.tomorrow?.length ? <ol className="mb-calendar">{story.tomorrow.map((t, n) => <li key={n}><time>{t.when}</time><b>{t.event}</b><p>{t.why}</p></li>)}</ol>
+              : <ol className="mb-checks">{(data.checkpoints || []).map((c, n) => <li key={n}>{c}</li>)}</ol>}
+          </Section> : null}
+
+          {story?.watch?.length ? <Section kicker="WATCH" title={L("관전 포인트", "What to watch")}>
+            <ul className="mb-watch">{story.watch.map((w, n) => <li key={n}><b>{w.signal}</b><p>{w.read}</p></li>)}</ul>
+          </Section> : null}
+
           {!isStock && landing?.chart && <Section kicker="POSITION" title={L("지수의 현재 위치", "Where the index stands")}>
             <IndexChart chart={landing.chart} stats={stats} />
             {stats.high_52w != null && stats.low_52w != null && <Range52 low={stats.low_52w} high={stats.high_52w} now={data.index.close} />}
@@ -378,15 +396,6 @@ export default function MarketBriefPage({ initialDate = "", initialMarket = "KOS
           </Section>}
 
           {story?.global && <Section kicker="GLOBAL" title={L("해외·환율·금리 맥락", "Global context")}><p className="mb-note">{story.global}</p></Section>}
-
-          {(story?.tomorrow?.length || data.checkpoints?.length) ? <Section kicker="NEXT SESSION" title={L("다음 거래일 일정과 체크포인트", "Next session")}>
-            {story?.tomorrow?.length ? <ol className="mb-calendar">{story.tomorrow.map((t, n) => <li key={n}><time>{t.when}</time><b>{t.event}</b><p>{t.why}</p></li>)}</ol>
-              : <ol className="mb-checks">{(data.checkpoints || []).map((c, n) => <li key={n}>{c}</li>)}</ol>}
-          </Section> : null}
-
-          {story?.watch?.length ? <Section kicker="WATCH" title={L("관전 포인트", "What to watch")}>
-            <ul className="mb-watch">{story.watch.map((w, n) => <li key={n}><b>{w.signal}</b><p>{w.read}</p></li>)}</ul>
-          </Section> : null}
 
           <nav className="mb-links" aria-label={L("함께 보기", "Related")}>
             <Link to="/hot-issues">{L("오늘의 핫이슈", "Today's hot issues")}<span>→</span></Link>

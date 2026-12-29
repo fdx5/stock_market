@@ -1,7 +1,7 @@
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import type { EChartsType } from "echarts/core";
 import type { EChartsOption } from "echarts";
-import { watchTheme } from "../theme";
+import { getThemeColors, watchTheme } from "../theme";
 import { isNeoDesign } from "../neo/settings";
 import type { SyncChart, DateRange } from "./sync";
 import "./marketCharts.css";
@@ -88,7 +88,7 @@ export default function MarketChart(props: Props) {
     const up = token(paper ? "--up" : "--up-color", "#e65d68");
     const down = token(paper ? "--down" : "--down-color", "#4c8ee9");
     const neo = isNeoDesign();
-    const colors = neo ? ["#d6b54e", "#bf85ff", "#f27560", "#a8bca0"] : ["#c28d36", "#1ca6a0", "#8570d8", "#438dde"];
+    const colors = neo ? getThemeColors().series : ["#c28d36", "#1ca6a0", "#8570d8", "#438dde"];
     const compact = props.compact;
     const tooltipNumbers = props.tooltipDecimals == null ? null : new Intl.NumberFormat("en-US", { maximumFractionDigits: props.tooltipDecimals });
     const tooltipValue = (value: unknown): string => Array.isArray(value) ? value.map(tooltipValue).join("  ") :

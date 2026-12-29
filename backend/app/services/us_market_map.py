@@ -267,7 +267,10 @@ def _with_extra_tiles(items: list[dict], total_marketcap_usd: float) -> list[dic
     present = {it.get("code") for it in items}
     extra = recent_listing_tiles(total_marketcap_usd, weight, exclude=present)
     skhy = _skhynix_tile(total_marketcap_usd, weight)
-    return items + extra + ([skhy] if skhy else [])
+    # Keep extra map tiles visible, but distinguish them from the source index
+    # roster for breadth comparisons. Never annotate the shared cached rows.
+    additions = extra + ([skhy] if skhy else [])
+    return items + [dict(tile, map_extra=True) for tile in additions]
 
 
 def get_sp500_map_with_skhynix(limit: int = 503, fresh: bool = False) -> list[dict]:

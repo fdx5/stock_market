@@ -1,3 +1,4 @@
+import Breadth from "./Breadth";
 import AdZone, { SHELL_RAIL_MEDIA, useMediaQuery } from "./AdZone";
 import MoneyFlow3D from "./MoneyFlow3D";
 import MoversEntry from "./MoversEntry";
@@ -71,6 +72,8 @@ export default function NeoAtlasHome() {
       {rightColumn && !wide && <AdZone kind="side" />}
     </div>
     <h1 className="sr-only">{L("관제 홈 — 국내외 증시 한눈에 보기", "Command home — markets at a glance")}</h1>
+    {current && <Breadth page="home" />}
+    {current && <div id="breadth-scanner" />}
     <MarketScanner market={market} onMarketChange={chooseMarket} overview={current ? HomeOverview : null} />
     {current && <HomeEvents market={market} />}
     <PremarketForecast scope="kr" />
@@ -78,15 +81,16 @@ export default function NeoAtlasHome() {
     {phone ? <MoneyFlow3D variant="deck" /> : !rightColumn && <MoneyFlow3D variant="band" />}
     <section className="ng-asset-belt" aria-labelledby="ng-assets-h"><div><span>ACROSS ASSETS</span><h2 id="ng-assets-h">{L("시장을 잇는 가격", "Prices in between")}</h2></div><div>{assets.map(asset => { const quote = tick(asset.symbol); return <Link key={asset.key} to={`/prices/${asset.key}`} className="ng-asset-link"><article className={`ng-asset-cell ng-asset-cell--${asset.key}`}><AssetCellFx kind={asset.key} up={(quote?.change_pct ?? 0) > 0}/><span>{L(asset.ko, asset.en)}<small>{asset.unit}</small></span><CyberQuote value={quote?.price}>{quote ? quote.price.toLocaleString("en-US", { maximumFractionDigits: asset.digits }) : "—"}</CyberQuote><b className={`is-${toneOf(quote?.change_pct)}`}>{pct(quote?.change_pct)}</b><small>{quoteTime(quote?.quote_time)} ↗</small></article></Link>; })}</div></section>
     <p className="ng-atlas-basis">{L("각 지수·자산의 최근 제공 시세 · 등락은 전일 대비 · 시장별 기준 시각과 거래 세션이 다를 수 있습니다.", "Latest supplied quotes · changes vs. previous close · quote times and sessions may differ across markets.")}</p>
-    <CommunityHeadlines />
+    {current && <TodayEntry />}
     {phone && <div className="ng-command-feed"><AdZone kind="feed-banner" /></div>}
     <div className="ng-home-split"><MarketFearGreed />{!rightColumn && <AdZone kind="side" />}</div>
-    {current ? <TodayEntry /> : <AtlasMiniMaps quotes={{
+    {current ? <CommunityHeadlines /> : <AtlasMiniMaps quotes={{
       kospi: { price: indices.kospi?.close, change: indices.kospi?.change_pct },
       kosdaq: { price: indices.kosdaq?.close, change: indices.kosdaq?.change_pct },
       nasdaq: { price: tick("^IXIC")?.price, change: tickerChangePct(tick("^IXIC")) },
       dow: { price: tick("^DJI")?.price, change: tickerChangePct(tick("^DJI")) },
     }} lead={market} onLeadChange={chooseMarket} afterNasdaq={<TodayEntry />} />}
+    {!current && <CommunityHeadlines />}
     <section className="ng-atlas-destinations" aria-labelledby="ng-explore-h"><header><span className="ng-kicker">CHOOSE YOUR PERSPECTIVE</span><h2 id="ng-explore-h">{L("다른 시선으로 시장 읽기", "Change your perspective")}</h2></header><div>{[
       ["/map", "map", "MAP", L("면적으로 읽는 증시", "The market, in area"), L("시가총액과 등락을 한 장의 지도로", "Capitalization and returns on one map")],
       ["/etf", "layers", "ETF", L("종목 너머의 투자", "Invest beyond a stock"), L("국내·미국 ETF를 비교하고 탐색", "Explore and compare Korean & US ETFs")],

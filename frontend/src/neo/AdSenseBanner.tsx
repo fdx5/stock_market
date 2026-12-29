@@ -75,7 +75,7 @@ export default function AdSenseBanner({
 }: BannerOptions & { variant?: AdVariant; fluid?: boolean } = {}) {
   const path = useRoute();
   const { lang } = useLanguage();
-  if (!import.meta.env.PROD || !adRoute(path)) return null;
+  if (!import.meta.env.PROD || !adRoute(path) || !document.getElementById("adsense-loader")) return null;
   return <AdSlot key={`${path}:${variant}`} variant={variant} fluid={fluid} contentReady={contentReady} label={labelled ? (lang === "ko" ? "광고" : "Advertisement") : undefined} />;
 }
 

@@ -1,3 +1,4 @@
+import Breadth from "../../neo/Breadth";
 import { API_POLL_MS } from "../../apiPolling";
 import MoversEntry from "../../neo/MoversEntry";
 import ServiceConnections from "../../markets/ServiceConnections";
@@ -429,6 +430,7 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
                       <b>{code}</b>
                       <Link to={explorer}>{L("종목토론 전체 ↗", "Full discussion ↗")}</Link>
                       {!us && <Link to={`/investor/${code}`}>{L("투자자 동향", "Investor trend")}</Link>}
+                      {!us && !isEtf && <button type="button" onClick={() => document.getElementById("sk-breadth")?.scrollIntoView({ block: "start" })}>{L("상대 강도", "Relative returns")} ↓</button>}
                       {!us && !isEtf && <Link to={`/stock/${code}/outlook`}>{L("전망", "Outlook")}</Link>}
                       {bubble && <Link to={`/market-bubbles?market=${bubble}`}>{L("증시버블", "Bubbles")}</Link>}
                       <button type="button" onClick={share}>
@@ -516,6 +518,8 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
 
               <AdZone kind="break" />
             </section>
+
+            {!us && !isEtf && <div id="sk-breadth"><Breadth page="stock" code={code} /></div>}
 
             {/* Focused Active Tab Stage — dramatically reduces page scroll length */}
             <div className="sk-tab-stage" ref={tabStageRef} role="tabpanel">

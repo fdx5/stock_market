@@ -161,6 +161,30 @@ function toneSelector(sel) {
   return `:root${TONE} ${s}`;
 }
 
+// Translate legacy plum surface/ink literals before deriving the existing light
+// tone. Do not remap series, logos, market moves, embedded assets or print rules.
+const jadeLiterals = new Map(Object.entries({
+  "bf85ff":"d5fa92", "d6b54e":"d5fa92", "efd16b":"d5fa92", "a8bca0":"80dec4",
+  "f3ecdc":"f2fff9", "f8f6f1":"f2fff9", "c3b5c5":"c2e7e2", "a99aaa":"a3cac6",
+  "a594af":"a3cac6", "b6a5c0":"b3dcd4", "b9a5bd":"b4d9d6", "d4c5dc":"d3eae8",
+  "100d13":"062e32", "141017":"052c32", "19151d":"07363a", "1e1922":"083d40",
+  "160e1a":"07363a", "19111e":"083d40", "211a25":"093e42", "29212e":"10494b",
+  "3d3042":"2a585c", "77637c":"689496", "0b070e":"052930"
+}));
+export function jadeValue(value, prop) {
+  if (!/^(background(?:-color|-image)?|color|border[\w-]*|outline[\w-]*|box-shadow|text-shadow|--[\w-]+)$/.test(prop)
+      || /url\(|--(?:market-|series-|up|down|flat)|(?:candle|chart|price|heatmap|tile|quote)/i.test(prop + " " + value)) return value;
+  return value.replace(/#([a-f\d]{6})([a-f\d]{2})?\b/gi, (token, hex, alpha = "") => {
+    const exact = jadeLiterals.get(hex.toLowerCase());
+    if (exact) return "#" + exact + alpha;
+    const [r,g,b] = hex.match(/../g).map(n => parseInt(n,16));
+    // Dark, low chroma violet backgrounds and their slate borders.
+    if (b > 146 || b <= r || r <= g || b-g > 50 || b-g < 3) return token;
+    const map = x => Math.round(x).toString(16).padStart(2,"0");
+    return "#" + map(Math.max(4, r*0.86-15)) + map(g*1.02+31) + map(b+25) + alpha;
+  });
+}
+
 export default function lightTone({ include }) {
   const animated = scanKeyframes(include);
   const ANIM_NAMES = new RegExp(`\\b(${[...animated].map(n => n.replace(/[-]/g, "\\-")).join("|") || "\\u0000"})\\b`, "g");
@@ -184,6 +208,9 @@ export default function lightTone({ include }) {
         // (2026-11-27: /movers masthead and the gold menu labels rendered dark/solid).
         if (rule.selectors.some(sel => sel.includes("[data-tone"))) return;
         for (let p = rule.parent; p && p.type !== "root"; p = p.parent) if (p.type === "atrule" && /^(media)$/i.test(p.name) && /\bprint\b/.test(p.params) && !/screen/.test(p.params)) return;
+        if (!/logo|brand|kospi-map-tile|heatmap-tile|candlestick|chart-series|ad-zone|adsbygoogle/i.test(rule.selector)) {
+          rule.walkDecls(d => { if (d.value.includes("#")) d.value = jadeValue(d.value, d.prop); });
+        }
         const decls = [];
         rule.each(node => {
           if (node.type !== "decl") return;

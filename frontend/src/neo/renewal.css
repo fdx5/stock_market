@@ -1,0 +1,364 @@
+/* tone:manual — shared NeoShell surfaces, including its persisted light setting */
+@media screen {
+  html:root[data-design="neo"][data-theme][data-tone="dark"] {
+    --bg-root: #062e32;
+    --bg-sunken: #05292e;
+    --bg-elevated: #07363a;
+    --bg-panel: #083d40;
+    --bg-glass: #063439f7;
+    --bg-hover: #10494b;
+    --bg-selected: #165c56;
+    --p2: var(--bg-hover);
+    --text-primary: #f2fff9;
+    --text-secondary: #c2e7e2;
+    --text-muted: #a3cac6;
+    --line-soft: #c7fff326;
+    --line-active: #7bdfc6a6;
+    --gridline: #235257;
+    --baseline: #6ba6a4;
+    --accent-neon: #d5fa92;
+    --mint: #7be2c7;
+    --mustard: var(--accent-neon);
+    --vermilion: #ffa58c;
+    --neon-violet: #7fddc6;
+    --neon-magenta: #ace39d;
+    --neon-blue: #77c3ee;
+    --market-up: #ffa797;
+    --market-down: #8ad0ff;
+    --market-flat: #bcd7d7;
+    --br-hot: #fa8977;
+    --br-cold: #67b5fe;
+    --br-neutral: #a8bfc1;
+    --br-ink: #052d30;
+    --rule-2: #a8e9db47;
+    --rule-ink: #a8e9db9c;
+    --mark: #acfcc81c;
+    --scrim: #011a1fce;
+    --live: var(--mint);
+    --positive: var(--mint);
+    --focus-ring: 0 0 0 3px #d5fa9266;
+    --glow-focus: 0 0 0 1px var(--mint);
+  }
+  html:root[data-design="neo"][data-theme][data-tone="light"] {
+    --bg-root: #d9ece9;
+    --bg-sunken: #d2e7e3;
+    --bg-elevated: #e1f1ed;
+    --bg-panel: #edf8f5;
+    --bg-glass: #edf8f5fa;
+    --bg-selected: #c3e9da;
+    --bg-hover: #d4ede6;
+    --line-soft: #b0cfc9;
+    --line-active: #22766c;
+    --text-primary: #0c3134;
+    --text-secondary: #204f51;
+    --text-muted: #396469;
+    --accent-neon: #075b4e;
+    --gridline: #c0d9d5;
+    --baseline: #5d8985;
+    --mint: #02634d;
+    --mustard: #225f39;
+    --mark: #c1e9dc;
+    --br-hot: #be4343;
+    --br-cold: #2371b8;
+    --br-neutral: #94b0ac;
+    --br-ink: #f1fff9;
+    --focus-ring: 0 0 0 3px #06615a70;
+  }
+  html:root[data-design="neo"][data-tone] .ng-shell {
+    --workspace-accent: var(--accent-neon);
+    --brass: var(--accent-neon);
+    --radius-sm: 4px;
+    --radius-md: 7px;
+    --radius-lg: 10px;
+    --radius-xl: 14px;
+    background:
+      radial-gradient(ellipse at 20% 0, color-mix(in srgb, var(--mint) 13%, transparent), transparent 64%)
+        fixed,
+      var(--bg-root);
+  }
+  html:root[data-design="neo"][data-tone]
+    :is(
+      .ng-header,
+      .ng-sidebar,
+      .ng-mobile-nav,
+      .ng-top-rail,
+      .ng-map-pulse,
+      .ng-pulse,
+      .ng-audio-toolbar,
+      .ng-context,
+      .ng-map-switcher,
+      .ng-shell .d2-cmd,
+      .ng-phone-menu,
+      .ng-directory,
+      .ng-nav-group summary
+    ) {
+    background-color: var(--bg-sunken);
+    border-color: var(--line-soft);
+    color: var(--text-secondary);
+  }
+  html:root[data-design="neo"][data-tone] .ng-header {
+    background: linear-gradient(105deg, var(--bg-sunken), var(--bg-panel));
+    box-shadow: 0 1px var(--line-soft);
+  }
+  html:root[data-design="neo"][data-tone] .ng-header-clock time {
+    color: var(--accent-neon);
+    text-shadow: none;
+  }
+  html:root[data-design="neo"][data-tone] .ng-header-clock time i {
+    color: var(--mint);
+  }
+  html:root[data-design="neo"][data-tone]
+    :is(
+      .ng-nav-group a,
+      .ng-context a,
+      .ng-mobile-nav a,
+      .ng-mobile-nav button,
+      .ng-primary-nav a,
+      .ng-directory-button
+    ) {
+    color: var(--text-secondary);
+  }
+  html:root[data-design="neo"][data-tone]
+    :is(.ng-primary-nav, .ng-nav-group, .ng-mobile-nav, .ng-context, .ng-map-switcher, .ng-directory-grid)
+    a[aria-current="page"] {
+    background: color-mix(in srgb, var(--accent-neon) 10%, transparent);
+    color: var(--accent-neon);
+    border-color: var(--accent-neon);
+  }
+  html:root[data-design="neo"][data-tone]
+    :is(
+      .ng-search-trigger,
+      .ng-tone,
+      .ng-directory-button,
+      .ng-display-settings-trigger,
+      .ng-menu-trigger,
+      .ng-map-switcher a,
+      .d2-cmd-find
+    ) {
+    border-color: var(--line-soft);
+    background-color: var(--bg-panel);
+  }
+  html:root[data-design="neo"][data-tone] .ng-nav-group a:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  html:root[data-design="neo"][data-tone]
+    .ng-content
+    :is(
+      .d2-table-wrap,
+      .st-table-wrap,
+      .sl-table-wrap,
+      .ed-market-overview,
+      .d2-flow-panel,
+      .d2-rank-panel,
+      .d2-global-card,
+      .d2-spot-card,
+      .ed-investor-card,
+      .ed-video-card,
+      .sk-tab-stage,
+      .ng-asset-belt,
+      .ed-discovery-section,
+      .ng-fear-greed,
+      .ng-atlas-destinations,
+      .ef-front,
+      .mv-card,
+      .ng-stock-top-grid
+    ) {
+    border-color: var(--line-soft);
+    border-radius: var(--radius-md);
+    background-color: var(--bg-panel);
+  }
+  html:root[data-design="neo"][data-tone]
+    .ng-content
+    :is(.d2-table-wrap, .st-table-wrap, .sl-table-wrap, .sk-daily, .d2-rank-panel, .ed-table-wrap)
+    :is(th, td) {
+    border-color: var(--line-soft);
+    font-variant-numeric: tabular-nums;
+  }
+  html:root[data-design="neo"][data-tone]
+    .ng-content
+    :is(.d2-table-wrap, .st-table-wrap, .sl-table-wrap, .d2-rank-panel)
+    th {
+    background: var(--bg-sunken);
+    color: var(--text-secondary);
+  }
+  html:root[data-design="neo"][data-tone]
+    .ng-content
+    :is(.d2-table-wrap, .st-table-wrap, .sl-table-wrap, .d2-rank-panel)
+    tbody
+    tr:hover
+    td {
+    background-color: var(--bg-hover);
+  }
+  html:root[data-design="neo"] :is(button, a, input, select):focus-visible {
+    outline: 2px solid var(--accent-neon);
+    outline-offset: 2px;
+  }
+  html:root[data-design="neo"] .ng-shell .ng-brand .nl-word {
+    fill: var(--text-primary);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-brand .nl-hub {
+    fill: var(--accent-neon);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-brand .nl-sub {
+    fill: var(--text-muted);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-brand stop:first-child {
+    stop-color: var(--mint);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-brand stop:last-child {
+    stop-color: var(--accent-neon);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-brand path[stroke="#bf85ff"] {
+    stroke: var(--mint);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-brand path[stroke="#f27560"] {
+    stroke: var(--vermilion);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-content {
+    min-width: 0;
+  }
+  html:root[data-design="neo"] .ng-shell :is(.ng-content, .ng-workspace) {
+    color: var(--text-primary);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-sidebar-cap {
+    border-color: var(--line-soft);
+  }
+  html:root[data-design="neo"] .ng-shell .ng-context {
+    background: transparent;
+  }
+  html:root[data-design="neo"] .ng-shell .ng-primary-nav a {
+    font-weight: 630;
+  }
+  html:root[data-design="neo"] .ng-shell .ng-sidebar .ng-nav-group a {
+    border-radius: 0 5px 5px 0;
+  }
+  html:root[data-design="neo"] .ng-shell .ng-mobile-nav {
+    box-shadow: 0 -1px var(--line-soft);
+  }
+}
+@media screen {
+  html[data-design="neo"] .ng-shell :is(.ng-silk, .ng-neon-river) {
+    opacity: 0.21;
+    mix-blend-mode: luminosity;
+  }
+  html[data-design="neo"][data-tone="light"] .ng-shell :is(.ng-silk, .ng-neon-river) {
+    opacity: 0.075;
+  }
+  html[data-design="neo"] .ng-shell .mf3 {
+    --acc: var(--mint);
+  }
+  html[data-design="neo"] .ng-shell .mf3:has(.mf3-tab--kretf[aria-selected="true"]) {
+    --acc: var(--accent-neon);
+  }
+  html[data-design="neo"] .ng-shell .mf3:has(.mf3-tab--us[aria-selected="true"]) {
+    --acc: var(--market-down);
+  }
+  html[data-design="neo"] .ng-shell .mf3:has(.mf3-tab--usetf[aria-selected="true"]) {
+    --acc: var(--vermilion);
+  }
+  html[data-design="neo"] .ng-shell .ng-content .mf3-face {
+    border-color: var(--line-active);
+    box-shadow: 0 5px 22px #00161826;
+  }
+  html[data-design="neo"] .ng-shell .ng-context :is(button, a) {
+    font-weight: 600;
+  }
+  html[data-design="neo"] .ng-shell .ng-sidebar-cap {
+    color: var(--text-secondary);
+  }
+  html[data-design="neo"] .ng-shell .ng-stock-top-grid {
+    background-color: var(--bg-panel);
+  }
+  html[data-design="neo"] .ng-shell .sk-hero :is(.sk-price, .sk-name) {
+    font-variant-numeric: tabular-nums;
+  }
+  html[data-design="neo"] .ng-shell .sk-hero button {
+    border-color: var(--line-active);
+  }
+  html[data-design="neo"] .ng-shell .sk-hero button:hover {
+    color: var(--accent-neon);
+  }
+  html[data-design="neo"] .ng-shell .ng-content :is(.d2-sec, .sk-tab-stage, .sk-hero, .ed-market-overview) {
+    min-width: 0;
+  }
+}
+@media screen and (min-width: 1200px) and (max-width: 1460px) {
+  html[data-design="neo"] .ng-stock-map-shell > .ng-header {
+    gap: 12px;
+    padding-inline: 14px;
+  }
+  html[data-design="neo"] .ng-stock-map-shell .ng-primary-nav {
+    gap: 3px;
+  }
+  html[data-design="neo"] .ng-stock-map-shell .ng-primary-nav > a {
+    padding-inline: 10px;
+  }
+  html[data-design="neo"] .ng-stock-map-shell .ng-brand {
+    width: 165px;
+  }
+  html[data-design="neo"] .ng-stock-map-shell .ng-header-clocks {
+    gap: 9px;
+    padding-left: 10px;
+  }
+}
+@media screen {
+  html[data-design="neo"] .ng-content .market-financial {
+    padding: 12px;
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    background: var(--bg-panel);
+    min-width: 0;
+  }
+  html[data-design="neo"] .ng-content .market-financial :is(.market-financial-head, .market-chart-readout) {
+    border-color: var(--line-soft);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  html[data-design="neo"] .ng-content .market-chart-tools button {
+    border-radius: 5px;
+    min-height: 32px;
+    color: var(--text-secondary);
+  }
+  html[data-design="neo"] .ng-content .market-chart-tools button[aria-pressed="true"] {
+    background: var(--bg-selected);
+    color: var(--text-primary);
+  }
+  html[data-design="neo"] .ng-content .market-financial-head .market-chart-tools button[aria-pressed="true"] {
+    background: var(--accent-neon);
+    color: var(--br-ink);
+  }
+}
+@media (max-width: 600px) {
+  html[data-design="neo"] .ng-content .market-financial {
+    padding: 8px 5px;
+  }
+}
+
+html[data-design="neo"] .ng-shell .ng-content .ed-market-overview[data-market] {
+  display: block;
+  container: market-summary / inline-size;
+}
+html[data-design="neo"] .ng-shell .ng-content .ed-market-overview[data-market] .ed-market-reading {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  align-items: center;
+}
+html[data-design="neo"] .ng-shell .ng-content .ed-market-overview .br-combined .ed-market-breadth {
+  margin-top: 16px;
+  padding: 0;
+  border: none;
+}
+html[data-design="neo"] .ng-shell .ng-content .ed-market-overview .br-combined .ed-overview-assets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr));
+  padding-left: 0;
+  border: none;
+}
+html[data-design="neo"] .ng-shell .ng-content .br-combined .ed-assets-heading {
+  margin-top: 22px;
+}
+@container market-summary (max-width: 860px) {
+  html[data-design="neo"] .ng-shell .ng-content .ed-market-overview[data-market] .ed-market-reading {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

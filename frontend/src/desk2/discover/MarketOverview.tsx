@@ -1,3 +1,4 @@
+import { uniqueQuotes } from "../../neo/breadthModel";
 import { useEffect, useState } from "react";
 import { api, type MarketMapItem, type MarketSession } from "../../api/client";
 import { useMarketIndices } from "../../useMarketIndices";
@@ -81,10 +82,12 @@ export default function MarketOverview({ market, items, asOf, generatedAt, sessi
     <div className="ed-market-reading"><div className="ed-market-primary"><div className="ed-overview-quotes">{quotes.map(quote => <Link key={quote.name} to={quote.url} className={`ed-overview-quote is-${toneOf(quote.change)}`}>
       <span>{quote.name}<i aria-hidden="true">↗</i></span><strong>{number(quote.price != null && Number.isFinite(quote.price) && quote.price > 0 ? quote.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—")}</strong><b className={`is-${toneOf(quote.change)}`}>{number(pct(quote.change))}</b><MiniLine points={quote.points} up={(quote.change ?? 0) >= 0} cycle={motion.cycle} /><small className="ed-quote-basis">{quote.basis && <>{quote.basis}<br /></>}{stamp(quote.time) ? `${stamp(quote.time)} KST` : L("시세 확인 중", "Waiting for quote")}</small>
     </Link>)}</div>
-      {design === "neo" && <NeoIndexChart quotes={quotes} />}
       <div className="ed-overview-context"><div><Link to="/prices/usd-krw" className="ed-fx-link"><span>{L("원/달러", "USD/KRW")} ↗</span><b>{number(fx && Number.isFinite(fx.price) && fx.price > 0 ? `${fx.price.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}${L("원", " KRW")}` : "—")}</b></Link></div>{market === "kr" ? <><div><span>{L("코스피 외국인 순매수", "KOSPI foreign net buying")}</span><b className={`is-${toneOf(indices.kospiInvestor?.foreign_amount)}`}>{number(flow(indices.kospiInvestor?.foreign_amount))}</b></div><div><span>{L("코스피 기관 순매수", "KOSPI institutional net buying")}</span><b className={`is-${toneOf(indices.kospiInvestor?.institution_amount)}`}>{number(flow(indices.kospiInvestor?.institution_amount))}</b></div></> : <><div><span>{L("주도 섹터", "Leading sector")}</span><b>{leadingSector ?? "—"}</b></div><div><span>{L("빅테크 7 등락", "Big Tech 7 move")}</span><b className={`is-${toneOf(bigTechMove)}`}>{number(pct(bigTechMove))}{bigTechShare != null && <small>{L("비중", "Weight")} {number(`${(bigTechShare * 100).toFixed(0)}%`)}</small>}</b></div></>}</div>
       <p className="ed-overview-basis">{market === "kr" ? L("지수 전일 대비 · 수급 단위 억원", "Indices vs. previous close · flows in KRW 100M") : <>{L("종목 시세", "Stock quotes")} {sessionText ?? L("세션 확인 중", "Session pending")} · {L("5초 자동 조회 · 선물은 별도 시세이며 공급자 지연 가능", "Refreshes every 5s · futures are separate quotes and may be delayed")}{(session === "pre" || session === "post" || session === "overnight") && <> · {L("상승 비율·섹터·빅테크는 해당 시간외 시세 확보 종목 기준", "Breadth, sectors and Big Tech use stocks quoted in this extended session")}</>}</>}</p>
-    </div><MarketBreadth market={market} items={market === "us" ? usSessionItems(items, session) : items} active={motion.active} cycle={motion.cycle} /></div>
+    </div>{design === "neo" && <NeoIndexChart quotes={quotes} />}</div>
+    <details className="ed-market-details br-combined">
+      <summary>{market === "kr" ? L("코스피·코스닥 통합 분포와 주요 자산", "Combined Korean distribution & assets") : L("미국 양 지수 통합 분포와 주요 자산", "Combined US distribution & assets")}</summary>
+      <MarketBreadth market={market} items={uniqueQuotes(market === "us" ? usSessionItems(items, session).filter(row => !row.map_extra) : items, market === "us")} active={motion.active} cycle={motion.cycle} />
     <div className="ed-assets-heading"><span>{L("함께 보는 자산", "Across assets")}</span><small>{L("유가 · 귀금속 · 가상자산", "Energy · metals · crypto")}</small></div>
     <div className="ed-overview-assets" role="group" aria-label={L("유가·금·은·가상자산 시세", "Oil, gold, silver and crypto quotes")}>
       {CROSS_ASSETS.map(asset => {
@@ -99,5 +102,6 @@ export default function MarketOverview({ market, items, asOf, generatedAt, sessi
         </Link>;
       })}
     </div>
+    </details>
   </div>;
 }

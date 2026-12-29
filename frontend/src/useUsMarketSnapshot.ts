@@ -35,6 +35,8 @@ export interface UsMarketSnapshot {
   all: MarketMapItem[];
   session: MarketSession | null;
   generatedAt: string | null;
+  pair: { spTime: string; nqTime: string; session: MarketSession | null } | null;
+  failed: boolean;
 }
 
 const EMPTY: UsMarketSnapshot = {
@@ -42,7 +44,7 @@ const EMPTY: UsMarketSnapshot = {
   nasdaq: [],
   all: [],
   session: null,
-  generatedAt: null,
+  generatedAt: null, pair: null, failed: false,
 };
 const REFRESH_MS = 20_000;
 
@@ -63,12 +65,20 @@ function load() {
   inFlight = true;
   Promise.allSettled([api.sp500Map(503, false), api.nasdaq100Map(103, false)])
     .then(([spResult, nqResult]) => {
-      if (spResult.status === "rejected" && nqResult.status === "rejected") return;
+
       const sp500 = spResult.status === "fulfilled" ? spResult.value : null;
       const nasdaq = nqResult.status === "fulfilled" ? nqResult.value : null;
-      const spItems = sp500?.items ?? snapshot.sp500;
-      const nqItems = nasdaq?.items ?? snapshot.nasdaq;
+      const spItems = sp500?.items?.length ? sp500.items : snapshot.sp500;
+      const nqItems = nasdaq?.items?.length ? nasdaq.items : snapshot.nasdaq;
+      // The existing quote lists can update independently. Only compare a
+      // complete pair from the same polling cycle and trading session.
+      const pair = sp500?.items?.length && nasdaq?.items?.length &&
+        sp500.session === nasdaq.session && sp500.session &&
+        Math.abs(Date.parse(sp500.generated_at) - Date.parse(nasdaq.generated_at)) <= 60_000
+        ? { spTime: sp500.generated_at, nqTime: nasdaq.generated_at, session: sp500.session }
+        : null;
       snapshot = {
+        pair, failed: !pair,
         sp500: spItems,
         nasdaq: nqItems,
         all: merge(spItems, nqItems),

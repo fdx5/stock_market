@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useLanguage } from "../i18n/LanguageContext";
 import { reportStockView } from "../useActivityTracking";
 import { useDocumentTitle } from "../useDocumentTitle";
+import Breadth from "../neo/Breadth";
 import { useMarketSnapshot } from "../useMarketSnapshot";
 import { recordRecent } from "../watchlist";
 import MarketOverview from "./discover/MarketOverview";
@@ -43,15 +44,16 @@ import { jumpTo, useBroadsheet, useFinderHotkey, useScrollSpy } from "./shell";
  * here can leak into the classic desk or any other page. */
 
 const SECTIONS: DeskSection[] = [
-  { id: "d2-front", no: "00", ko: "시장 요약", en: "Market" },
-  { id: "d2-investors", no: "01", ko: "거물 포트폴리오", en: "Investors" },
-  { id: "d2-videos", no: "02", ko: "국내 투자 영상", en: "KR videos" },
-  { id: "d2-global", no: "03", ko: "해외", en: "Global" },
+  { id: "d2-breadth", no: "01", ko: "시장 확산도", en: "Breadth" },
+  { id: "d2-front", no: "02", ko: "지수·환율", en: "Indices & FX" },
+  { id: "d2-flow", no: "03", ko: "수급", en: "Flows" },
   { id: "d2-rank", no: "04", ko: "순위", en: "Rankings" },
-  { id: "d2-flow", no: "05", ko: "수급", en: "Flows" },
+  { id: "d2-spot", no: "05", ko: "주목", en: "Spotlight" },
   { id: "d2-room", no: "06", ko: "토론", en: "Talk" },
-  { id: "d2-spot", no: "07", ko: "주목", en: "Spotlight" },
+  { id: "d2-global", no: "07", ko: "해외", en: "Global" },
   { id: "d2-cmdty", no: "08", ko: "원자재", en: "Commodities" },
+  { id: "d2-investors", no: "09", ko: "거물 포트폴리오", en: "Investors" },
+  { id: "d2-videos", no: "10", ko: "국내 투자 영상", en: "KR videos" },
 ];
 
 export default function Desk2Page() {
@@ -103,7 +105,7 @@ export default function Desk2Page() {
 
   return (
     <div className="d2 ed-home" lang={lang}>
-      <a className="d2-skip" href="#d2-front">
+      <a className="d2-skip" href="#d2-breadth">
         {L("본문 바로가기", "Skip to content")}
       </a>
       <Masthead rail={false} onPrint={() => window.print()} />
@@ -111,23 +113,16 @@ export default function Desk2Page() {
       <CommandBar sections={SECTIONS} active={active} onJump={jump} onFind={() => setFinderOpen(true)} />
 
       <main className="d2-main">
+        <div id="d2-breadth"><Breadth page="comparison" /></div>
         <section id="d2-front" className="ed-summary-section" aria-label={L("시장 요약", "Market overview")}>
           <MarketOverview market="kr" items={marketItems} asOf={asOf} generatedAt={snapshot.generatedAt} />
         </section>
         <AdZone kind="break" />
         <PremarketForecast scope="kr" />
-        <InvestorShowcase id="d2-investors" />
-        <VideoShowcase id="d2-videos" market="kr" />
 
-        <section id="d2-global" className="d2-sec" aria-labelledby="d2-global-h">
-          <SectionHead
-            id="d2-global-h"
-            no="03"
-            kicker={L("해외 증시", "Global markets")}
-            title={L("밤사이, 그리고 지금 바다 건너", "Overnight, and across the water now")}
-            note={L("선은 최근 흐름, 점선은 전일 종가.", "Line is the recent path; the dashed rule is the previous close.")}
-          />
-          <GlobalDesk />
+        <section id="d2-flow" className="d2-sec" aria-labelledby="d2-flow-h">
+          <SectionHead id="d2-flow-h" no="03" kicker={L("수급 표", "Flow tables")} title={L("투자자별 순매수·순매도", "Who bought, who sold")} />
+          <FlowDesk />
         </section>
 
         <section id="d2-rank" className="d2-sec" aria-labelledby="d2-rank-h">
@@ -135,15 +130,15 @@ export default function Desk2Page() {
             id="d2-rank-h"
             no="04"
             kicker={L("실시간 순위", "Live rankings")}
-            title={L("돈이 몰린 곳, 많이 움직인 곳", "Where the money went, what moved")}
-            note={L("기준을 바꿔도 다시 불러오지 않습니다 — 이미 받아 둔 전 종목을 다시 정렬할 뿐입니다.", "Switching the ordering never refetches — it re-sorts the whole universe already on the page.")}
+            title={L("거래대금과 등락률 순위", "Where the money went, what moved")}
+            note={L("정렬 기준을 선택하면 같은 시점의 종목을 비교할 수 있습니다.", "Switching the ordering never refetches — it re-sorts the whole universe already on the page.")}
           />
           <RankingDesk />
         </section>
 
-        <section id="d2-flow" className="d2-sec" aria-labelledby="d2-flow-h">
-          <SectionHead id="d2-flow-h" no="05" kicker={L("수급 표", "Flow tables")} title={L("누가 사고, 누가 팔았나", "Who bought, who sold")} />
-          <FlowDesk />
+        <section id="d2-spot" className="d2-sec" aria-labelledby="d2-spot-h">
+          <SectionHead id="d2-spot-h" no="05" kicker={L("오늘의 주목 종목", "In focus today")} title={L("주목할 국내 종목과 ETF", "Eight picked by the numbers, and four ETFs")} />
+          <SpotlightDesk />
         </section>
 
         <section id="d2-room" className="d2-sec" aria-labelledby="d2-room-h">
@@ -160,15 +155,24 @@ export default function Desk2Page() {
           </div>
         </section>
 
-        <section id="d2-spot" className="d2-sec" aria-labelledby="d2-spot-h">
-          <SectionHead id="d2-spot-h" no="07" kicker={L("오늘의 주목 종목", "In focus today")} title={L("숫자가 고른 여덟, 그리고 ETF 넷", "Eight picked by the numbers, and four ETFs")} />
-          <SpotlightDesk />
+        <section id="d2-global" className="d2-sec" aria-labelledby="d2-global-h">
+          <SectionHead
+            id="d2-global-h"
+            no="07"
+            kicker={L("해외 증시", "Global markets")}
+            title={L("해외 주요 지수와 전일 대비 흐름", "Overnight, and across the water now")}
+            note={L("선은 최근 흐름, 점선은 전일 종가.", "Line is the recent path; the dashed rule is the previous close.")}
+          />
+          <GlobalDesk />
         </section>
 
         <section id="d2-cmdty" className="d2-sec" aria-labelledby="d2-cmdty-h">
-          <SectionHead id="d2-cmdty-h" no="08" kicker={L("원자재 · 산업 지표", "Commodities · industry")} title={L("공장과 밭과 광산의 가격", "Prices from the fields, mines and fabs")} />
+          <SectionHead id="d2-cmdty-h" no="08" kicker={L("원자재 · 산업 지표", "Commodities · industry")} title={L("산업 원자재와 농산물 가격", "Prices from the fields, mines and fabs")} />
           <CommodityDesk />
         </section>
+
+        <InvestorShowcase id="d2-investors" />
+        <VideoShowcase id="d2-videos" market="kr" />
       </main>
 
       <Colophon />

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { MarketMapItem, api } from "./api/client";
+import { uniqueQuotes } from "./neo/breadthModel";
 import { startVisibilityAwareInterval } from "./pollVisibility";
 
 /* One pull of the two market maps, however many things are reading them.
@@ -24,9 +25,11 @@ export interface MarketSnapshot {
   kosdaq: MarketMapItem[];
   /** When the backend generated the KOSPI side. Null until the first response. */
   generatedAt: string | null;
+  kosdaqAt: string | null;
+  failed: boolean;
 }
 
-const EMPTY: MarketSnapshot = { kospi: [], kosdaq: [], generatedAt: null };
+const EMPTY: MarketSnapshot = { kospi: [], kosdaq: [], generatedAt: null, kosdaqAt: null, failed: false };
 const REFRESH_MS = 20_000;
 
 let snapshot: MarketSnapshot = EMPTY;
@@ -39,16 +42,24 @@ function load() {
   inFlight = true;
   Promise.all([api.marketMap(500, false), api.kosdaqMap(200, false)])
     .then(([kospi, kosdaq]) => {
-      snapshot = {
-        kospi: kospi.items,
-        kosdaq: kosdaq.items,
-        generatedAt: kospi.generated_at ?? null,
-      };
+      const main = uniqueQuotes(kospi.items), secondary = uniqueQuotes(kosdaq.items);
+      const stamps = [kospi.generated_at, kosdaq.generated_at].map(Date.parse);
+      // Commit both sides together. Don't publish a false zero or mix refresh cycles.
+      if (!main.length || !secondary.length || !stamps.every(Number.isFinite)
+          || Math.abs(stamps[0] - stamps[1]) > 60_000
+          || (snapshot.generatedAt && stamps[0] < Date.parse(snapshot.generatedAt))
+          || (snapshot.kosdaqAt && stamps[1] < Date.parse(snapshot.kosdaqAt))) {
+        throw new Error("Incomplete or out-of-order market snapshot");
+      }
+      snapshot = { kospi: main, kosdaq: secondary, generatedAt: kospi.generated_at,
+        kosdaqAt: kosdaq.generated_at, failed: false };
       for (const listener of listeners) listener(snapshot);
     })
     .catch(() => {
-      // A missed refresh keeps the last snapshot rather than blanking every
-      // reader at once.
+      if (!snapshot.failed) {
+        snapshot = { ...snapshot, failed: true };
+        for (const listener of listeners) listener(snapshot);
+      }
     })
     .finally(() => { inFlight = false; });
 }

@@ -8,6 +8,7 @@ import { Link, navigate } from "../../router";
 import { useDocumentTitle } from "../../useDocumentTitle";
 import { usePopularStocks } from "../../usePopularStocks";
 import { marketAssetPath } from "../../marketAssets";
+import { UsBreadth } from "../../neo/Breadth";
 import { useUsMarketSnapshot } from "../../useUsMarketSnapshot";
 import { useMarketTicker } from "../../useMarketTicker";
 import Colophon from "../Colophon";
@@ -56,17 +57,18 @@ import { usSessionItems } from "../discover/usOverviewQuotes";
 type Lens = "usd" | "krw";
 
 const SECTIONS: DeskSection[] = [
-  { id: "w-treasuries", no: "T", ko: "미국 국채", en: "Treasuries" },
-  { id: "w-front", no: "00", ko: "시장 요약", en: "Market" },
-  { id: "w-indices", no: "IX", ko: "3대 지수", en: "Indices" },
-  { id: "w-investors", no: "01", ko: "거물 포트폴리오", en: "Investors" },
-  { id: "w-videos", no: "02", ko: "미국 투자 영상", en: "US videos" },
-  { id: "w-ext", no: "03", ko: "시간외", en: "Extended" },
-  { id: "w-rank", no: "04", ko: "순위", en: "Rankings" },
-  { id: "w-picks", no: "05", ko: "서학개미", en: "KR picks" },
-  { id: "w-cross", no: "06", ko: "교차 자산", en: "Cross-asset" },
-  { id: "w-index", no: "07", ko: "세계 지수", en: "World" },
-  { id: "w-cmdty", no: "08", ko: "원자재", en: "Commodities" },
+  { id: "w-breadth", no: "01", ko: "시장 확산도", en: "Breadth" },
+  { id: "w-front", no: "02", ko: "지수·환율", en: "Indices & FX" },
+  { id: "w-indices", no: "03", ko: "3대 지수", en: "Indices" },
+  { id: "w-treasuries", no: "04", ko: "미국 국채", en: "Treasuries" },
+  { id: "w-ext", no: "05", ko: "시간외", en: "Extended" },
+  { id: "w-rank", no: "06", ko: "순위", en: "Rankings" },
+  { id: "w-picks", no: "07", ko: "서학개미", en: "KR picks" },
+  { id: "w-cross", no: "08", ko: "교차 자산", en: "Cross-asset" },
+  { id: "w-index", no: "09", ko: "세계 지수", en: "World" },
+  { id: "w-cmdty", no: "10", ko: "원자재", en: "Commodities" },
+  { id: "w-investors", no: "11", ko: "거물 포트폴리오", en: "Investors" },
+  { id: "w-videos", no: "12", ko: "미국 투자 영상", en: "US videos" },
 ];
 
 const BIG_TECH = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META", "TSLA"];
@@ -155,7 +157,7 @@ export default function WorldPage() {
   const all = snap.all;
   const pulse = useMemo(() => {
     const all = usSessionItems(snap.all, snap.session);
-    const sp500 = usSessionItems(snap.sp500, snap.session);
+    const sp500 = usSessionItems(snap.sp500, snap.session).filter(row => !row.map_extra);
     if (all.length === 0) return null;
     const up = all.filter((i) => i.change_pct > 0.05).length;
     const down = all.filter((i) => i.change_pct < -0.05).length;
@@ -200,7 +202,7 @@ export default function WorldPage() {
 
   return (
     <div className="d2 wd ed-home" lang={lang} data-quote="us">
-      <a className="d2-skip" href="#w-front">
+      <a className="d2-skip" href="#w-breadth">
         {L("본문 바로가기", "Skip to content")}
       </a>
       <Masthead rail={false}
@@ -225,9 +227,10 @@ export default function WorldPage() {
       />
 
       <main className="d2-main">
+        <div id="w-breadth"><UsBreadth snapshot={snap} sectorName={name => secName(name,lang)} /></div>
         <section id="w-front" className="ed-summary-section" aria-label={L("미국 시장 요약", "US market overview")}>
           <MarketOverview market="us" items={all} asOf={asOf} generatedAt={snap.generatedAt} session={session} leadingSector={pulse?.best ? secName(pulse.best.sector, lang) : undefined} bigTechMove={pulse?.techCap ? pulse.techMove : undefined} bigTechShare={pulse?.techShare || undefined} />
-          {design === "neo" && <NeoSectorDigest items={usSessionItems(snap.sp500, session)} />}
+          {design === "neo" && <NeoSectorDigest items={usSessionItems(snap.sp500, session).filter(row => !row.map_extra)} />}
           <details className="ed-market-details" onToggle={event => setMarketDetailsOpen(event.currentTarget.open)}>
             <summary>{L("섹터·빅테크 자세히", "Explore sectors and Big Tech")} <span aria-hidden="true">{marketDetailsOpen ? "−" : "＋"}</span></summary>
             {marketDetailsOpen && <div className="ed-market-details-body">
@@ -240,14 +243,12 @@ export default function WorldPage() {
         <PremarketForecast scope="us" />
         <TreasuryDesk />
         <AdZone kind="break" />
-        <InvestorShowcase id="w-investors" />
-        <VideoShowcase id="w-videos" market="us" />
         <div className="ed-lens-toolbar"><span>{L("아래 종목표 통화", "Currency for stock tables below")}</span><Marker options={[{ id: "usd" as Lens, label: L("달러", "USD") }, { id: "krw" as Lens, label: L("원화", "KRW") }]} value={lens} onChange={setLens} label={L("통화 선택", "Currency")} /></div>
 
         <section id="w-ext" className="d2-sec" aria-labelledby="w-ext-h">
           <SectionHead
             id="w-ext-h"
-            no="03"
+            no="05"
             kicker={L("시간외 레이더", "Extended-hours radar")}
             title={session === "regular" ? L("평소보다 훨씬 많이 거래되는 종목", "Names trading far above their usual volume") : L("정규장 밖에서 움직인 종목", "What moved outside the regular session")}
             note={
@@ -260,29 +261,32 @@ export default function WorldPage() {
         </section>
 
         <section id="w-rank" className="d2-sec" aria-labelledby="w-rank-h">
-          <SectionHead id="w-rank-h" no="04" kicker={L("실시간 순위", "Live rankings")} title={L("뉴욕에서 돈이 몰린 곳", "Where the money went in New York")} note={L("미국 대형주와 해외 ETF를 같은 자리에서. 기준을 바꿔도 다시 불러오지 않습니다.", "US large caps and overseas ETFs side by side. Re-sorting never refetches.")} />
+          <SectionHead id="w-rank-h" no="06" kicker={L("실시간 순위", "Live rankings")} title={L("미국 대형주와 ETF 순위", "Where the money went in New York")} note={L("종목과 ETF의 거래 동향을 비교하세요.", "US large caps and overseas ETFs side by side. Re-sorting never refetches.")} />
           <Rankings items={all} lensPct={lensPct} lensPrice={lensPrice} lang={lang} />
         </section>
 
         <section id="w-picks" className="d2-sec" aria-labelledby="w-picks-h">
-          <SectionHead id="w-picks-h" no="05" kicker={L("서학개미 픽", "Korean readers' picks")} title={L("이 사이트 독자가 많이 여는 미국 종목", "The US names this site's readers open most")} note={L("원화 가격은 실시간 원/달러 환율로 환산했습니다.", "Won prices use the live USD/KRW rate.")} />
+          <SectionHead id="w-picks-h" no="07" kicker={L("서학개미 픽", "Korean readers' picks")} title={L("이 사이트 독자가 많이 여는 미국 종목", "The US names this site's readers open most")} note={L("원화 가격은 실시간 원/달러 환율로 환산했습니다.", "Won prices use the live USD/KRW rate.")} />
           <Picks items={all} fxRate={fxRate} fxPct={fxPct} />
         </section>
 
         <section id="w-cross" className="d2-sec" aria-labelledby="w-cross-h">
-          <SectionHead id="w-cross-h" no="06" kicker={L("교차 자산", "Cross-asset")} title={L("달러, 금, 기름, 코인", "The dollar, gold, oil and coins")} note={L("선은 최근 흐름입니다.", "Lines are the recent path.")} />
+          <SectionHead id="w-cross-h" no="08" kicker={L("교차 자산", "Cross-asset")} title={L("달러·금·유가·가상자산", "The dollar, gold, oil and coins")} note={L("선은 최근 흐름입니다.", "Lines are the recent path.")} />
           <Cross ticker={ticker} />
         </section>
 
         <section id="w-index" className="d2-sec" aria-labelledby="w-index-h">
-          <SectionHead id="w-index-h" no="07" kicker={L("세계 지수", "World indices")} title={L("미국, 그리고 아시아와 유럽", "America, and Asia and Europe")} note={L("선은 최근 흐름, 점선은 전일 종가.", "Line is the recent path; the dashed rule is the previous close.")} />
+          <SectionHead id="w-index-h" no="09" kicker={L("세계 지수", "World indices")} title={L("미국·아시아·유럽 주요 지수", "America, and Asia and Europe")} note={L("선은 최근 흐름, 점선은 전일 종가.", "Line is the recent path; the dashed rule is the previous close.")} />
           <GlobalDesk />
         </section>
 
         <section id="w-cmdty" className="d2-sec" aria-labelledby="w-cmdty-h">
-          <SectionHead id="w-cmdty-h" no="08" kicker={L("원자재 · 산업 지표", "Commodities · industry")} title={L("공장과 밭과 광산의 가격", "Prices from the fields, mines and fabs")} />
+          <SectionHead id="w-cmdty-h" no="10" kicker={L("원자재 · 산업 지표", "Commodities · industry")} title={L("산업 원자재와 농산물 가격", "Prices from the fields, mines and fabs")} />
           <CommodityDesk />
         </section>
+
+        <InvestorShowcase id="w-investors" />
+        <VideoShowcase id="w-videos" market="us" />
       </main>
 
       <Colophon />

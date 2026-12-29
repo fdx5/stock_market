@@ -34,6 +34,8 @@
     "/ai-prediction",
     "/ai-prediction/grading",
     "/battle",
+    "/christmas",
+    "/christmas/",
     "/community/global",
     "/community/kr",
     "/community/property",
@@ -45,9 +47,6 @@
     "/dow",
     "/dow-map",
     "/dram-price",
-    "/drive",
-    "/drone-explore",
-    "/drone-explore/",
     "/etf",
     "/etf/kr",
     "/etf/us",
@@ -100,7 +99,6 @@
     "/ranking/sp500-market-cap",
     "/ranking/trading-value",
     "/ranking/us-etf",
-    "/realestate-map",
     "/sector/semiconductor",
     "/share-market",
     "/sp500",
@@ -116,14 +114,15 @@
     "/themes",
     "/today",
     "/type2",
-    "/walk",
     "/wave-zone",
     "/wave-zone/",
     "/wave-zone/rail",
     "/wave-zone/rail/",
-    "/world-markets"
+    "/world-markets",
+    "/wreckfang",
+    "/wreckfang/"
   ],
-  "source_files": 1204,
+  "source_files": 1292,
   "workers": [
     "frontend/src/components/budgetForestWorker.ts",
     "frontend/src/components/coastGeometryWorker.ts",
@@ -133,6 +132,7 @@
     "frontend/src/components/normalWorker.ts",
     "frontend/src/components/paintRasterWorker.ts",
     "frontend/src/components/paintWorker.ts",
+    "frontend/src/components/pavementWorker.ts",
     "frontend/src/components/photoWorker.ts",
     "frontend/src/components/roadBvhWorker.ts",
     "frontend/src/components/roadDrapeWorker.ts",
@@ -140,6 +140,7 @@
     "frontend/src/components/sceneWorker.ts",
     "frontend/src/components/sceneWorkerClient.ts",
     "frontend/src/components/sceneWorkerPool.ts",
+    "frontend/src/components/streetWorker.ts",
     "frontend/src/components/terrainGridWorker.ts",
     "frontend/src/components/texWorker.ts",
     "frontend/src/components/trafficWorker.ts",
@@ -245,6 +246,12 @@
       "file": "frontend/src/components/droneRoads.ts",
       "hosts": [
         "api.vworld.kr"
+      ]
+    },
+    {
+      "file": "frontend/src/components/DroneUnderground.tsx",
+      "hosts": [
+        "www.openstreetmap.org"
       ]
     },
     {
@@ -481,6 +488,12 @@
       ]
     },
     {
+      "file": "frontend/src/neo/christmas/CarolPlayer.tsx",
+      "hosts": [
+        "www.youtube.com"
+      ]
+    },
+    {
       "file": "frontend/src/neo/CommunityPage.tsx",
       "hosts": [
         "www.youtube-nocookie.com",
@@ -528,6 +541,13 @@
       "file": "frontend/src/neo/WorldMarketsPage.tsx",
       "hosts": [
         "finance.yahoo.com"
+      ]
+    },
+    {
+      "file": "frontend/src/neo/wreckfangStory.ts",
+      "hosts": [
+        "cdn.jsdelivr.net",
+        "wreckfang.onrender.com"
       ]
     },
     {

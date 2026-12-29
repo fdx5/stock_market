@@ -16,28 +16,41 @@
       })();
     </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0d0d0d" />
+    <meta name="theme-color" content="#062e32" />
     <script>
       // Automated browsers (captures, checks, declared bots) must not request ads: AdSense
       // counts those as invalid traffic and limits serving. Visitors are unaffected.
       // Nor may the operator's own devices: one that has opened the admin or the monitor stays
       // ad-free after the session ends; any other device opts out with ?ads=off (back: ?ads=on).
       (function () {
-        var off = navigator.webdriver === true;
+        var host = location.hostname;
+        var off = navigator.webdriver === true || /[?&]ads=off(?:&|$)/.test(location.search) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host)
+          || /^\/(?:admin|monitor)(?:\/|$)/.test(location.pathname)
+          || new URLSearchParams(location.search).has("adpreview");
+        try {
+          off = off || sessionStorage.getItem("adpreview") === "1";
+        } catch (e) { /* restricted storage */ }
         try {
           var key = "kospimap.ads.off.v1", choice = /[?&]ads=(on|off)(?:&|$)/.exec(location.search);
           if (choice && choice[1] === "on") localStorage.removeItem(key);
           else if (choice || localStorage.getItem("admin_session") || localStorage.getItem("monitor_session")) localStorage.setItem(key, "1");
           off = off || localStorage.getItem(key) === "1";
         } catch (e) { /* storage blocked: an ordinary visitor */ }
-        if (!off) return;
-        window.kospimapAdsOff = true;
-        (window.adsbygoogle = window.adsbygoogle || []).pauseAdRequests = 1;
+        if (off) {
+          window.kospimapAdsOff = true;
+          return;
+        }
+        // Don't fetch the ad library for previews, operator devices or test browsers.
+        var loader = document.createElement("script");
+        loader.id = "adsense-loader";
+        loader.async = true;
+        loader.crossOrigin = "anonymous";
+        loader.onload = function () { loader.dataset.loaded = "true"; };
+        loader.onerror = function () { loader.dataset.failed = "true"; };
+        loader.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8278980164088928";
+        document.head.appendChild(loader);
       })();
     </script>
-    <script id="adsense-loader" async onload="this.dataset.loaded = 'true'" onerror="this.dataset.failed = 'true'"
-     src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8278980164088928"
-     crossorigin="anonymous"></script>
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PXV9TP5K"></script>
     <script>
       window.dataLayer = window.dataLayer || [];

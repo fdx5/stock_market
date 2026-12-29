@@ -166,6 +166,8 @@ export interface ExtendedHours {
 }
 
 export interface MarketMapItem extends ExtendedHours {
+  /** Additional map tile outside the source index roster. */
+  map_extra?: boolean;
   /** Server receipt time for sources without a trade timestamp; not response time. */
   quote_received_at?: number | null;
   code: string;

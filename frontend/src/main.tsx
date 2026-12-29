@@ -7,6 +7,7 @@ import { installResizeQuiet } from "./resizeQuiet";
 import { installOffscreenAnimations } from "./offscreenAnimations";
 import "./styles.css";
 import "./quoteTone.css";
+import "./neo/renewal.css";
 
 installResizeQuiet();
 installOffscreenAnimations();

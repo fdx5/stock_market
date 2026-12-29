@@ -29,15 +29,15 @@ const DARK: ThemeColors = {
   series: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9"],
 };
 const NEO: ThemeColors = {
-  surface: "#1e1922", textPrimary: "#f3ecdc", textSecondary: "#c3b5c5", textMuted: "#a99aaa",
-  gridline: "#3d3042", baseline: "#77637c", up: "#ff6c83", down: "#64aaff",
-  blue: "#64aaff", aqua: "#a8bca0", yellow: "#d6b54e", violet: "#bf85ff", good: "#a8bca0", critical: "#ff6c83",
-  series: ["#64aaff", "#f27560", "#a8bca0", "#d6b54e", "#ed8dd4", "#f1e4c4", "#bf85ff"],
+  surface: "#083d40", textPrimary: "#f2fff9", textSecondary: "#c2e7e2", textMuted: "#a3cac6",
+  gridline: "#235257", baseline: "#6ba6a4", up: "#ff947f", down: "#78bcff",
+  blue: "#78bcff", aqua: "#59e0c6", yellow: "#d5fa92", violet: "#b3b4ff", good: "#65ebc3", critical: "#ff947f",
+  series: ["#78bcff", "#ff947f", "#5de5c1", "#d5fa92", "#f598ce", "#ffc268", "#b3b4ff"],
 };
 // Match the light chart surfaces and signals to the shared neoLight.css tokens.
 const NEO_LIGHT: ThemeColors = {
-  surface: "#efeff7", textPrimary: "#232137", textSecondary: "#463e57", textMuted: "#5e556e",
-  gridline: "#cbc6d9", baseline: "#82788f", up: "#a42946", down: "#21579f",
+  surface: "#edf8f5", textPrimary: "#0c3134", textSecondary: "#204f51", textMuted: "#396469",
+  gridline: "#c0d9d5", baseline: "#5d8985", up: "#a42946", down: "#21579f",
   blue: "#21579f", aqua: "#30664f", yellow: "#765315", violet: "#653c9e", good: "#30664f", critical: "#a42946",
   series: ["#21579f", "#a53b35", "#30664f", "#765315", "#9b397d", "#5e556e", "#653c9e"],
 };
@@ -47,7 +47,7 @@ const listeners = new Set<() => void>();
 function applyDomAttribute() {
   if (typeof document === "undefined") return;
   document.documentElement.setAttribute("data-theme", "dark");
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getTone() === "light" ? "#e2e4ef" : isNeoDesign() ? "#100d13" : "#0d0d0d");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getTone() === "light" ? "#d9ece9" : isNeoDesign() ? "#062e32" : "#0d0d0d");
 }
 applyDomAttribute();
 export function getThemeMode(): ThemeMode { return "dark"; }

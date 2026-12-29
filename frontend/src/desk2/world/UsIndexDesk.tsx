@@ -77,7 +77,7 @@ export default function UsIndexDesk({ ticker, extended }: { ticker: MarketTicker
   const breadth = nasdaq?.breadth;
   const total = breadth ? breadth.up + breadth.down + breadth.flat : 0;
   return <section id="w-indices" className="d2-sec us-ix" aria-labelledby="w-indices-h">
-    <SectionHead id="w-indices-h" no="IX" kicker={L("뉴욕 3대 지수", "New York benchmarks")}
+    <SectionHead id="w-indices-h" no="03" kicker={L("뉴욕 3대 지수", "New York benchmarks")}
       title={L("다우 · S&P 500 · 나스닥, 오늘의 성적", "Dow, S&P 500 and NASDAQ today")}
       note={extended ? L("정규장 밖에는 각 지수의 최근 정규장 값입니다. 선물은 위 요약을 참고하세요.", "Outside regular hours these are the last regular-session levels; see futures above.")
         : L("뉴스가 말하는 '나스닥'은 종합지수입니다. 각 지수를 누르면 상세 페이지로 이동합니다.", "The 'NASDAQ' in the news is the Composite. Tap an index for its page.")} />
