@@ -1634,52 +1634,26 @@ async function postJSON<T>(url: string, payload: unknown, signal?: AbortSignal):
   return res.json() as Promise<T>;
 }
 
+// Keep offline 3D components type-checkable without shipping any request URLs.
+function retiredPropertyRequest<T>(..._args: unknown[]): Promise<T> {
+  return Promise.reject(new Error("서비스가 종료되었습니다."));
+}
+
 export const api = {
-  realEstateRegions: () => getJSON<{ source: string; sido: RealEstateSido[] }>(`${BASE}/realestate/regions`),
-  realEstateComplex: (id: string, period: RealEstatePeriod, signal?: AbortSignal) =>
-    getJSONFresh<RealEstateComplexResponse>(`${BASE}/realestate/complex?id=${encodeURIComponent(id)}&period=${period}`, signal),
-  /** Open water round a point (OpenStreetMap lakes, ponds, river areas): rings in metres about it. */
-  realEstateWater: (lat: number, lon: number, r: number) =>
-    getJSON<{ rings: { ring: [number, number][]; kind: string; name: string | null; islands?: [number, number][][] }[]; beaches?: { ring: [number, number][]; name: string | null }[]; works?: { kind: string; closed: boolean; pts: [number, number][] }[]; source: string | null }>(`${BASE}/realestate/water?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&r=${Math.round(r)}&v=3`),
-  /** Mapped crosswalks and traffic signals round a point (OpenStreetMap), in metres about it. */
-  realEstateCrossings: (lat: number, lon: number, r: number) =>
-    getJSON<{ crossings: { line: [number, number][]; signals: boolean; layer?:number }[]; points: { at: [number, number]; signals: boolean; marked: boolean }[]; signals: [number, number][]; signal_details?:{id:string;at:[number,number];layer:number;direction:string|null;state:null}[]; source: string | null }>(`${BASE}/realestate/crossings?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&r=${Math.round(r)}&v=3`),
-  /** 3D 단지뷰 배송 게임: a finished drive recorded; the board (players by total score, rank 1
-   * first) and the player's own rank. */
-  driveScorePost: (p: { player_id: string; name: string; score: number; deliveries: number; vehicle: string }) =>
-    postJSON<DriveBoard>(`${BASE}/realestate/drive/scores`, p),
-  driveScores: (playerId?: string) =>
-    getJSONFresh<DriveBoard>(`${BASE}/realestate/drive/scores?limit=50${playerId ? `&player_id=${playerId}` : ""}`),
-  realEstateRent: (id: string) =>
-    getJSONFresh<RealEstateRentResponse>(`${BASE}/realestate/rent?id=${encodeURIComponent(id)}`),
-  realEstateBuildings: (id: string, signal?: AbortSignal, peek = false) =>
-    getJSONFresh<RealEstateBuildingsResponse>(`${BASE}/realestate/buildings?id=${encodeURIComponent(id)}${peek ? "&peek=true" : ""}`, signal),
-  realEstateNearby: (id: string, parcels: RealEstateNearbyParcel[], signal?: AbortSignal) =>
-    postJSON<{ id: string; items: RealEstateNearbyComplex[] }>(`${BASE}/realestate/nearby`, { id, parcels }, signal),
-  realEstateBuildingInfo: (q: { name: string; lat: number; lon: number; pnu?: string; area?: string }, signal?: AbortSignal) => {
-    const params = new URLSearchParams({ name: q.name, lat: q.lat.toFixed(6), lon: q.lon.toFixed(6) });
-    if (q.pnu) params.set("pnu", q.pnu);
-    if (q.area) params.set("area", q.area);
-    return getJSON<RealEstateBuildingCard>(`${BASE}/realestate/building-info?${params}`, { signal });
-  },
-  realEstateFacts: (id: string) =>
-    getJSONFresh<RealEstateFacts>(`${BASE}/realestate/facts?id=${encodeURIComponent(id)}`),
-  realEstateSummary: (q: { level: RealEstateRegionLevel; sido?: string; sgg?: string; period: RealEstatePeriod }) => {
-    const params = new URLSearchParams({ level: q.level, period: q.period });
-    if (q.sido) params.set("sido", q.sido);
-    if (q.sgg) params.set("sgg", q.sgg);
-    return getJSONFresh<RealEstateSummaryResponse>(`${BASE}/realestate/summary?${params}`);
-  },
-  realEstateMap: (q: { sido?: string; sgg?: string; dong?: string; period: RealEstatePeriod; top?: number }) => {
-    const params = new URLSearchParams({ period: q.period });
-    if (q.sgg) params.set("sgg", q.sgg);
-    else if (q.sido) params.set("sido", q.sido);
-    if (!q.sgg && q.top) params.set("top", String(q.top));
-    if (q.dong) params.set("dong", q.dong);
-    return getJSONFresh<RealEstateMapResponse>(`${BASE}/realestate/map?${params}`);
-  },
-  realEstateExplore: (params: URLSearchParams, signal?: AbortSignal) =>
-    getJSON<RealEstateMapResponse>(`${BASE}/realestate/explore?${params}`, { signal, cache: "no-store" }),
+  realEstateRegions: retiredPropertyRequest<{ source: string; sido: RealEstateSido[] }>,
+  realEstateComplex: retiredPropertyRequest<RealEstateComplexResponse>,
+  realEstateWater: retiredPropertyRequest<{ rings: { ring: [number, number][]; kind: string; name: string | null; islands?: [number, number][][] }[]; beaches?: { ring: [number, number][]; name: string | null }[]; works?: { kind: string; closed: boolean; pts: [number, number][] }[]; source: string | null }>,
+  realEstateCrossings: retiredPropertyRequest<{ crossings: { line: [number, number][]; signals: boolean; layer?:number }[]; points: { at: [number, number]; signals: boolean; marked: boolean }[]; signals: [number, number][]; signal_details?:{id:string;at:[number,number];layer:number;direction:string|null;state:null}[]; source: string | null }>,
+  driveScorePost: retiredPropertyRequest<DriveBoard>,
+  driveScores: retiredPropertyRequest<DriveBoard>,
+  realEstateRent: retiredPropertyRequest<RealEstateRentResponse>,
+  realEstateBuildings: retiredPropertyRequest<RealEstateBuildingsResponse>,
+  realEstateNearby: retiredPropertyRequest<{ id: string; items: RealEstateNearbyComplex[] }>,
+  realEstateBuildingInfo: retiredPropertyRequest<RealEstateBuildingCard>,
+  realEstateFacts: retiredPropertyRequest<RealEstateFacts>,
+  realEstateSummary: retiredPropertyRequest<RealEstateSummaryResponse>,
+  realEstateMap: retiredPropertyRequest<RealEstateMapResponse>,
+  realEstateExplore: retiredPropertyRequest<RealEstateMapResponse>,
   etfs: (region: "KR" | "US") => getJSONFresh<EtfMarketResponse>(`${BASE}/etfs?region=${region}`),
   etfQuote: (code: string, region: "KR" | "US") =>
     getJSONFresh<EtfItem>(`${BASE}/etfs/${encodeURIComponent(code)}/quote?region=${region}`),

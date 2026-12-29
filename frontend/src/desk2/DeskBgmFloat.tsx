@@ -15,7 +15,7 @@ export default function DeskBgmFloat() {
   const bgm = useDeskBgm();
   useEffect(() => attachDeskBgm(), []);
   if (!bgm.on) return null;
-  if (design === "neo" && window.location.pathname !== "/drone-explore") return null;
+  if (design === "neo") return null;
   return (
     <div className="d2 d2-bgm-float">
       <DeskBgm variant="strip" />

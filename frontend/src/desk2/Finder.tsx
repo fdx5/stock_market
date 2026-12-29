@@ -40,7 +40,6 @@ const DESTINATIONS: Destination[] = [
   { key: "kosdaq-map", ko: "코스닥 지도", en: "KOSDAQ map", group: "지도", to: "/kosdaq-map" },
   { key: "sp500-map", ko: "S&P 500 지도", en: "S&P 500 map", group: "지도", to: "/sp500-map" },
   { key: "nasdaq100-map", ko: "나스닥 100 지도", en: "NASDAQ 100 map", group: "지도", to: "/nasdaq100-map" },
-  { key: "realestate-map", ko: "부동산 지도 · 아파트 실거래가", en: "Real estate map", group: "지도", to: "/realestate-map" },
   { key: "kospi-orbit", ko: "증시 궤도", en: "Market orbit", group: "지도", to: "/kospi-orbit" },
   { key: "wave-zone", ko: "Wave Zone", en: "Wave Zone", group: "3D", to: "/wave-zone" },
   { key: "wave-zone-rail", ko: "Wave Zone 스카이 레일", en: "Wave Zone Sky Rail", group: "3D", to: "/wave-zone/rail" },
@@ -65,7 +64,6 @@ const DESTINATIONS: Destination[] = [
   { key: "hub", ko: "태양계 입구", en: "Solar-system entrance", group: "홈", to: "/hub" },
   { key: "investors", ko: "거물 포트폴리오", en: "Investor portfolios", group: "분석", to: "/investors" },
   { key: "videos", ko: "오늘의 투자 영상", en: "Video briefing", group: "분석", to: "/investment-videos" },
-  { key: "drone", ko: "3D 드론 탐험", en: "Drone explorer", group: "지도", to: "/drone-explore" },
   { key: "support", ko: "커피 한 잔 후원", en: "Support", group: "홈", to: "/support" },
 ];
 

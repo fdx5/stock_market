@@ -53,7 +53,7 @@ const MONEY_RAIL_PATHS = new Set(["/desk", "/global", "/world-markets", "/kospi-
 const MAP_DESTINATIONS = [
   ["/map", "코스피", "KOSPI"], ["/kosdaq-map", "코스닥", "KOSDAQ"],
   ["/sp500-map", "S&P 500", "S&P 500"], ["/nasdaq-map", "나스닥", "NASDAQ"], ["/nasdaq100-map", "나스닥100", "NASDAQ 100"],
-  ["/dow-map", "다우 30", "DOW 30"], ["/my-heatmap", "나만의 맵", "My map"], ["/realestate-map", "부동산", "Property"],
+  ["/dow-map", "다우 30", "DOW 30"], ["/my-heatmap", "나만의 맵", "My map"],
 ] as const;
 /** US benchmarks on the belt, each opening its own index page. */
 const PULSE_US = [["^DJI", "DOW", "/dow"], ["^GSPC", "S&P 500", "/sp500"], ["^IXIC", "NASDAQ", "/nasdaq"], ["^NDX", "NASDAQ 100", "/nasdaq100"]] as const;
@@ -166,7 +166,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const bgm = useDeskBgm();
   useEffect(() => solar ? attachDeskBgm() : undefined, [solar]);
   const family = neoRouteFamily(path);
-  const stockMap = MAP_DESTINATIONS.some(([to]) => to === path && to !== "/realestate-map");
+  const stockMap = MAP_DESTINATIONS.some(([to]) => to === path);
   const mapDesktop = useMediaQuery("(min-width: 900px)") && stockMap;
   const waveZone = path === "/wave-zone" || path === "/wave-zone/" || path === "/wave-zone/rail" || path === "/wave-zone/rail/";
   const exchange = path === "/exchange" || path === "/exchange/";
@@ -367,7 +367,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
       <button type="button" className="ng-phone-menu-toggle" onClick={event => open("menu", event.currentTarget)} aria-label={L("메뉴 열기", "Open menu")} aria-expanded={panel === "menu"} aria-controls="neo-navigation-menu" aria-haspopup="dialog"><NeoIcon name="menu" /></button>
       <Link to="/?command" className="ng-brand" aria-label={L("관제 홈", "Command home")}><NeoLogo className="ng-brand-logo" /><span className="ng-brand-phone"><NeoLogo symbolOnly /><strong>KOSPIMAP</strong></span></Link>
       <nav className="ng-primary-nav" aria-label={L("주요 메뉴", "Primary navigation")}>
-        {(mapDesktop ? MAP_DESTINATIONS.filter(([to]) => to !== "/realestate-map") : [["/desk", "마켓", "Markets"], ["/map", "맵", "Maps"], ["/etf/kr", "ETF", "ETF"], ["/market-brief", "인텔리전스", "Intelligence"]]).map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to || to === "/etf/kr" && path.startsWith("/etf/") ? "page" : undefined}>{L(ko, en)}</Link>)}
+        {(mapDesktop ? MAP_DESTINATIONS : [["/desk", "마켓", "Markets"], ["/map", "맵", "Maps"], ["/etf/kr", "ETF", "ETF"], ["/market-brief", "인텔리전스", "Intelligence"]]).map(([to, ko, en]) => <Link key={to} to={to} aria-current={path === to || to === "/etf/kr" && path.startsWith("/etf/") ? "page" : undefined}>{L(ko, en)}</Link>)}
       </nav>
       <button type="button" className="ng-search-trigger" onClick={event => open("search", event.currentTarget)} aria-label={L("종목 및 페이지 검색", "Search stocks and pages")}><NeoIcon name="search" /><span>{L("종목 · 코드 · 페이지 검색", "Search stocks, symbols, pages")}</span><kbd>⌘ K</kbd></button>
       <div className="ng-header-tools"><div className="ng-tone" role="group" aria-label={L("화면 테마", "Colour theme")} data-tone={tone}><i className="ng-tone-thumb" aria-hidden="true" /><button type="button" aria-pressed={tone === "light"} onClick={() => setTone("light")} aria-label={L("화이트 테마", "Light theme")} title={L("화이트 테마", "Light theme")}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.55 1.55M17.15 17.15l1.55 1.55M5.3 18.7l1.55-1.55M17.15 6.85l1.55-1.55" /></svg></button><button type="button" aria-pressed={tone === "dark"} onClick={() => setTone("dark")} aria-label={L("블랙 테마", "Dark theme")} title={L("블랙 테마", "Dark theme")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.6A8.4 8.4 0 0 1 9.4 3.8a8.4 8.4 0 1 0 10.8 10.8Z" /></svg></button></div><button type="button" className="ng-language" onClick={() => setLang(lang === "ko" ? "en" : "ko")} aria-label={L("영어로 전환", "Switch to Korean")}>{lang === "ko" ? "EN" : "KO"}</button><button type="button" className="ng-display-settings-trigger" onClick={event => open("settings", event.currentTarget)} aria-label={L("화면 설정", "Display settings")}><NeoIcon name="settings" /></button><button type="button" className="ng-menu-trigger" onClick={event => open("menu", event.currentTarget)} aria-label={L("전체 메뉴", "All destinations")}><NeoIcon name="menu" /></button></div>

@@ -311,14 +311,6 @@ def indoor_building(response: Response, lat: float = Query(..., ge=33, le=39), l
     return sgis_indoor.building(lat, lon, name)
 
 
-@router.get("/walk-config")
-def walk_config():
-    # VWorld's existing public, domain-bound browser key. SGIS credentials are never returned.
-    import os
-    return {"vworld_key": realestate_buildings._vworld_key(),
-            "vworld_domain": os.environ.get("VWORLD_DOMAIN", "https://kospimap.com")}
-
-
 @router.get("/indoor-floor")
 def indoor_floor(response: Response, id: str = Query(..., pattern=r"^\d{15,40}$"), level: int = Query(1, ge=-20, le=160)):
     response.headers["Cache-Control"] = "public, max-age=60"

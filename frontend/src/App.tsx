@@ -5,7 +5,6 @@ import { GROWTH_SEO, HOT_ISSUE_EDITION, MOVERS_EDITION, US_MOVERS_EDITION, publi
 import { syncThemeForPath } from "./theme";
 import { attachDeskBgm, setDeskBgmOn } from "./desk2/deskBgmStore";
 import LoadingState from "./components/LoadingState";
-import {loadDroneExplorePage} from './components/droneExploreLoader';
 import VoltarisIngressLink from "./components/VoltarisIngressLink";
 import HeaderBookmark from "./components/HeaderBookmark";
 import HeaderVisitorBadge from "./components/HeaderVisitorBadge";
@@ -22,7 +21,6 @@ const TreasuryDetailPage = lazy(() => import("./desk2/world/TreasuryDesk").then(
 import { useDesignMode } from "./neo/settings";
 import { MARKET_ASSETS } from "./marketAssets";
 import socialCards from "./neo/socialCards.json";
-import { updateWalkShare } from './walkmode/shareMeta';
 const SOCIAL_CARDS: Record<string, { title: string; description: string; image: string; cdnRoot?: string; alt: string; width?: number; height?: number }> = socialCards;
 const AssetPricePage = lazy(() => import("./neo/AssetPricePage"));
 const SkyBoard = lazy(() => import("./celestial/SkyBoard"));
@@ -121,10 +119,6 @@ const Nasdaq100MapPage = lazy(() => import("./components/Nasdaq100MapPage"));
 const NasdaqMapPage = lazy(() => import("./components/NasdaqMapPage"));
 const DowMapPage = lazy(() => import("./components/DowMapPage"));
 const MyHeatmapPage = lazy(() => import("./components/MyHeatmapPage"));
-const RealEstateMapPage = lazy(() => import("./components/RealEstateMapPage"));
-const DroneExplorePage = lazy(loadDroneExplorePage);
-const DriveGamePage = lazy(() => import("./drivegame/DriveGamePage"));
-const WalkPage = lazy(() => import("./walkmode/WalkPage"));
 const TugOfWarPage = lazy(() => import("./components/TugOfWarPage"));
 const GlobalStockPage = lazy(() => import("./components/GlobalStockPage"));
 const UsStockIntelligencePage = lazy(() => import("./components/UsStockIntelligencePage"));
@@ -366,7 +360,6 @@ export default function App() {
       noindex ? "noindex,follow" : "index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1");
     document.getElementById("route-structured-data")?.remove();
     const params = new URLSearchParams(window.location.search);
-    if (canonicalPath === '/walk' || canonicalPath.startsWith('/walk/')) { updateWalkShare(params); return; }
     if (canonicalPath === "/etf") canonicalPath = params.get("region") === "US" ? "/etf/us" : "/etf/kr";
     const code = params.get("code")?.replace(/[^A-Za-z0-9.-]/g, "").slice(0, 16) || "";
     const keepsStockCode = code && ["/desk", "/global", "/discussion-explorer"].includes(canonicalPath);
@@ -449,8 +442,8 @@ export default function App() {
   const marketAsset = MARKET_ASSETS.find(asset => path.replace(/\/$/, "") === `/prices/${asset.key}`);
   const retiredTarget = RETIRED_SERVICES[path.replace(/\/$/, "")];
   const guideRoute = path.replace(/\/$/, "");
-  if (facilityFrame && ["/walk", "/drive", "/drone-explore", "/realestate-map"].includes(guideRoute)) {
-    page = <div style={{ padding: "12vh 8vw", color: "#b6f8ff", background: "#07141f", minHeight: "70vh" }}><h1>3D 화면은 새 탭에서 이용해 주세요</h1><p>컴퓨터 화면과 3D 장면이 함께 실행되지 않도록 새 탭으로 엽니다.</p><a href={window.location.href.replace(/([?&])inframe=1&?/, "$1")} target="_blank" rel="noopener noreferrer">새 탭에서 열기 ↗</a></div>;
+  if (/^\/(drone-explore|realestate-map|walk|drive)(\/|$)/i.test(guideRoute)) {
+    page = <RetiredRedirect to="/" />;
   } else if (GROWTH_SEO[guideRoute]) {
     page = <MarketPulsePage key={guideRoute} sharing={guideRoute === "/share-market"} />;
   } else if (GUIDE_SEO[guideRoute]) {
@@ -561,14 +554,6 @@ export default function App() {
     page = <DowMapPage />;
   } else if (path === "/my-heatmap") {
     page = <MyHeatmapPage />;
-  } else if (path === "/realestate-map") {
-    page = <RealEstateMapPage />;
-  } else if (path === "/drone-explore" || path === "/drone-explore/") {
-    page = <DroneExplorePage />;
-  } else if (path === "/drive") {
-    page = <DriveGamePage />;
-  } else if (path === "/walk") {
-    page = <WalkPage />;
   } else if (/^\/global\/treasuries\/(2|5|10)\/?$/.test(path)) {
     page = <TreasuryDetailPage tenor={path.split("/")[3] as "2" | "5" | "10"} />;
   } else if (path === "/global") {
@@ -647,7 +632,7 @@ export default function App() {
   // the desk's rail itself (regardless of viewport size or navigation history).
   const christmas = path === "/christmas" || path === "/christmas/";
   useLayoutEffect(() => { if (christmas) setDeskBgmOn(false, false); }, [christmas]);
-  const keepBgm = !christmas && !["/", "/hub", "/type2", "/drive", "/walk", "/exchange", "/exchange/"].includes(path) && !path.startsWith("/admin");
+  const keepBgm = !christmas && !["/", "/hub", "/type2", "/exchange", "/exchange/"].includes(path) && !path.startsWith("/admin");
   useEffect(() => keepBgm ? attachDeskBgm() : undefined, [keepBgm]);
   const showRecentDock = RECENT_DOCK_PATHS.has(path);
   // The desk's music carries on into these full-screen pages (see DeskBgmFloat).
@@ -659,7 +644,7 @@ export default function App() {
   return (
     <>
       {/* Keep the explorer's warp alive while its keyed 3D destination rebuilds. */}
-      <NeoShell path={mapHome ? "/map" : path}><Suspense key={path==='/drone-explore'||path==='/drone-explore/'?'/drone-explore':path === '/map' || mapHome ? location.entry : location.url} fallback={<LoadingState />}>{path === "/admin" || path.startsWith("/admin/") ? <AdminWorkspace path={path}>{page}</AdminWorkspace> : page}<ReadingRestoration key={location.entry} {...location} url={restorationUrl} /></Suspense></NeoShell>
+      <NeoShell path={mapHome ? "/map" : path}><Suspense key={path === '/map' || mapHome ? location.entry : location.url} fallback={<LoadingState />}>{path === "/admin" || path.startsWith("/admin/") ? <AdminWorkspace path={path}>{page}</AdminWorkspace> : page}<ReadingRestoration key={location.entry} {...location} url={restorationUrl} /></Suspense></NeoShell>
       {(showRecentDock || isBrowsingPage(path) || stockMatch || stockReportMatch || path === "/stocks") && <ReadingTools route={location.url} />}
       <VoltarisIngressLink path={path} />
       <HeaderVisitorBadge path={path} />

@@ -12,9 +12,9 @@ const PRIMARY = [
 ];
 const GROUPS = [
   { ko: "시장·종목", en: "Markets & stocks", paths: ["/desk", "/global", "/stocks", "/stock/005930", "/etf", "/kospi-100", "/global-top100"] },
-  { ko: "시장 지도", en: "Market maps", paths: ["/map", "/kosdaq-map", "/sp500-map", "/nasdaq100-map", "/realestate-map"] },
+  { ko: "시장 지도", en: "Market maps", paths: ["/map", "/kosdaq-map", "/sp500-map", "/nasdaq100-map"] },
   { ko: "투자정보·콘텐츠", en: "Investing & stories", paths: ["/investors", "/investment-videos", "/market-brief", "/news", "/discussion-explorer?code=005930&name=삼성전자&market=KR&asset=STOCK", "/ai-prediction"] },
-  { ko: "시각화·탐험", en: "Explore", paths: ["/market-bubbles", "/kospi-orbit", "/fight", "/drone-explore"] },
+  { ko: "시각화·탐험", en: "Explore", paths: ["/market-bubbles", "/kospi-orbit", "/fight"] },
 ];
 
 function isCurrent(to: string, path: string) {

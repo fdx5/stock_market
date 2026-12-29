@@ -104,55 +104,9 @@ def _threads() -> list[dict]:
     return [{"name": k, "count": v} for k, v in sorted(counts.items())]
 
 
-def _realestate() -> dict:
-    from app.services import realestate_map as rm
-    from app.services import realestate_rent as rr
-    from app.services import realestate_store as st
-    from app.services import realestate_summary as rs
-
-    deep = rm._deep_months()
-    districts = [g["code"] for s in rm.regions()["sido"] for g in s["sgg"]]
-    index = dict(rm._index)
-    deep_have = sum(1 for code in districts for ym in deep if (code, ym) in index)
-    recent = rm._months_back(rm.MONTHS_KEPT)
-    recent_have = sum(1 for code in districts for ym in recent if (code, ym) in index)
-    with rm._queue_lock:
-        queued = len(rm._queued)
-        in_flight = rm._in_flight
-    with rm._rebuild_lock:
-        rebuilding = len(rm._rebuild_queue)
-    return {
-        "configured": rm.is_configured(),
-        "calls_today": rm.calls_today("trade"),
-        "calls_today_rent": rm.calls_today("rent"),
-        "calls_today_kapt": rm.calls_today("kapt"),
-        "daily_limit": rm.DAILY_CALL_LIMIT,
-        "last_error": rm._last_error,
-        "collecting": in_flight,
-        "queued_districts": queued,
-        "recent_coverage": round(recent_have / max(1, len(districts) * len(recent)), 4),
-        "history_coverage": round(deep_have / max(1, len(districts) * len(deep)), 4),
-        "history_from": rm.HISTORY_FROM,
-        "districts_in_memory": len(rm._districts),
-        "maps_cached": len(rm._map_cache),
-        "maps_rebuild_queue": rebuilding,
-        "summaries_cached": len(rs._cache),
-        "summaries_pending": len(rs._pending),
-        "rent_districts_cached": len(rr._cache),
-        "rent_queue": len(rr._wanted),
-        "rent_error": rr._error,
-        "separate_db": st.SEPARATE,
-        "migration": dict(st.migration_state),
-    }
-
-
 def snapshot() -> dict:
     from app.services import admin_query_cache, libsql_gate
 
-    try:
-        realestate = _realestate()
-    except Exception as exc:  # noqa: BLE001
-        realestate = {"error": f"{type(exc).__name__}: {exc}"[:200]}
     logs = recent_logs()
     since = time.time() - 3600
     last_hour = [r for r in logs if dt.datetime.fromisoformat(r["at"]).timestamp() >= since]
@@ -168,7 +122,7 @@ def snapshot() -> dict:
         "warnings_last_hour": sum(1 for r in last_hour if r["level"] == "WARNING"),
         "logs": logs,
         "admin_cache": admin_query_cache.status(),
-        "realestate": realestate,
+        "realestate": {"configured": False, "disabled": True},
         "db_reads": _db_reads(),
     }
 

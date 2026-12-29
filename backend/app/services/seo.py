@@ -707,7 +707,6 @@ PAGES: dict[str, tuple[str, str]] = {
     "/dow-map": ("다우 30 맵 · 다우존스 구성 종목 히트맵 | K-Stock Hub", "다우존스 산업평균지수 30개 구성 종목의 지수 내 가격 비중과 등락률을 히트맵으로 확인하세요."),
     "/my-heatmap": ("나만의 히트맵 · 내 종목으로 만드는 주식 히트맵 | K-Stock Hub", "코스피·코스닥·S&P 500·나스닥·다우 30에서 원하는 종목만 골라 나만의 주식 히트맵을 만들고, 여러 개를 탭으로 저장해 PC와 모바일에서 함께 쓰세요."),
     "/nasdaq100-map": ("나스닥 100 시가총액 맵 | K-Stock Hub", "나스닥 100 기술주의 시가총액 비중과 등락률을 실시간 주식 히트맵으로 확인하세요."),
-    "/realestate-map": ("부동산 맵 · 아파트 실거래가 히트맵 | K-Stock Hub", "국토교통부 아파트 실거래가로 시·도, 시·군·구, 읍·면·동별 가격 상위 아파트의 시세와 기간별 등락을 히트맵으로 확인하세요."),
     "/etf": ("국내·미국 ETF 순위와 거래대금 | K-Stock Hub", "국내 ETF와 미국 ETF의 현재가, 등락률, 수익률과 거래대금 순위를 검색하고 비교하세요."),
     "/etf/kr": ("국내 ETF 마켓 · 인기 순위·수익률 비교 | K-Stock Hub", "국내 상장 ETF의 거래대금 인기 순위, 현재가, 기간별 수익률과 테마별 거래 흐름을 확인하고 최대 4개 상품을 비교하세요."),
     "/etf/us": ("해외 ETF 마켓 · 미국 ETF 인기 순위·수익률 비교 | K-Stock Hub", "미국 상장 해외 ETF의 거래대금 인기 순위, 달러 시세, 기간별 수익률과 테마별 흐름을 확인하고 최대 4개 상품을 비교하세요."),
@@ -785,7 +784,7 @@ def is_public_spa_path(path: str) -> bool:
     """The SPA routes outside the SEO catalog, plus its dynamic routes."""
     return (
         path in PAGES or path in SOCIAL_CARDS
-        or path in {"/dashboard", "/desk2", "/support-success", "/drive", "/walk", "/drone-explore",
+        or path in {"/dashboard", "/desk2", "/support-success",
                     "/market-bubbles", "/market-bubbles2", "/battle", "/kospi-orbit", "/kosdaq-orbit",
                     "/nasdaq100-orbit", "/investors", "/investment-videos", "/space", "/wreckfang", "/ai-prediction/grading",
                     "/support", "/admin"}
@@ -813,9 +812,6 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
                      dated_brief: tuple[dict | None, str, str] | None = None,
                      indexable: bool = True, stock_catalog: dict | None = None) -> str:
     canonical_path = "/hub" if path == "/type2" else path.rstrip("/") or "/"
-    if canonical_path == "/walk" or canonical_path.startswith("/walk/"):
-        from app.services.walk_share import expand_walk_query
-        query = expand_walk_query(query)
     if canonical_path == "/etf":
         canonical_path = "/etf/us" if query.get("region") == "US" else "/etf/kr"
     brief, brief_day, brief_market = dated_brief if dated_brief is not None else _market_brief(canonical_path)
@@ -911,16 +907,6 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         landing_market = index_landing.LANDINGS[index_landing.BY_PATH[canonical_path]]["market"]
         page_image = f"{SITE}/market-card/{landing_market}.png"
         image_alt = f"{index_landing.LANDINGS[index_landing.BY_PATH[canonical_path]]['name']} 시장 상승·하락 분포 카드"
-    is_walk = canonical_path == "/walk" or canonical_path.startswith("/walk/")
-    if is_walk:
-        # Link-preview crawlers do not run the apartment chooser. Keep the public
-        # apartment identity in the URL so sharing never needs a map/DB warm-up.
-        raw_name = query.get("name") or query.get("place") or ":".join(query.get("id", "").split(":")[3:])
-        walk_name = " ".join("".join(ch for ch in raw_name if ch.isprintable() and ch not in '<>"\\').split())[:80]
-        title = f"{walk_name + ' | ' if walk_name else ''}룸투어(임장) | KOSPIMAP"
-        description = f"{walk_name + '의 ' if walk_name else '아파트 '}평형과 원본 도면을 확인하고, 가구가 배치된 실내를 3D로 둘러보세요."
-        page_image = f"{SITE}/img/social/walk-roomtour-v1.png"
-        image_alt = "KOSPIMAP 룸투어(임장) 안내용 아파트 거실 이미지"
     if brief:
         subject = str(brief.get("name") or {"kospi": "코스피", "kosdaq": "코스닥"}.get(brief_market, brief_market.upper()))
         headline = " ".join(str((brief.get("story") or {}).get("headline") or "").split())
@@ -953,25 +939,6 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         else:
             title = f"{stock_name} 주가·차트·외국인 기관 수급 | K-Stock Hub"
             description = f"{stock_name}({stock_code}) 주가, 등락률, 거래량, 차트, 기술적 지표, 외국인·기관 수급과 최신 뉴스를 한 페이지에서 확인하세요."
-
-    # A shared 3D view link (/realestate-map?complex=…&3d=1): the preview names the
-    # complex. Its id ends with the complex name ("11680:청담동:106-7:에테르노청담").
-    if canonical_path == "/realestate-map" and query.get("3d") == "1" and query.get("complex"):
-        # The complex's own name and 동 (many ids are "<구 code>:<serial>", no name in them).
-        from . import realestate_map
-        label = realestate_map.complex_label(query["complex"][:200])
-        clean = lambda v: "".join(ch for ch in v if ch.isprintable() and ch not in '<>"').strip()
-        complex_name = clean(label[0])[:60] if label else ""
-        area = clean(label[1])[:20] if label else ""
-        # (never a code: a complex that can't be looked up is just "아파트 단지")
-        shown = complex_name or "아파트 단지"
-        page_image = f"{SITE}/img/realestate-3d-og.jpg"
-        image_alt = f"{shown} 3D 웹뷰"
-        title = f"{shown} 3D 단지뷰 | K-Stock Hub"
-        description = (
-            f"{area + ' ' if area else ''}{shown} — 실측 건물 윤곽·지형으로 만든 3D 단지뷰로 둘러보세요. "
-            "시간대에 따른 햇빛과 그림자, 비·눈 날씨까지 바꿔 볼 수 있습니다."
-        )
 
     code = re.sub(r"[^A-Za-z0-9.-]", "", query.get("code", ""))[:16]
     supplied_name = re.sub(r"[<>\r\n]", "", query.get("name", "")).strip()[:80]
@@ -1083,16 +1050,6 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
     share_url = canonical
     if stock_share_query and canonical_path == "/discussion-explorer":
         share_url += "?" + urlencode(stock_share_query)
-    if is_walk:
-        # og:url must keep the destination apartment; otherwise Kakao can merge
-        # different flats into the generic /walk card. Exclude return paths and
-        # browser-only state from the public share identity.
-        from app.services.walk_share import compact_walk_query
-        keep = compact_walk_query(query)
-        share_url = f"{SITE}{canonical_path}" + ("?" + urlencode(keep) if keep else "")
-    if canonical_path == "/realestate-map" and query.get("3d") == "1" and query.get("complex"):
-        keep = {k: query[k] for k in ("sido", "sgg", "dong", "complex", "3d", "hour", "weather") if query.get(k)}
-        share_url = f"{SITE}{canonical_path}?{urlencode(keep)}"
 
     if canonical_path == "/pulse-board":
         # The board's preview changed (celestial whale card); messengers had cached the old one
@@ -1290,7 +1247,6 @@ def render_spa_shell(template: str, path: str, query: dict[str, str], *, hot_edi
         ("/stocks", "국내외 종목 검색"), ("/desk", "국내 주식 시세"), ("/map", "코스피맵 · 코스피 시가총액 맵"),
         ("/kosdaq-map", "코스닥 히트맵 · 코스닥 시가총액 맵"), ("/etf/kr", "국내 ETF"), ("/etf/us", "해외 ETF"),
         ("/sp500-map", "S&P 500 히트맵"), ("/nasdaq-map", "나스닥 히트맵"), ("/nasdaq100-map", "나스닥 100 히트맵"), ("/dow-map", "다우 30 히트맵"),
-        ("/realestate-map", "부동산 맵"),
         ("/news", "증시 뉴스"), ("/market-brief", "오늘 브리핑"),
         ("/pulse-board", "증시 전광판"), ("/exchange", "3D 증권 거래소"),
         ("/guides", "주식 시장 읽는 법"), ("/today", "오늘 증시 한눈에"), ("/share-market", "시장 카드·퍼가기"),

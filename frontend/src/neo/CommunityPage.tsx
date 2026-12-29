@@ -14,10 +14,10 @@ type BodyBlock = { type: "paragraph"; text: string } | ({ type: "image" } & Atta
 type RelatedPost = { id: string; title: string; source: string; url: string; published_at: string };
 type Post = { id: string; title: string; published_at: string; url: string; source_id: string; source: string; language: string; topic: string; comments: number | null; excerpt: string; excerpt_kind: string; duplicate_count?: number; related_posts?: RelatedPost[] };
 type Feed = { snapshot: string; items: Post[]; total: number; page: number; pages: number; collected_at: string | null; latest_published_at?: string | null; checked_at: string; refreshing?: boolean; grouped_duplicates?: number; sources: { id: string; name: string; status: string; count: number; latest_published_at?: string | null }[] };
-const BOARDS: { id: Board; title: string; code: string; description: string; link: string; linkLabel: string }[] = [
+const BOARDS: { id: Board; title: string; code: string; description: string; link?: string; linkLabel?: string }[] = [
   { id: "kr", title: "국내 증시", code: "KOREA", description: "오늘의 시장을 바라보는 투자자들의 생각", link: "/desk", linkLabel: "국내 시세" },
   { id: "global", title: "해외 증시", code: "GLOBAL", description: "국경 너머 시장과 투자자들의 다양한 관점", link: "/global", linkLabel: "해외 시세" },
-  { id: "property", title: "부동산", code: "PROPERTY", description: "집값과 전세, 정책과 실거주에 관한 이야기", link: "/realestate-map", linkLabel: "실거래 지도" },
+  { id: "property", title: "부동산", code: "PROPERTY", description: "집값과 전세, 정책과 실거주에 관한 이야기" },
 ];
 const TOPICS = ["", "시황", "시세·거래", "정책·금리", "의견", "질문"];
 const stamp = (date: string) => new Date(date).toLocaleString("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
@@ -253,7 +253,7 @@ export default function CommunityPage({ board }: { board: Board }) {
     <CommunityMagicEntry key={board} board={board} title={info.title} pageRef={pageRoot} />
     <header className="cf-hero">
       <div className="cf-hero-constellation" aria-hidden="true"><svg viewBox="0 0 600 260" fill="none"><path d="M20 180L110 90L192 146L280 48L382 122L480 34L580 96M192 146L225 228L382 122L455 220L580 96M110 90L126 16M280 48L320 7" stroke="currentColor" strokeWidth=".6" />{[[20,180],[110,90],[192,146],[280,48],[382,122],[480,34],[580,96],[225,228],[455,220]].map(([x,y],i) => <g key={i}><circle cx={x} cy={y} r={i%3===0?3:1.8} fill="currentColor" /><circle cx={x} cy={y} r="7" stroke="currentColor" strokeOpacity=".25" /></g>)}</svg></div>
-      <div className="cf-hero-copy"><span className="cf-archive-label"><i aria-hidden="true">✦</i> STARLIGHT ARCHIVE <span>/ {info.code}</span></span><h1>{info.title} <span>커뮤니티</span></h1><p>{info.description}</p><div className="cf-hero-actions"><Link className="cf-market-link" to={info.link}><NeoIcon name="chart" />{info.linkLabel} ↗</Link><a className="cf-story-jump" href="#cf-stories">이야기 펼쳐보기 <span aria-hidden="true">↓</span></a></div></div>
+      <div className="cf-hero-copy"><span className="cf-archive-label"><i aria-hidden="true">✦</i> STARLIGHT ARCHIVE <span>/ {info.code}</span></span><h1>{info.title} <span>커뮤니티</span></h1><p>{info.description}</p><div className="cf-hero-actions">{info.link && <Link className="cf-market-link" to={info.link}><NeoIcon name="chart" />{info.linkLabel} ↗</Link>}<a className="cf-story-jump" href="#cf-stories">이야기 펼쳐보기 <span aria-hidden="true">↓</span></a></div></div>
       <div className="cf-hero-relic" aria-hidden="true"><div className="cf-hero-orbit"><i>✦</i><i>◇</i><i>✧</i></div><div className="cf-hero-sigil"><NeoIcon name={board === "kr" ? "chart" : board === "global" ? "globe" : "home"} /><span>✦</span></div><span className="cf-hero-relic-code">{info.code} / 0{BOARDS.findIndex(b => b.id === board) + 1}</span></div>
     </header>
     <nav className="cf-boards" aria-label="커뮤니티 게시판">{BOARDS.map(b => <Link key={b.id} to={`/community/${b.id}`} aria-current={board === b.id ? "page" : undefined}><div className="cf-board-art" aria-hidden="true"><img src={`/img/community/${b.id}-v2.png`} alt="" width="112" height="112" decoding="async" /></div><div className="cf-board-copy"><span>{b.code}</span><strong>{b.title}</strong><small>{b.id === "kr" ? "코스피 · 코스닥" : b.id === "global" ? "미국 · 글로벌 주식" : "매매 · 전세 · 정책"}</small></div><NeoIcon name="chevron" /></Link>)}</nav>

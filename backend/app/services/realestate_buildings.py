@@ -1,11 +1,5 @@
 """Real building footprints and heights of one apartment complex, for the 3D viewer.
 
-Two sources, best first:
-
-* VWorld (국토교통부 공간정보 오픈플랫폼) — GIS건물통합정보 `LT_C_BLDGINFO`: every
-  building's surveyed footprint with 지상층수 and 높이 from the building register,
-  keyed by PNU. The complex's 지번 is geocoded, its parcel (`LP_PA_CBND_BUBUN`) read,
-  and the buildings on that parcel are the complex. Needs VWORLD_API_KEY.
 * OpenStreetMap — the named residential area of the complex inside its 법정동, and the
   building ways within it. Coverage is partial and heights are sometimes missing;
   a height we had to fill in is marked `estimated`, never passed off as measured.
@@ -19,7 +13,6 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import math
-import os
 import re
 import threading
 import time
@@ -46,8 +39,8 @@ OVERPASS = (
 _overpass_gate = threading.BoundedSemaphore(2)
 _overpass_health_lock = threading.Lock()
 _overpass_retry_at: dict[str, float] = {}
-VWORLD_ADDRESS = "https://api.vworld.kr/req/address"
-VWORLD_DATA = "https://api.vworld.kr/req/data"
+VWORLD_ADDRESS = "offline-address"
+VWORLD_DATA = "offline-data"
 FLOOR_M = 2.9           # typical 공동주택 floor-to-floor height
 GROUND_M = 1.5          # pilotis / ground floor extra
 CONTEXT_M = 288         # neighbours drawn around the complex (1.25x the former 230 m)
@@ -64,17 +57,6 @@ _areas: dict[str, int | None] = {}
 
 class BuildingsError(RuntimeError):
     pass
-
-
-def _vworld_key() -> str | None:
-    return (os.environ.get("VWORLD_API_KEY") or "").strip() or None
-
-
-def _server_vworld() -> bool:
-    """VWorld answers Korean networks only; a server abroad (Render) gets 502s and
-    resets. There the browser calls VWorld itself (frontend vworldBuildings.ts) and
-    the server only serves OSM. Set VWORLD_SERVER_SIDE=1 on a host inside Korea."""
-    return bool(_vworld_key()) and os.environ.get("VWORLD_SERVER_SIDE") == "1"
 
 
 def _norm(value: str) -> str:
@@ -192,20 +174,7 @@ def _fill_heights(buildings: list[dict], tower_fallback: bool = False) -> None:
 
 
 def _vworld(url: str, params: dict) -> dict:
-    key = _vworld_key()
-    res = requests.get(url, params={**params, "key": key, "format": "json",
-                                    "domain": os.environ.get("VWORLD_DOMAIN", "https://kospimap.com")},
-                       headers=UA, timeout=(5, 12))
-    if not res.ok:
-        raise BuildingsError(f"VWorld HTTP {res.status_code}")
-    body = res.json().get("response", {})
-    status = body.get("status")
-    if status == "NOT_FOUND":
-        return {}
-    if status != "OK":
-        text = str(body.get("error", {}).get("text") or status)
-        raise BuildingsError(f"VWorld: {text.replace(key or '__', '[key]')[:120]}")
-    return body.get("result") or {}
+    raise BuildingsError("VWorld integration disabled")
 
 
 def _features(result: dict) -> list[dict]:
@@ -536,11 +505,6 @@ def _build(complex_id: str) -> dict:
     c = _lookup(complex_id)
     region = f'{c["sido_name"]} {c["sgg_name"]}'
     result, errors = None, []
-    if _server_vworld() and c.get("jibun"):
-        try:
-            result = _from_vworld(c, f'{region} {c.get("umd") or c["dong"]} {c["jibun"]}')
-        except Exception as exc:  # noqa: BLE001 — fall through to OSM
-            errors.append("vworld: " + (str(exc) if isinstance(exc, BuildingsError) else type(exc).__name__))
     if result is None:
         try:
             result = _from_osm(c, f'{region} {c["dong"]}')
@@ -552,7 +516,7 @@ def _build(complex_id: str) -> dict:
     if result is None:
         return {**base, "found": False, "buildings": [], "context": [], "site": [],
                 "error": errors[-1] if errors else "건물 윤곽 자료에서 이 단지를 찾지 못했습니다.",
-                "vworld": bool(_vworld_key())}
+                "vworld": False}
     osm = result["source"] == "osm"
     _fill_heights(result["buildings"], tower_fallback=osm)
     _fill_heights(result["context"], tower_fallback=osm)
@@ -560,7 +524,7 @@ def _build(complex_id: str) -> dict:
     near = lambda b: math.hypot(*_centroid(b["rings"][0]))
     result["context"] = sorted((b for b in result["context"] if b["height"] >= 2.5), key=near)[:3000]
     measured = sum(b["height_source"] in ("measured", "floors") for b in result["buildings"])
-    return {**base, "found": True, **result, "vworld": bool(_vworld_key()),
+    return {**base, "found": True, **result, "vworld": False,
             "coverage": {"buildings": len(result["buildings"]), "with_height": measured},
             "error": None}
 
@@ -573,24 +537,11 @@ def _query(c: dict) -> dict:
 
 def complex_buildings(complex_id: str, peek: bool = False) -> dict:
     body = _complex_buildings(complex_id, peek)
-    # Kept results carry the (public, domain-bound) key too, so a browser can add the
-    # surveyed roads a result lacks (OpenStreetMap results, older kept shapes).
-    if body.get("found") and "vworld_key" not in body and _vworld_key():
-        body = {**body, "vworld_key": _vworld_key(), "vworld_domain": os.environ.get("VWORLD_DOMAIN", "https://kospimap.com")}
-    # An OpenStreetMap result (the server abroad can't reach VWorld's registry) carries
-    # the parcel too: a browser in Korea asks VWorld for the surveyed buildings itself.
-    if body.get("found") and body.get("source") == "osm" and "query" not in body:
-        try:
-            body = {**body, "query": _query(_lookup(complex_id))}
-        except Exception:  # noqa: BLE001 — the upgrade is optional
-            pass
-    return body
+    return {**{k: v for k, v in body.items() if k not in ("vworld_key", "vworld_domain")}, "vworld": False}
 
 
 def _complex_buildings(complex_id: str, peek: bool = False) -> dict:
-    """The complex's buildings. `peek` answers at once: a kept result, or else what
-    the browser needs to ask VWorld itself (the parcel address and the key, which is
-    bound to this site's domain and public by design)."""
+    """Peek only returns kept data and never provides browser credentials."""
     now = time.time()
     hit = _cache.get(complex_id)
     if hit and hit[0] > now and (hit[1]["found"] or not peek):
@@ -603,16 +554,15 @@ def _complex_buildings(complex_id: str, peek: bool = False) -> dict:
     kept = saved[1] if saved and isinstance(saved[1], dict) else None
     if kept:
         age = (dt.datetime.now(rm.KST) - dt.datetime.fromisoformat(saved[0])).days if saved[0] else 999
-        upgrade = kept.get("source") == "osm" and _server_vworld()
-        if kept.get("found") and age < KEEP_DAYS and not upgrade:
+        if kept.get("found") and age < KEEP_DAYS:
             _cache[complex_id] = (now + 3600, kept)
             return kept
     if peek:
         c = _lookup(complex_id)
         return {"id": complex_id, "name": c["name"], "built": c.get("built") or None, "found": False, "pending": True,
-                "query": _query(c), "vworld_key": _vworld_key(),
-                "vworld_domain": os.environ.get("VWORLD_DOMAIN", "https://kospimap.com"), "buildings": [], "context": [], "site": [],
-                "vworld": bool(_vworld_key()), "error": None,
+                "query": _query(c),
+                "buildings": [], "context": [], "site": [],
+                "vworld": False, "error": None,
                 "fetched_at": dt.datetime.now(rm.KST).isoformat(timespec="seconds")}
     with _locks_guard:
         lock = _locks.setdefault(complex_id, threading.Lock())

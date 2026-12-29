@@ -277,7 +277,6 @@ function Overview({
             <Link to="/admin/db">🗄 DB 조회</Link>
             <Link to="/admin/monitor">🧠 모니터링</Link>
             <Link to="/admin/system-atlas">◈ 시스템 아틀라스</Link>
-            <Link to="/realestate-map">🏠 부동산 지도</Link>
             <Link to="/desk">📰 마켓데스크</Link>
           </nav>
         </Card>

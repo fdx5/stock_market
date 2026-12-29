@@ -53,12 +53,6 @@
     "image": "/img/social/nasdaq100-map-b729457ca6.png",
     "alt": "K Stock Hub 나스닥 100 맵 — NASDAQ 100 map"
   },
-  "/realestate-map": {
-    "title": "부동산 실거래 | K Stock Hub",
-    "description": "지도 위에서 지역과 단지의 부동산 실거래를 찾고 3D 단지 공간을 탐색하세요.",
-    "image": "/img/social/realestate-map-c37759d63e.png",
-    "alt": "K Stock Hub 부동산 실거래 — Real estate"
-  },
   "/market-brief": {
     "title": "오늘 브리핑 | K Stock Hub",
     "description": "오늘 시장의 종가, 수급과 거래 흐름을 데이터 기반 브리핑으로 읽어보세요.",
@@ -214,12 +208,6 @@
     "description": "나스닥 주요 기업이 구성하는 3D 우주에서 섹터와 종목을 탐색하세요.",
     "image": "/img/social/nasdaq100-orbit-2608785a8b.png",
     "alt": "K Stock Hub 나스닥 궤도 — NASDAQ orbit"
-  },
-  "/drone-explore": {
-    "title": "드론 탐험 | K Stock Hub",
-    "description": "실제 지형과 건물로 구성한 3D 도시 위를 드론 시점으로 이동하며 탐험하세요.",
-    "image": "/img/social/drone-explore-f0d468efc4.png",
-    "alt": "K Stock Hub 드론 탐험 — Drone explorer"
   },
   "/market-bubbles": {
     "title": "증시 버블 | K Stock Hub",

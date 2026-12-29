@@ -15,7 +15,6 @@ Sources (all public open data):
   서울 실시간 지하철    swopenapi.seoul.go.kr     (SEOUL_SUBWAY_API_KEY): 열차 위치, 도착 정보
   국립중앙의료원 E-Gen  apis.data.go.kr/B552657   (DATA_GO_KR_API_KEY / MOLIT_API_KEY): 응급실 가용병상
   국가교통정보센터 ITS  openapi.its.go.kr         (ITS_API_KEY): 표준링크 소통정보
-  VWorld 지오코더      (VWORLD_API_KEY): 공영주차장 주소의 좌표
 """
 from __future__ import annotations
 
@@ -34,7 +33,6 @@ SEOUL = "http://openapi.seoul.go.kr:8088"
 SUBWAY = "http://swopenapi.seoul.go.kr/api/subway"
 EGEN = "https://apis.data.go.kr/B552657/ErmctInfoInqireService"
 ITS = "https://openapi.its.go.kr:9443/trafficInfo"
-VWORLD_GEOCODE = "https://api.vworld.kr/req/address"
 KST = dt.timezone(dt.timedelta(hours=9))
 
 SUBWAY_LINES = ("1호선", "2호선", "3호선", "4호선", "5호선", "6호선", "7호선", "8호선", "9호선", "경의중앙선",
@@ -454,26 +452,6 @@ def bikes(lat: float, lon: float, radius: float = 1500) -> dict:
 # ── 공영주차장 ──────────────────────────────────────────────────────────────
 
 
-def _geocode(address: str) -> tuple[float, float] | None:
-    key = _env("VWORLD_API_KEY")
-    if not key or not address:
-        return None
-
-    def make():
-        for kind in ("parcel", "road"):
-            r = requests.get(VWORLD_GEOCODE, params={"service": "address", "request": "getcoord", "version": "2.0", "crs": "epsg:4326",
-                                                    "address": "서울특별시 " + address, "type": kind, "format": "json", "key": key}, timeout=(4, 8))
-            body = r.json().get("response", {})
-            if body.get("status") == "OK":
-                p = body["result"]["point"]
-                return {"at": (float(p["y"]), float(p["x"]))}
-        return {"at": None}
-    try:
-        return _cached("geo:" + address, 86400 * 7, make)["at"]
-    except Exception:  # noqa: BLE001
-        return None
-
-
 _coords: dict | None = None
 
 
@@ -516,10 +494,8 @@ def _parking_all() -> list[dict]:
                                     "holiday": f"{r.get('LHLDY_OPER_BGNG_TM', '')}-{r.get('LHLDY_OPER_END_TM', '')}"}}
         if not lots:
             raise ValueError("no lots")
-        # (positions: from the table geocoded in Korea — the hosting network cannot reach the
-        # geocoder — else geocoded here once per address, in parallel)
         known = _parking_coords()
-        found = list(_pool.map(lambda lot: tuple(known[lot["id"]]) if lot["id"] in known else _geocode(lot["address"]), lots.values()))
+        found = [known.get(lot["id"]) for lot in lots.values()]
         items = []
         for lot, at in zip(lots.values(), found):
             if at:
@@ -657,7 +633,7 @@ def _safe(f, *a):
 def status() -> dict:
     """Which providers have keys (names only, never values)."""
     return {"seoul": bool(_seoul_key()), "subway": bool(_subway_key()), "egen": bool(_portal_key()),
-            "its": bool(_env("ITS_TRAFFIC_API_KEY", "ITS_API_KEY")), "geocoder": bool(_env("VWORLD_API_KEY"))}
+            "its": bool(_env("ITS_TRAFFIC_API_KEY", "ITS_API_KEY")), "geocoder": False}
 
 
 # ── public facilities (OpenStreetMap) ───────────────────────────────────────

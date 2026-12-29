@@ -6,7 +6,7 @@ import { useWatchlist } from "../useWatchlist";
 import { recentStockUrl } from "../watchlist";
 import "./readingTools.css";
 
-const MAP_NAMES: Record<string, string> = { "/map": "코스피", "/kosdaq-map": "코스닥", "/sp500-map": "S&P 500", "/nasdaq100-map": "나스닥", "/realestate-map": "부동산" };
+const MAP_NAMES: Record<string, string> = { "/map": "코스피", "/kosdaq-map": "코스닥", "/sp500-map": "S&P 500", "/nasdaq100-map": "나스닥" };
 
 /** Public browser history only. Opening this menu never starts price polling. */
 export default function ReadingTools({ route }: { route: string }) {

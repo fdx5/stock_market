@@ -3,7 +3,7 @@ import { ownScrollRestoration, pinnedScrollOffset } from "./scrollNavigation";
 
 const PREFIX = "kstock_browse_v1:";
 const memory = new Map<string, unknown>();
-const MAPS = new Set(["/map", "/kosdaq-map", "/sp500-map", "/nasdaq-map", "/nasdaq100-map", "/dow-map", "/my-heatmap", "/realestate-map"]);
+const MAPS = new Set(["/map", "/kosdaq-map", "/sp500-map", "/nasdaq-map", "/nasdaq100-map", "/dow-map", "/my-heatmap"]);
 export const isBrowsingPage = (url: string) => MAPS.has(url.split(/[?#]/)[0]) || ["/desk", "/desk2"].includes(url.split(/[?#]/)[0]);
 export const readingUrl = () => window.location.pathname + window.location.search + window.location.hash;
 
@@ -71,13 +71,12 @@ export function useReadingRestoration(url: string, entry: string, returning: boo
     const mapPath = url.split(/[?#]/)[0];
     // Phones: a stock map visit — new, reload or back — always lands on the map start
     // (under the header, the ad above scrolled away), never on a remembered position.
-    const phoneStockMap = MAPS.has(mapPath) && mapPath !== "/realestate-map" && !window.matchMedia("(min-width: 900px)").matches;
+    const phoneStockMap = MAPS.has(mapPath) && !window.matchMedia("(min-width: 900px)").matches;
     const saved = returning && !phoneStockMap ? read<Position>(`entry:${entry}`) ?? read<Position>(`entry:${entry}:${url}`) : null;
     const position = saved && Number.isFinite(saved.y) && saved.y >= 0 && Number.isFinite(saved.offset) ? saved : null;
     let hash = returning && position ? "" : window.location.hash.slice(1);
     try { hash = decodeURIComponent(hash); } catch { /* Malformed fragment is simply unmatched. */ }
-    const mapStart = !hash && !position && MAPS.has(mapPath) &&
-      (mapPath === "/realestate-map" || !window.matchMedia("(min-width: 900px)").matches);
+    const mapStart = !hash && !position && phoneStockMap;
     if (!hash && !position && !mapStart) { window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior }); return; }
     // The tap/click that navigated here is still bubbling when this effect runs on a
     // cached route; only input that starts after the restoration may cancel it.
@@ -93,7 +92,7 @@ export function useReadingRestoration(url: string, entry: string, returning: boo
       // Phones: the map is sized to fill header → bottom bar with the ticker rail tucked away
       // (as it is whenever the page is scrolled down), so land with the rail hidden, just
       // under the header; the ad above scrolls out of view as on PC.
-      const phoneMap = mapStart && mapPath !== "/realestate-map";
+      const phoneMap = mapStart;
       if (phoneMap && anchor) document.documentElement.dataset.ngRail = "hidden";
       const top = Math.max(0, anchor ? window.scrollY + anchor.getBoundingClientRect().top - (hash || mapStart ? pinnedScrollOffset(phoneMap ? 4 : 12) : position!.offset) : position?.y ?? 0);
       if (Math.abs(window.scrollY - top) > 1) {

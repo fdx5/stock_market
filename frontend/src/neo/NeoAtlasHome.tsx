@@ -91,7 +91,6 @@ export default function NeoAtlasHome() {
       ["/map", "map", "MAP", L("면적으로 읽는 증시", "The market, in area"), L("시가총액과 등락을 한 장의 지도로", "Capitalization and returns on one map")],
       ["/etf", "layers", "ETF", L("종목 너머의 투자", "Invest beyond a stock"), L("국내·미국 ETF를 비교하고 탐색", "Explore and compare Korean & US ETFs")],
       ["/investors", "chart", "PEOPLE", L("거물의 선택을 따라", "Follow the portfolios"), L("투자자별 보유 종목과 포트폴리오", "Holdings and investor portfolios")],
-      ["/realestate-map", "orbit", "SPACE", L("도시를 자산으로 읽다", "Read the city as an asset"), L("부동산 실거래 지도와 3D 탐험", "Transaction maps and 3D exploration")],
     ].map(([to, icon, code, title, detail]) => <Link to={to} key={to}><span>{code}<NeoIcon name={icon} /></span><h3>{title}</h3><p>{detail}</p><b aria-hidden="true">↗</b></Link>)}</div></section>
   </main>;
 }

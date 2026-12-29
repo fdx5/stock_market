@@ -53,7 +53,6 @@ from app.routers import (
     monitor,
     notify,
     prediction,
-    realestate,
     search,
     stock,
     support,
@@ -273,7 +272,6 @@ app.include_router(system_atlas.router, prefix="/api/admin")
 app.include_router(monitor.router, prefix="/api/admin/monitor")
 app.include_router(notify.router, prefix="/api/notify")
 app.include_router(global_top100.router, prefix="/api/global-top100")
-app.include_router(realestate.router, prefix="/api/realestate")
 app.include_router(support.router, prefix="/api/support")
 app.include_router(support_payments.router, prefix="/api/support")
 app.include_router(social_learning.router, prefix="/api/social/learning")
@@ -579,24 +577,6 @@ def _start_dram_price_scheduler() -> None:
     # free-tier instance is asleep when that cron fires. Both paths call the same
     # idempotent run_batch, so whichever fires first does the work.
     dram_price.start_scheduler()
-
-@app.on_event("startup")
-def _start_realestate_collector() -> None:
-    # 부동산 맵의 국토부 실거래가 수집기. No-ops until MOLIT_API_KEY is set; the map
-    # endpoint then reports configured=false and the page says what is missing.
-    from app.services import realestate_map, realestate_store, realestate_summary
-
-    # With the 부동산 data moved to a database of its own, its first start copies the
-    # rows over; the collectors below wait for that before touching the API.
-    realestate_store.start_migration()
-    realestate_map.start_collector()
-    # The region map's country-wide colours take a couple of minutes to summarise;
-    # start the page's default period now rather than on the first visitor.
-    if realestate_map.is_configured():
-        realestate_summary.warm("3m")
-        # Every 시·도 map, built ahead and kept fresh, so a large 시·도 opens at once.
-        realestate_map.start_map_warmer()
-
 
 @app.on_event("startup")
 def _start_market_brief_scheduler() -> None:
@@ -1061,3 +1041,8 @@ if os.environ.get("RENDER", "").lower() == "true":
     @app.on_event("shutdown")
     async def _stop_crawler_prefix_refresh() -> None:
         crawler_guard.prefixes.stop()
+
+
+# Retired deep links and stale clients must never reach the SPA or API handlers.
+from app.retired_routes import RetiredRoutes
+app.add_middleware(RetiredRoutes)
