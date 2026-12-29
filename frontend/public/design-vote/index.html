@@ -1,0 +1,19 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,noarchive"><title>코스피맵 | 디자인 투표</title><meta name="description" content="시장 확산도, 거래대금, 장중 순위 이동. 세 가지 화면을 직접 비교하고 한 표를 남겨 주세요."><link rel="stylesheet" href="/design-vote/type.css"><link rel="stylesheet" href="/design-vote/gallery.css"></head><body>
+<main id="gallery"><header><button class="identity" onclick="location.href=`/`" aria-label="코스피맵"><svg class="full" viewBox="0 0 252 48" role="img" aria-label="K Stock Hub" fill="none"><defs><linearGradient id="neo-brand" x1="5" y1="5" x2="44" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="var(--sub)" /><stop offset="1" stop-color="var(--ac)" /></linearGradient></defs>
+    <path d="M31 5H13L5 13v22l8 8h22l8-8V17" stroke="url(#neo-brand)" stroke-width="1.5" />
+    <path d="M14 34V14h5v8l10-8h7L24 24l13 10h-8l-10-8v8h-5Z" fill="url(#neo-brand)" />
+    <path d="m28 9 7-5 7 5" stroke="var(--plus)" stroke-width="1.6" /><path d="M35 4v13" stroke="var(--plus)" stroke-width="1.6" />
+    <path d="M2 24h3m38 0h3M24 43v3" stroke="var(--sub)" stroke-width="1" />
+    <text class="nl-word" x="61" y="26" fill="var(--ink)" font-family="PT,Arial,sans-serif" font-size="23" font-weight="750" letter-spacing="-.7">K STOCK <tspan class="nl-hub" fill="var(--ac)">HUB</tspan></text><text class="nl-sub" x="62" y="40" fill="var(--sub)" font-family="ui-monospace,Consolas,monospace" font-size="7" letter-spacing="2.6">NEO GENESIS / KOSPIMAP</text></svg><span class="phoneID"><svg viewBox="0 0 48 48" fill="none"><defs><linearGradient id="neo-phone" x1="5" y1="5" x2="44" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="var(--sub)" /><stop offset="1" stop-color="var(--ac)" /></linearGradient></defs>
+    <path d="M31 5H13L5 13v22l8 8h22l8-8V17" stroke="url(#neo-phone)" stroke-width="1.5" />
+    <path d="M14 34V14h5v8l10-8h7L24 24l13 10h-8l-10-8v8h-5Z" fill="url(#neo-phone)" />
+    <path d="m28 9 7-5 7 5" stroke="var(--plus)" stroke-width="1.6" /><path d="M35 4v13" stroke="var(--plus)" stroke-width="1.6" />
+    <path d="M2 24h3m38 0h3M24 43v3" stroke="var(--sub)" stroke-width="1" />
+    </svg><strong>KOSPIMAP</strong></span></button><span class="mono">KOSPIMAP　/　DESIGN VOTE</span><button onclick="poll()" class="vote">투표하기</button></header>
+<div class="hero"><div><h1>어떤 화면이 시장을 읽기 편한가요?</h1><p>세 가지 시안을 열어 지표를 비교하고, 가장 자주 쓰고 싶은 화면에 투표해 주세요.</p></div><button class="result" onclick="results()">투표 현황 ↗</button></div>
+<nav class="tools" id="controls" aria-label="비교할 화면"></nav><div class="cards" id="grid"></div>
+<div class="foot"><span>2026.12.29 고정 시세 · 코스피맵은 기존 대형 지도를 유지하고, 나머지 세 페이지의 분석 구성을 달리했습니다.</span><a href="/">운영 코스피맵 ↗</a></div>
+<details><summary>시세와 집계 기준</summary><p>지도는 13시 56분에 PC와 모바일에서 각각 캡처했습니다. 분석 화면은 14시 50분 코스피맵 공개 시세를 사용하며 실시간으로 갱신되지 않습니다. 비교 시점에 따라 지도와 분석 화면의 수치가 다를 수 있습니다.</p><p>A안과 B안은 중복 코드를 제외한 코스피 499개와 코스닥 199개를 사용합니다. C안은 두 시점에 모두 포함된 코스피 498개만 비교합니다. 표본 등락률은 구성 종목의 단순 평균입니다. 이 수치는 공식 지수 등락률과 다를 수 있습니다.</p></details>
+</main><div id="viewer" hidden><nav class="top" id="shell"></nav><div class="stage" id="stage"></div><div id="caption"></div></div>
+<dialog id="ballot" aria-labelledby="pollTitle"><div class="row"><h2 id="pollTitle">디자인 투표</h2><button class="close" aria-label="닫기" onclick="q('ballot').close()">×</button></div><div id="status" aria-live="polite"></div></dialog>
+<script src="/design-vote/gallery.js"></script></body></html>
