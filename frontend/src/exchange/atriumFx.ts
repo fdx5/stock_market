@@ -121,8 +121,8 @@ export type TrackedLightmapMat = { mat: MeshStandardMaterial | MeshPhysicalNodeM
 type TrackedEmitMat = { mat: MeshStandardMaterial; kind: "skylight" | "cove"; base: number };
 export type AtriumFX = {
   lights: ReturnType<typeof marketLights>;
-  golden: Node<"float">;
-  night: Node<"float">;
+  golden: Node<"float"> & { readonly value: number };
+  night: Node<"float"> & { readonly value: number };
   group: Group;
   refreshShadows: () => boolean;
   setMood: (mood: AtriumMood) => void;
@@ -1005,6 +1005,14 @@ export function createAtriumFX(
   };
 
   // ---- D. Optical Low-Iron Architectural Glass (Elevators, Gallery Balustrades, Central Crystal Core) ----
+  const hallProbeHit = (ray: Node<"vec3">) => {
+    const a = dot(ray.xz, ray.xz).max(.0001);
+    const b = dot(positionWorld.xz, ray.xz);
+    const c = dot(positionWorld.xz, positionWorld.xz).sub(FLOOR.radii.wall ** 2);
+    const wall = sqrt(b.mul(b).sub(a.mul(c)).max(0)).sub(b).div(a);
+    const cap = mix(positionWorld.y, float(FLOOR.room.height).sub(positionWorld.y), step(0, ray.y));
+    return positionWorld.add(ray.mul(min(wall, cap.div(ray.y.abs().max(.001)))));
+  };
   const glassNodeCache = new Map<string, MeshPhysicalNodeMaterial>();
   const makeArchitecturalGlass = (src: MeshStandardMaterial, isCore: boolean) => {
     const cached = glassNodeCache.get(src.uuid);
@@ -1032,12 +1040,7 @@ export function createAtriumFX(
       // Cycles probe from its actual capture position (see environment()).
       const view = normalize(positionWorld.sub(cameraPosition));
       const ray = view.sub(normalWorldGeometry.mul(dot(view, normalWorldGeometry).mul(2)));
-      const a = dot(ray.xz, ray.xz).max(.0001);
-      const b = dot(positionWorld.xz, ray.xz);
-      const c = dot(positionWorld.xz, positionWorld.xz).sub(FLOOR.radii.wall ** 2);
-      const wall = sqrt(b.mul(b).sub(a.mul(c)).max(0)).sub(b).div(a);
-      const cap = mix(positionWorld.y, float(FLOOR.room.height).sub(positionWorld.y), step(0, ray.y));
-      const hit = positionWorld.add(ray.mul(min(wall, cap.div(ray.y.abs().max(.001)))));
+      const hit = hallProbeHit(ray);
       const direction = normalize(hit.sub(vec3(0, 3.6, 8.5)));
       const reflection = texture(initialEnv, equirectUV(direction), 0).rgb.min(3.0);
       const gain = float(.20).add(edge.mul(.43)).mul(float(1).sub(uWindowNightMix.mul(.78)));
@@ -1256,37 +1259,76 @@ export function createAtriumFX(
     disposables.push(ceilingLight);
   }
 
-  // 1. Living Reflecting Pool Water Shader (calm Tidewater-inspired caustics & mood-reactive cyan/gold/day optics!)
+  // The eight shallow basins in build_exchange_atrium.py have a waterline at
+  // .365 m, slate at .120 m and two recessed strips just under the coping.
   const waterNode = model.getObjectByName("WaterSurface");
   if (waterNode) {
     const waterMat = new MeshPhysicalNodeMaterial({
-      color: new Color("#041922"),
-      metalness: 0.08,
-      roughness: 0.026,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.024,
-      envMapIntensity: 2.35,
+      color: new Color("#031016"), ior: 1.333, metalness: 0,
+      roughness: .058, clearcoat: .36, clearcoatRoughness: .055,
+      envMapIntensity: initialEnv ? .74 : 1,
     });
-    const wp = positionWorld.xz;
-    const nA = mx_noise_float(wp.mul(1.55).add(vec2(uTime.mul(0.52), uTime.mul(-0.28))), 0.65, 0.0);
-    const nB = mx_noise_float(wp.mul(3.4).add(vec2(uTime.mul(-0.64), uTime.mul(0.42))), 0.35, 0.0);
-    const ripple = nA.add(nB);
-    const caustic = pow(clamp(ripple.mul(0.55).add(0.5), float(0.0), float(1.0)), float(3.0));
-    const ndv = clamp(abs(dot(normalView, positionViewDirection)), 0.0, 1.0);
-    const waterFresnel = float(0.10).add(pow(float(1.0).sub(ndv), float(4.2)).mul(0.44));
-    waterMat.roughnessNode = float(0.022).add(ripple.abs().mul(0.036));
-    const poolCausticCol = mix(
-      mix(vec3(0.05, 0.28, 0.36), vec3(0.36, 0.21, 0.08), uWindowGoldenMix),
-      vec3(0.04, 0.48, 0.62),
-      uWindowNightMix,
-    );
-    const poolSheenCol = mix(
-      mix(vec3(0.06, 0.14, 0.20), vec3(0.22, 0.13, 0.07), uWindowGoldenMix),
-      vec3(0.03, 0.24, 0.34),
-      uWindowNightMix,
-    );
-    const causticGlow = poolCausticCol.mul(caustic.mul(0.42).add(0.06)).mul(uHoloBoost);
-    waterMat.emissiveNode = causticGlow.add(poolSheenCol.mul(waterFresnel));
+    const p = positionWorld.xz;
+    const view = normalize(positionWorld.sub(cameraPosition));
+    // Crossed travelling wave trains. Filter short waves as their projected
+    // period approaches a pixel, so the galleries don't glitter in motion.
+    const footprint = fwidth(p).length();
+    const drift = mx_noise_float(p.mul(2.2).add(uTime.mul(.24)), 1, 0);
+    const phase = vec3(dot(p, vec2(18, 9)), dot(p, vec2(-13, 32)), dot(p, vec2(51, -37)))
+      .add(vec3(-2.2, 3.1, 4.7).mul(uTime)).add(drift.mul(vec3(1.4, 2.3, 3.7)));
+    const waves = cos(phase).mul(vec3(.018, .012, .006))
+      .mul(float(1).sub(smoothstep(vec3(.04, .024, .012), vec3(.14, .08, .038), vec3(footprint))));
+    const slope = vec2(dot(waves, vec3(.89, -.38, .81)), dot(waves, vec3(.45, .93, -.59)));
+    const normal = normalize(vec3(slope.x, 1, slope.y));
+    waterMat.normalNode = cameraViewMatrix.mul(vec4(normal, 0)).xyz;
+    waterMat.clearcoatNormalNode = waterMat.normalNode;
+
+    // Follow Snell's ray to the submerged floor or the nearer curved side.
+    // A radial cross-section also gives continuous joints along the arc.
+    const inside = refract(view, normal, float(1 / 1.333));
+    const { r0, r1 } = FLOOR.water[0];
+    const mid = (r0+r1)/2;
+    const half = (r1-r0)/2;
+    const radial = p.length().sub(mid);
+    const velocity = dot(inside.xz, normalize(p));
+    const travel = float(.245).div(inside.y.negate().max(.1));
+    const side = mix(float(-half), float(half), step(0, velocity));
+    const toWall = side.sub(radial).abs().div(velocity.abs().max(.001));
+    const distance = min(travel, toWall);
+    const depth = inside.y.negate().mul(distance);
+    const hit = p.add(inside.xz.mul(distance));
+    const edge = float(half).sub(hit.length().sub(mid).abs()).max(0);
+    const along = atan(hit.x, hit.y).add(Math.PI).mul(mid);
+    const across = hit.length().sub(r0).add(float(.245).sub(depth).mul(side.div(half)));
+    const tiles = vec2(along, across).div(.075);
+    const cell = tslFloor(tiles);
+    const tint = hash(cell.x.add(cell.y.mul(4096)).add(32768));
+    const seam = fract(tiles).sub(.5).abs();
+    const detail = float(1).sub(smoothstep(.009, .052, footprint));
+    const grout = smoothstep(.468, .497, max(seam.x, seam.y)).mul(detail);
+    const stone = mix(vec3(.017,.066,.078), vec3(.062,.20,.206), mix(float(.5), tint, detail))
+      .mul(float(1).sub(grout.mul(.65))).mul(smoothstep(0,.072,edge).mul(.54).add(.46));
+    const focus = sin(phase.x.add(phase.z.mul(.27))).add(sin(phase.y.add(drift))).abs();
+    const lens = float(1).sub(smoothstep(.015, .24, focus)).mul(detail);
+    const bed = stone.mul(lens.mul(.53).add(1)).mul(mix(vec3(.93,1,1), vec3(1,.71,.46), uWindowGoldenMix))
+      .mul(float(1).sub(uWindowNightMix.mul(.84)));
+    const stripDepth = float(.067).div(inside.y.negate().max(.1));
+    const stripRadius = p.add(inside.xz.mul(stripDepth)).length().sub(mid).abs();
+    const ledDist = stripRadius.sub(half-.024).abs();
+    const lamp = float(1).sub(smoothstep(.003,.012,ledDist)).mul(detail)
+      .add(float(1).div(ledDist.mul(33).add(1).pow(2)).mul(.6))
+      .mul(smoothstep(.035,.067,depth));
+    const led = mix(vec3(.045,.72,.86), vec3(1,.53,.19), uWindowGoldenMix)
+      .mul(lamp).mul(uWindowNightMix.mul(.94).add(.32));
+    const fresnel = float(.0204).add(pow(float(1).sub(dot(view, normal).abs().min(1)), 5).mul(.9796));
+    let radiance = bed.add(led).mul(float(1).sub(fresnel));
+    if (initialEnv && !mobile) {
+      const ray = view.sub(normal.mul(dot(view,normal).mul(2)));
+      const reflected = hallProbeHit(ray).sub(vec3(0, 3.6, 8.5)).normalize();
+      const env = texture(initialEnv, equirectUV(reflected), 0).rgb.min(5);
+      radiance = radiance.add(env.mul(fresnel).mul(float(1).sub(uWindowNightMix.mul(.84))));
+    }
+    waterMat.emissiveNode = radiance;
     if (currentEnvMap) waterMat.envMap = currentEnvMap;
     envMats.set(waterMat, waterMat.envMapIntensity);
     disposables.push(waterMat);

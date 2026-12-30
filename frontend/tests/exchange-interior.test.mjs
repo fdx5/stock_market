@@ -33,7 +33,7 @@ test('incomplete kit leaves existing furniture visible', () => {
 });
 
 test('shipped hall modules decode and survive mobile culling and re-entry', async () => {
-  const glb = read('../public/3d/exchange-floor/interior-v5.glb');
+  const glb = read('../public/3d/exchange-floor/interior-v6.glb');
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
   const { model, chair } = baseHall();
@@ -46,6 +46,25 @@ test('shipped hall modules decode and survive mobile culling and re-entry', asyn
     FLOOR.screens.filter(s => ['counter', 'desk'].includes(s.kind)).length);
   assert.equal(seats.count, FLOOR.seats.length);
   assert.ok(seats.geometry.hasAttribute('color'));
+  const seam = result.group.getObjectByName('Stitch_Flax');
+  assert.equal(seam.count, FLOOR.seats.length);
+  for (const [i, {r,t}] of FLOOR.seats.entries()) {
+    const mat = new three.Matrix4();
+    seam.getMatrixAt(i, mat);
+    const a = t*Math.PI/180 - .08/r;
+    const center = new three.Vector3((r+.48)*Math.sin(a), .775, (r+.48)*Math.cos(a));
+    assert.ok(center.distanceTo(new three.Vector3().setFromMatrixPosition(mat)) < .0001);
+  }
+  const foliage = result.group.getObjectByName('Foliage_Leaf0');
+  assert.equal(foliage.count, FLOOR.lounges.length);
+  assert.ok(foliage.geometry.hasAttribute('color'));
+  assert.equal(foliage.material.map.generateMipmaps, true);
+  result.light(0, 0);
+  const daylight = foliage.material.emissiveIntensity;
+  result.light(1, 0);
+  assert.ok(foliage.material.emissiveIntensity < daylight * .1);
+  foliage.geometry.computeBoundingBox();
+  assert.ok(foliage.geometry.boundingBox.max.y > 1.65);
   const original = seats.instanceMatrix.array.slice();
   const leather = seats.instanceColor.array.slice();
   assert.ok(new Set(leather).size > 2);
@@ -76,6 +95,10 @@ test('shipped hall modules decode and survive mobile culling and re-entry', asyn
       assert.equal(slots.get(original.slice(16*i, 16*i+16).join()), leather[i*3]);
     }
   }
+  result.update(all, new three.Vector3(0, 10, 0));
+  assert.equal(seam.count, 0);
+  result.update(all, new three.Vector3(2.628, 1.6, 8.696));
+  assert.ok(seam.count > 0 && seam.count < seats.count);
   result.update({ intersectsSphere: sphere => sphere.center.x > 0 });
   assert.equal(distant.count, 0);
   assert.ok(seats.count > 0 && seats.count < FLOOR.seats.length);

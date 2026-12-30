@@ -375,7 +375,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         return volume;
       }) : undefined;
     const kitReady = optionalKit("joinery-v2.glb");
-    const interiorReady = optionalKit("interior-v5.glb");
+    const interiorReady = optionalKit("interior-v6.glb");
     const atelierReady = loadAtelier(signal, mobile, maxAniso, !mobile && backend === "webgpu" && deviceMem >= 8).then(maps=>{
       const release = () => Object.values(maps).forEach(disposeTexSafe);
       if (disposed || signal.aborted) release();
@@ -1593,6 +1593,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         joinery?.update(camera.position, frustum);
       }
       fx.tick(now, step, reduced.matches);
+      interior?.light(fx.night.value, fx.golden.value);
       // Shadow maps need all static casters, even behind the viewer.
       const recapture = fx.refreshShadows();
       if (recapture) interior?.update();

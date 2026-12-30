@@ -1,10 +1,41 @@
-import { Color, type Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Object3D, type Texture } from "three";
+import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, type Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Object3D, type Texture } from "three";
 import { FLOOR } from "./market";
 
 const rad = Math.PI / 180;
 
 function at(a: number, r = 0, height = 0, facing = a) {
   return new Matrix4().makeRotationY(facing).setPosition(r * Math.sin(a), height, r * Math.cos(a));
+}
+
+// Blender lays out each blade from root to tip with the midrib at u=.5.
+// Share a mipmapped linear pigment map across the three green finishes.
+function leafPigment() {
+  const w = 256, h = 512;
+  const data = new Uint8Array(w*h*4);
+  for (let y = 0; y < h; y++) {
+    const v = (y+.5)/h;
+    for (let x = 0; x < w; x++) {
+      const u = (x+.5)*2/w-1;
+      const d = Math.abs(u);
+      const rib = Math.exp(-d*(34+62*v));
+      const arc = v*27 - d*(2.9-1.2*d) + .32*Math.sin(v*17+u) + .2*u;
+      const wave = Math.cos(arc*Math.PI*2);
+      const veins = Math.pow(.5+.5*wave, 11)*(.65+.35*Math.sin(arc*3.5));
+      const fringe = Math.pow(d, 7);
+      const light = .53 + .18*v + .052*wave + .18*veins + .045*Math.sin(arc*19) + .15*fringe;
+      const i = (y*w+x)*4;
+      data[i] = Math.min(255, 202*light+124*rib+48*fringe);
+      data[i+1] = Math.min(255, 233*light+95*rib);
+      data[i+2] = Math.min(255, 192*light+30*rib);
+      data[i+3] = 255;
+    }
+  }
+  const map = new DataTexture(data,w,h);
+  map.generateMipmaps = true;
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+  return map;
 }
 
 function placements() {
@@ -40,6 +71,7 @@ function placements() {
     Foliage: FLOOR.lounges.map(({t}) => at(t * rad)),
     Casement: [new Matrix4()],
     Panel: panels,
+    Stitch: FLOOR.seats.map(({r, t}) => at(t * rad - .08 / r, r + .48, .775, t * rad)),
     Hub: FLOOR.seats.map(({r, t}) => at(t * rad, r)),
     Stair: [new Matrix4()], Rail: rail,
     Bank0: banks, Bank1: banks, Bank2: banks,
@@ -146,6 +178,8 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
 
   const group = new Group();
   group.name = "Interior";
+  const pigment = leafPigment();
+  const leaves = new Set<MeshStandardMaterial>();
   const maps = new Map<Texture, Texture>();
   const batches: InstancedMesh[] = [];
   const cull: ((frustum?: Frustum, eye?: Vector3) => void)[] = [];
@@ -166,6 +200,13 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
     return map;
   };
   for (const { part, material, type } of prototypes) {
+    if (type === "Foliage" && !leaves.has(material)) {
+      leaves.add(material);
+      material.map = material.emissiveMap = pigment;
+      material.emissive.copy(material.color);
+      material.color.multiplyScalar(1.95);
+      material.roughness = .36;
+    }
     const source = sources.get(finishes[material.name]);
     if (material.metalness > .65) material.envMapIntensity = 1.45;
     if (material.name === "Saddle") {
@@ -205,7 +246,7 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
       const batch = new InstancedMesh(mesh.geometry, material, poses.length);
       batch.name = mesh.name;
       batch.receiveShadow = !mobile;
-      batch.castShadow = !mobile && material.name !== "Alabaster";
+      batch.castShadow = !mobile && type !== "Stitch" && material.name !== "Alabaster";
       const active: number[] = [];
       let count = 0, changed = false;
       const place = (index: number) => {
@@ -245,6 +286,8 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
     cull.push((frustum, eye) => {
       for (let i = 0; i < poses.length; i++) {
         if (frustum && !frustum.intersectsSphere(spheres[i])) continue;
+        // Individual threads are narrower than a pixel beyond the desk row.
+        if (type === "Stitch" && eye && eye.distanceToSquared(spheres[i].center) > 25) continue;
         if (far && eye) {
           // A two-metre transition band avoids rapid switches at the threshold.
           const threshold = cutoff + (isFar[i] ? -1 : 1);
@@ -261,12 +304,17 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
   return {
     group,
     stats: { ...stats, batches: batches.length, finishes: maps.size },
+    light(night: number, golden: number) {
+      // Approximate the diffuse light transmitted by backlit foliage.
+      for (const leaf of leaves) leaf.emissiveIntensity = .31 - .30*night - .16*golden;
+    },
     update(frustum?: Frustum, eye?: Vector3) {
       for (const compact of cull) compact(frustum, eye);
     },
     dispose() {
       group.removeFromParent();
       for (const batch of batches) batch.dispose();
+      pigment.dispose();
       for (const map of maps.values()) map.dispose();
     },
   };

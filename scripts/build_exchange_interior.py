@@ -12,7 +12,7 @@ from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
 PLAN = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
-TARGET = ROOT / "public/3d/exchange-floor/interior-v5.glb"
+TARGET = ROOT / "public/3d/exchange-floor/interior-v6.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 parts = {}
 
@@ -50,7 +50,7 @@ def polar(r, a, y, side=0):
     return Vector((r*sin(a)+side*cos(a), y, r*cos(a)-side*sin(a)))
 
 
-def surface(mat, rows, smooth=True, cap=False):
+def surface(mat, rows, smooth=True, cap=False, blade=False):
     # Each row is a cross section. Distance UVs keep grain at physical scale.
     verts, faces, shading, uv = parts.setdefault(mat, ([], [], [], []))
     base = len(verts)
@@ -64,7 +64,11 @@ def surface(mat, rows, smooth=True, cap=False):
             if i:
                 u += (Vector(row[i])-Vector(row[i-1])).length
             verts.append((x, -z, y))
-            uv.append((u, v))
+            if blade:
+                # The centre and edges of each blade share one venation map.
+                uv.append((i/(n-1), 1-j/(len(rows)-1)))
+            else:
+                uv.append((u, v))
             if j and i:
                 k = base + j*n + i
                 faces.append((k-n-1, k-n, k, k-1))
@@ -114,7 +118,10 @@ def commit(name):
         tile = .26 if mat in (hide, ivory, teal) else 1.3
         for loop in mesh.loops:
             a, b = coords[loop.vertex_index]
-            uv.data[loop.index].uv = (a/tile, b/tile)
+            if name == "Foliage":
+                uv.data[loop.index].uv = (a,b)
+            else:
+                uv.data[loop.index].uv = (a/tile, b/tile)
         if mat in (hide, ivory, teal):
             # Use a metre-scaled weave on each panel, including the sides.
             # Adjacent loops on each projection share exactly the same UVs.
@@ -131,6 +138,13 @@ def commit(name):
         bm.to_mesh(mesh)
         bm.free()
         mesh.update()
+        if name == "Foliage":
+            colors = mesh.color_attributes.new(name="Crown", type="BYTE_COLOR", domain="POINT")
+            for v in mesh.vertices:
+                # Darken overlapping leaf bases and the inside of the trough.
+                gain = .26+.74*min(1,max(0,(v.co.z-.74)*1.48))
+                colors.data[v.index].color = (gain,gain,gain,1)
+            mesh.color_attributes.render_color_index = 0
         obj = bpy.data.objects.new(mesh.name, mesh)
         bpy.context.collection.objects.link(obj)
         objects.append(obj)
@@ -635,6 +649,72 @@ def accessories():
     commit("Hub")
 
 
+def saddle_stitch():
+    # One shared insert per .76 x .34 m desk pad. Linen sits just above a
+    # recessed burnished crease. Round the thread path around all four corners.
+    thread = finish("Flax", (.52,.344,.182), 0, .73)
+    thread.use_backface_culling = False
+    path = []
+    for k, (x,z) in enumerate([(.355,.145),(-.355,.145),(-.355,-.145),(.355,-.145)]):
+        for j in range(9):
+            a = (k+j/8)*pi/2
+            path.append(Vector((x+.014*cos(a),0,z+.014*sin(a))))
+    path.append(path[0])
+    groove = []
+    for a,b in zip(path,path[1:]):
+        delta = b-a
+        side = Vector((delta.z,0,-delta.x)).normalized()
+        groove.append([a+Vector((0,.00065,0))+side*w for w in (-.00175,.00175)])
+        n = max(1,round(delta.length/.0074))
+        for i in range(n):
+            if delta.length < .003 and len(groove)%2 == 0:
+                continue
+            surface(thread,[[a+delta*((i+s)/n)+side*w+Vector((0,.00112,0))
+                             for w in (-.00072,.00072)] for s in (.1,.86)])
+    crease = finish("Crease", (.046,.016,.007), 0, .58)
+    crease.use_backface_culling = False
+    surface(crease,groove+[groove[0]])
+    commit("Stitch")
+
+
+def canopy(rng, greens):
+    # Fans of Strelitzia. Petioles emerge from the same crown, then open
+    # into individually curled blades. Keep the centre below the paintings.
+    for angle in [-9.6,-8.2,-5.8,-3.9,-2.8,-.8,1.4,3.1,4.3,6.7,8.9,9.9]:
+        t = radians(angle)
+        crown = polar(rng.uniform(20.46,20.54),t,.735)
+        size = (.78+.48*(abs(angle)/10)**2)*rng.uniform(.88,1.12)
+        for i in range(7):
+            theta = t+pi/2+(i%2)*pi+rng.uniform(-.96,.96)
+            spread = i/6
+            rise = size*(.88-.48*spread)*rng.uniform(.84,1.18)
+            reach = (.05+.17*spread)*rng.uniform(.8,1.13)
+            start = crown + polar(reach, theta, rise*.56)
+            stem = [crown, crown+polar(.23*reach, theta, rise*.28), start]
+            extent = (.23+.24*spread)*size
+            width = rng.uniform(.068,.107)*size
+            twist = rng.uniform(-.62,.62)
+            phase = rng.random()*tau
+            rows = []
+            for j in range(21):
+                s = j/20
+                w = width*(.014+sin(pi*s**.87)**.71)
+                centre = start+polar(extent*(.46*s+.54*s*s),theta,
+                    rise*(1.22*s-(.55+.54*spread)*s*s),sin(pi*s)*twist*.069)
+                fold = cos(s*2.8)*.32+.08
+                row = []
+                for k in (-1,-.65,-.29,0,.29,.65,1):
+                    # Raised rib, rolled margins and asymmetric corrugation.
+                    offset = .05*abs(k)+fold*k*k+.09*sin(phase+19*s+3*k)*k*k
+                    offset += twist*s*k + (.052 if k == 0 else 0)
+                    row.append(centre+polar(-offset*w,theta,offset*w+.012*abs(k)*sin(pi*s),k*w))
+                rows.append(row)
+                if j%2 == 0 and 0 < j < 20:
+                    stem.append(row[3])
+            surface(greens[rng.choice([0,0,1,1,2])],rows,blade=True)
+            tube(greens[2],stem,[.008,.006,.004]+[.0034-.0003*j for j in range(9)],5)
+
+
 def greenery():
     # Individual curved blades emerging from the existing stone trough.
     import random
@@ -656,7 +736,8 @@ def greenery():
             rows.append([tip+polar(.22*w*abs(k),theta,.24*w*abs(k),k*w) for k in [-1,0,1]])
         mat=rng.choice(greens)
         mat.use_backface_culling=False
-        surface(mat,rows)
+        surface(mat,rows,blade=True)
+    canopy(rng, greens)
     commit("Foliage")
 
 
@@ -724,6 +805,7 @@ windows()
 terminal()
 accessories()
 greenery()
+saddle_stitch()
 chair()
 sofa(19.55,15,5,"Lounge")
 sofa(25.65,6,3,"Settee")
