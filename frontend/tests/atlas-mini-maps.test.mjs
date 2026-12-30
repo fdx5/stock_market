@@ -31,13 +31,13 @@ function moduleLoader(overrides={},globals={}) {
 const model=moduleLoader()('neo/atlasMiniMapModel.ts');
 const row=(code,marcap=100,change_pct=1)=>({code,name:code,sector:'Technology',marcap,close:10,change:1,change_pct});
 
-test('preview uses the largest 32 real weights, deduplicates and rejects missing size/quotes',()=>{
-  const rows=Array.from({length:60},(_,i)=>row(`STOCK${i}`,60-i,i%2?1:-1));
+test('preview uses the largest 60 real weights, deduplicates and rejects missing size/quotes',()=>{
+  const rows=Array.from({length:72},(_,i)=>row(`STOCK${i}`,72-i,i%2?1:-1));
   rows.push(row('STOCK0',999),row('bad',NaN),{...row('unquoted'),close:0},row('negative',-1));
   const map=model.atlasMiniMap(rows);
-  assert.equal(map.count,32);assert.equal(new Set(map.tiles.map(tile=>tile.id)).size,32);
-  assert.equal(map.tiles[0].id,'STOCK0');assert.ok(!map.tiles.some(tile=>tile.id==='STOCK40'));
-  assert.equal(map.up,16);assert.equal(map.down,16);
+  assert.equal(map.count,60);assert.equal(new Set(map.tiles.map(tile=>tile.id)).size,60);
+  assert.equal(map.tiles[0].id,'STOCK0');assert.ok(!map.tiles.some(tile=>tile.id==='STOCK60'));
+  assert.equal(map.up,30);assert.equal(map.down,30);
 });
 test('treemap covers its frame without overlapping tiles and preserves capitalization ratios',()=>{
   const map=model.atlasMiniMap([row('A',6),row('B',3),row('C',1)]);
@@ -54,8 +54,8 @@ test('treemap covers its frame without overlapping tiles and preserves capitaliz
   }
 });
 test('missing returns never become an invented unchanged move',()=>{
-  const map=model.atlasMiniMap([row('A',1,NaN),row('B',1,0)]);
-  assert.equal(map.unknown,1);assert.equal(map.flat,1);
+  const map=model.atlasMiniMap([row('A',1,NaN),row('B',1,0),{...row('C',1,0),volume:12}]);
+  assert.equal(map.unknown,2);assert.equal(map.flat,1);
   assert.equal(model.atlasMiniMap([]).tiles.length,0);
 });
 
@@ -65,18 +65,18 @@ function storeRuntime(api){
   const load=moduleLoader({
     react:{useSyncExternalStore:(subscribe,snapshot)=>{rt.subscribe=subscribe;rt.snapshot=snapshot;return snapshot();}},
     '../api/client':{api},
-    '../pollVisibility':{startVisibilityAwareInterval:(callback,ms)=>{rt.starts++;rt.refresh=callback;assert.equal(ms,30000);return ()=>rt.stops++;}},
+    '../pollVisibility':{startVisibilityAwareInterval:(callback,ms)=>{rt.starts++;rt.refresh=callback;assert.equal(ms,20000);return ()=>rt.stops++;}},
   },{document:rt.document});
   load('neo/useAtlasMiniMaps.ts').useAtlasMiniMaps();
   return rt;
 }
-test('all three maps share one request set, skip hidden refreshes and stop after the last reader',async()=>{
+test('all four maps share one request set, skip hidden refreshes and stop after the last reader',async()=>{
   const calls=[];const response={items:[row('A')],generated_at:'2026-10-22T01:00:00Z'};
-  const api=Object.fromEntries(['marketMap','kosdaqMap','nasdaq100Map'].map(name=>[name,(...args)=>{calls.push([name,...args]);return Promise.resolve(response);}]))
+  const api=Object.fromEntries(['marketMap','kosdaqMap','nasdaqMap','dowMap'].map(name=>[name,(...args)=>{calls.push([name,...args]);return Promise.resolve(response);}]))
   const rt=storeRuntime(api),stop1=rt.subscribe(()=>{}),stop2=rt.subscribe(()=>{});await flush();
-  assert.equal(calls.length,3);assert.equal(rt.starts,1);
-  assert.ok(calls.every(([,limit,fresh])=>limit===60&&fresh===false));
-  rt.document.visibilityState='hidden';rt.refresh();await flush();assert.equal(calls.length,3);
+  assert.equal(calls.length,4);assert.equal(rt.starts,1);
+  assert.ok(calls.every(([name,limit,fresh])=>limit===(name==='dowMap'?30:60)&&fresh===true));
+  rt.document.visibilityState='hidden';rt.refresh();await flush();assert.equal(calls.length,4);
   stop1();assert.equal(rt.stops,0);stop2();assert.equal(rt.stops,1);
 });
 test('a failed market retains its own last good map while the other markets keep updating',async()=>{
@@ -84,7 +84,8 @@ test('a failed market retains its own last good map while the other markets keep
   const rt=storeRuntime({
     marketMap:()=>cycle?Promise.reject(new Error('fixture')):Promise.resolve({items:[row('KR')],generated_at:'2026-10-22T01:00:00Z'}),
     kosdaqMap:()=>Promise.resolve({items:[row('KQ',cycle?20:10)],generated_at:'2026-10-22T01:01:00Z'}),
-    nasdaq100Map:()=>Promise.resolve({items:[row('US')],generated_at:'2026-10-22T01:00:00Z'}),
+    dowMap:()=>Promise.resolve({items:[row('DOW')]}),
+    nasdaqMap:()=>Promise.resolve({items:[row('US')],generated_at:'2026-10-22T01:00:00Z'}),
   });
   const stop=rt.subscribe(()=>{});await flush();const old=rt.snapshot().kospi.items;
   cycle++;rt.refresh();await flush();
@@ -94,7 +95,7 @@ test('a failed market retains its own last good map while the other markets keep
 test('a delayed older source response cannot move a preview backwards',async()=>{
   let old=false;
   const response=()=>Promise.resolve({items:[row(old?'OLD':'NEW')],generated_at:old?'2026-10-21T01:00:00Z':'2026-10-22T01:00:00Z'});
-  const rt=storeRuntime({marketMap:response,kosdaqMap:response,nasdaq100Map:response});
+  const rt=storeRuntime({marketMap:response,kosdaqMap:response,nasdaqMap:response,dowMap:response});
   const stop=rt.subscribe(()=>{});await flush();old=true;rt.refresh();await flush();
   assert.equal(rt.snapshot().kospi.items[0].code,'NEW');assert.ok(rt.snapshot().kospi.delayed);stop();
 });
@@ -103,14 +104,16 @@ const Card=moduleLoader({
   '../router':{Link:({to,children,...props})=>React.createElement('a',{href:to,...props},children)},
   '../desk2/lib':{pct:value=>Number.isFinite(value)?`${value>=0?'+':''}${value.toFixed(2)}%`:'—',toneOf:value=>value>0?'up':value<0?'down':'flat'},
   '../i18n/LanguageContext':{useLanguage:()=>({lang:'ko'})},
-  './useAtlasMiniMaps':{useAtlasMiniMaps:()=>{throw new Error('Presentational card must not fetch');}},
+  './useEnglishNames':{useEnglishNames:()=>name=>name},
+  './useAtlasMiniMaps':{isUsAtlas:market=>market==='nasdaq'||market==='dow',useAtlasMiniMaps:()=>{throw new Error('Presentational card must not fetch');}},
 })('neo/AtlasMiniMaps.tsx').AtlasMiniMapCard;
 const render=props=>renderToStaticMarkup(React.createElement(Card,props));
 test('each whole card is an accessible link to its actual full-market map, with a clear CTA',()=>{
   const snapshot={items:[row('AAPL',6,1.25),row('MSFT',3,-.5)],generatedAt:'2026-10-22T01:00:00Z',settled:true,delayed:false};
-  for(const [market,to] of [['kospi','/map'],['kosdaq','/kosdaq-map'],['nasdaq100','/nasdaq100-map']]){
+  for(const [market,to] of [['kospi','/map'],['kosdaq','/kosdaq-map'],['nasdaq','/nasdaq-map'],['dow','/dow-map']]){
     const html=render({market,snapshot,quote:{price:1234,change:1},lang:'ko'});
-    assert.ok(html.startsWith(`<a href="${to}"`));assert.equal((html.match(/<a /g)||[]).length,1);
+    const links=[...html.matchAll(/<a href="([^"]+)"/g)].map(match=>match[1]);
+    assert.deepEqual(links,[to,market==='nasdaq'||market==='dow'?'/community/global':'/community/kr']);
     assert.ok(html.includes('전체 맵 보기'));assert.ok(html.includes('data-state="ready"'));assert.ok(html.includes('role="img"'));assert.ok(html.includes('KST'));
   }
 });

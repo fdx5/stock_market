@@ -305,7 +305,6 @@ export default function NeoShell({ path, children }: { path: string; children: R
   const routePath = path.length > 1 ? path.replace(/\/+$/, "") : path;
   // Wave Zone opens as a full-screen scene on phones and tablets, which would cover the banner: desktop only there.
   const sceneCovers = useMediaQuery("(pointer: coarse), (max-width: 1024px)") || /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const currentHome = commandHome && new URLSearchParams(window.location.search).get("command") !== "old";
   const topAdPage = commandHome || stockDetail || (TOP_AD_PATHS.has(routePath) && !(waveZone && sceneCovers)) || path.startsWith("/pulse-board") || /^\/(movers|market-brief|themes|hot-issues)(\/|$)/.test(path);
   // "지금 돈이 몰린 곳" above the right rail ad (same panel as the command home).
   const moneyRail = stockDetail || MONEY_RAIL_PATHS.has(routePath) || /^\/(themes|market-brief|hot-issues|movers)(\/|$)/.test(path);
@@ -357,7 +356,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
   </div>;
   // Support link + music player, right of the pulse belt on every page, maps included.
   const audioToolbar = <div className="d2 ng-audio-toolbar"><Link to="/support" className="ng-audio-support" aria-label={L("커피 한 잔 후원", "Support with a coffee")}><NeoIcon name="coffee" /><span>{L("후원", "Support")}</span></Link><DeskBgm variant="header" /></div>;
-  return <div ref={shellRef} className={`ng-shell${currentHome ? " ng-command-home" : ""} ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}${stockMap ? " ng-stock-map" : ""}${homeAdDesktop ? " ng-home-ad-shell" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
+  return <div ref={shellRef} className={`ng-shell${commandHome ? " ng-command-home" : ""} ng-family-${family}${mapDesktop ? " ng-stock-map-shell" : ""}${stockMap ? " ng-stock-map" : ""}${homeAdDesktop ? " ng-home-ad-shell" : ""}`} data-workspace={exchange ? "exchange" : path === "/desk" ? "kr" : path === "/global" ? "us" : "atlas"}>
     {!mapDesktop && !exchange && !waveZone && !scorecard && !path.startsWith("/pulse-board") && <NeoBackdrop />}
     <GoldCursor />
     <a className="ng-skip" href="#neo-content">{L("본문 바로가기", "Skip to content")}</a>
@@ -375,7 +374,7 @@ export default function NeoShell({ path, children }: { path: string; children: R
       {showCurrent && <NeoHeaderCurrent tone={currentTone} />}
     </header>
     {mapDesktop && <div className="ng-map-pulse"><NeoPulse />{audioToolbar}</div>}
-    {!mapDesktop && <div className="ng-top-rail"><NeoPulse globalOnly={currentHome} />{audioToolbar}{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>}
+    {!mapDesktop && <div className="ng-top-rail"><NeoPulse globalOnly={commandHome} />{audioToolbar}{showCurrent && <NeoHeaderCurrent tone={currentTone} placement="pulse" />}</div>}
     <aside className="ng-sidebar" aria-label={L("워크스페이스 탐색", "Workspace navigation")}>
       <div className="ng-sidebar-cap"><span>WORKSPACE</span><b>01 / KOSPIMAP</b></div>
       {NEO_GROUPS.map(group => {
@@ -391,13 +390,10 @@ export default function NeoShell({ path, children }: { path: string; children: R
     {showCurrent && <NeoHeaderCurrent tone="violet" placement="sidebar" />}
     <div ref={workspaceRef} className="ng-workspace">
       <div ref={contextRef} className="ng-context">
-        {commandHome ? <div className="ng-home-versions" role="group" aria-label={L("관제홈 버전", "Home versions")}>
-          <a href="/?command" aria-current={currentHome ? "page" : undefined}>{L("관제홈","Home")}</a>
-          <a href="/?command=old" aria-current={!currentHome ? "page" : undefined}>{L("관제홈(구)","Classic home")}</a>
-        </div> : <span><Link to="/">KOSPIMAP</Link><i>/</i>{routeLabel(path, lang)}</span>}
+        {commandHome ? <span className="ng-home-title">{L("관제홈", "Home")}</span> : <span><Link to="/">KOSPIMAP</Link><i>/</i>{routeLabel(path, lang)}</span>}
         {exchange && <span className="ng-exchange-slot" />}
-        {!currentHome && <HotIssueTicker path={path} />}
-        {!currentHome && showNightQuote(path, window.location.search) && <div className="ng-market-quotes">
+        {!commandHome && <HotIssueTicker path={path} />}
+        {!commandHome && showNightQuote(path, window.location.search) && <div className="ng-market-quotes">
           {showNasdaqFutures(path) ? <NasdaqFuturesBadges /> : <KospiNightBadge />}
           {showOpenNasdaqFutures(path) && <NasdaqFuturesBadges openOnly />}
           <TreasuryHeaderBadge />
