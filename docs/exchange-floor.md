@@ -91,13 +91,21 @@ python scripts/exchange_ktx2.py frontend/public/3d/exchange-floor --toktx <KTX-S
 ### 2026-12-30 거래소 실내 구조와 가구
 
 - 기존 데스크톱 v7·모바일 v6의 평면과 이동 경로, 전광판 위치를 유지한다. `interior.ts`는 `layout.json`에 맞춰 기둥과 아치, 난간, 계단, 데스크, 의자, 소파 부품을 배치한다. 의자와 소파의 기존 표면은 추가 모델의 배치를 검사한 뒤 교체한다. 원본 모델의 재질명이나 좌석 위치가 바뀌면 `replaceSeats`의 범위도 함께 검증한다.
-- Blender 5.2에서 저장소 루트를 기준으로 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py`를 실행하면 근접 음영과 표면 좌표를 포함한 `frontend/public/3d/exchange-floor/interior-v2.glb`가 생성된다. 금속·석재·목재·가죽·직물에 원본 모델의 표면 맵을 재사용한다. 모바일에서는 시야 밖의 반복 부품을 제외한다.
-- `joinery-v1.glb`와 `interior-v2.glb`는 독립적으로 불러온다. 다운로드에 실패하면 해당 부분은 기본 모델을 유지한다. `/exchange?exchangeMetrics=1`의 캔버스에서 `data-interior`와 `data-joinery`로 적용 여부를 확인한다.
+- Blender 5.2에서 저장소 루트를 기준으로 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py`를 실행하면 근접 음영과 표면 좌표를 포함한 `frontend/public/3d/exchange-floor/interior-v3.glb`가 생성된다. 금속·석재·목재·가죽·직물에 원본 모델의 표면 맵을 재사용한다. 모바일에서는 시야 밖의 반복 부품을 제외한다.
+- `joinery-v1.glb`와 `interior-v3.glb`는 독립적으로 불러온다. 다운로드에 실패하면 해당 부분은 기본 모델을 유지한다. `/exchange?exchangeMetrics=1`의 캔버스에서 `data-interior`와 `data-joinery`로 적용 여부를 확인한다.
 
 
-### 실내 구조 2차 모델과 간접광
+### 실내 구조 3차 모델과 간접광
 
-- `interior-v2.glb`에는 12개 중앙 지지부, 48개 천창 트러스, 창틀, 모니터 고정부, 화단과 러그가 포함된다. 기본 홀의 중앙 금속봉 6개는 전광판 앞을 지나지 않도록 새 모델을 정상 로드한 경우에만 반지름 2.79m로 옮긴다. 화면 위치와 터치 영역은 원래 배치 그대로다.
-- `python scripts/bake_exchange_light.py`는 NumPy와 평면 데이터를 사용해 조명별 기여도를 계산한다. `hall-light-v1.bin`은 가로 192, 깊이 192, 높이 72개의 표본으로 구성된 4채널 무손실 gzip 데이터다. 채널별로 천창과 창가, 실내 조명, 가구와 건물 주변의 차폐, 전광판의 영향을 담는다. 실시간 광선 추적 대신 전산 비용이 작은 근사 모델을 사용한다.
+- `interior-v3.glb`에는 12개 중앙 지지부, 48개 천창 트러스, 창틀, 모니터 고정부, 화단과 러그가 포함된다. 기본 홀의 중앙 금속봉 6개는 전광판 앞을 지나지 않도록 새 모델을 정상 로드한 경우에만 반지름 2.79m로 옮긴다. 화면 위치와 터치 영역은 원래 배치 그대로다.
+- `python scripts/bake_exchange_light.py`는 NumPy, SciPy, Numba와 평면 데이터를 사용해 조명별 기여도를 계산한다. `hall-light-v2.bin`은 가로 192, 깊이 192, 높이 72개의 표본으로 구성된 4채널 무손실 gzip 데이터다. 채널별로 천창과 창가, 실내 조명, 가구와 건물 주변의 차폐, 전광판의 영향을 담는다. 층판, 기둥, 가구 등을 단순화한 공간에서 40개 방향의 첫 충돌을 찾는다. 반사율을 적용해 두 번의 확산 반사를 미리 계산하고 조명 모드에 맞춰 합성한다.
 - 데스크톱 WebGPU는 AO 처리 시 깊이로부터 월드 좌표를 복원하고 간접광을 합성한다. 모바일과 WebGL2, AO를 끈 경우에는 조명 볼륨을 다운로드하지 않는다. 초기 그림자를 계산한 후에는 데스크톱에서도 시야에 들어오는 인스턴스만 그린다. 화면 출력 해상도 설정은 유지한다.
 - `?exchangeMetrics=1`의 `data-lighting`은 조명 볼륨 적용 시 `volume`, 기본 라이트맵 사용 시 `baked`다. `data-interior`의 `supports`는 이동한 금속봉의 정점 수다. 재생성 검사는 `frontend`에서 `node --test tests/exchange-interior.test.mjs`로 실행한다.
+
+
+### 바닥과 실내 마감
+
+- 저장소 루트에서 NumPy와 opencv-python으로 `python scripts/build_exchange_quarry.py`를 실행한다. 4096×4096 색상 맵과 같은 좌표의 기울기·거칠기 맵을 만든다. 밝은 대리석은 층과 석판마다 다른 방향·배율·위치를 사용한다. 경계에서 텍스처가 뭉개지지 않도록 회전 이전 좌표의 미분값에도 같은 회전을 적용한다.
+- `data-quarry`는 두 맵을 적용하면 `4k-pbr`, 색상만 적용하면 `4k`, 기본 모델이면 `base`를 표시한다. 모바일은 색상 맵만 요청한다.
+- Blender 모델에는 의자 조절부, 베젤과 버튼, 계단 손잡이 마감과 난간 체결부가 포함된다. 좌석별 가죽 색상과 배치는 고정하며 수첩, 헤드셋, 화분이 놓인 자리와 비어 있는 자리를 섞는다.
+- 데스크톱에서는 유리에 홀의 원통형 경계를 이용한 HDR 반사를 적용한다. 화면 공간 반사가 켜져 있으면 석재와 연마한 금속에 주변 물체를 반영한다. AO 합성 단계에서 발광면을 보호하며 고대비 경계를 보정하고 이동 중에는 추가 텍스처 업로드를 미룬다.

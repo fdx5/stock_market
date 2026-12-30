@@ -4,8 +4,8 @@ import {
   type Ray,
   type Material, type Object3D,
 } from "three";
-import { BlendMode, RenderPipeline, WebGPURenderer } from "three/webgpu";
-import { clamp as tslClamp, clearcoat, diffuseColor, step, normalWorld, roughness, unpackRGBToNormal, packNormalToRGB, emissive, float, luminance, mix, mrt, normalView, output, pass, sample, screenUV, smoothstep, vec2, vec4, vibrance } from "three/tsl";
+import { BlendMode, type Node, RenderPipeline, WebGPURenderer } from "three/webgpu";
+import { clamp as tslClamp, clearcoat, diffuseColor, step, normalWorld, roughness, unpackRGBToNormal, packNormalToRGB, emissive, float, luminance, mix, mrt, metalness, normalView, output, pass, sample, screenUV, textureSize, smoothstep, vec2, vec4, vibrance } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { ssr } from "three/addons/tsl/display/SSRNode.js";
@@ -366,7 +366,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const ktx = compressed ? new KTX2Loader().setWorkerLimit(1).detectSupport(renderer) : undefined;
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     if (ktx) loader.setKTX2Loader(ktx);
-    const maxAniso = Math.min(mobile ? 4 : 8, renderer.getMaxAnisotropy());
+    const maxAniso = Math.min(mobile ? 4 : 16, renderer.getMaxAnisotropy());
     const useBitmapUpload = !appleTouch && backend === "webgpu" && typeof createImageBitmap === "function";
     const closeBitmapOnUpload = (tex: Texture) => {
       const img = tex.image as unknown;
@@ -444,7 +444,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         return volume;
       }) : undefined;
     const kitReady = optionalKit("joinery-v1.glb");
-    const interiorReady = optionalKit("interior-v2.glb");
+    const interiorReady = optionalKit("interior-v3.glb");
     const atelierReady = loadAtelier(signal,mobile,maxAniso).then(maps=>{
       const release = () => Object.values(maps).forEach(disposeTexSafe);
       if (disposed || signal.aborted) release();
@@ -988,7 +988,10 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     scene.add(screens.group);
     // Live sea in the window panorama: desktop only (mouse/keyboard, not touch). ?sea=1 forces it on, ?sea=0 off.
     const liveSea = params.get("sea") === "1" || (params.get("sea") !== "0" && !touch && !appleTouch && !mobile);
-    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex, depth: skyDepthTex }, camera, screens.group, initialEnvTex, liveSea);
+    const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex, depth: skyDepthTex }, camera, screens.group, initialEnvTex, liveSea,
+      atelier["calcite-4k-v1"] ? atelier["honing-4k-v1"] : undefined);
+    if (measure) canvas.dataset.quarry = atelier["calcite-4k-v1"] ?
+      (atelier["honing-4k-v1"] ? "4k-pbr" : "4k") : "base";
     scene.add(fx.group);
     releases.push(fx.dispose);
     const fittings = furnishAtrium(fx.group, atelier, fx.lights.material);
@@ -1262,11 +1265,16 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         // translucent (alpha < 1). Without this a god-ray sheet overwrote the floor's normals and GTAO
         // drew it as a dark wall from ceiling to floor. Per-attachment alpha blending keeps what is behind.
         const opaque = step(.985, diffuseColor.a);
+        const stone = clearcoat.mul(smoothstep(.8, .97, normalWorld.y));
+        // Restrict the second family of rays to polished metal, not painted
+        // metal panels or display glass. Grazing metal receives stronger SSR.
+        const metal = smoothstep(.65, .92, metalness).mul(float(1).sub(smoothstep(.26, .39, roughness)))
+          .mul(float(.16).add(float(1).sub(normalView.z.abs()).mul(.24)));
         const geometryMrt = mrt({
           output,
           normal: vec4(packNormalToRGB(normalView), opaque),
-          // r = SSR reflectivity (level clear-coated stone/water), g = roughness, b = glow (never darkened by AO)
-          surface: vec4(clearcoat.mul(smoothstep(.8, .97, normalWorld.y)), roughness, tslClamp(luminance(emissive).mul(6), 0, 1), opaque),
+          // r = reflection weight, g = roughness, b = emission
+          surface: vec4(stone.max(metal), roughness, tslClamp(luminance(emissive).mul(6), 0, 1), opaque),
         });
         geometryMrt.setBlendMode("normal", new BlendMode(NormalBlending));
         geometryMrt.setBlendMode("surface", new BlendMode(NormalBlending));
@@ -1284,14 +1292,28 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         aoPass.thickness.value = .9;
         aoPass.distanceExponent.value = 1.6;
         aoPass.scale.value = 1.55;
-        aoPass.samples.value = 12;
+        aoPass.samples.value = 16;
         const occlusion = aoPass.getTextureNode().sample(screenUV).r;
         const glow = surface.b;           // screens, LEDs, coves: never darkened
         const factor = mix(float(1), occlusion, float(.9).mul(float(1).sub(glow)));
-        let rgb = sceneColor.rgb.mul(factor);
+        // Resolve high-contrast silhouettes along the edge in the existing
+        // composite. Sample in source texels even in the bloom downsample.
+        // Three's TextureSizeNode returns uvec2, omitted in its declaration.
+        const pixel = vec2(1).div(vec2(textureSize(sceneColor) as unknown as Node<"uvec2">));
+        const dx = vec2(pixel.x, 0), dy = vec2(0, pixel.y);
+        const left = sceneColor.sample(screenUV.sub(dx)).rgb;
+        const right = sceneColor.sample(screenUV.add(dx)).rgb;
+        const up = sceneColor.sample(screenUV.sub(dy)).rgb;
+        const down = sceneColor.sample(screenUV.add(dy)).rgb;
+        const gx = luminance(left.sub(right).abs());
+        const gy = luminance(up.sub(down).abs());
+        const contrast = gx.max(gy).div(luminance(sceneColor.rgb).add(.12));
+        const weight = smoothstep(.28, .88, contrast).mul(.34).mul(float(1).sub(glow));
+        const adjacent = mix(left.add(right), up.add(down), gx.div(gx.add(gy).add(.0001))).mul(.5);
+        let rgb = mix(sceneColor.rgb, adjacent, weight).mul(factor);
         if (field) rgb = lightHall(field, camera, depth.r, rgb, glow, fx.golden, fx.night);
         if (wantSSR) {
-          // Polished stone floor mirrors the desks, screens and core (only pixels the marble marks are traced).
+          // Trace only reflective stone, water and the smooth metal fittings.
           // Marble (r~0.185-0.22) and water (r~0.03) only ever sample lod = 4*r^2 in [0.004, 0.20] (strictly between
           // mip 0 and mip 1). Clamping roughnessNode at 0.5 and trimming unused blur mip levels 2..4 eliminates 3
           // full-screen 25-tap blur passes every single frame with identical LOD on all reflective floor/water pixels!
@@ -1310,7 +1332,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         }
         color = vec4(rgb, sceneColor.a);
       }
-      const halo = bloom(color, .112, .29, 1.45);
+      const halo = bloom(color, .086, .26, 1.55);
       passes.push(halo);
       const lit = color.add(halo);
       const centered = screenUV.sub(vec2(0.5, 0.5)).mul(2.0);
@@ -1332,7 +1354,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     let touchX = 0, touchForward = 0, velX = 0, velZ = 0;
     let drag: { pointer: number; x: number; y: number; travel: number } | undefined;
     let last = 0, lastPosition = 0, lastHover = -Infinity, lastArtwork = 0, pushedPose = false, aspect = 1, dpr = 0;
-    let lastFrameMs = 16, interactQuietUntil = 0, jumpUploadQuietUntil = 0, prewarming = false;
+    let cameraQuietAt = 0, lastFrameMs = 16, interactQuietUntil = 0, jumpUploadQuietUntil = 0, prewarming = false;
     let loadingHiResMood: AtriumMood | null = null;
     let lastSentX = NaN, lastSentZ = NaN, lastSentYaw = NaN;
     let lastCamX = NaN, lastCamY = NaN, lastCamZ = NaN, lastCamYaw = NaN, lastCamPitch = NaN;
@@ -1626,6 +1648,8 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         Math.abs(lookYaw - lastCamYaw) > 1e-4 ||
         Math.abs(lookPitch - lastCamPitch) > 1e-4;
       if (camMoved) {
+        // Delay optional uploads during camera glides and lift motion too.
+        cameraQuietAt = performance.now() + 180;
         artCheckNeeded = true;
         lastCamX = camera.position.x; lastCamY = camera.position.y; lastCamZ = camera.position.z;
         lastCamYaw = lookYaw; lastCamPitch = lookPitch;
@@ -1860,7 +1884,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       Math.abs(touchX) > 0.02 ||
       Math.abs(touchForward) > 0.02 ||
       velX * velX + velZ * velZ > 0.04 ||
-      performance.now() < interactQuietUntil ||
+      performance.now() < Math.max(interactQuietUntil, cameraQuietAt) ||
       suspended ||
       document.hidden ||
       lastFrameMs > 22;

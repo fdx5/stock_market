@@ -1,7 +1,7 @@
 import {
   BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group,
   Float32BufferAttribute, OctahedronGeometry, Vector3, TubeGeometry, CatmullRomCurve3,
-  Mesh, MeshStandardMaterial, RepeatWrapping, RingGeometry, SRGBColorSpace, Texture,
+  Mesh, MeshStandardMaterial, RepeatWrapping, RingGeometry, NoColorSpace, SRGBColorSpace, Texture,
 } from 'three';
 import { MeshBasicNodeMaterial } from 'three/webgpu';
 import { attribute, mix, positionWorld, sin, smoothstep, uniform, varying, vec3 } from 'three/tsl';
@@ -9,31 +9,31 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cdn } from '../staticCdn';
 import { FLOOR } from './market';
 
-const names = ['arabescato','verde','brocade','meridian'] as const;
+const names = ['calcite-4k-v1','honing-4k-v1','verde','brocade','meridian'] as const;
 export type Atelier = Partial<Record<typeof names[number], Texture>>;
 
 // Limit concurrent bitmap decodes on touch devices. A delayed CDN gets one
 // same-origin retry. A missing finish always leaves the baked hall usable.
 export async function loadAtelier(signal: AbortSignal, mobile: boolean, anisotropy: number) {
   const textures: Atelier = {};
-  const pending = [...names];
+  const pending = names.filter(key => !mobile || key !== 'honing-4k-v1');
   const next = async () => {
     while (!signal.aborted) {
       const key = pending.shift();
       if (!key) return;
       const path = '/3d/exchange-floor/atelier/' + key + '.webp';
-      for (const url of new Set([cdn(path),path])) {
+      for (const url of new Set(key.includes('-4k-') ? [path] : [cdn(path),path])) {
         const controller = new AbortController();
         const cancel = () => controller.abort();
         signal.addEventListener('abort',cancel,{once:true});
-        const timer = setTimeout(cancel,3500);
+        const timer = setTimeout(cancel,key.includes('-4k-') ? 9000 : 3500);
         try {
           const response = await fetch(url,{ signal:controller.signal });
           if (!response.ok) throw Error('Finish unavailable');
           const bitmap = await createImageBitmap(await response.blob(),{colorSpaceConversion:'none'});
           if (signal.aborted) { bitmap.close(); return; }
           const map = new Texture(bitmap);
-          map.colorSpace = SRGBColorSpace;
+          map.colorSpace = key === 'honing-4k-v1' ? NoColorSpace : SRGBColorSpace;
           map.flipY = false;
           if (key !== 'meridian') map.wrapS = map.wrapT = RepeatWrapping;
           map.anisotropy = anisotropy;
@@ -56,8 +56,8 @@ export async function loadAtelier(signal: AbortSignal, mobile: boolean, anisotro
 
 export function tailor(material:MeshStandardMaterial, maps:Atelier) {
   const name=material.name;
-  if (/Calacatta light marble/i.test(name) && maps.arabescato) {
-    material.map=maps.arabescato;
+  if (/Calacatta light marble/i.test(name) && maps['calcite-4k-v1']) {
+    material.map=maps['calcite-4k-v1'];
     material.color.set('#fffdf7');
     material.roughness=.35;
   } else if (/Emperador dark marble/i.test(name) && maps.verde) {

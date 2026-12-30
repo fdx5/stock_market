@@ -1,4 +1,4 @@
-"""Bake spatial weights for the exchange's indirect lighting (Python + NumPy).
+"""Bake spatial weights for the exchange's indirect lighting (Python + NumPy, SciPy, Numba).
 Axes in storage order are Y, Z, X. R skylight, G local warm light,
 B visibility, A spill from the trading screens. All values are linear.
 """
@@ -7,10 +7,12 @@ import json
 from pathlib import Path
 
 import numpy as np
+from numba import njit, prange
+from scipy.ndimage import gaussian_filter
 
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
 FLOOR = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
-OUT = ROOT / "public/3d/exchange-floor/hall-light-v1.bin"
+OUT = ROOT / "public/3d/exchange-floor/hall-light-v2.bin"
 N, H = 192, 72
 axis = (np.arange(N, dtype=np.float32) + .5) * (54 / N) - 27
 x, z = np.meshgrid(axis, axis)
@@ -105,6 +107,76 @@ for j in range(H):
     raw = np.stack((sky, warm, vis, cool), axis=-1)
     raw[r>26.96] = 0
     grid[j] = np.rint(np.clip(raw, 0, 1)*255)
+
+# Form a coarse proxy of the fixed opaque surfaces. Values are diffuse
+# reflectance, not opacity. The glass roof and railings transmit light.
+
+rho = np.zeros((H, N, N), dtype=np.float32)
+for j in range(H):
+    y = (j+.5)*21/H - .5
+    plane = rho[j]
+    if y < .04:
+        plane[:] = np.where(banks > .08, .13, .66)
+    if y < .78:
+        plane[banks > .57] = .21
+        plane[(r>4.76) & (r<5.25)] = .32
+    if y < 16.4:
+        plane[pier < .37] = .51
+    for floor in FLOOR["levels"]:
+        if floor-.47 < y < floor+.03:
+            plane[r>21.8] = .59 if y>floor-.28 else .34
+    for ring in FLOOR["tower"]["rings"]:
+        if abs(y-ring["y"]) < ring["h"]/2+.08:
+            plane[np.abs(r-ring["r"]) < .24] = .12
+    if y>19.07:
+        plane[(r>21.5) | (r<6.57)] = .32
+    plane[r>26.42] = .23
+    plane[r>26.9] = 0
+
+# A Fibonacci sphere distributes directions uniformly in solid angle. The
+# first opaque hit stops each ray, so balconies do not bleed light through
+# the ceiling. Average over directions, then diffuse the return a second time.
+def paths(count=40, steps=32):
+    i = np.arange(count)
+    h = (i+.5)*2/count-1
+    a = i*2.3999632297
+    w = np.sqrt(1-h*h)
+    rays = np.stack((h*H/21, w*np.cos(a)*N/54, w*np.sin(a)*N/54), axis=-1)
+    return np.rint(rays[:,None,:]*np.arange(1,steps+1)[None,:,None]*.275).astype(np.int32)
+
+
+@njit(parallel=True)
+def gather(energy, albedo, rays):
+    result = np.zeros_like(energy)
+    for y in prange(H):
+        for z in range(N):
+            for x in range(N):
+                if (z-N/2)**2 + (x-N/2)**2 >= (N/2)**2:
+                    continue
+                for k in range(rays.shape[0]):
+                    for j in range(rays.shape[1]):
+                        yy = y+rays[k,j,0]
+                        zz = z+rays[k,j,1]
+                        xx = x+rays[k,j,2]
+                        if yy<0 or yy>=H or zz<0 or zz>=N or xx<0 or xx>=N:
+                            break
+                        hit = albedo[yy,zz,xx]
+                        if hit > 0:
+                            for c in range(3):
+                                result[y,z,x,c] += hit*energy[yy,zz,xx,c]/rays.shape[0]
+                            break
+    return result
+
+
+direct = grid[:,:,:, [0,1,3]].astype(np.float32)
+rays = paths()
+first = gather(direct, rho, rays)
+second = gather(first, rho, rays)
+# Preserve sharp local lights, smooth only the low-frequency indirect field.
+bounce = gaussian_filter(first+second, sigma=(1.1,1.2,1.2,0))
+total = direct * np.array([.86,.94,.95]) + bounce*.83
+total[:,r>26.96] = 0
+grid[:,:,:, [0,1,3]] = np.clip(np.rint(total), 0, 255).astype(np.uint8)
 
 OUT.write_bytes(gzip.compress(grid.tobytes(), compresslevel=7, mtime=0))
 print(OUT.name, grid.shape, OUT.stat().st_size)

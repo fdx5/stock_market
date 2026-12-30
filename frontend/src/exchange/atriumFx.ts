@@ -13,7 +13,7 @@ import {
   type Node, type WebGPURenderer,
 } from "three/webgpu";
 import {
-  abs, cameraPosition, cameraProjectionMatrix, modelViewMatrix, clamp, cos, dFdx, dFdy, dot, equirectUV, float, Fn, fract, If, log2, max, min, mix,
+  abs, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, modelViewMatrix, clamp, cos, dFdx, dFdy, dot, equirectUV, float, Fn, fract, If, log2, max, min, mix,
   mx_fractal_noise_float, mx_noise_float, normalView, normalWorld, normalize, positionLocal, positionViewDirection,
   atan, floor as tslFloor, fwidth, hash, positionWorld, pow, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4,
 } from "three/tsl";
@@ -242,6 +242,7 @@ export function createAtriumFX(
   initialEnv?: Texture,
   /** Desktop: replace the photo's frozen water with the live sea (seaFx). */
   liveSea = false,
+  honing?: Texture,
 ): AtriumFX {
   const group = new Group();
   group.name = "AtriumV6FX";
@@ -864,12 +865,11 @@ export function createAtriumFX(
         return out;
       })();
     }
-    // Laid stone: level floors become radial large-format slabs (1.2 m rings, ~1.25 m arcs) with 2.5 mm joints.
+    // Laid stone: level floors become radial large-format slabs (1.2 m rings, ~1.25 m arcs) with 3.6 mm joints.
     // Every slab shows a different cut of the block and a slight shade difference, as real quarried stone does;
     // walls, counters and columns keep their modelled UVs. Joints are matte and do not mirror the hall.
-    // Strictly-lossless warp-coherent branching with explicit analytical gradients (WGSL uniform-control-flow valid):
-    // vertical walls/columns skip radial atan/hash/joint ALU + 2nd texture fetch, and flat floors skip modelled UV fetch!
-    const levelFloor = smoothstep(float(0.8), float(0.97), normalWorld.y);
+    // Skip radial layout and hashing on vertical surfaces. Texture reads stay in uniform control flow.
+    const levelFloor = smoothstep(float(0.8), float(0.97), normalWorldGeometry.y);
     if (src.map) {
       src.map.updateMatrix();
       const me = src.map.matrix.elements;
@@ -880,10 +880,12 @@ export function createAtriumFX(
       );
       const ring = 1.2, arc = 1.25, joint = .0018;
       const xz = positionWorld.xz;
-      const slabBaseUv = xz.div(2.55);
+      // Derivatives come from the continuous position, before the per-slab
+      // transform. Differentiating a random offset produces blurry mip seams.
+      const slabBaseUv = xz.div(isDark ? 3.4 : 4.9);
       const tint = src.color.clone().multiplyScalar(isDark ? 0.84 : 0.72);
       const tintVec = vec3(tint.r, tint.g, tint.b);
-      const grout = vec3(isDark ? .05 : .44, isDark ? .045 : .42, isDark ? .04 : .39);
+      const grout = vec3(isDark ? .05 : .36, isDark ? .045 : .34, isDark ? .04 : .31);
       const baseRough = pm.roughness;
       const baseCoat = pm.clearcoat;
 
@@ -903,36 +905,45 @@ export function createAtriumFX(
           const arcLen = radius.mul(2 * Math.PI).div(segments);
           const arcEdge = min(fract(segPos), float(1).sub(fract(segPos))).mul(arcLen);
           const edge = min(radialEdge, arcEdge);
-          // Overlap of the pixel footprint with a 2.5 mm joint. Distant joints occupy
+          // Overlap of the pixel footprint with a 3.6 mm joint. Distant joints occupy
           // a fraction of a pixel, so they fade without growing into broad matte bands.
           const halfPixel = footprint.mul(.5);
           const overlap = min(edge.add(halfPixel), float(joint)).sub(max(edge.sub(halfPixel), float(-joint)));
           const coverage = clamp(overlap.div(footprint), 0, 1).mul(smoothstep(1.15, 1.3, radius)).mul(levelFloor);
-          const seed = ringIdx.mul(97.0).add(tslFloor(segPos)).add(isDark ? 7000 : 0);
+          const layer = tslFloor(positionWorld.y.add(.25).mul(2));
+          const seed = ringIdx.mul(257).add(tslFloor(segPos)).add(layer.mul(8192)).add(isDark ? 500000 : 0);
           result.assign(vec4(hash(seed), hash(seed.add(13.1)), hash(seed.add(29.7)), coverage));
         });
         return result;
       })().toVar();
 
+      const angle = slab.x.mul(Math.PI * 2);
+      const axis = vec2(cos(angle), sin(angle));
+      const across = vec2(axis.y.negate(), axis.x);
+      const scale = slab.y.mul(.57).add(.77);
+      const rotate = (v: Node<"vec2">) => vec2(dot(v, axis), dot(v, across)).mul(scale);
+      const cutUv = rotate(slabBaseUv).add(slab.xy.mul(7.71));
+      const dx = rotate(dFdx(slabBaseUv)), dy = rotate(dFdy(slabBaseUv));
+      const relief = !isDark && honing ? texture(honing, cutUv).grad(dx, dy).rgb.toVar() : null;
+      if (relief) {
+        // Invert the cut rotation for the two slope channels. This keeps
+        // highlights registered to the veins through a full camera turn.
+        const slope = relief.xy.sub(128 / 255);
+        const delta = axis.mul(slope.x).add(across.mul(slope.y)).mul(.21).mul(levelFloor);
+        const perturbed = normalize(normalViewGeometry.add(cameraViewMatrix.mul(vec4(delta.x, 0, delta.y, 0)).xyz));
+        pm.normalNode = perturbed;
+        pm.clearcoatNormalNode = perturbed;
+      }
       pm.colorNode = Fn(() => {
-        const dModDx = dFdx(modUv), dModDy = dFdy(modUv);
-        const dSlabDx = dFdx(slabBaseUv), dSlabDy = dFdy(slabBaseUv);
-        const base = vec3(0).toVar();
-        If(levelFloor.greaterThan(float(0.01)), () => {
-          const slabUv = slabBaseUv.add(slab.xy.mul(9.0));
-          const cut = texture(src.map!, slabUv).grad(dSlabDx, dSlabDy).rgb;
-          If(levelFloor.lessThan(float(0.99)), () => {
-            const modelled = texture(src.map!, modUv).grad(dModDx, dModDy).rgb;
-            base.assign(mix(modelled, cut, levelFloor));
-          }).Else(() => {
-            base.assign(cut);
-          });
-        }).Else(() => {
-          base.assign(texture(src.map!, modUv).grad(dModDx, dModDy).rgb);
-        });
+        // A shared TSL variable first used in a nested If is initialized
+        // only on that path in WGSL. Evaluate the cut in uniform flow so
+        // flat floors use the same slab seed as the bevels and roughness.
+        const cut = texture(src.map!, cutUv).grad(dx, dy).rgb;
+        const modelled = texture(src.map!, modUv).rgb;
+        const base = mix(modelled, cut, levelFloor);
         // Calacatta: warm white ground, crisper grey veins; Emperador keeps its own palette, just a touch richer.
         const graded = isDark
-          ? base.mul(float(.94).add(slab.z.mul(.12)))
+          ? base.mul(float(.92).add(slab.z.mul(.16)))
           : mix(vec3(luminance3(base)), base, 1.1).sub(.86).mul(1.24).add(.86).mul(vec3(1.0, .985, .955)).mul(float(.92).add(slab.z.mul(.13)));
         const stone = mix(graded.clamp(0, 1), grout, slab.w).mul(tintVec);
         if (!mobile) return stone;
@@ -942,8 +953,9 @@ export function createAtriumFX(
       })();
       // The polish varies within a slab. Fine mineral relief broadens
       // reflections without increasing the screen-space reflection radius.
-      const grain = mx_noise_float(xz.mul(19.0), .038, 0);
-      const polish = slab.z.sub(.5).mul(.06).add(baseRough).add(grain.mul(levelFloor));
+      const grain = relief ? relief.z.sub(.39).mul(.32) : mx_noise_float(xz.mul(19), .029, 0);
+      const polish = slab.z.sub(.5).mul(.066).add(baseRough).add(grain.mul(levelFloor)).clamp(.13,.52);
+      pm.clearcoatRoughnessNode = mix(polish.mul(.41), float(.65), slab.w);
       pm.roughnessNode = mix(polish, float(.85), slab.w);
       pm.clearcoatNode = mix(float(baseCoat), float(0), slab.w);
     }
@@ -977,9 +989,26 @@ export function createAtriumFX(
     const ndv = clamp(abs(dot(normalView, positionViewDirection)), 0.0, 1.0);
     const edge = pow(float(1.0).sub(ndv), float(2.5));
     gm.opacityNode = float(isCore ? 0.09 : 0.075).add(edge.mul(isCore ? 0.36 : 0.38));
-    gm.emissiveNode = isCore
+    const tint = isCore
       ? uCoreColor.mul(edge.mul(0.32).mul(uCoreIntensity))
       : vec3(0.46, 0.78, 0.85).mul(edge.mul(0.16));
+    gm.emissiveNode = tint;
+    if (initialEnv && !mobile) {
+      // Project the reflected ray onto the hall cylinder and sample the
+      // Cycles probe from its actual capture position (see environment()).
+      const view = normalize(positionWorld.sub(cameraPosition));
+      const ray = view.sub(normalWorldGeometry.mul(dot(view, normalWorldGeometry).mul(2)));
+      const a = dot(ray.xz, ray.xz).max(.0001);
+      const b = dot(positionWorld.xz, ray.xz);
+      const c = dot(positionWorld.xz, positionWorld.xz).sub(FLOOR.radii.wall ** 2);
+      const wall = sqrt(b.mul(b).sub(a.mul(c)).max(0)).sub(b).div(a);
+      const cap = mix(positionWorld.y, float(FLOOR.room.height).sub(positionWorld.y), step(0, ray.y));
+      const hit = positionWorld.add(ray.mul(min(wall, cap.div(ray.y.abs().max(.001)))));
+      const direction = normalize(hit.sub(vec3(0, 3.6, 8.5)));
+      const reflection = texture(initialEnv, equirectUV(direction), 0).rgb.min(3.0);
+      const gain = float(.20).add(edge.mul(.43)).mul(float(1).sub(uWindowNightMix.mul(.78)));
+      gm.emissiveNode = tint.add(reflection.mul(gain));
+    }
     if (currentEnvMap) gm.envMap = currentEnvMap;
     envMats.set(gm, gm.envMapIntensity);
     disposables.push(gm, src);

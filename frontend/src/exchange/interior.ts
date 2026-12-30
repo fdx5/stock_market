@@ -1,4 +1,4 @@
-import { type Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Object3D, type Texture } from "three";
+import { Color, type Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Object3D, type Texture } from "three";
 import { FLOOR } from "./market";
 
 const rad = Math.PI / 180;
@@ -18,9 +18,19 @@ function placements() {
   const panels = FLOOR.screens.filter(s => s.kind === "desk" || s.kind === "counter").map(s =>
     new Matrix4().makeRotationY(s.yaw * rad).multiply(new Matrix4().makeRotationX((s.tilt ?? 0) * rad))
       .scale(new Vector3(s.w / .53, s.h / .30, 1)).setPosition(s.x, s.y, s.z));
+  // Keep the telephone, mouse pad and central aisle clear. The local
+  // origin is on the edge of the free work area, forward of the cups.
+  const kits: Matrix4[][] = [[], [], [], []];
+  FLOOR.seats.forEach(({ t, r }, i) => {
+    const choice = Math.floor(((i * .618033989 + .16) % 1) * kits.length);
+    const side = .657 + .025 * Math.sin(i * 23);
+    const a = t * rad - Math.atan2(side, r + .33);
+    kits[choice].push(at(a, Math.hypot(r + .33, side), .771, t * rad + .14 * Math.sin(i * 7)));
+  });
   const banks = FLOOR.aisles.map(t => at(t * rad));
   return {
-    Chair: FLOOR.seats.map(({ r, t }, i) => at(t * rad, r + 1.18, .013, t * rad + .17 * Math.sin(i * 17))),
+    Ledger: kits[0], Headset: kits[1], Succulent: kits[2],
+    Chair: FLOOR.seats.map(({ r, t }, i) => at(t * rad, r + 1.18 + .065 * Math.sin(i * 7), .013, t * rad + .22 * Math.sin(i * 17))),
     Drawer: FLOOR.seats.map(({ r, t }) => at(t * rad + .42 / r, r + .25, 0, t * rad)),
     Vault: FLOOR.columnAngles.map(t => at(t * rad)),
     Lounge: FLOOR.lounges.map(({ t }) => at(t * rad, 0, .15)),
@@ -179,7 +189,14 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
     batch.name = part.name;
     batch.receiveShadow = !mobile;
     batch.castShadow = !mobile && material.name !== "Alabaster";
-    poses.forEach((matrix, index) => batch.setMatrixAt(index, matrix));
+    const leather = type === "Chair" && material.name === "Saddle";
+    const shades = leather ? poses.map((_, i) =>
+      new Color().setScalar(.72 + .26 * Math.sin(i*13.74))) : undefined;
+    const place = (slot: number, index: number) => {
+      batch.setMatrixAt(slot, poses[index]);
+      if (shades) batch.setColorAt(slot, shades[index]);
+    };
+    poses.forEach((_, index) => place(index, index));
     batch.computeBoundingSphere();
     group.add(batch);
     batches.push(batch);
@@ -195,13 +212,16 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
           if (!frustum.intersectsSphere(spheres[i])) continue;
           if (active[count] !== poses[i]) {
             active[count] = poses[i];
-            batch.setMatrixAt(count, poses[i]);
+            place(count, i);
             changed = true;
           }
           count++;
         }
         batch.count = count;
-        if (changed) batch.instanceMatrix.needsUpdate = true;
+        if (changed) {
+          batch.instanceMatrix.needsUpdate = true;
+          if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
+        }
       });
     }
   }

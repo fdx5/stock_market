@@ -13,7 +13,7 @@ export async function loadHallLight(signal: AbortSignal) {
   signal.addEventListener("abort", cancel, { once: true });
   const timer = window.setTimeout(cancel, 9000);
   try {
-    const response = await fetch(STORAGE_ASSETS + "/hall-light-v1.bin", { signal: controller.signal });
+    const response = await fetch(STORAGE_ASSETS + "/hall-light-v2.bin", { signal: controller.signal });
     if (!response.ok || !response.body) return;
     const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());

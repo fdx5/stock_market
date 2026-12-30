@@ -33,7 +33,7 @@ test('incomplete kit leaves existing furniture visible', () => {
 });
 
 test('shipped hall modules decode and survive mobile culling and re-entry', async () => {
-  const glb = read('../public/3d/exchange-floor/interior-v2.glb');
+  const glb = read('../public/3d/exchange-floor/interior-v3.glb');
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
   const { model, chair } = baseHall();
@@ -47,6 +47,12 @@ test('shipped hall modules decode and survive mobile culling and re-entry', asyn
   assert.equal(seats.count, FLOOR.seats.length);
   assert.ok(seats.geometry.hasAttribute('color'));
   const original = seats.instanceMatrix.array.slice();
+  const leather = seats.instanceColor.array.slice();
+  assert.ok(new Set(leather).size > 2);
+  const kits = ['Ledger', 'Headset', 'Succulent'].map(prefix =>
+    result.group.children.find(batch => batch.name.startsWith(prefix + '_')).count);
+  assert.ok(kits.every(count => count > 0));
+  assert.ok(kits.reduce((sum, count) => sum + count, 0) < seats.count);
   for (const batch of result.group.children) {
     assert.ok(batch.count > 0 && Number.isFinite(batch.boundingSphere.radius), batch.name);
     assert.ok(batch.geometry.hasAttribute('uv'), batch.name);
@@ -56,13 +62,14 @@ test('shipped hall modules decode and survive mobile culling and re-entry', asyn
   result.update({ intersectsSphere: () => true });
   assert.equal(seats.count, FLOOR.seats.length);
   assert.deepEqual(seats.instanceMatrix.array, original);
+  assert.deepEqual(seats.instanceColor.array, leather);
   model.add(result.group);
   result.dispose();
   assert.equal(result.group.parent, null);
 });
 
 test('hall light volume uses X, Z, Y coordinates with independent emitter channels', () => {
-  const data = gunzipSync(read('../public/3d/exchange-floor/hall-light-v1.bin'));
+  const data = gunzipSync(read('../public/3d/exchange-floor/hall-light-v2.bin'));
   assert.equal(data.length, 192 * 192 * 72 * 4);
   function sample(x, y, z) {
     const ix = Math.floor((x+27)*192/54), iz = Math.floor((z+27)*192/54);
@@ -77,4 +84,13 @@ test('hall light volume uses X, Z, Y coordinates with independent emitter channe
   assert.ok(sample(0, 6, 24.86)[1] > sample(0, 6, 18)[1]);
   assert.ok(sample(0, 5, 25.42)[2] < sample(0, 5, 24.12)[2]);
   assert.ok(sample(0, 9.8, 14)[0] > sample(0, 9.8, 23)[0]);
+});
+
+test('stone colour and paired slope/roughness maps ship at 4096 square', () => {
+  for (const name of ['calcite', 'honing']) {
+    const image = read(`../public/3d/exchange-floor/atelier/${name}-4k-v1.webp`);
+    assert.equal(image.toString('ascii', 8, 16), 'WEBPVP8 ');
+    assert.equal(image.readUInt16LE(26) & 0x3fff, 4096);
+    assert.equal(image.readUInt16LE(28) & 0x3fff, 4096);
+  }
 });

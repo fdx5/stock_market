@@ -12,7 +12,7 @@ from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
 PLAN = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
-TARGET = ROOT / "public/3d/exchange-floor/interior-v2.glb"
+TARGET = ROOT / "public/3d/exchange-floor/interior-v3.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 parts = {}
 
@@ -124,7 +124,7 @@ def commit(name):
         obj = bpy.data.objects.new(mesh.name, mesh)
         bpy.context.collection.objects.link(obj)
         objects.append(obj)
-    if name in ("Chair", "Settee", "Lounge", "Drawer"):
+    if name in ("Chair", "Settee", "Lounge", "Drawer", "Headset", "Ledger", "Succulent"):
         occlusion(objects)
     parts.clear()
 
@@ -232,6 +232,15 @@ def chair():
     tube(brass,[(-.149,.776,.306),(0,.776,.332),(.149,.776,.306)],.006)
     for z, w in [(.312,.185),(.31,-.185)]:
         tube(hide,[(w,.595,z-.034),(w,.76,z-.014),(w,.93,z+.021)],.003,5)
+    # Twin leather welts on the curved rear panel and rotary lumbar adjuster.
+    for side in [-1,1]:
+        tube(hide,[(side*x,y,z) for x,y,z in [(.152,.556,.266),(.191,.63,.273),
+            (.204,.74,.283),(.207,.91,.309),(.178,1.003,.335),(.131,1.047,.361)]],.004,5)
+        tube(steel,[(side*.265,.569,.018),(side*.287,.569,.018)],.012,10)
+    tube(bronze,[(.14,.361,.005),(.231,.357,.009),(.276,.342,.057)],.008,6)
+    tube(rubber,[(.271,.342,.052),(.302,.337,.107)],[.013,.022],8)
+    tube(steel,[(-.199,.405,.121),(-.21,.405,.121)],.032,12)
+    tube(rubber,[(-.21,.405,.121),(-.228,.405,.121)],.027,12)
     commit("Chair")
 
 
@@ -349,6 +358,10 @@ def stairs():
             box(oak,polar(mid,start+.004*direction,top-.11),(.041,.129,dr-.02),start,.006)
             box(bronze,polar(mid,start,top-.041),(.057,.028,dr),start,.005)
             box(lamp,polar(mid,start-.00145*direction,top-.047),(.011,.011,dr-.082),start)
+            # Recessed fastener caps at both ends of each nosing.
+            for r in [mid-dr/2+.093,mid+dr/2-.093]:
+                point=polar(r,start+.045*direction/r,top)
+                turned(steel,point,[(.011,.002),(.011,.005),(.008,.007)],8)
             for dx in [.034,.056]:
                 box(brass,polar(mid,start+dx*direction/mid,top+.003),(.009,.004,dr-.053),start)
         for side,r in [(-1,f["r0"]-.03),(1,f["r1"]+.03)]:
@@ -365,6 +378,13 @@ def stairs():
                     tube(brass,[polar(r+side*offset,angle,y+height) for offset in [-.016,.062,.079]],
                          [.029,.03,.022],8)
                 tube(brass,[polar(r,angle-.002,y+1.04-h*.002/(b-a)),polar(r,angle+.002,y+1.04+h*.002/(b-a))],.052,10)
+            for end in (0,-1):
+                tip=path[end]
+                forward=(tip-path[1 if end==0 else -2]).normalized()
+                tube(brass,[tip+forward*t for t in [-.013,.012,.036,.046]],
+                     [.047,.052,.039,.011],12)
+            # The slim rubber gasket is trapped between glass and the timber rail.
+            tube(rubber,[p-Vector((0,.072,0)) for p in path],.011,6)
     commit("Stair")
 
 
@@ -377,6 +397,12 @@ def rail():
     for y in [.115,.553,1.021]:
         box(brass,(0,y,.008),(.162 if y!=.553 else .079,.05,.079),chamfer=.009)
         tube(steel,[(0,y,-.031),(0,y,-.04)],.011,8)
+    # Lower shoe anchor and the visible hex sockets in the glass clamps.
+    box(bronze,(0,.082,.012),(.181,.068,.094),chamfer=.009)
+    for y in [.115,1.021]:
+        for x in [-.046,.046]:
+            tube(steel,[(x,y,-.031),(x,y,-.046)],.014,8)
+            tube(rubber,[(x,y,-.046),(x,y,-.048)],.006,6)
     commit("Rail")
 
 
@@ -410,6 +436,8 @@ def pedestal():
         tube(brass,[(-.08,y+height*.24,.282),(-.065,y+height*.24,.297),
                     (.065,y+height*.24,.297),(.08,y+height*.24,.282)],.006,6)
     tube(steel,[(.145,.526,.271),(.145,.526,.282)],.012,10)
+    box(rubber,(.145,.526,.282),(.003,.013,.002))
+    box(bronze,(0,.033,.171),(.397,.055,.152),chamfer=.005)
     commit("Drawer")
 
 
@@ -514,6 +542,12 @@ def terminal():
     for i in range(-5,6):
         box(steel,(i*.027,.082,-.054),(.014,.002,.003))
     tube(steel,[(-.048,0,-.069),(.048,0,-.069)],.024,8)
+    # Slotted metal return along the back of the case, with latch buttons.
+    for side in (-1,1):
+        box(steel,(side*.274,0,-.007),(.004,.312,.006))
+        box(steel,(side*.131,.161,-.007),(.255,.003,.006))
+    for x in [.167,.182,.197,.212]:
+        box(rubber,(x,-.164,-.006),(.009,.004,.007))
     commit("Panel")
 
 
@@ -552,6 +586,64 @@ def greenery():
     commit("Foliage")
 
 
+def desk_objects():
+    """Three interchangeable sets of personal equipment, in desk-local metres."""
+    paper = finish("Cotton", (.72,.693,.602),0,.83)
+    enamel = finish("Enamel",(.074,.157,.173),.16,.23)
+    ink = finish("Ink",(.035,.056,.071),.04,.75)
+    # A bound order pad with engraved pencil, page block and indexed tabs.
+    box(enamel,(0,.004,0),(.177,.008,.203),chamfer=.003)
+    for i in range(3):
+        box(paper,(0,.009+i*.002,0),(.168,.0019,.194),.012*i)
+    for i in range(5):
+        box(ink,(.017,.014,-.063+i*.022),(.095,.0007,.0012))
+        box(ink,(-.052,.014,-.063+i*.022),(.017,.0007,.0012))
+    box(ink,(.006,.014,-.079),(.123,.0008,.006))
+    for i in range(9):
+        tube(steel,[(-.079+.009*cos(j*tau/10),.010+.009*sin(j*tau/10),-.081+i*.02) for j in range(10)],.0012,4,True)
+    for i in range(2):
+        box(brass,(.085,.011,.02+i*.033),(.017,.002,.021))
+    for a,b,mat,r0,r1 in [(-.07,-.056,brass,.0007,.004),(-.056,.053,ink,.004,.004),
+                           (.053,.061,brass,.0044,.0044),(.061,.071,ink,.004,.003)]:
+        tube(mat,[(.03+z*.47,.018,z) for z in [a,b]],[r0,r1],9)
+    commit("Ledger")
+
+    # Low-profile headset with swivel yokes, pads, ear cups and a flexible mic.
+    for side in [-1,1]:
+        cx=side*.064
+        turned(rubber,(cx,.001,.041),[(.032,0),(.042,.005),(.045,.018),(.04,.023),(.025,.021)],20)
+        turned(bronze,(cx,.022,.041),[(.038,0),(.041,.006),(.034,.019),(.029,.022)],24)
+        turned(steel,(cx,.041,.041),[(.028,0),(.028,.002),(.025,.003)],24)
+        turned(rubber,(cx,.044,.041),[(.024,0),(.022,.004),(.01,.005)],24)
+        for sign in (-1,1):
+            tube(steel,[(cx,.028,-.024),(cx+sign*.03,.027,.002),(cx+sign*.041,.024,.04)],.0032,6)
+    for mat,radius,a,b in [(rubber,.006,0,pi),(bronze,.009,.39,pi-.39)]:
+        tube(mat,[(.068*cos(t),.026,-.02-.077*sin(t)) for t in
+                  [a+(b-a)*i/24 for i in range(25)]],radius,8)
+    tube(rubber,[(-.075,.03,.043),(-.072,.041,.077),(-.042,.025,.096),(.017,.012,.101)],.003)
+    tube(rubber,[(.013,.012,.101),(.039,.01,.101)],[.007,.006])
+    commit("Headset")
+
+    # Glazed ceramic planter with a turned lip, potting soil and folded leaves.
+    turned(enamel,(0,0,0),[(.039,0),(.042,.002),(.056,.086),(.057,.093),(.052,.095),(.051,.087)],32)
+    turned(brass,(0,0,0),[(.055,.075),(.056,.076),(.056,.08),(.055,.081)],32)
+    turned(ink,(0,0,0),[(.051,.084),(.051,.087)],20)
+    leaf=finish("Jade",(.046,.186,.072),0,.39)
+    leaf.use_backface_culling=False
+    for i in range(26):
+        a=2.39996*i
+        size=.079-i*.002
+        rows=[]
+        for j in range(9):
+            t=j/8
+            center=polar(size*t,a,.085+.011*sin(5*i)*t+(.091+i*.0014)*t-size*t*t*.85)
+            w=.014*(sin(pi*t)+.03)
+            rows.append([center+polar(.003*abs(k),a,.23*w*abs(k),k*w) for k in (-1,0,1)])
+        surface(leaf,rows)
+    commit("Succulent")
+
+
+desk_objects()
 cables()
 roof_truss()
 windows()
