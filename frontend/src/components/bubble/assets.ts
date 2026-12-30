@@ -135,19 +135,24 @@ export function drawLabel(canvas: HTMLCanvasElement, d: LabelData): void {
   ctx.textBaseline = "middle";
   ctx.shadowColor = "rgba(1,3,14,.94)";
   ctx.shadowBlur = 7;
-  let name = d.name;
-  const size = d.compact ? 132 : 94;
-  ctx.font = `800 ${size}px ${LABEL_FONT}`;
-  while (ctx.measureText(name).width > 805 && name.length > 3) name = name.slice(0, -1);
-  if (name !== d.name) name = name.slice(0, -1) + "…";
+  const name = d.name;
+  const size = d.compact ? 116 : 90;
+  ctx.font = `750 ${size}px ${LABEL_FONT}`;
   ctx.fillStyle = "#f4fbff";
-  ctx.fillText(name, 320, d.compact ? 79 : 55, 596);
+  if (d.compact && ctx.measureText(name).width > 790) {
+    const split = Math.ceil(name.length / 2);
+    ctx.font = `750 85px ${LABEL_FONT}`;
+    ctx.fillText(name.slice(0,split), 320, 45, 530);
+    ctx.fillText(name.slice(split), 320, 130, 566);
+  } else {
+    ctx.fillText(name, 320, d.compact ? 80 : 55, 586);
+  }
   const positive = d.changePct > 0.04,
     negative = d.changePct < -0.04;
   const signed = (positive ? "+" : negative ? "−" : "") + Math.abs(d.changePct).toFixed(2) + "%";
-  ctx.font = `850 ${d.compact ? 120 : 92}px ${LABEL_FONT}`;
+  ctx.font = `780 ${d.compact ? 108 : 90}px ${LABEL_FONT}`;
   ctx.fillStyle = positive ? (d.us ? "#76ffba" : "#ff8c9f") : negative ? (d.us ? "#ff8c9f" : "#81c6ff") : "#c9daeb";
-  ctx.fillText(signed, 320, d.compact ? 211 : 163, 522);
+  ctx.fillText(signed, 320, d.compact ? 229 : 161, 522);
   if (!d.compact) {
     ctx.fillStyle = "#c6deec";
     ctx.font = `650 64px ${LABEL_FONT}`;

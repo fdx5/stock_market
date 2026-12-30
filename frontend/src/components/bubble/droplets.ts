@@ -83,30 +83,65 @@ export class Droplets {
   private time = 0;
   private accumulator = 0;
 
-  // Pick open starting positions without tying any company to a grid or orbit.
-  place(drops: Drop[]) {
-    const test = new Vector3();
-    for (let i = 0; i < drops.length; i++) {
-      const o = drops[i];
-      let best = -Infinity;
-      for (let k = 0; k < 60; k++) {
-        test.set(
-          (Math.random() * 2 - 1) * (this.half.x - o.targetR),
-          (Math.random() * 2 - 1) * (this.half.y - o.targetR),
-          (Math.random() - 0.5) * this.half.z,
-        );
-        let clearance = 3 - 0.52 * Math.hypot(test.x / this.half.x, test.y / this.half.y);
-        for (let j = 0; j < i; j++) {
-          const b = drops[j];
-          clearance = Math.min(clearance, test.distanceTo(b.p) / (o.targetR + b.targetR));
+  // Settle the cap-ranked lenses around the leader. Sample the largest
+  // remaining openings in screen space, then separate near-tangent pairs.
+  // This is recomputed only on a resize, rank change or market switch.
+  clustered = true;
+  private anchors: Vector3[] = [];
+
+  arrange(drops: Drop[]) {
+    this.anchors = [];
+    const half=this.half;
+    for (const [i,o] of drops.entries()) {
+      const a=new Vector3();
+      const rx=Math.max(0,half.x-o.targetR*1.04);
+      const ry=Math.max(0,half.y-o.targetR*1.04);
+      let best=-Infinity;
+      for(let j=0;j<(i===0?1:520);j++) {
+        const angle=j*2.39996323+i*.49;
+        const distance=Math.sqrt(j/520);
+        const x=Math.cos(angle)*rx*distance*1.37;
+        const y=Math.sin(angle)*ry*distance*1.37;
+        if(Math.abs(x)>rx || Math.abs(y)>ry) continue;
+        let gap=2;
+        for(let k=0;k<i;k++){
+          const b=this.anchors[k];
+          gap=Math.min(gap,Math.hypot(x-b.x,y-b.y)/(o.targetR+drops[k].targetR));
         }
-        if (clearance > best) {
-          best = clearance;
-          o.p.copy(test);
+        const score=Math.min(gap,1.28)-.052*distance+.055*Math.cos(angle-i*2.4);
+        if(score>best){
+          a.set(x,y,half.z*(i===0?.72:i===1?.36:.63*Math.cos(i*2.87)-.23));
+          best=score;
         }
       }
-      o.v.set(Math.cos(o.seed * 5), Math.sin(o.seed * 5), 0).multiplyScalar(this.unit);
+      this.anchors.push(a);
     }
+    for(let pass=0;pass<48;pass++){
+      for(let i=1;i<drops.length;i++){
+        const p=this.anchors[i], r=drops[i].targetR;
+        for(let j=0;j<i;j++){
+          const q=this.anchors[j];
+          const dx=p.x-q.x,dy=p.y-q.y,dist=Math.hypot(dx,dy)||.001;
+          const space=(r+drops[j].targetR)*(j<3?1.19:1.095);
+          if(dist>=space)continue;
+          const amount=(space-dist)/dist*.82;
+          const share=j===0?1:.58;
+          p.x+=dx*amount*share; p.y+=dy*amount*share;
+          q.x-=dx*amount*(1-share); q.y-=dy*amount*(1-share);
+        }
+        const x=Math.max(0,half.x-r*1.06),y=Math.max(0,half.y-r*1.06);
+        p.x=MathUtils.clamp(p.x,-x,x);
+        p.y=MathUtils.clamp(p.y,-y,y);
+      }
+    }
+  }
+
+  place(drops: Drop[]) {
+    this.arrange(drops);
+    drops.forEach((o,i)=>{
+      o.p.copy(this.anchors[i]);
+      o.v.set(0,0,0);
+    });
   }
 
   advance(drops: Drop[], seconds: number, hovered: number | null) {
@@ -169,9 +204,18 @@ export class Droplets {
         v.clampLength(0, 8 * this.unit);
       } else {
         o.skin.stretch(dt, null, o.r);
-        v.x += (speed * fx - v.x) * dt * 0.93;
-        v.y += (speed * fy - v.y) * dt * 0.93;
-        v.z += (Math.sin(0.72 * t + s * 7) * this.half.z * 0.74 - p.z) * dt * 2.7 - v.z * dt * 2;
+        const anchor=this.anchors[i];
+        if (this.clustered && anchor) {
+          const amplitude=this.unit*(i===0?.038:.102);
+          const spring=1-Math.exp(-dt*3.3);
+          v.x+=((anchor.x+amplitude*fx-p.x)*1.22-v.x)*spring;
+          v.y+=((anchor.y+amplitude*fy-p.y)*1.22-v.y)*spring;
+          v.z+=((anchor.z+amplitude*Math.sin(t*.7+s)-p.z)*1.6-v.z)*spring;
+        } else {
+          v.x += (speed * fx - v.x) * dt * 0.93;
+          v.y += (speed * fy - v.y) * dt * 0.93;
+          v.z += (Math.sin(0.72 * t + s * 7) * this.half.z * 0.74 - p.z) * dt * 2.7 - v.z * dt * 2;
+        }
         if (i === hovered) v.multiplyScalar(Math.exp(-dt * 4));
         v.clampLength(0, 6 * this.unit);
       }
@@ -201,7 +245,7 @@ export class Droplets {
         const b = drops[j];
         normal.subVectors(b.p, a.p);
         // A shallow layer of displaced water limits occlusion in depth.
-        normal.z *= 0.56;
+        normal.z *= this.clustered ? .15 : .56;
         const contact = a.r + b.r;
         const squared = normal.lengthSq();
         if (squared >= contact * contact) continue;

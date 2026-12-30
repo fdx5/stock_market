@@ -13,10 +13,10 @@ import "./bubble/observatory.css";
 
 /* 증시버블 — the market as an observatory.
  *
- * The top twenty names of a market float freely as glass spheres:
+ * The top twenty names in a market form a cluster or float freely:
  * size is market value, the glass takes its colour from the company logo,
  * the rim shows the day's move, and the logo sits inside each sphere like a
- * medallion, and each drifts on its own path, only ever bumped by its neighbours.
+ * medallion. A focused lens carries the stock’s recent price history.
  * The rendering lives in bubble/engine.ts; this file is the data and the instruments
  * around the glass — the pulse panel, sector focus, the hover card, the controls. */
 
@@ -80,6 +80,19 @@ function Spark({ points }: { points: number[] }) {
   );
 }
 
+function BreadthDial({ up, flat, down }: { up: number; flat: number; down: number }) {
+  const total = up + flat + down;
+  return <svg className="ob-dial" viewBox="0 0 216 108" role="img" aria-label={`상승 ${up}, 보합 ${flat}, 하락 ${down}`}>
+    <path d="M12 104 A96 96 0 0 1 204 104" fill="none" stroke="currentColor" opacity=".28" strokeDasharray="1 4" />
+    <path d="M27 104 A81 81 0 0 1 189 104" fill="none" stroke="currentColor" opacity=".22" />
+    {Array.from({length:total}, (_,i) => (
+      <path key={i} d="M19 103 L19 95" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round"
+        className={i < up ? "is-up" : i < up+flat ? "is-flat" : "is-down"}
+        transform={`rotate(${(i+.5)*180/total-3} 108 104)`}/>
+    ))}
+  </svg>;
+}
+
 function FpsMeter() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -117,15 +130,17 @@ export default function MarketBubblePage() {
   const [hover, setHover] = useState<number | null>(null);
   const [panel, setPanel] = useState<number | null>(null);
   const [sector, setSector] = useState<string | null>(null);
-  const [auto, setAuto] = useState(true);
-  const [paused, setPaused] = useState(false);
+  const [tracking,setTracking] = useState<string|null>(null);
+  const [clustered, setClustered] = useState(true);
+  const [auto, setAuto] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [paused, setPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => { if(e.key==="Escape")setExpanded(false); };
+    const escape = (e: KeyboardEvent) => { if(e.key==="Escape") { if (tracking) setTracking(null); else setExpanded(false); } };
     document.addEventListener("keydown",escape);
     return () => document.removeEventListener("keydown",escape);
-  }, []);
+  }, [tracking]);
   const [quality, setQuality] = useState("");
   const [palettes, setPalettes] = useState<Record<string, [string, string]>>({});
   const stageRef = useRef<HTMLDivElement>(null);
@@ -153,6 +168,7 @@ export default function MarketBubblePage() {
     setLoading(true);
     setError("");
     setPanel(null);
+    setTracking(null);
     setSector(null);
     api
       .stockBoard(market)
@@ -202,7 +218,7 @@ export default function MarketBubblePage() {
           hoverRef.current = i;
           setHover(i);
         },
-        onSelect: (i) => setPanel(i),
+        onSelect: (i) => { setTracking(null); setPanel(i); },
         onOpen: (i) => {
           const it = itemsRef.current[i];
           if (!it) return;
@@ -270,12 +286,35 @@ export default function MarketBubblePage() {
     engineRef.current?.setSectorFocus(sector);
   }, [sector, items]);
   useEffect(() => {
+    engineRef.current?.setClustered(clustered);
+  }, [clustered]);
+  useEffect(() => {
     engineRef.current?.setAutoRotate(auto);
   }, [auto]);
   useEffect(() => {
     engineRef.current?.setPaused(paused);
   }, [paused]);
   // Closing a company's panel returns to the whole market.
+  const trackIndex = items.findIndex(it=>it.code===tracking);
+  const tracked = items[trackIndex];
+  const inspecting = useRef(false);
+  const moveTrack = (delta:number) => {
+    if (!items.length) return;
+    const index=trackIndex<0 ? 0 : (trackIndex+delta+items.length)%items.length;
+    setSector(null);
+    setTracking(items[index].code);
+  };
+  useEffect(()=>{
+    if (tracked) {
+      engineRef.current?.inspect(trackIndex,tracked.points ?? []);
+      inspecting.current=true;
+    } else if (inspecting.current) {
+      engineRef.current?.inspect(null,[]);
+      inspecting.current=false;
+      if (panel!==null) engineRef.current?.focus(panel);
+    }
+  },[trackIndex,tracked,panel]);
+
   const hadPanel = useRef(false);
   useEffect(() => {
     if (panel !== null) hadPanel.current = true;
@@ -309,6 +348,7 @@ export default function MarketBubblePage() {
   const openPanel = (i: number) => {
     const it = items[i];
     if (!it) return;
+    setTracking(null);
     engineRef.current?.focus(i);
     setPanel(i);
     reportMarketBubbleEvent({ action: "bubble_click", market, code: it.code, name: it.name });
@@ -318,7 +358,7 @@ export default function MarketBubblePage() {
   const title = MARKETS.find((m) => m.key === market)!;
 
   return (
-    <main className="ob" data-expanded={expanded || undefined} data-mood={tone(pulse.weighted)} data-quote={market === "nasdaq" ? "us" : undefined}>
+    <main className="ob" data-inspect={tracked ? true : undefined} data-expanded={expanded || undefined} data-mood={tone(pulse.weighted)} data-quote={market === "nasdaq" ? "us" : undefined}>
       <div ref={stageRef} className="ob-stage" aria-label={`${title.label} 시가총액 상위 ${COUNT}개 종목 3D 버블`}>
         <canvas ref={canvasRef} className="ob-canvas" />
       </div>
@@ -326,7 +366,7 @@ export default function MarketBubblePage() {
       <header className="ob-top">
         <div className="ob-brand">
           <Link to="/desk" className="ob-back" aria-label="마켓 데스크로 돌아가기">
-            ←
+            <svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" strokeWidth="1.7" fill="none" aria-hidden="true"><path d="M20 12H4m7 7-7-7 7-7"/></svg>
           </Link>
           <span>
             <b>증시 버블</b>
@@ -353,7 +393,7 @@ export default function MarketBubblePage() {
         </nav>
         <div className="ob-live">
           <span className="ob-live-dot" />
-          LIVE
+          {board ? "시세" : "대기"}
           <time>{board ? new Date(board.generated_at).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }) : "--:--:--"}</time>
           <Link to="/kospi-orbit" className="ob-orbit">
             증시궤도 ✦
@@ -364,11 +404,12 @@ export default function MarketBubblePage() {
       {items.length > 0 && (
         <aside className="ob-pulse" aria-label="시장 요약">
           <p className="ob-kicker">
-            {title.title} · TOP {COUNT}
+            <span>{title.title}</span><span>시총 상위 {items.length}</span>
           </p>
+          <BreadthDial up={pulse.up} flat={pulse.flat} down={pulse.down} />
           <div className={`ob-big is-${tone(pulse.weighted)}`}>
             {signed(pulse.weighted)}
-            <small>시총가중</small>
+            <small>시총 가중 등락률</small>
           </div>
           <div className="ob-breadth" role="img" aria-label={`상승 ${pulse.up}, 보합 ${pulse.flat}, 하락 ${pulse.down}`}>
             <i className="is-up" style={{ flexGrow: pulse.up }} />
@@ -380,14 +421,15 @@ export default function MarketBubblePage() {
             <span>보합 {pulse.flat}</span>
             <span className="is-down">하락 {pulse.down}</span>
           </p>
-          <h3>크게 움직인 종목</h3>
+          <h3>등락률 상위 <small>절댓값 기준</small></h3>
           <ol className="ob-movers">
             {pulse.movers.map((m) => {
               const i = items.indexOf(m);
               return (
                 <li key={m.code}>
                   <button type="button" onClick={() => openPanel(i)}>
-                    <span>{shortName(m, market)}</span>
+                    <span title={shortName(m, market)}>{shortName(m, market)}</span>
+                    <Spark points={m.points ?? []} />
                     <b className={`is-${tone(m.change_pct)}`}>{signed(m.change_pct)}</b>
                   </button>
                 </li>
@@ -395,14 +437,14 @@ export default function MarketBubblePage() {
             })}
           </ol>
           <h3>
-            섹터 <small>누르면 그 섹터만 밝힙니다</small>
+            업종별 흐름 <small>{sector ? "다시 눌러 해제" : "선택해 강조"}</small>
           </h3>
           <ul className="ob-sectors">
-            {pulse.sectors.slice(0, 7).map((s) => (
+            {pulse.sectors.map((s) => (
               <li key={s.sector}>
-                <button type="button" className={sector === s.sector ? "is-on" : ""} aria-pressed={sector === s.sector} onClick={() => setSector(sector === s.sector ? null : s.sector)}>
+                <button type="button" className={sector === s.sector ? "is-on" : ""} aria-pressed={sector === s.sector} onClick={() => { setTracking(null); setSector(sector === s.sector ? null : s.sector); }}>
                   <span>{s.sector}</span>
-                  <i style={{ width: `${Math.max(6, s.share * 100)}%` }} />
+                  <i className={`is-${tone(s.move)}`} style={{ width: `${Math.max(6, s.share * 100)}%` }} />
                   <b className={`is-${tone(s.move)}`}>{signed(s.move, 1)}</b>
                 </button>
               </li>
@@ -411,6 +453,24 @@ export default function MarketBubblePage() {
         </aside>
       )}
 
+      {tracked && (
+        <section className="ob-inspect" aria-label="종목 탐색">
+          <button type="button" title="이전 종목" aria-label="이전 종목" onClick={()=>moveTrack(-1)}>‹</button>
+          <div aria-live="polite">
+            <small>{title.title}　{tracked.rank} / {items.length}　·　{tracked.sector}</small>
+            <Link to={`/stock/${tracked.code}`}>{shortName(tracked,market)} <span>↗</span></Link>
+            <p>{priceText(tracked,market)}　<b className={`is-${tone(tracked.change_pct)}`}>{signed(tracked.change_pct)}</b></p>
+          </div>
+          <button type="button" title="다음 종목" aria-label="다음 종목" onClick={()=>moveTrack(1)}>›</button>
+          <button type="button" title="탐색 닫기" aria-label="탐색 닫기" onClick={()=>setTracking(null)}>×</button>
+        </section>
+      )}
+      {tracked && (
+        <div className="ob-history">
+          {tracked.points?.length>1 ? <span>최근 {tracked.points.length}개 가격 추이{capText(tracked, market) && "　·　"}{capText(tracked, market)}</span> : <span>가격 이력 없음</span>}
+          <button type="button" onClick={()=>openPanel(trackIndex)}>종목 토론 ↗</button>
+        </div>
+      )}
       <div className="ob-legend" aria-hidden="true">
         <span className="ob-scale">
           <i />
@@ -423,19 +483,34 @@ export default function MarketBubblePage() {
         <span className="ob-legend-size">
           <i />
           <i />
-          <i /> 크기 = 시가총액 · 내부색 = 로고 대표색
+          <i /> 크기 시가총액　고리 상위 3종목
         </span>
       </div>
 
       <div className="ob-tools">
-        <button type="button" onClick={() => engineRef.current?.resetCamera()} title="처음 시점으로">
-          ⌂ <span>전체 보기</span>
+        <button type="button" className="ob-travel" disabled={!items.length} aria-pressed={!!tracked} title="종목 탐색" onClick={()=>tracked ? setTracking(null) : moveTrack(1)}>
+          <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 0v6m0 12v6M0 12h6m12 0h6"/></svg>
+          <span>{tracked ? "탐색 종료" : "종목 탐색"}</span>
+        </button>
+        <button type="button" className="ob-mode" aria-pressed={!clustered} title={clustered ? "자유롭게 흩어 보기" : "시총 순으로 모으기"} onClick={() => {
+          setTracking(null);
+          setClustered(v => !v);
+          setPaused(false);
+          engineRef.current?.resetCamera();
+        }}>
+          <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" strokeWidth="1.6" aria-hidden="true">
+            <circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="11" ry="3.8" transform="rotate(-28 12 12)"/>
+          </svg>
+          <span>{clustered ? "궤도형" : "자유형"}</span>
+        </button>
+        <button type="button" onClick={() => {setTracking(null); engineRef.current?.resetCamera();}} title="처음 시점으로">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 8a9 9 0 1 1 0 8M4 2v6h6"/></svg><span>시점 초기화</span>
         </button>
         <button type="button" className={auto ? "is-on" : ""} aria-pressed={auto} onClick={() => setAuto((v) => !v)} title="자동 회전">
-          ↻ <span>자동 회전</span>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 17c-6 0-10-2-10-5s4-5 10-5 10 2 10 5c0 2-2 3-4 4M9 13l4 4-4 4"/><circle cx="12" cy="11" r="1"/></svg><span>자동 회전</span>
         </button>
         <button type="button" aria-pressed={paused} title={paused ? "움직임 재생" : "움직임 일시정지"} onClick={() => setPaused(v => !v)}>
-          {paused ? "▶" : "Ⅱ"} <span>{paused ? "재생" : "정지"}</span>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d={paused ? "M4 1l10 7-10 7Z" : "M3 2h3v12H3zM10 2h3v12h-3z"}/></svg><span>{paused ? "재생" : "정지"}</span>
         </button>
         <button type="button" className="ob-expand" aria-pressed={expanded} onClick={() => setExpanded(v => !v)} title={expanded ? "기본 화면으로" : "몰입 화면으로"}>
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -450,7 +525,7 @@ export default function MarketBubblePage() {
         <b>버블 드래그</b> 튕기기 · <b>빈 공간</b> 회전 · <b>클릭</b> 토론 · <b>더블클릭</b> 상세
       </p>
 
-      {hovered && hover !== null && (
+      {!tracked && hovered && hover !== null && (
         <div className="ob-card" ref={cardRef} role="status">
           <p>
             <span className="ob-card-rank">{hovered.rank}</span>
