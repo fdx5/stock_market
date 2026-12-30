@@ -146,3 +146,54 @@ test('desktop fittings contain printable key faces and separate controls', async
   assert.ok(scene.getObjectByName('Mouse_Rubber').geometry.index.count > 100);
   assert.ok(scene.getObjectByName('Intercom_Status'));
 });
+
+test('solar visibility has separate day and sunset paths through the roof', () => {
+  const data = gunzipSync(read('../public/3d/exchange-floor/shafts-v1.bin'));
+  assert.equal(data.length, 144 * 144 * 56 * 2);
+  const average = (from, channel) => {
+    let sum = 0;
+    for (let layer = from; layer < from + 10; layer++)
+      for (let z = 48; z < 96; z++)
+        for (let x = 48; x < 96; x++)
+          sum += data[((layer * 144 + z) * 144 + x) * 2 + channel];
+    return sum / (10 * 48 * 48);
+  };
+  // At the lower centre the west key is behind the galleries. It reaches
+  // the upper floors, while the midday key reaches the trading floor.
+  assert.ok(average(8, 0) > 75);
+  assert.ok(average(8, 1) < 10);
+  assert.ok(average(42, 1) > 25);
+});
+
+test('river meshes have closed caps, valid normals and wheels on the pavement', () => {
+  const river = {};
+  vm.runInNewContext(ts.transpileModule(read('../src/exchange/riverModels.ts').toString(), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports: river, require: () => three });
+  function check(part) {
+    const { position, normal } = part.attributes;
+    assert.equal(normal.count, position.count);
+    assert.ok(position.array.every(Number.isFinite));
+    for (let i = 0; i < normal.count; i++)
+      assert.ok(new three.Vector3().fromBufferAttribute(normal, i).length() > .99);
+    assert.ok(part.index.array.every(v => v < position.count));
+    part.computeBoundingBox();
+    part.dispose();
+  }
+  const heights = [];
+  for (const style of [0, 1, 2]) {
+    const bounds = new three.Box3();
+    river.vehicle(0xffffff, style, part => { check(part); bounds.union(part.boundingBox); });
+    assert.ok(Math.abs(bounds.min.y) < .002);
+    assert.ok(bounds.max.z < .19 && bounds.min.z > -.19);
+    heights.push(bounds.max.y);
+  }
+  assert.equal(new Set(heights).size, 3);
+  const hulls = [];
+  river.commuterBoat(part => {
+    check(part);
+    if (part.boundingBox.min.y < 0) hulls.push(part.boundingBox);
+  });
+  assert.equal(hulls.length, 2);
+  assert.ok(hulls[0].max.z < hulls[1].min.z);
+});

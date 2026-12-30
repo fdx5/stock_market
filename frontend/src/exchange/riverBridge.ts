@@ -1,12 +1,13 @@
 import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DodecahedronGeometry,
-  Group, Mesh, Quaternion, Vector3,
+  Group, Mesh, PlaneGeometry, Quaternion, Vector3,
 } from "three";
 import { MeshBasicNodeMaterial, type Node } from "three/webgpu";
 import {
-  attribute, cameraPosition, clamp, dot, float, length, max, mix, mod, normalize,
-  positionLocal, positionWorld, sin, smoothstep, step, varying, vec2, vec3,
+  attribute, cameraPosition, clamp, dot, float, length, max, mix, mod, mx_noise_float, normalize, normalWorldGeometry, pow,
+  positionLocal, positionWorld, sin, smoothstep, step, uv, varying, vec2, vec3,
 } from "three/tsl";
+import { commuterBoat, vehicle } from "./riverModels";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 // All dimensions are in atrium metres. Two cable planes, a box girder, a
@@ -90,10 +91,8 @@ export function buildRiverBridge(
   const foliageC = 0x1e2e1d;
 
   const axis = new Vector3(0, 1, 0);
-  const sun = new Vector3(0.54, 0.76, 0.39).normalize();
   const delta = new Vector3();
   const q = new Quaternion();
-  const normal = new Vector3();
   const block = new BoxGeometry();
   const unit = new CylinderGeometry(1, 1, 1, 6);
   const crown = new DodecahedronGeometry(1, 0); // crisp faceted organic foliage cluster
@@ -109,22 +108,20 @@ export function buildRiverBridge(
     const normAttr = g.attributes.normal;
     const count = posAttr.count;
     const colors = new Float32Array(count * 4);
-    const meta = new Float32Array(count * 2);
+    const meta = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      normal.fromBufferAttribute(normAttr, i);
-      const shade = glow ? 1 : 0.36 + 0.20 * normal.y + 0.88 * Math.max(0, normal.dot(sun));
-      colors[i * 4] = rgb.r * shade;
-      colors[i * 4 + 1] = rgb.g * shade;
-      colors[i * 4 + 2] = rgb.b * shade;
+      colors[i * 4] = rgb.r;
+      colors[i * 4 + 1] = rgb.g;
+      colors[i * 4 + 2] = rgb.b;
       colors[i * 4 + 3] = glow;
-      meta[i * 2] = spec;
-      meta[i * 2 + 1] = posAttr.getY(i);
+      meta[i * 3] = spec;
+      meta[i * 3 + 1] = posAttr.getY(i);
+      meta[i * 3 + 2] = paint === asphalt && normAttr.getY(i) > .9 ? 1 : 0;
     }
-    g.deleteAttribute("normal");
     g.deleteAttribute("uv");
     if (!g.index) g.setIndex(Array.from({ length: count }, (_, i) => i));
     g.setAttribute("finish", new BufferAttribute(colors, 4));
-    g.setAttribute("surfaceMeta", new BufferAttribute(meta, 2));
+    g.setAttribute("surfaceMeta", new BufferAttribute(meta, 3));
     return g;
   };
 
@@ -486,34 +483,18 @@ export function buildRiverBridge(
   // ---- 4. Curved Traffic (follows the full sweeping spline and fades smoothly inside abutments) ----
   const carPieces: BufferGeometry[] = [];
   const carMeta: number[] = [];
-  const addCarPart = (
-    lx: number,
-    ly: number,
-    lz: number,
-    w: number,
-    h: number,
-    d: number,
-    paint: number,
-    glow: number,
-    s0: number,
-    laneZ: number,
-  ) => {
-    const g = bake(block.clone().scale(w, h, d).translate(lx, ly, lz), paint, glow, glow ? 0 : 0.45);
-    const count = g.attributes.position.count;
-    for (let k = 0; k < count; k++) carMeta.push(s0, laneZ);
-    carPieces.push(g);
-  };
-
   for (const side of [-1, 1]) {
     for (let i = 0; i < 16; i++) {
       const s0 = -49 + i * 6.45 + Math.sin(i * 7.9 + side) * 1.25;
       const laneZ = (i % 3 === 0 ? 0.39 : 1.02) * side;
       const paint = [0xf4eee4, 0x1e384c, 0x9eaebc, 0xaa4a31, 0x45505e, 0xd4a44a][i % 6];
-      addCarPart(0, 3.65, 0, 0.68, 0.15, 0.266, paint, 0, s0, laneZ);
-      addCarPart(-0.03 * side, 3.77, 0, 0.38, 0.104, 0.235, 0x2a4254, 0, s0, laneZ);
-      addCarPart(-0.03 * side, 3.83, 0, 0.30, 0.022, 0.23, paint, 0, s0, laneZ);
-      addCarPart(0.34 * side, 3.66, 0, 0.035, 0.057, 0.227, 0xffe8bf, 1.65, s0, laneZ);
-      addCarPart(-0.34 * side, 3.66, 0, 0.035, 0.05, 0.23, 0xff1708, 1.85, s0, laneZ);
+      const style = (i + side + 1) % 7;
+      vehicle(paint, style === 4 ? 2 : style % 2, (g, color, glow = 0, spec = .15) => {
+        if (side < 0) g.rotateY(Math.PI);
+        g.translate(0, 3.52, 0);
+        for (let k = 0; k < g.attributes.position.count; k++) carMeta.push(s0, laneZ);
+        carPieces.push(bake(g, color, glow, spec));
+      });
     }
   }
   const cars = mergeList(carPieces);
@@ -522,66 +503,24 @@ export function buildRiverBridge(
   // ---- 5. Two Sleek Gliding 3D Hudson River Ferries + 2 Channel Buoys (live 3D foreground depth!) ----
   const ferryPieces: BufferGeometry[] = [];
   const ferryMeta: number[] = [];
+  const wakePieces: BufferGeometry[] = [];
+  const wakeMeta: number[] = [];
   const addFerry = (startX: number, zLane: number, speed: number, dir: 1 | -1) => {
-    const pushPart = (
-      lx: number,
-      ly: number,
-      lz: number,
-      w: number,
-      h: number,
-      d: number,
-      col: number,
-      glow = 0,
-      spec = 0.25,
-    ) => {
-      const g = bake(block.clone().scale(w, h, d).translate(lx * dir, ly, lz), col, glow, spec);
-      const count = g.attributes.position.count;
-      for (let k = 0; k < count; k++) ferryMeta.push(startX, zLane, speed, dir);
-      ferryPieces.push(g);
-    };
-    // Sleek low-profile NYC commuter catamaran proportions
-    pushPart(0, 0.16, 0, 3.6, 0.32, 1.04, 0x1d3142, 0, 0.35);
-    pushPart(1.62, 0.20, 0, 0.72, 0.26, 0.72, 0x243b4e, 0, 0.35);
-    pushPart(2.02, 0.22, 0, 0.35, 0.20, 0.42, 0x2c465c, 0, 0.35);
-    pushPart(-0.18, 0.48, 0, 2.65, 0.32, 0.92, 0xe4eaef, 0, 0.28);
-    // Warm illuminated cabin windows (subtle in day, glowing cleanly at golden/night)
-    pushPart(-0.14, 0.49, 0, 2.25, 0.14, 0.95, 0xffd28a, 0.85, 0.1);
-    pushPart(-0.34, 0.72, 0, 1.85, 0.18, 0.74, 0xedf2f6, 0, 0.25);
-    pushPart(0.68, 0.78, 0, 0.58, 0.22, 0.68, 0x223646, 0, 0.45);
-    // Mast + navigation lights
-    pushPart(0.68, 1.12, 0, 0.04, 0.48, 0.04, 0xcbd8e2, 0, 0.3);
-    pushPart(0.68, 1.38, 0, 0.075, 0.075, 0.075, 0xffffff, 1.4, 0);
-    pushPart(0.75, 0.74, 0.44 * dir, 0.075, 0.075, 0.075, 0x22ff66, 1.5, 0);
-    pushPart(0.75, 0.74, -0.44 * dir, 0.075, 0.075, 0.075, 0xff2218, 1.5, 0);
-    pushPart(-1.76, 0.42, 0, 0.065, 0.065, 0.08, 0xffe6b0, 1.1, 0);
+    commuterBoat((g, col, glow = 0, spec = .25) => {
+      if (dir < 0) g.rotateY(Math.PI);
+      for (let k = 0; k < g.attributes.position.count; k++) ferryMeta.push(startX, zLane, speed, dir);
+      ferryPieces.push(bake(g, col, glow, spec));
+    });
+    // The continuous wake sheet and both hulls share one trajectory.
+    const wake = new PlaneGeometry(14, 9).rotateX(-Math.PI / 2).translate(-4.8 * dir, .018, 0);
+    for (let k = 0; k < wake.attributes.position.count; k++) wakeMeta.push(startX, zLane, speed, dir);
+    wakePieces.push(wake);
   };
   addFerry(-16.0, 9.2, 0.68, 1);
   addFerry(18.0, -7.8, 0.54, -1);
   const ferries = mergeList(ferryPieces);
   ferries.setAttribute("ferryData", new BufferAttribute(new Float32Array(ferryMeta), 4));
 
-  const wakePieces: BufferGeometry[] = [];
-  const wakeMeta: number[] = [];
-  const addWake = (startX: number, zLane: number, speed: number, dir: 1 | -1) => {
-    for (const arm of [-1, 1]) {
-      for (let seg = 0; seg < 6; seg++) {
-        const distBack = 2.1 + seg * 1.45;
-        const spread = 0.32 + seg * 0.36;
-        const g = block.clone().scale(1.6, 0.02, 0.16 + seg * 0.06);
-        g.rotateY(-arm * dir * 0.22);
-        g.translate(-distBack * dir, 0.025, arm * spread);
-        const count = g.attributes.position.count;
-        const alpha = new Float32Array(count).fill(Math.max(0.05, 0.42 - seg * 0.068));
-        g.deleteAttribute("normal");
-        g.deleteAttribute("uv");
-        g.setAttribute("wakeAlpha", new BufferAttribute(alpha, 1));
-        for (let k = 0; k < count; k++) wakeMeta.push(startX, zLane, speed, dir);
-        wakePieces.push(g);
-      }
-    }
-  };
-  addWake(-16.0, 9.2, 0.68, 1);
-  addWake(18.0, -7.8, 0.54, -1);
   const wakes = mergeList(wakePieces);
   wakes.setAttribute("ferryData", new BufferAttribute(new Float32Array(wakeMeta), 4));
 
@@ -605,7 +544,7 @@ export function buildRiverBridge(
 
   // ---- 6. Physically Unified TSL Materials (Atmospheric Perspective + Wet Waterline + Specular) ----
   const surface = attribute<"vec4">("finish", "vec4");
-  const sMeta = attribute<"vec2">("surfaceMeta", "vec2");
+  const sMeta = attribute<"vec3">("surfaceMeta", "vec3");
 
   const lighting = mix(
     mix(vec3(0.93, 1.0, 1.08), vec3(1.26, 0.74, 0.44), gold),
@@ -620,7 +559,7 @@ export function buildRiverBridge(
     night,
   );
 
-  const shadeBridgeColor = (worldPos: Node<"vec3">, isTail = false) => {
+  const shadeBridgeColor = (worldPos: Node<"vec3">, isTail = false, normal = normalWorldGeometry) => {
     const viewVec = worldPos.sub(cameraPosition);
     const camDist = length(viewVec);
     const viewDir = normalize(viewVec);
@@ -629,19 +568,20 @@ export function buildRiverBridge(
     const wetBand = float(1.0).sub(smoothstep(float(0.05), float(0.64), sMeta.y));
     const wetDark = float(1.0).sub(wetBand.mul(0.36));
 
-    // Subtle specular sheen on steel, asphalt & cabins (mul-chain avoids pow log2/exp2)
-    const sunDir = celestial;
-    const sa = max(dot(viewDir, sunDir), float(0.0));
-    const sa2 = sa.mul(sa);
-    const sunAlign = sa2.mul(sa2).mul(sa2);
+    // Evaluate the same moving source used by the atrium and river in
+    // world space. The approach lanes have their own tangent frames.
+    const incidence = dot(normal, celestial).max(0);
+    const illumination = normal.y.mul(.17).add(.34).add(incidence.mul(.91));
+    const half = normalize(celestial.sub(viewDir));
+    const sunAlign = pow(dot(half, normal).max(0), float(42));
     const specCol = mix(
       mix(vec3(0.95, 0.98, 1.0), vec3(1.25, 0.76, 0.38), gold),
       vec3(0.45, 0.68, 0.95),
       night,
     );
-    const sheen = specCol.mul(sMeta.x).mul(sunAlign.mul(0.28).add(0.06));
+    const sheen = specCol.mul(sMeta.x).mul(sunAlign.mul(1.15).add(.018));
 
-    const baseLit = surface.rgb.mul(wetDark).mul(lighting.add(surface.a.mul(power))).add(sheen);
+    const baseLit = surface.rgb.mul(wetDark).mul(lighting.mul(illumination).add(surface.a.mul(power))).add(sheen);
 
     // Atmospheric distance perspective & low-water mist matching the Manhattan skyline
     const distFog = smoothstep(float(46.0), float(120.0), camDist).mul(isTail ? float(0.62) : float(0.36));
@@ -654,12 +594,23 @@ export function buildRiverBridge(
     return mix(baseLit, hazeCol, fogSafe);
   };
 
+  // The lamp heads are four metres apart on each side. Fold the
+  // carriageway into those intervals for a pair of soft pools per span.
+  const run = positionLocal.x;
+  const curve = run.abs().sub(26).max(0);
+  const roadZ = positionLocal.z.add(curve.mul(curve).mul(mix(float(.0105), float(.0185), step(0, run))));
+  const along = mod(run.add(58), 4).sub(2);
+  const across = roadZ.abs().sub(1.04);
+  const d2 = along.mul(along).add(across.mul(across));
+  const falloff = float(1).div(d2.mul(1.45).add(1));
+  const roadLight = vec3(.23, .112, .042).mul(falloff.mul(falloff))
+    .mul(night.add(gold.mul(.32))).mul(sMeta.z);
   const material = new MeshBasicNodeMaterial();
-  material.colorNode = varying(shadeBridgeColor(positionWorld, false));
+  material.colorNode = varying(shadeBridgeColor(positionWorld, false)).add(roadLight);
 
   // Smooth feathered inland ramp & tapered seawall skirts (melts seamlessly into the R=62m skyline)
   const tailMat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
-  tailMat.colorNode = varying(shadeBridgeColor(positionWorld, true));
+  tailMat.colorNode = varying(shadeBridgeColor(positionWorld, true)).add(roadLight);
   const tailWorldR = length(positionWorld.xz);
   tailMat.opacityNode = float(1.0).sub(smoothstep(float(62.2), float(71.5), tailWorldR));
 
@@ -682,11 +633,16 @@ export function buildRiverBridge(
   const carLat = carData.y.add(positionLocal.z);
   const carWorldLocalX = carS.add(carTx.mul(positionLocal.x)).add(carNx.mul(carLat));
   const carWorldLocalZ = carZ.add(carTz.mul(positionLocal.x)).add(carNz.mul(carLat));
-  const carWorldLocalY = positionLocal.y.add(carDropY);
+  const rampU = carU.div(26).min(1);
+  const incline = rampU.mul(float(1).sub(rampU)).mul(-1.45 * 6 / 26).mul(carS.sign());
+  const carWorldLocalY = positionLocal.y.add(carDropY).add(incline.mul(positionLocal.x));
 
   const traffic = new MeshBasicNodeMaterial({ transparent: true, depthWrite: true });
   traffic.positionNode = vec3(carWorldLocalX, carWorldLocalY, carWorldLocalZ);
-  traffic.colorNode = varying(shadeBridgeColor(positionWorld, false));
+  const n = normalWorldGeometry;
+  const carNormal = normalize(vec3(n.x.mul(carTx).sub(n.z.mul(carTz)), n.y,
+    n.x.mul(carTz).add(n.z.mul(carTx))));
+  traffic.colorNode = varying(shadeBridgeColor(positionWorld, false, carNormal));
   traffic.opacityNode = float(1.0).sub(smoothstep(float(61.0), float(66.5), length(positionWorld.xz)));
 
   // Rippled water reflection (cleanly stops right at the R = 62.0 m shoreline!)
@@ -717,7 +673,7 @@ export function buildRiverBridge(
   ferryMat.colorNode = varying(shadeBridgeColor(positionWorld, false));
   ferryMat.opacityNode = float(1.0).sub(smoothstep(float(56.5), float(61.0), length(positionWorld.xz)));
 
-  const wakeAlpha = attribute<"float">("wakeAlpha", "float");
+
   const wakeMat = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
   wakeMat.positionNode = vec3(
     positionLocal.x.add(ferryTravel),
@@ -730,11 +686,25 @@ export function buildRiverBridge(
     night,
   );
   wakeMat.colorNode = wakeCol;
-  const wakeShimmer = sin(positionLocal.x.mul(3.5).sub(time.mul(3.2))).mul(0.18).add(0.82);
-  wakeMat.opacityNode = wakeAlpha
-    .mul(wakeShimmer)
-    .mul(float(1.0).sub(smoothstep(float(56.0), float(60.5), length(positionWorld.xz))))
-    .mul(mix(float(0.58), float(0.34), night));
+  // Twin propeller trails and spreading bow waves. Advect small turbulent
+  // patches aft and feather the sides instead of repeating opaque strips.
+  // UVs remain boat-relative after the position shader moves the patch.
+  const back = uv().x.sub(.5).mul(-14).mul(ferryData.w).add(6.73);
+  const transverse = uv().y.sub(.5).mul(9);
+  const lateral = transverse.abs();
+  const flow = back.sub(time.mul(ferryData.z).mul(1.45));
+  const turbulence = mx_noise_float(vec2(flow.mul(2.2), transverse.mul(5.1)));
+  const bowEdge = lateral.sub(back.mul(.283).add(.15)).add(turbulence.mul(.12));
+  const width = back.mul(.023).add(.073);
+  const bow = float(1).sub(smoothstep(0, 1, bowEdge.abs().div(width)));
+  const bowRipple = sin(bowEdge.mul(32).add(flow.mul(2.45)).add(turbulence.mul(3))).mul(.34).add(.66);
+  const spray = bow.mul(bowRipple).mul(smoothstep(.04, 1, back));
+  const wash = float(1).sub(smoothstep(.04, .21, lateral.sub(.34).abs().div(back.mul(.18).add(.45))))
+    .mul(smoothstep(3.32, 3.95, back)).mul(turbulence.mul(.54).add(.67));
+  const fade = float(1).sub(smoothstep(3.9, 13.55, back));
+  wakeMat.opacityNode = spray.max(wash).mul(fade)
+    .mul(float(1).sub(smoothstep(56, 60.5, length(positionWorld.xz))))
+    .mul(mix(float(.64), float(.43), night));
 
   // Bobbing channel buoys with pulsing marine navigation LEDs
   const buoyMat = new MeshBasicNodeMaterial();

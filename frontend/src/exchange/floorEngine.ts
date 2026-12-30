@@ -19,7 +19,7 @@ import bakeV6 from "./bake-v6.json";
 import { furnishAtrium, loadAtelier, tailor } from './atelier';
 import { createAtriumFX, ShowcaseTour, type AtriumMood, type TrackedLightmapMat } from "./atriumFx";
 import { entrancePose, FLOOR, MARKETS, STORAGE_ASSETS, type FloorSnapshot, type Language } from "./market";
-import { lightHall, loadHallLight } from "./hallLight";
+import { airLight, lightHall, loadHallLight } from "./hallLight";
 import { installInterior } from "./interior";
 import { installJoinery } from "./joinery";
 import { angleOf, CABIN_WALK, FLOORS, levelOf, LIFTS, moveWalker, surfaceAt, within } from "./floorWalk";
@@ -553,7 +553,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       throw signal.reason ?? new Error("Trading hall GPU context was lost");
     }
     const [atelier, kit, interiorKit, field] = await Promise.all([atelierReady, kitReady, interiorReady, fieldReady]);
-    if (measure) canvas.dataset.lighting = field?.bounce ? "cycles" : field ? "volume" : "baked";
+    if (measure) canvas.dataset.lighting = field?.shafts ? "cycles+air" : field?.bounce ? "cycles" : field ? "volume" : "baked";
     signal.throwIfAborted();
     if (disposed) throw new Error('Trading hall context was lost');
     // Deduplicate identical GLB texture wrappers referencing the exact same decoded image & sampler state
@@ -920,7 +920,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     // Live sea in the window panorama: desktop only (mouse/keyboard, not touch). ?sea=1 forces it on, ?sea=0 off.
     const liveSea = params.get("sea") === "1" || (params.get("sea") !== "0" && !touch && !appleTouch && !mobile);
     const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex, depth: skyDepthTex }, camera, screens.group, initialEnvTex, liveSea,
-      atelier["calcite-4k-v1"] ? atelier["honing-4k-v1"] : undefined, backend === "webgpu");
+      atelier["calcite-4k-v1"] ? atelier["honing-4k-v1"] : undefined, backend === "webgpu", !!field?.shafts);
     if (measure) canvas.dataset.quarry = atelier["calcite-4k-v1"] ?
       ((atelier["calcite-4k-v1"].image as ImageBitmap).width === 8192 ? "8k" : "4k") + (atelier["honing-4k-v1"] ? "-pbr" : "") : "base";
     scene.add(fx.group);
@@ -1260,6 +1260,14 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
           const blurTex = (reflection as unknown as { _blurRenderTarget?: { texture?: { mipmaps?: unknown[] } } })._blurRenderTarget?.texture;
           if (blurTex?.mipmaps && blurTex.mipmaps.length > 2) blurTex.mipmaps.length = 2;
           rgb = rgb.add(reflection.getTextureNode().sample(screenUV).rgb.mul(ssrStrength));
+        }
+        if (field?.shafts) {
+          const air = airLight(field.shafts, camera, depth.r, fx.golden, fx.night);
+          passes.push(air);
+          // Preserve black levels on OLED panels and avoid a second glow
+          // on the brightest LEDs.
+          const veil = smoothstep(.012, .19, luminance(rgb)).mul(.88).add(.12);
+          rgb = rgb.add(air.color.mul(veil).mul(float(1).sub(glow.mul(.95))));
         }
         color = vec4(rgb, sceneColor.a);
       }

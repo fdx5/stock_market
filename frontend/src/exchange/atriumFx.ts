@@ -245,6 +245,7 @@ export function createAtriumFX(
   liveSea = false,
   honing?: Texture,
   stableSun = false,
+  hasShaftVolume = false,
 ): AtriumFX {
   const group = new Group();
   group.name = "AtriumV6FX";
@@ -255,8 +256,8 @@ export function createAtriumFX(
   // each finish's reflectance but dim the captured daytime hall after sunset.
   const envMats = new Map<MeshStandardMaterial | MeshStandardNodeMaterial | MeshPhysicalNodeMaterial, number>();
 
-  // The sun and the static shell never move. Render one depth atlas and
-  // crossfade the actual light through the three moods without rebaking.
+  // The two sun directions match the baked visibility fields. Only a
+  // change of direction invalidates the static shadow atlas.
   const sun = mobile ? null : new DirectionalLight("#fff1d8", MOODS.daylight.sun);
   const daySun = new Color("#fff5e5"), eveningSun = new Color("#ff9949");
   const solar = uniform(new Vector3(26, 60, 19).normalize());
@@ -337,7 +338,8 @@ export function createAtriumFX(
   if (sea) disposables.push(sea);
 
   // Keep unused constructor refs clean (zero-pass analytical marble reflection replaces double-render reflector!)
-  void mainCamera;
+  const lensDirection = new Vector3();
+  let lensGain = 1;
   void screensGroup;
 
   // ---- B. True 3D Viewing-Angle & Position Parallax 360° Panoramas (Single-Tex Instant Boot + Lazy 3-Mood + 16K) ----
@@ -868,14 +870,14 @@ export function createAtriumFX(
       pm.emissiveNode = Fn(() => {
         const out = vec3(0.0).toVar();
         If(positionWorld.y.lessThan(float(0.07)).and(normalWorld.y.greaterThan(float(0.74))), () => {
-          const floorYMask = smoothstep(float(0.065), float(0.012), positionWorld.y);
+          const floorYMask = float(1).sub(smoothstep(0.012, 0.065, positionWorld.y));
           const upMask = smoothstep(float(0.75), float(0.96), normalWorld.y);
           const ndv = clamp(abs(dot(normalView, positionViewDirection)), 0.0, 1.0);
           const fresnel = float(0.10).add(pow(float(1.0).sub(ndv), float(3.2)).mul(0.38));
           const stoneGrain = mx_noise_float(positionWorld.xz.mul(2.4), 0.16, 0.92);
           const distR = positionWorld.xz.length();
-          const corePool = smoothstep(float(18.5), float(2.8), distR);
-          const domeRing = smoothstep(float(25.0), float(7.5), distR).mul(smoothstep(float(3.2), float(8.5), distR));
+          const corePool = float(1).sub(smoothstep(2.8, 18.5, distR));
+          const domeRing = float(1).sub(smoothstep(7.5, 25.0, distR)).mul(smoothstep(float(3.2), float(8.5), distR));
           const coreBounce = uCoreColor.mul(corePool.mul(0.28).mul(uCoreIntensity));
           const ceilBounce = uCeilingColor.mul(domeRing.mul(0.045).mul(uCeilingIntensity));
           const reflMask = floorYMask.mul(upMask).mul(fresnel).mul(stoneGrain).mul(uReflectStrength);
@@ -1311,7 +1313,7 @@ export function createAtriumFX(
     const scanline = sin(st.y.mul(84.0).sub(uTime.mul(5.0).mul(uPulseSpeed))).mul(0.5).add(0.5);
     const cols = pow(sin(st.x.mul(76.0).add(uTime.mul(0.85).mul(uPulseSpeed))).mul(0.5).add(0.5), float(2.4));
     const pulse = pow(sin(st.y.mul(3.14159).sub(uTime.mul(0.75).mul(uPulseSpeed))).abs(), float(2.8));
-    const edgeFade = smoothstep(float(0.0), float(0.14), st.y).mul(smoothstep(float(1.0), float(0.86), st.y));
+    const edgeFade = smoothstep(float(0.0), float(0.14), st.y).mul(float(1).sub(smoothstep(0.86, 1.0, st.y)));
     const holoCol = mix(lights.core, lights.highlight, pulse.mul(0.55).add(fresnel.mul(0.30)));
     const alpha = edgeFade.mul(fresnel.mul(0.32).add(scanline.mul(cols).mul(0.18)).add(pulse.mul(0.14)).add(0.05)).mul(uHoloBoost).mul(uCoreIntensity);
     holoMat.colorNode = holoCol.mul(float(0.75).add(pulse.mul(0.32))).mul(uCoreIntensity);
@@ -1420,8 +1422,8 @@ export function createAtriumFX(
     orbitalRings.push({ mesh, speed });
   }
 
-  // 3. Sun-Aligned Volumetric Skylight God-Rays (single merged draw call, Fresnel edge-softened!)
-  if (!mobile) {
+  // Geometry fallback for devices without the direct visibility volume.
+  if (!mobile && !hasShaftVolume) {
     const shafts: BufferGeometry[] = [];
     const specs: [number, number, number, number, number, number, number][] = [
       [4.55, 7.6, 16.5, 0.5, 10.6, -0.6, 0.16],
@@ -1447,7 +1449,7 @@ export function createAtriumFX(
         side: DoubleSide,
       });
       const ruv = uv();
-      const vFade = smoothstep(float(0.0), float(0.32), ruv.y).mul(smoothstep(float(1.0), float(0.76), ruv.y));
+      const vFade = smoothstep(float(0.0), float(0.32), ruv.y).mul(float(1).sub(smoothstep(0.76, 1.0, ruv.y)));
       const softEdge = pow(abs(dot(normalView, positionViewDirection)), float(2.1));
       const shimmer = sin(ruv.x.mul(18.0).add(uTime.mul(0.28))).mul(0.14).add(0.86);
       rayMat.colorNode = uGodRayColor;
@@ -1507,8 +1509,8 @@ export function createAtriumFX(
       const spreadX = dx.div(float(0.68).add(huv.y.oneMinus().mul(0.52)));
       const radial = clamp(float(1.0).sub(spreadX.mul(spreadX).mul(0.86).add(dy.mul(dy).mul(0.90))), float(0.0), float(1.0));
       const softGlow = pow(radial, float(2.05));
-      const edgeClean = smoothstep(float(0.0), float(0.14), huv.x).mul(smoothstep(float(1.0), float(0.86), huv.x))
-        .mul(smoothstep(float(0.0), float(0.14), huv.y)).mul(smoothstep(float(1.0), float(0.86), huv.y));
+      const edgeClean = smoothstep(float(0.0), float(0.14), huv.x).mul(float(1).sub(smoothstep(0.86, 1.0, huv.x)))
+        .mul(smoothstep(float(0.0), float(0.14), huv.y)).mul(float(1).sub(smoothstep(0.86, 1.0, huv.y)));
       // Clean cutout behind the painting frame itself so ZERO additive glow ever bleeds onto the canvas!
       const fx = abs(huv.x.sub(0.5)).sub(boxHalf.x);
       const fy = abs(huv.y.sub(0.48)).sub(boxHalf.y);
@@ -1667,7 +1669,6 @@ export function createAtriumFX(
         sun.intensity *= Math.abs(1 - curWinGolden * 2);
         sun.color.copy(daySun).lerp(eveningSun, curWinGolden);
       }
-      renderer.toneMappingExposure = curExposure;
       if (scene.background instanceof Color) scene.background.copy(curBg);
       hemiLight.color.copy(curSky);
       hemiLight.groundColor.copy(curGround);
@@ -1893,6 +1894,18 @@ export function createAtriumFX(
       celebration.tick(nowSec, dt, reduced);
       if (motesPoints) motesPoints.visible = celebration.getTier() === 0;
       applyMood(1 - Math.exp(-dt * 4.2), reduced ? 0 : nowSec);
+      // Ease the lens toward a daylight exposure when facing exterior
+      // glass or the oculus. Looking back into the room recovers shadows
+      // more slowly. This uses the camera pose without a GPU readback.
+      const eye = mainCamera.position;
+      lensDirection.set(0, 0, -1).applyQuaternion(mainCamera.quaternion);
+      const towardsWindow = (eye.x * lensDirection.x + eye.z * lensDirection.z);
+      const windowWeight = clampVal((towardsWindow - 13) / 10, 0, 1);
+      const skyWeight = clampVal((lensDirection.y - .38) / .54, 0, 1);
+      const open = Math.max(windowWeight, skyWeight);
+      const metered = 1 - open * (.19 + .08 * curWinGolden - .16 * curWinNight);
+      lensGain += (metered - lensGain) * (reduced ? 1 : 1 - Math.exp(-dt * (metered < lensGain ? 4.8 : 2.5)));
+      renderer.toneMappingExposure = curExposure * lensGain;
       // Lock into fresh WebGPU 16K material once the active mood crossfade has settled
       const specNow = MOODS[targetMood];
       const moodSettled =
