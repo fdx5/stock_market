@@ -744,7 +744,7 @@ html:has(.ob[data-expanded]) .ng-family-immersive .ng-content {
   .ob-sectors button span {overflow:visible;}
   .ob-tools {left:12px;right:12px;bottom:10px;justify-content:center;gap:6px;}
   .ob .ob-tools button { padding:6px 10px; font-size:12px; }
-  .ob .bubble-discussion {top:auto;}
+  .ob .bubble-discussion { top: auto; max-height: calc(100cqh - 16px); }
 }
 @container market-water (max-width: 540px) {
   .ob-top {grid-template-columns:1fr auto;grid-template-areas:"brand live" "markets markets";gap:5px;padding:6px 13px;}
@@ -938,4 +938,70 @@ html:has(.ob[data-expanded]) .ng-family-immersive .ng-content {
 @container market-water (min-width:371px) and (max-width:930px) {
   .ob .ob-tools button[aria-label="시네마뷰"] span { display:inline; }
   .ob .ob-tools button[aria-label="시네마뷰"] { gap:4px; }
+}
+
+.ob-discussion-source { display:flex; align-items:center; gap:8px; padding:8px 5px; color:#add6ec; font-size:12px; }
+.ob-discussion-source span { margin-right:auto; }
+.ob .ob-discussion-source button,.ob .ob-discussion-source select { border:1px solid #77c6ef45; border-radius:8px; background:#0b243c; color:#aefff3; padding:6px 8px; font:inherit; }
+.ob-replies { margin:22px 0 0; font-size:13px; }
+.ob-replies div { border-top:1px solid #89bddd38; padding:10px 0; }
+.ob-replies small { color:#95b7d4; }
+
+.ob .bubble-discussion {
+  color: #eef8ff;
+  box-sizing: border-box;
+  touch-action: pan-y;
+  border: 1px solid #91d8fc55;
+  border-radius: 20px;
+  background: radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--panel-light) 22%, transparent), transparent 48%), #061124f7;
+  box-shadow: -12px 18px 64px #01041088, inset 0 1px #b0e7ff24;
+  backdrop-filter: none;
+}
+.ob .bubble-discussion::before { display: none; }
+.ob .bubble-discussion-head { padding: 18px; border-color: #98c8fc36; }
+.ob .bubble-discussion-head span { color: #83ecff; letter-spacing: .12em; }
+.ob .bubble-discussion-head p, .ob .bubble-post-number, .ob .bubble-post-copy small,
+.ob .bubble-list-pagination span, .ob .bubble-detail-meta, .ob .bubble-detail-nav small,
+.ob .bubble-post-stats, .ob .bubble-panel-loading, .ob .bubble-panel-empty { color: #a0bbd4; font-size: 11px; }
+.ob .bubble-panel-error { color: #ff9aab; }
+.ob .bubble-discussion-quote strong, .ob .bubble-list-pagination b { color: #fff; text-shadow: none; }
+.ob .bubble-discussion-quote em { background: #08162c; box-shadow: none; }
+.ob .bubble-discussion-quote em.is-up { color: #ff9fa7; }
+.ob .bubble-discussion-quote em.is-down { color: #84ceff; }
+.ob .bubble-discussion-quote em.is-flat { color: #d8ecff; }
+.ob .bubble-discussion-head > button, .ob .bubble-list-pagination button,
+.ob .bubble-detail-nav button, .ob .bubble-detail-back {
+  background: #12314b;
+  color: #d6f7ff;
+  border: 1px solid #72d5ff36;
+  box-shadow: none;
+}
+.ob .bubble-post-scroll > button { padding: 9px 5px; border-bottom: 1px solid #93cfee22; min-height: 51px; }
+.ob .bubble-post-scroll > button:hover, .ob .bubble-discussion button:enabled:focus-visible {
+  background: #15517175;
+  box-shadow: none;
+  transform: none;
+}
+.ob .bubble-post-copy strong { font-size: 13px; }
+.ob .bubble-detail-body { overflow-wrap: anywhere; background: #040c1c88; border: 1px solid #83caff33; }
+.ob .bubble-detail-body p { font-size: 14px; }
+.ob .bubble-discussion-detail h3 { overflow-wrap: anywhere; max-height: 3.95em; overflow-y: auto; }
+@container market-water (max-width: 500px) {
+  .ob .bubble-discussion-head { padding: 12px; }
+  .ob .bubble-discussion-head h2 { font-size: 17px; }
+  .ob .bubble-discussion-head span, .ob .bubble-post-stats { display: none; }
+  .ob .bubble-post-scroll > button { grid-template-columns: 23px 1fr 12px; }
+  .ob .ob-discussion-source { gap: 5px; font-size: 11px; }
+}
+
+@container market-water (max-height: 480px) {
+  .ob .bubble-discussion { top: 6px; bottom: 6px; height: auto; }
+  .ob .bubble-discussion-head { align-items: center; padding: 5px 12px; }
+  .ob .bubble-discussion-head span, .ob .bubble-discussion-head p, .ob .bubble-detail-nav small { display: none; }
+  .ob .bubble-discussion-head h2 { margin: 0; font-size: 16px; }
+  .ob .bubble-discussion-quote { flex-direction: row; }
+  .ob .bubble-discussion-list, .ob .bubble-discussion-detail { padding: 4px 10px; }
+  .ob .bubble-list-pagination, .ob .bubble-detail-nav, .ob .ob-discussion-source { padding-top: 4px; }
+  .ob .bubble-detail-meta { position: absolute; top: 8px; right: 14px; gap: 8px; margin: 0; max-width: 60%; overflow: hidden; }
+  .ob .bubble-discussion-detail h3 { margin: 3px 0; max-height: 1.4em; font-size: 14px; }
 }

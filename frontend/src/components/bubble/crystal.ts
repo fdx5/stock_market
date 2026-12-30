@@ -1,40 +1,14 @@
 import * as THREE from "three";
+import { createVapor } from "./vapor";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { GLASS_VERT, INTERIOR_FRAG, PANE_FRAG } from "./glassShaders";
 import type { Drop } from "./droplets";
 
-// Shared, tileable 3D turbulence. Two independent noise fields fit in 512 KiB.
-// Precompute the octaves once, so marching a ray only needs hardware filtering.
+import { vaporField } from "./vaporField";
+
 function turbulence() {
-  const side = 64, voxels = side ** 3;
-  const bytes = new Uint8Array(voxels * 2);
-  let seed = 5139;
-  for (let channel=0; channel<2; channel++) {
-    const volume = new Float32Array(voxels);
-    for (let n=4; n<=64; n*=2) {
-      const lattice = new Float32Array(n**3);
-      for(let i=0;i<lattice.length;i++) {
-        seed = (Math.imul(1664525,seed)+1013904223) >>> 0;
-        lattice[i] = (seed/4294967296-.5)*220*(4/n)**.84;
-      }
-      const sample = (x:number,y:number,z:number) => lattice[(x%n)+n*((y%n)+n*(z%n))];
-      const smooth = (f:number) => f*f*(3-2*f);
-      for(let z=0,k=0; z<side; z++) for(let y=0;y<side;y++) {
-        const b=y*n/side,c=z*n/side,j=Math.floor(b),l=Math.floor(c);
-        const v=smooth(b-j),w=smooth(c-l);
-        const slice = (i:number) => (sample(i,j,l)*(1-v)+sample(i,j+1,l)*v)*(1-w)
-                                 + (sample(i,j,l+1)*(1-v)+sample(i,j+1,l+1)*v)*w;
-        let lo=slice(0),hi=slice(1);
-        for(let x=0;x<side;x++,k++) {
-          const a=x*n/side,i=Math.floor(a);
-          if(x && a===i){lo=hi; hi=slice(i+1);}
-          volume[k]+=lo+(hi-lo)*smooth(a-i);
-        }
-      }
-    }
-    for(let i=0;i<voxels;i++) bytes[2*i+channel]=THREE.MathUtils.clamp(128+volume[i],0,255);
-  }
+  const side = 64, bytes=vaporField(side);
   const tex = new THREE.Data3DTexture(bytes,side,side,side);
   tex.format=THREE.RGFormat;
   tex.minFilter=tex.magFilter=THREE.LinearFilter;
@@ -53,6 +27,7 @@ export class Crystal {
   readonly fog = turbulence();
   private pixels = new THREE.Vector2(1,1);
   private frame = { value: new THREE.FramebufferTexture(1,1) };
+  private vapor: ReturnType<typeof createVapor>;
   private front = new THREE.Scene();
   private inner: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
   private outer: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
@@ -78,10 +53,12 @@ export class Crystal {
     }));
     this.inner.frustumCulled=this.outer.frustumCulled=false;
     this.inner.renderOrder=-90;
-    scene.add(this.inner);
+    this.vapor=createVapor(uniforms);
+    scene.add(this.inner,this.vapor);
     this.front.add(this.outer);
     void this.load("lenses-v2.glb").catch(()=>{}); // Keep procedural lenses offline.
     void this.load("crystal-v1.glb").catch(()=>{}); // Keep the analytic box.
+    void this.highDensity().catch(()=>{}); // Retain the local volume on a failed fetch.
     void this.photo().catch(()=>{}); // Procedural clouds remain visible.
   }
 
@@ -89,6 +66,16 @@ export class Crystal {
     const response=await fetch("/3d/bubbles/"+name,{signal:this.controller.signal});
     if(!response.ok) throw Error("Missing glass asset");
     return response;
+  }
+
+  private async highDensity() {
+    const data = await (await this.bytes("vapor-rg128-v1.bin")).arrayBuffer();
+    const side=128;
+    if(this.controller.signal.aborted || data.byteLength!==side**3*2) return;
+    // Reallocate before changing dimensions. All passes retain the same texture reference.
+    this.fog.dispose();
+    this.fog.image={data:new Uint8Array(data),width:side,height:side,depth:side};
+    this.fog.needsUpdate=true;
   }
 
   private async photo() {
@@ -166,6 +153,8 @@ export class Crystal {
     this.fog.dispose();
     this.frame.value.dispose();
     this.inner.geometry.dispose();
+    this.vapor.geometry.dispose();
+    this.vapor.material.dispose();
     this.inner.material.dispose();
     this.outer.material.dispose();
     for(const lens of this.lenses.values())lens.dispose();

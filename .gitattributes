@@ -1,2 +1,3 @@
 # Preserve report bytes and keep PDF streams out of textual diffs.
 docs/reports/*.pdf binary
+frontend/public/3d/bubbles/*.bin binary

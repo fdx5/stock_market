@@ -15,6 +15,7 @@ import { disposeControls } from "../../threeCleanup";
 import { isUsQuote } from "../../quoteTone";
 
 import { Droplets, Skin, type Drop } from "./droplets";
+import { finishFor } from "./finish";
 import { OpticalSurface } from "./opticalSurface";
 import { cubeView, cinemaView, DISTANCE, HALF } from "./framing";
 import { Crystal } from "./crystal";
@@ -140,6 +141,8 @@ export class BubbleEngine {
   private visObs: IntersectionObserver;
   private disposed = false;
   private tmp = new THREE.Vector3();
+  private reflectionRanks = new Float32Array(4);
+  private reflectionIndices = new Int32Array(4);
   private tmp2 = new THREE.Vector3();
   private homePos: THREE.Vector3;
   private homeTarget: THREE.Vector3;
@@ -369,9 +372,11 @@ export class BubbleEngine {
         uniforms: {
           uTime: { value: 0 },
           uSeed: { value: seed },
+          uFinish: { value: new THREE.Vector4(...finishFor(d.key)) },
           uSpace:this.crystal.space, uPan:this.crystal.pan,
           uFog:{value:this.crystal.fog}, uHalf:{value:this.crystal.half},
-          uNeighbor:{value:new THREE.Vector4()}, uNeighborColor:{value:new THREE.Color()},
+          uNeighbor: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) },
+          uNeighborColor: { value: Array.from({ length: 3 }, () => new THREE.Color()) },
           uImpact: { value: new THREE.Vector3(1, 0, 0) },
           uStrain: { value: skin.strain },
           uPull: { value: skin.pull },
@@ -784,24 +789,42 @@ export class BubbleEngine {
       const u = o.mesh.material.uniforms;
       o.hover += ((i === this.hover || this.fluid.held === o ? 1 : 0) - o.hover) * Math.min(1, 0.18 * dt);
       o.mesh.geometry=this.crystal.lens(i,this.tier==="lite",i===this.inspecting,this.sphereGeo);
-      let nearest=Infinity;
-      u.uNeighbor.value.w=0;
-      for(const other of this.orbs) {
-        if(other===o) continue;
-        const gap=o.p.distanceTo(other.p)-o.r-other.r;
-        if(gap>=nearest)continue;
-        nearest=gap;
-        const dir=this.tmp.subVectors(other.p,o.p).transformDirection(this.camera.matrixWorldInverse);
-        const amount=Math.exp(-Math.max(0,gap)/Math.max(1,other.r));
-        u.uNeighbor.value.set(dir.x,dir.y,dir.z,amount);
-        u.uNeighborColor.value.copy(other.glow);
+      // Select the three largest apparent neighbors. Fade against the fourth
+      // to avoid swapping a bright reflection on a near tie. Reuse scratch arrays.
+      const ranks = this.reflectionRanks.fill(0), indices = this.reflectionIndices;
+      for (let j = 0; j < this.orbs.length; j++) {
+        const other = this.orbs[j];
+        if (i === j || other.r <= 0) continue;
+        const gap = Math.max(0, o.p.distanceTo(other.p) - o.r - other.r);
+        const weight = other.r / (other.r + 1.8 * gap);
+        if (weight <= ranks[3]) continue;
+        let slot = 3;
+        while (slot && weight > ranks[slot - 1]) {
+          ranks[slot] = ranks[slot - 1];
+          indices[slot] = indices[slot - 1];
+          slot--;
+        }
+        ranks[slot] = weight;
+        indices[slot] = j;
+      }
+      for (let j = 0; j < 3; j++) {
+        const position = u.uNeighbor.value[j] as THREE.Vector4;
+        if (!ranks[j]) { position.set(0, 0, 0, 0); continue; }
+        const other = this.orbs[indices[j]];
+        const delta = this.tmp.subVectors(other.p, o.p);
+        const distance = delta.length();
+        delta.transformDirection(this.camera.matrixWorldInverse).multiplyScalar(distance);
+        position.set(delta.x, delta.y, delta.z, other.r);
+        const fade = THREE.MathUtils.smoothstep(ranks[j] - ranks[3], 0, .18);
+        u.uNeighborColor.value[j].copy(other.mesh.material.uniforms.uTint.value)
+          .lerp(other.glow, .35).multiplyScalar(fade * ranks[j]);
       }
       o.mesh.position.copy(o.p);
       o.mesh.scale.setScalar(o.r);
       u.uTime.value = time;
       u.uWobble.value = o.wobble;
       u.uHitAge.value = o.age;
-      u.uFlow.value.copy(o.v).multiplyScalar(1 / this.fluid.unit);
+      if (!this.paused) u.uFlow.value.lerp(this.tmp.copy(o.v).multiplyScalar(1 / this.fluid.unit),1-Math.exp(-.185*dt));
       u.uImpact.value.copy(o.impact);
       u.uHover.value = o.hover;
       u.uPulse.value = o.pulse;

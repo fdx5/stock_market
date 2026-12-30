@@ -128,7 +128,7 @@ export default function MarketBubblePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<number | null>(null);
-  const [panel, setPanel] = useState<number | null>(null);
+  const [panelCode, setPanelCode] = useState<string | null>(null);
   const [sector, setSector] = useState<string | null>(null);
   const [tracking,setTracking] = useState<string|null>(null);
   const [calm, setCalm] = useState(false);
@@ -137,10 +137,10 @@ export default function MarketBubblePage() {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => { if(e.key==="Escape") { if (tracking) setTracking(null); else setExpanded(false); } };
+    const escape = (e: KeyboardEvent) => { if(e.key==="Escape") { if (panelCode) setPanelCode(null); else if (tracking) setTracking(null); else setExpanded(false); } };
     document.addEventListener("keydown",escape);
     return () => document.removeEventListener("keydown",escape);
-  }, [tracking]);
+  }, [tracking,panelCode]);
   const [quality, setQuality] = useState("");
   const [palettes, setPalettes] = useState<Record<string, [string, string]>>({});
   const stageRef = useRef<HTMLDivElement>(null);
@@ -160,6 +160,8 @@ export default function MarketBubblePage() {
   }, []);
 
   const items = useMemo(() => board?.items.slice().sort((a, b) => a.rank - b.rank).slice(0, COUNT) ?? [], [board]);
+  const panelIndex = items.findIndex(item => item.code === panelCode);
+  const panel = panelIndex < 0 ? null : panelIndex;
   const logoOf = (item: StockBoardItem) => (market === "nasdaq" ? usCompanyLogoProxyUrl(item.code) : stockIconUrl(item.code));
 
   // data: full board on market change, the slim refresh every five seconds
@@ -167,7 +169,7 @@ export default function MarketBubblePage() {
     let alive = true;
     setLoading(true);
     setError("");
-    setPanel(null);
+    setPanelCode(null);
     setTracking(null);
     setSector(null);
     api
@@ -218,7 +220,7 @@ export default function MarketBubblePage() {
           hoverRef.current = i;
           setHover(i);
         },
-        onSelect: (i) => { setTracking(null); setPanel(i); },
+        onSelect: (i) => { setTracking(null); setPanelCode(itemsRef.current[i]?.code ?? null); },
         onOpen: (i) => {
           const it = itemsRef.current[i];
           if (!it) return;
@@ -317,7 +319,7 @@ export default function MarketBubblePage() {
 
   const hadPanel = useRef(false);
   useEffect(() => {
-    if (panel !== null) hadPanel.current = true;
+    if (panel !== null) { hadPanel.current = true; engineRef.current?.focus(panel); }
     else if (hadPanel.current) {
       hadPanel.current = false;
       engineRef.current?.resetCamera();
@@ -350,7 +352,7 @@ export default function MarketBubblePage() {
     if (!it) return;
     setTracking(null);
     engineRef.current?.focus(i);
-    setPanel(i);
+    setPanelCode(it.code);
     reportMarketBubbleEvent({ action: "bubble_click", market, code: it.code, name: it.name });
   };
 
@@ -581,12 +583,13 @@ export default function MarketBubblePage() {
 
       {panel !== null && items[panel] && (
         <>
-          <button className="bubble-panel-scrim ob-scrim" type="button" aria-label="종목토론 닫기" onClick={() => setPanel(null)} />
+          <button className="bubble-panel-scrim ob-scrim" type="button" aria-label="종목토론 닫기" onClick={() => setPanelCode(null)} />
           <MarketBubbleDiscussion
+            key={market + ":" + items[panel].code}
             item={items[panel]}
             market={market}
             colors={palettes[`${market}:${items[panel].code}`] ?? ["#a9bfd2", "#58748d"]}
-            onClose={() => setPanel(null)}
+            onClose={() => setPanelCode(null)}
           />
         </>
       )}

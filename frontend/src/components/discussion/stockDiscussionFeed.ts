@@ -2,6 +2,8 @@ import { api } from "../../api/client";
 import { dedupePosts, normalizeDomesticStream, normalizeGlobalDiscussion } from "./types";
 import type { AssetKind, DiscussionPost, MarketKind, UsSourceMode } from "./types";
 
+export const STOCK_DISCUSSION_BATCH_SIZE = 50;
+
 export interface DiscussionBatch {
   items: DiscussionPost[];
   nextOffset: string | null;
@@ -33,7 +35,7 @@ export async function fetchStockDiscussionBatch(
 
   if (source === "naver") {
     const type = kind === "ETF" ? "foreignEtf" : "foreignStock";
-    const res = await api.globalDiscussion(code, limit, offset, type);
+    const res = await api.globalDiscussion(code, limit, offset, type, signal);
     return {
       items: dedupePosts(res.items.map(normalizeGlobalDiscussion)),
       nextOffset: res.next_offset,
@@ -48,7 +50,7 @@ export async function fetchStockDiscussionBatch(
   let sourceLabel = "토스증권";
   let sourceUrl: string | null = null;
   for (let round = 0; round < 2 && items.length < limit; round++) {
-    const res = await load(code, Math.min(30, limit - items.length), nextOffset);
+    const res = await load(code, Math.min(30, limit - items.length), nextOffset, signal);
     sourceLabel = res.source_label || sourceLabel;
     sourceUrl = res.source_url || sourceUrl;
     items = dedupePosts([...items, ...res.items.map(normalizeGlobalDiscussion)]);

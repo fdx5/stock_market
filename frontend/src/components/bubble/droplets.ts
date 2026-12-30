@@ -25,6 +25,7 @@ export class Skin {
   strain = new Matrix3().multiplyScalar(0);
   pull = new Vector3();
   private pullVelocity = new Vector3();
+  private displacement = new Matrix3().multiplyScalar(0);
   private rate = new Matrix3().multiplyScalar(0);
   // Outward plane normals and fractional indentation for the three deepest contacts.
   pads = Array.from({ length: 3 }, () => new Vector4(0, 0, 0, 0));
@@ -59,15 +60,27 @@ export class Skin {
   }
 
   settle(dt: number, frequency: number) {
-    const v = this.rate.elements, m = this.strain.elements;
+    // Advance the underdamped oscillator analytically. Separate internal
+    // displacement from the soft saturation of the rendered deformation.
+    const v = this.rate.elements, m = this.displacement.elements;
+    const decay = 3.38, w2 = frequency * frequency;
+    const omega = Math.sqrt(w2 - decay * decay);
+    const damp = Math.exp(-decay * dt);
+    const c = Math.cos(omega * dt) * damp;
+    const s = Math.sin(omega * dt) * damp / omega;
     let power = 0;
     for (let i = 0; i < 9; i++) {
-      v[i] -= (frequency * frequency * m[i] + 5.9 * v[i]) * dt;
-      m[i] += v[i] * dt;
+      const before = m[i];
+      m[i] = (c + decay*s) * before + s*v[i];
+      v[i] = (c - decay*s)*v[i] - w2*s*before;
       power += m[i] * m[i];
     }
-    // Limit simultaneous compressions without changing their principal axes.
-    if (power > 0.137) this.strain.multiplyScalar(Math.sqrt(0.137 / power));
+    this.strain.copy(this.displacement).multiplyScalar((1 + (power/.167)**2)**-.25);
+    // det(I + strain) = 1 keeps the core volume as the jelly flattens.
+    const e=this.strain.elements;
+    e[0]++; e[4]++; e[8]++;
+    this.strain.multiplyScalar(1/Math.cbrt(this.strain.determinant()));
+    e[0]--; e[4]--; e[8]--;
   }
 }
 
@@ -162,9 +175,9 @@ export class Droplets {
   // A short spring contact replaces the instantaneous hard-sphere bounce.
   // Stiffness increases near the compression limit, particularly on fast throws.
   private pressure(depth: number, closing: number, radius: number, dt: number) {
-    const omega = 15.8 * MathUtils.clamp(Math.sqrt(this.unit / radius), 0.79, 1.26);
+    const omega = 14.4 * MathUtils.clamp(Math.sqrt(this.unit / radius), 0.79, 1.26);
     const strain = depth / radius;
-    return dt * Math.max(0, omega * omega * depth * (1 + 18 * strain * strain) + 0.074 * omega * closing);
+    return dt * Math.max(0, omega * omega * depth * (1 + 18 * strain * strain) + 0.097 * omega * closing);
   }
 
   private touch(o: Drop, sign: number, depth: number, dv: number, approach: number, contact: number, wall = false) {
@@ -174,7 +187,7 @@ export class Droplets {
     const bit = 1 << contact;
     const fresh = (o.skin.previous & bit) === 0;
     const energy = MathUtils.clamp(approach / (1.82 * this.unit), 0, 1);
-    const kick = Math.min(1.36, 2.96 * dv / o.r) + (fresh ? .96*energy : 0);
+    const kick = Math.min(1.12, 2.51 * dv / o.r) + (fresh ? .37*energy : 0);
     o.skin.press(normal, sign, depth / o.r, kick);
     // One pulse on entry, even if the pointer holds a drop against a wall.
     // The board has 20 companies plus the six glass walls.
@@ -289,7 +302,7 @@ export class Droplets {
         const limit = Math.max(0,this.half[axis]-.72*o.r);
         o.p[axis] = MathUtils.clamp(o.p[axis],-limit,limit);
       }
-      o.skin.settle(dt, 14.8 * MathUtils.clamp(Math.sqrt(this.unit / o.targetR), 0.76, 1.25));
+      o.skin.settle(dt, 15.2 * MathUtils.clamp(Math.sqrt(this.unit / o.targetR), 0.76, 1.25));
       o.wobble *= Math.exp(-dt * 2.45);
       o.age += dt;
     }

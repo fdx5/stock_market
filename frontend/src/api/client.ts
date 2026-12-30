@@ -1661,9 +1661,10 @@ export const api = {
     getJSONFresh<EtfItem>(`${BASE}/etfs/${encodeURIComponent(code)}/quote?region=${region}`),
   etfDiscussions: () => getJSONFresh<{ items: Record<string, BoardPost[]> }>(`${BASE}/etfs/discussions?region=KR`),
   etfGlobalDiscussions: () => getJSONFresh<{ items: Record<string, GlobalDiscussionPost[]> }>(`${BASE}/etfs/discussions?region=US`),
-  tossEtfDiscussion: (code: string, limit = 10, offset?: string | null) =>
+  tossEtfDiscussion: (code: string, limit = 10, offset?: string | null, signal?: AbortSignal) =>
     getJSONFresh<GlobalDiscussionPage>(
-      `${BASE}/etfs/${encodeURIComponent(code)}/toss-discussion?limit=${limit}${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`
+      `${BASE}/etfs/${encodeURIComponent(code)}/toss-discussion?limit=${limit}${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`,
+      signal,
     ),
   search: (q: string, signal?: AbortSignal, includeEtf = false) => getJSON<StockSearchResult[]>(`${BASE}/search?q=${encodeURIComponent(q)}${includeEtf ? "&include_etf=true" : ""}`, { signal }),
   scannerStockSearch: (market: ScannerStockMarket, q: string, signal: AbortSignal) =>
@@ -1895,16 +1896,18 @@ export const api = {
   treasuryHeadlines: () => getJSONFresh<{ items: TreasuryHeadline[]; source: string }>(`${BASE}/global/treasuries/quotes`),
   globalEnrichment: (code: string, lang: string = "ko", signal?: AbortSignal) =>
     getJSON<GlobalEnrichment>(`${BASE}/global/${code}/enrichment?lang=${lang}`, { signal }),
-  globalDiscussion: (code: string, limit = 10, offset?: string | null, discussionType: "foreignStock" | "foreignEtf" = "foreignStock") =>
+  globalDiscussion: (code: string, limit = 10, offset?: string | null, discussionType: "foreignStock" | "foreignEtf" = "foreignStock", signal?: AbortSignal) =>
     getJSON<GlobalDiscussionPage>(
-      `${BASE}/global/${code}/discussion?limit=${limit}&discussion_type=${discussionType}${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`
+      `${BASE}/global/${code}/discussion?limit=${limit}&discussion_type=${discussionType}${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`,
+      { signal },
     ),
   /** A US listing's 종목토론 from Toss's board. Same response shape as
    *  `globalDiscussion`, which is what lets the backend fall back to Naver's 해외종목
    *  토론방 for a ticker Toss does not list without the caller noticing. */
-  tossDiscussion: (code: string, limit = 10, offset?: string | null) =>
+  tossDiscussion: (code: string, limit = 10, offset?: string | null, signal?: AbortSignal) =>
     getJSON<GlobalDiscussionPage>(
-      `${BASE}/global/${encodeURIComponent(code)}/toss-discussion?limit=${limit}${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`
+      `${BASE}/global/${encodeURIComponent(code)}/toss-discussion?limit=${limit}${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`,
+      { signal },
     ),
   /** Korean-language news for a US listing, from Toss. Paged at the source, so `page`
    *  really does advance — unlike the Naver-search path, which answers one block. */

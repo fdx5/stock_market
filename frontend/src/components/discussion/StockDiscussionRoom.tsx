@@ -5,7 +5,7 @@ import { Link } from "../../router";
 import { reportDiscussionPostClick } from "../../useActivityTracking";
 import DiscussionPulseBar from "./DiscussionPulseBar";
 import ReaderPane from "./ReaderPane";
-import { fetchStockDiscussionBatch } from "./stockDiscussionFeed";
+import { fetchStockDiscussionBatch, STOCK_DISCUSSION_BATCH_SIZE as BATCH_SIZE } from "./stockDiscussionFeed";
 import {
   AssetKind,
   AssetTarget,
@@ -23,7 +23,6 @@ import {
 } from "./types";
 import "../../discussionExplorer.css";
 
-const BATCH_SIZE = 50;
 const DESKTOP_SPLIT_MIN = 1024;
 const INITIAL_STREAM_SLICE = 12;
 const INITIAL_COMPACT_SLICE = 20;

@@ -22,13 +22,14 @@ function moduleFor(file) {
 
 test("every optical material and Blender module is pinned on the asset CDN", () => {
   const cdn = JSON.parse(read("../../backend/app/data/asset_cdn.json"));
-  for (const file of ["lenses-v2.glb", "crystal-v1.glb", "nebulosa-v1.webp", "gel-8192-v1.ktx2", "gel-2048-v1.ktx2"]) {
+  for (const file of ["vapor-rg128-v1.bin", "lenses-v2.glb", "crystal-v1.glb", "nebulosa-v1.webp", "gel-8192-v1.ktx2", "gel-2048-v1.ktx2"]) {
     const key = "3d/bubbles/" + file;
     const data = read("../public/" + key);
     const digest = createHash("sha256").update(data).digest("hex");
     assert.equal(cdn.published_sha256[key], digest);
     assert.equal(cdn.files[key], createHash("sha1").update(data).digest("hex"));
     assert.equal(cdn.routes[key], "objects/" + digest + "." + file.split(".").pop());
+    if (file.endsWith(".bin")) assert.equal(data.length, 128 ** 3 * 2);
     if (file.endsWith("ktx2")) {
       const side = Number(file.split("-")[1]);
       assert.equal(data.readUInt32LE(20), side);
@@ -152,6 +153,11 @@ test("a head-on pair separates and transfers momentum without a phantom depth hi
   let compression = 0, rebound = 0;
   for (let i = 0; i < 72; i++) {
     fluid.advance(pair, 1 / 120, null);
+    for (const orb of pair) {
+      const deformation = orb.skin.strain.clone();
+      for (const i of [0, 4, 8]) deformation.elements[i]++;
+      assert.ok(Math.abs(deformation.determinant() - 1) < 1e-6);
+    }
     compression = Math.min(compression, pair[0].skin.strain.elements[0]);
     rebound = Math.max(rebound, pair[0].skin.strain.elements[0]);
   }
@@ -194,4 +200,87 @@ test("cinema frames the entire equal-sided cube through a seamless 360-degree pa
       if(t===64) assert.ok(f.home.distanceTo(home.home)<1e-6);
     }
   }
+});
+
+test("the three vapor streams share one instanced mesh and the simulation clock", () => {
+  const { createVapor } = moduleFor("vapor");
+  const clock = { value: 0 };
+  const mesh = createVapor({ uTime: clock });
+  const packets = mesh.geometry.getAttribute("parcel");
+  assert.ok(packets.isInstancedBufferAttribute);
+  assert.equal(mesh.geometry.instanceCount, packets.count);
+  assert.equal(mesh.material.uniforms.uTime, clock);
+  assert.equal(mesh.material.depthWrite, false);
+  assert.ok(mesh.renderOrder < 1);
+  const occupied = [new Set(), new Set(), new Set()];
+  for (let i = 0; i < packets.count; i++) {
+    const age = packets.getY(i);
+    assert.ok(age >= 0 && age < 1);
+    occupied[packets.getX(i)].add(Math.floor(age * 32));
+  }
+  assert.ok(occupied.every((bins) => bins.size === 32));
+  mesh.geometry.dispose();
+  mesh.material.dispose();
+});
+
+test("optical profiles survive sorting and distinguish symbols in the same market", () => {
+  const { finishFor } = moduleFor("finish");
+  const symbols = Array.from({ length: 150 }, (_, i) => "kospi:" + String(i).padStart(6, "0"));
+  const profiles = symbols.map(finishFor);
+  assert.deepEqual(symbols.reverse().map(finishFor).reverse(), profiles);
+  assert.equal(new Set(profiles.map(p => p[0])).size, 5);
+  assert.equal(new Set(profiles.map(p => p[1])).size, profiles.length);
+  assert.ok(profiles.every(([,angle,gloss,grain]) =>
+    Math.abs(angle) <= Math.PI && gloss >= 0 && gloss <= 1 && grain > 0));
+});
+
+// Exercise the same public feed used by the stock detail room. The fake
+// client records only fixture arguments and never opens a network connection.
+test("discussion feed preserves the detail room's source, cursor and cancellation", async () => {
+  const calls = [];
+  const api = {
+    async boardStream(...args) {
+      calls.push(args);
+      const item = { nid: "7", title: "A &amp; B", preview: "summary", date: "" };
+      return { items: [item, item], next_offset: "more" };
+    },
+    async tossDiscussion(...args) {
+      calls.push(args);
+      const from = args[2] ? 30 : 0;
+      return {
+        items: Array.from({ length: args[1] }, (_, i) => ({ id: String(from+i), text: "inline", written_at: "" })),
+        next_offset: from ? null : "next",
+      };
+    },
+    async globalDiscussion(...args) {
+      calls.push(args);
+      return { items: [], next_offset: null };
+    },
+  };
+  function load(path, dependencies) {
+    const exports = {};
+    runInNewContext(ts.transpileModule(read("../src/" + path + ".ts").toString(), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText, { exports, require: key => dependencies[key] });
+    return exports;
+  }
+  const types = load("components/discussion/types", { "../../discussionTime": load("discussionTime", {}) });
+  const feed = load("components/discussion/stockDiscussionFeed", { "../../api/client": { api }, "./types": types });
+  const signal = new AbortController().signal;
+  const options = { limit: feed.STOCK_DISCUSSION_BATCH_SIZE, fresh: true, signal };
+  const kr = await feed.fetchStockDiscussionBatch("005930", "KR", "STOCK", options);
+  assert.equal(kr.items.length, 1);
+  assert.equal(kr.items[0].title, "A & B");
+  assert.equal(kr.items[0].hasFullBodyInline, false);
+  assert.equal(kr.nextOffset, "more");
+  const us = await feed.fetchStockDiscussionBatch("TEST", "US", "STOCK", options);
+  assert.equal(us.items.length, 50);
+  assert.equal(us.items[0].hasFullBodyInline, true);
+  await feed.fetchStockDiscussionBatch("TEST", "US", "STOCK", { ...options, source: "naver" });
+  assert.deepEqual(calls, [
+    ["005930", 50, null, true, signal],
+    ["TEST", 30, null, signal],
+    ["TEST", 20, "next", signal],
+    ["TEST", 50, null, "foreignStock", signal],
+  ]);
 });
