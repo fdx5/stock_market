@@ -13,7 +13,7 @@ import "./bubble/observatory.css";
 
 /* 증시버블 — the market as an observatory.
  *
- * The top twenty names in a market form a cluster or float freely:
+ * The top twenty names in a market float inside a glass chamber:
  * size is market value, the glass takes its colour from the company logo,
  * the rim shows the day's move, and the logo sits inside each sphere like a
  * medallion. A focused lens carries the stock’s recent price history.
@@ -131,7 +131,7 @@ export default function MarketBubblePage() {
   const [panel, setPanel] = useState<number | null>(null);
   const [sector, setSector] = useState<string | null>(null);
   const [tracking,setTracking] = useState<string|null>(null);
-  const [clustered, setClustered] = useState(true);
+  const [calm, setCalm] = useState(false);
   const [auto, setAuto] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [paused, setPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [expanded, setExpanded] = useState(false);
@@ -286,8 +286,8 @@ export default function MarketBubblePage() {
     engineRef.current?.setSectorFocus(sector);
   }, [sector, items]);
   useEffect(() => {
-    engineRef.current?.setClustered(clustered);
-  }, [clustered]);
+    engineRef.current?.setCalm(calm);
+  }, [calm]);
   useEffect(() => {
     engineRef.current?.setAutoRotate(auto);
   }, [auto]);
@@ -483,7 +483,7 @@ export default function MarketBubblePage() {
         <span className="ob-legend-size">
           <i />
           <i />
-          <i /> 크기 시가총액　고리 상위 3종목
+          <i /> 크기 = 시가총액
         </span>
       </div>
 
@@ -492,16 +492,16 @@ export default function MarketBubblePage() {
           <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" fill="none" strokeWidth="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 0v6m0 12v6M0 12h6m12 0h6"/></svg>
           <span>{tracked ? "탐색 종료" : "종목 탐색"}</span>
         </button>
-        <button type="button" className="ob-mode" aria-pressed={!clustered} title={clustered ? "자유롭게 흩어 보기" : "시총 순으로 모으기"} onClick={() => {
+        <button type="button" className="ob-mode" aria-pressed={calm} title={calm ? "활발하게 움직이기" : "잔잔하게 움직이기"} onClick={() => {
           setTracking(null);
-          setClustered(v => !v);
+          setCalm(v => !v);
           setPaused(false);
           engineRef.current?.resetCamera();
         }}>
           <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" strokeWidth="1.6" aria-hidden="true">
-            <circle cx="12" cy="12" r="6"/><ellipse cx="12" cy="12" rx="11" ry="3.8" transform="rotate(-28 12 12)"/>
+            <path d="M2 8 Q7 3 12 8 T22 8 M2 14 Q7 9 12 14 T22 14 M2 20 Q7 15 12 20 T22 20"/>
           </svg>
-          <span>{clustered ? "궤도형" : "자유형"}</span>
+          <span>{calm ? "잔잔하게" : "활발하게"}</span>
         </button>
         <button type="button" onClick={() => {setTracking(null); engineRef.current?.resetCamera();}} title="처음 시점으로">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 8a9 9 0 1 1 0 8M4 2v6h6"/></svg><span>시점 초기화</span>

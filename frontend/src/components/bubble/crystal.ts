@@ -1,0 +1,166 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { GLASS_VERT, INTERIOR_FRAG, PANE_FRAG } from "./glassShaders";
+import type { Drop } from "./droplets";
+
+// Shared, tileable 3D turbulence. Two independent noise fields fit in 512 KiB.
+// Precompute the octaves once, so marching a ray only needs hardware filtering.
+function turbulence() {
+  const side = 64, voxels = side ** 3;
+  const bytes = new Uint8Array(voxels * 2);
+  let seed = 5139;
+  for (let channel=0; channel<2; channel++) {
+    const volume = new Float32Array(voxels);
+    for (let n=4; n<=64; n*=2) {
+      const lattice = new Float32Array(n**3);
+      for(let i=0;i<lattice.length;i++) {
+        seed = (Math.imul(1664525,seed)+1013904223) >>> 0;
+        lattice[i] = (seed/4294967296-.5)*220*(4/n)**.84;
+      }
+      const sample = (x:number,y:number,z:number) => lattice[(x%n)+n*((y%n)+n*(z%n))];
+      const smooth = (f:number) => f*f*(3-2*f);
+      for(let z=0,k=0; z<side; z++) for(let y=0;y<side;y++) {
+        const b=y*n/side,c=z*n/side,j=Math.floor(b),l=Math.floor(c);
+        const v=smooth(b-j),w=smooth(c-l);
+        const slice = (i:number) => (sample(i,j,l)*(1-v)+sample(i,j+1,l)*v)*(1-w)
+                                 + (sample(i,j,l+1)*(1-v)+sample(i,j+1,l+1)*v)*w;
+        let lo=slice(0),hi=slice(1);
+        for(let x=0;x<side;x++,k++) {
+          const a=x*n/side,i=Math.floor(a);
+          if(x && a===i){lo=hi; hi=slice(i+1);}
+          volume[k]+=lo+(hi-lo)*smooth(a-i);
+        }
+      }
+    }
+    for(let i=0;i<voxels;i++) bytes[2*i+channel]=THREE.MathUtils.clamp(128+volume[i],0,255);
+  }
+  const tex = new THREE.Data3DTexture(bytes,side,side,side);
+  tex.format=THREE.RGFormat;
+  tex.minFilter=tex.magFilter=THREE.LinearFilter;
+  tex.wrapS=tex.wrapT=tex.wrapR=THREE.RepeatWrapping;
+  tex.needsUpdate=true;
+  return tex;
+}
+
+export class Crystal {
+  readonly half = new THREE.Vector3(1,1,1);
+  readonly space = { value: null as THREE.Texture | null };
+  readonly pan = { value: new THREE.Vector2() };
+  readonly cover = { value: new THREE.Vector2() };
+  private clock = { value: 0 };
+  readonly fog = turbulence();
+  private pixels = new THREE.Vector2(1,1);
+  private frame = { value: new THREE.FramebufferTexture(1,1) };
+  private front = new THREE.Scene();
+  private inner: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+  private outer: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
+  private centers=Array.from({length:20},()=>new THREE.Vector4());
+  private currents=Array.from({length:20},()=>new THREE.Vector4());
+  private colors=Array.from({length:20},()=>new THREE.Color());
+  private lenses=new Map<string,THREE.BufferGeometry>();
+  private controller=new AbortController();
+  private look = new THREE.Vector3();
+
+  constructor(scene: THREE.Scene) {
+    const geometry=new THREE.BoxGeometry(2,2,2);
+    const uniforms={
+      uHalf:{value:this.half}, uSpace:this.space, uPan:this.pan, uCover:this.cover,
+      uTime:this.clock, uFog:{value:this.fog}, uFrame:this.frame, uPixels:{value:this.pixels},
+      uCenters:{value:this.centers}, uCurrents:{value:this.currents}, uColors:{value:this.colors},
+    };
+    this.inner=new THREE.Mesh(geometry,new THREE.ShaderMaterial({
+      uniforms,vertexShader:GLASS_VERT,fragmentShader:INTERIOR_FRAG,side:THREE.BackSide,depthWrite:false,
+    }));
+    this.outer=new THREE.Mesh(geometry,new THREE.ShaderMaterial({
+      uniforms,vertexShader:GLASS_VERT,fragmentShader:PANE_FRAG,depthWrite:false,depthTest:false,
+    }));
+    this.inner.frustumCulled=this.outer.frustumCulled=false;
+    this.inner.renderOrder=-90;
+    scene.add(this.inner);
+    this.front.add(this.outer);
+    void this.load("lenses-v2.glb").catch(()=>{}); // Keep procedural lenses offline.
+    void this.load("crystal-v1.glb").catch(()=>{}); // Keep the analytic box.
+    void this.photo().catch(()=>{}); // Procedural clouds remain visible.
+  }
+
+  private async bytes(name:string) {
+    const response=await fetch("/3d/bubbles/"+name,{signal:this.controller.signal});
+    if(!response.ok) throw Error("Missing glass asset");
+    return response;
+  }
+
+  private async photo() {
+    const blob=await (await this.bytes("nebulosa-v1.webp")).blob();
+    const bitmap=await createImageBitmap(blob,{imageOrientation:"flipY"});
+    if(this.controller.signal.aborted){bitmap.close();return;}
+    const tex=new THREE.Texture(bitmap);
+    tex.wrapS=tex.wrapT=THREE.MirroredRepeatWrapping;
+    tex.needsUpdate=true;
+    this.space.value=tex;
+  }
+
+  private async load(name:string) {
+    const bytes=await (await this.bytes(name)).arrayBuffer();
+    const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const gltf=await loader.parseAsync(bytes,"");
+    gltf.scene.traverse(obj=>{
+      if(!(obj instanceof THREE.Mesh))return;
+      for(const material of [obj.material].flat()) material.dispose();
+      if(this.controller.signal.aborted) obj.geometry.dispose();
+      else if(obj.name==="Crystal"){
+        this.inner.geometry.dispose();
+        this.inner.geometry=this.outer.geometry=obj.geometry;
+      } else this.lenses.set(obj.name,obj.geometry);
+    });
+  }
+
+  lens(index:number,lite:boolean,focus:boolean,fallback:THREE.BufferGeometry){
+    const key=focus || (!lite && index<3) ? "LensMacro" : lite && index>=3 ? "LensTouch" : "Lens";
+    return this.lenses.get(key) ?? fallback;
+  }
+
+  update(renderer:THREE.WebGLRenderer,time:number,camera:THREE.PerspectiveCamera,drops:(Drop & {glow:THREE.Color})[]){
+    renderer.getDrawingBufferSize(this.pixels);
+    this.clock.value=time;
+    const look=camera.getWorldDirection(this.look);
+    this.pan.value.set(.19*look.x+.014*Math.sin(.13*time),.16*look.y+.009*Math.cos(.16*time));
+    const ratio=camera.aspect/(1672/941);
+    this.cover.value.set(Math.min(1,ratio),Math.min(1,1/ratio)).multiplyScalar(.96);
+    for(let i=0;i<this.centers.length;i++){
+      const o=drops[i];
+      if(!o){this.centers[i].w=0;continue;}
+      this.centers[i].set(o.p.x,o.p.y,o.p.z,o.r);
+      const scale=1/Math.max(o.r,1);
+      this.currents[i].set(o.v.x*scale,o.v.y*scale,o.v.z*scale,o.wobble);
+      this.colors[i].copy(o.glow);
+    }
+  }
+
+  // Copy the live scene at drawing-buffer resolution, including MSAA resolve.
+  // The front bevel can then refract the actual moving drops and rear walls.
+  transmit(renderer:THREE.WebGLRenderer,camera:THREE.Camera) {
+    const image=this.frame.value.image;
+    if(image.width!==this.pixels.x || image.height!==this.pixels.y){
+      this.frame.value.dispose();
+      this.frame.value=new THREE.FramebufferTexture(this.pixels.x,this.pixels.y);
+      this.frame.value.minFilter=this.frame.value.magFilter=THREE.LinearFilter;
+    }
+    renderer.copyFramebufferToTexture(this.frame.value);
+    renderer.autoClear=false;
+    renderer.render(this.front,camera);
+    renderer.autoClear=true;
+  }
+
+  dispose(){
+    this.controller.abort();
+    (this.space.value?.image as ImageBitmap | undefined)?.close();
+    this.space.value?.dispose();
+    this.fog.dispose();
+    this.frame.value.dispose();
+    this.inner.geometry.dispose();
+    this.inner.material.dispose();
+    this.outer.material.dispose();
+    for(const lens of this.lenses.values())lens.dispose();
+  }
+}

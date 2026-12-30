@@ -3,7 +3,7 @@
 // quote remains on a stable plane inside it.
 export const SPHERE_VERT = /* glsl */ `
 uniform float uTime, uSeed, uHitAge, uWobble, uHover;
-uniform vec3 uImpact, uFlow, uPull;
+uniform vec3 uImpact, uFlow, uPull, uHalf;
 uniform mat3 uStrain;
 uniform vec4 uPads[3];
 varying vec3 vN, vV, vD;
@@ -40,6 +40,11 @@ vec3 shape(vec3 n){
     float k=max(0.,shoulder-abs(gap));
     p-=pad.xyz*(max(-gap,0.)+.25*k*k/shoulder)*spread;
   }
+  // Clip residual oscillations to the six planes, even during a hard drag.
+  float radius=length(modelMatrix[0].xyz);
+  vec3 center=modelMatrix[3].xyz;
+  vec3 gap=(uHalf-sign(p)*center)/radius-abs(p);
+  p-=sign(p)*(max(-gap,0.)+pow(max(vec3(.0),.07-abs(gap)),vec3(2.))/.28);
   return p;
 }
 void main(){
@@ -58,7 +63,12 @@ void main(){
 `;
 
 export const SPHERE_FRAG = /* glsl */ `
-uniform sampler2D uLogo,uCaption,uSurface;
+uniform highp sampler3D uFog;
+uniform vec3 uHalf;
+uniform sampler2D uLogo,uCaption,uSurface,uSpace;
+uniform vec2 uPan;
+uniform vec4 uNeighbor;
+uniform vec3 uNeighborColor;
 uniform float uSurfaceMix;
 uniform float uGhost,uHasLogo,uGlowAmt,uTime,uSeed,uHover,uPulse,uDim;
 uniform vec3 uTint,uGlow;
@@ -106,7 +116,7 @@ void main(){
   vec3 nectar=mix(fruit,vec3(1.,.28,.052),smoothstep(.32,.95,brand.r)*.35);
   vec3 pulp=mix(nectar,glass,juice*.55);
   float shell=exp(-sq((r-.74)*5.));
-  col+=pulp*(.065+shell*(.17+.17*juice+.41*sugar+.14*zest));
+  col+=pulp*(.04+shell*(.128+.15*juice+.39*sugar+.12*zest));
   col+=mix(pulp,vec3(1.,.7,.32),.16)*.51*zest*shell;
   float gas=pocket.g;
   // Veiling at the front of the lens keeps small inclusions behind the type.
@@ -120,22 +130,36 @@ void main(){
   col+=pulp*core.g*uSurfaceMix*.10;
   col+=nectar*exp(-sq((r-.69)*5.5))*smoothstep(-.4,.85,-d.y)*.31;
   col+=mix(brand,vec3(1.,.81,.46),.2)*zest*shell*.31;
-  // Reflected ribs of the outer gallery curve around the grazing edge.
-  float arc=atan(R.y,R.x+.0001)+t*.034;
-  float flutes=smoothstep(.07,.21,abs(sin(arc*24.)));
-  float enamel=exp(-sq((f-.54-.055*sin(arc*2.))*40.));
-  col+=mix(polar,vec3(.99,.9,.82),.58)*flutes*enamel*(.21+.15*cos(arc*3.));
+  // Refract the nebula through the two interfaces of the drop. Internal
+  // light pools on the side opposite the dominant reflection.
+  vec3 exitNormal=normalize(N-2.*dot(N,T)*T);
+  vec3 ray=refract(T,-exitNormal,1.45);
+  vec3 behind=texture2D(uSpace,.5+uPan+.61*ray.xy).rgb;
+  vec3 reflected=texture2D(uSpace,.5+uPan+.63*R.xy).rgb;
+  col+=behind*behind*(.054+.61*veil)*(.45+nectar);
+  col+=reflected*reflected*(.09+1.3*pow(rim,2.));
+  float neighbor=max(0.,dot(R,uNeighbor.xyz));
+  float contact=max(0.,dot(N,uNeighbor.xyz));
+  col+=uNeighborColor*uNeighbor.w*(.38*pow(neighbor,18.)+.84*pow(contact,14.));
   float caustic=.57+.43*sin(5.*a+t+.8*sin(8.*T.x+uTime*.43));
-  float band=f-.49-.033*sin(3.*a+t);
-  col+=glass*exp(-sq(band*8.))*(.06+.22*caustic);
-  col+=mix(brand,polar,.55)*exp(-sq(band*35.))*(.07+.45*caustic);
-  col+=film*.18*exp(-sq((band+.042)*50.));
-  col+=polar*exp(-sq((f-.28)*28.))*(.17+.22*caustic);
-  col+=ink*(.34+1.65*uGlowAmt)*exp(-sq((f-.175)*15.));
-  col+=mix(ink,polar,.32)*pow(rim,8.)*(1.34+hit);
+  float edge=f-.36-.062*sin(3.*a+t)-.05*sugar;
+  col+=mix(brand,polar,.53)*exp(-sq(edge*11.))*(.08+.42*caustic);
+  col+=film*.26*exp(-sq((edge+.042)*40.))*caustic;
+  col+=ink*(.22+1.35*uGlowAmt)*exp(-sq((f-.175)*11.));
+  col+=mix(ink,polar,.38)*pow(rim,6.)*(1.14+hit);
+  // Pinpoint highlights on suspended pockets of air in the gel.
+  vec2 cell=samplePos*81.+vec2(.0,-.16*uTime);
+  vec2 id=floor(cell);
+  vec2 rand=fract(sin(vec2(dot(id,vec2(17.,73.)),dot(id,vec2(67.,11.))))*415.3);
+  vec2 delta=(fract(cell)-.25-.5*rand)/(.06+.16*rand.x);
+  float bubble=length(delta);
+  float strength=smoothstep(.56,.91,rand.y)*veil;
+  col*=1.-.48*strength*(1.-smoothstep(.55,1.,bubble));
+  col+=strength*vec3(.74,.92,1.)*(.28*exp(-sq((bubble-.83)*4.))+
+       1.45*spot(delta-vec2(-.24,.39),vec2(3.8)));
   // Reflected softbox, arched skylight and high-energy pin lights. Analytic
   // lights avoid extra scene draws per company.
-  vec2 q=d-vec2(-.39+.027*sin(t),.61);
+  vec2 q=d-vec2(-.39+.068*sin(t)+.09*V.x,.64+.05*V.y);
   q.y+=.19*q.x*q.x;
   q=mat2(.85,-.527,.527,.85)*q;
   col+=vec3(.58,.84,1.)*(spot(q,vec2(3.4,11.))*.21+spot(q,vec2(6.,22.))*.64);
@@ -147,12 +171,22 @@ void main(){
   col+=polar*spot(d-vec2(.72,.31),vec2(18.,5.))*.32;
   col+=vec3(.82,.98,1.)*spot(d-vec2(.69,.408),vec2(39.,19.))*.98;
   col+=vec3(.82,.98,1.)*spot(d-vec2(.64,.494),vec2(67.,54.))*1.7;
-  float arch=R.y-.57+.14*R.x+.05*sin(6.*R.x+t);
+  float arch=R.y-.57+.14*R.x+.05*sin(6.*R.x+t)+.18*V.y;
   col+=vec3(.56,.82,1.)*exp(-sq(arch*20.))*smoothstep(.24,.62,rim)*.66;
   float pool=d.y+.79-.54*d.x*d.x+.018*cos(8.*d.x+t);
   col+=mix(glass,polar,.55)*exp(-sq(pool*22.)-sq(d.x*1.95))*.76;
   col+=vec3(.91,.96,1.)*exp(-sq(pool*67.)-sq((d.x-.25)*6.))*.84;
   col+=mix(glass,ink,.45)*hit*pow(rim,.8)*1.3;
+  // Dark and bright sides of the meniscus, refracted smoke in front of the lens.
+  col*=1.-.42*exp(-sq((f-.44)*14.));
+  vec3 positionWS=cameraPosition-transpose(mat3(viewMatrix))*vV;
+  vec3 p=positionWS/uHalf;
+  vec3 qFog=p*vec3(.55,.68,.47);
+  float wind=uTime*.051;
+  vec2 mist=texture(uFog,qFog+vec3(wind,-wind*.48,.31*wind)).rg;
+  float depth=clamp(.5-.5*p.z,0.,1.);
+  col+=(vec3(.58,.16,1.)*smoothstep(.57,.86,mist.r)+vec3(.01,.7,1.)*
+    smoothstep(.54,.94,mist.g))*depth*veil*.27;
   // Glass medallion and a shadow cast onto the recessed quote plane.
   vec2 seal=d-vec2(.0,.375);
   float radius=length(seal);
@@ -170,7 +204,7 @@ void main(){
   vec4 caption=texture2D(uCaption,textUV);
   col=mix(col,caption.rgb*1.3,caption.a*(1.-step(.5,max(abs(textUV.x-.5),abs(textUV.y-.5)))));
   col=mix(col,col*.09+vec3(.002,.005,.018),uDim);
-  gl_FragColor=vec4(col,uGhost*mix(.85+.15*rim,1.,max(badge,caption.a)));
+  gl_FragColor=vec4(col,uGhost*mix(.96+.04*rim,1.,max(badge,caption.a)));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -198,87 +232,19 @@ void main() {
 }
 `;
 
-// Shared noise for the refracted star field.
-const SKY_NOISE = /* glsl */ `
-float hash(vec2 p){
-  vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
-  q+=dot(q,q.yzx+33.33);
-  return fract((q.x+q.y)*q.z);
-}
-float noise(vec2 p){
-  vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
-}
-`;
-
-export const SKY_VERT = SKY_NOISE + /* glsl */ `
+export const SKY_VERT = /* glsl */ `
 varying vec2 vUv;
-varying vec3 vWaterLight;
-uniform vec4 uWaves[4];
-uniform float uRadii[4], uTime;
-uniform vec2 uRes;
-void main(){
-  vec2 aspect=vec2(uRes.x/uRes.y,1.);
-  vec2 offset=vec2(0.);
-  // Evaluate refraction on the background mesh, not once per display pixel.
-  for(int i=0;i<4;i++){
-    float age=uTime-uWaves[i].w;
-    if(age<0.||age>1.25||uRadii[i]<=0.) continue;
-    vec4 proj=projectionMatrix*viewMatrix*vec4(uWaves[i].xyz,1.);
-    if(proj.w<1.) continue;
-    float radius=projectionMatrix[1].y*uRadii[i]/proj.w;
-    vec2 q=(position.xy-proj.xy/proj.w)*aspect/radius;
-    float d=length(q);
-    float delta=d-.85*(.07+2.8*(1.-exp(-1.9*age)));
-    float wave=sin(delta*8.)*exp(-2.7*abs(delta))*smoothstep(0.,.08,age);
-    offset+=q/max(d,.1)*radius*wave*(1.-smoothstep(.1,1.25,age));
-  }
-  vUv=uv+offset*.078/aspect;
-  vec2 p=(vUv-.5)*aspect;
-  float t=uTime*.33;
-  float a=(p.x+.09)/(1.61-vUv.y);
-  vWaterLight=vec3(noise(vec2(a*12.+t*.38,t*.51)),noise(vec2(a*37.-t*.41,t*.42)),
-                   noise(p*vec2(3.,4.)+vec2(t*.12,t*.25)));
-  gl_Position=vec4(position.xy,.9999,1.);
-}
+void main(){vUv=uv;gl_Position=vec4(position.xy,.9999,1.);}
 `;
-
-export const SKY_FRAG = SKY_NOISE + /* glsl */ `
-uniform float uTime;
-uniform vec2 uRes;
-varying vec3 vWaterLight;
+export const SKY_FRAG = /* glsl */ `
+uniform sampler2D uSpace;
+uniform vec2 uPan,uCover;
 uniform vec3 uMood;
 varying vec2 vUv;
-float dust(vec2 p) {
-  mat2 m=mat2(1.68,1.18,-1.18,1.68);
-  float v=.0, amp=.54;
-  for(int j=0;j<5;j++){
-    v+=amp*noise(p);
-    p=m*p+.15;
-    amp*=.51;
-  }
-  return v;
-}
 void main(){
-  float t=uTime*.019;
-  vec2 p=(vUv-.5)*vec2(uRes.x/max(uRes.y,1.),1.);
-  p.x-=uRes.x>930. && uRes.y>460. ? 136./uRes.y : 0.;
-  vec2 q=mat2(.954,-.30,.30,.954)*p;
-  float haze=dust(q*vec2(3.,7.)+vec2(t,-t*.5));
-  float plume=dust(q*vec2(5.,15.)+vec2(haze*1.5,t+haze));
-  float y=q.y+.13*sin(3.7*q.x+t)+.26*(haze-.5);
-  float g=exp(-abs(y)*6.);
-  vec3 cloud=mix(vec3(.10,.24,.88),vec3(.01,.81,.94),smoothstep(-.48,.62,q.x+plume*.39));
-  cloud=mix(cloud,vec3(.68,.15,.88),smoothstep(.05,.62,-q.x+y));
-  vec3 col=vec3(.008,.019,.054)+vec3(.014,.026,.059)*haze;
-  col+=cloud*(.042+.67*g)*pow(max(.0,plume),2.25)*(.47+haze);
-  col+=vec3(.36,.52,1.)*g*g*pow(plume,5.)*2.8;
-  // Two faint diffraction arcs from the outer halo of the cluster.
-  float d=length(q*vec2(.72,1.));
-  col+=mix(uMood,cloud,.75)*(.05*exp(-abs(d-.46)*83.)+.028*exp(-abs(d-.49)*245.));
-  col+=vWaterLight.z*.013;
-  col*=1.-.56*smoothstep(.29,.78,length(p*vec2(.76,1.)));
-  gl_FragColor=vec4(col,1.);
+  vec3 gas=texture2D(uSpace,.5+(vUv-.5)*uCover+uPan).rgb;
+  float fade=1.-.56*smoothstep(.39,.79,length(vUv-.5));
+  gl_FragColor=vec4((gas*vec3(.37,.43,.54)+.021*uMood)*fade,1.);
 }
 `;
 export const STAR_VERT = /* glsl */ `

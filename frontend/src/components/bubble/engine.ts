@@ -16,10 +16,8 @@ import { isUsQuote } from "../../quoteTone";
 
 import { Droplets, Skin, type Drop } from "./droplets";
 import { OpticalSurface } from "./opticalSurface";
-import { AssemblyHall } from "./assemblyHall";
+import { Crystal } from "./crystal";
 import { PriceRibbon } from "./priceRibbon";
-import { createDisk } from "./disk";
-import { OrbitBands } from "./orbitBands";
 import { Splashes } from "./splashes";
 
 // One loop for the liquid surface, motion, quote labels and hit testing.
@@ -110,11 +108,9 @@ export class BubbleEngine {
   private elapsed = 0;
   private orbs: Orb[] = [];
   private surface: OpticalSurface;
-  private hall: AssemblyHall;
+  private crystal = new Crystal(this.scene);
   private ribbon = new PriceRibbon();
   private inspecting: number | null = null;
-  private disk = createDisk();
-  private rings = new OrbitBands();
   private sphereGeo: THREE.BufferGeometry;
   private haloGeo = new THREE.PlaneGeometry(1, 1);
   private sky: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
@@ -168,8 +164,8 @@ export class BubbleEngine {
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 10, 9000);
     this.homeTarget = new THREE.Vector3();
-    this.homePos = new THREE.Vector3(0, 0, 1750);
-    this.camera.position.set(-80, 90, 2230);
+    this.homePos = new THREE.Vector3(133, 128, 1750);
+    this.camera.position.set(1270, 682, 2520);
 
     this.controls = new OrbitControls(this.camera, stage);
     this.controls.enableDamping = true;
@@ -192,20 +188,18 @@ export class BubbleEngine {
 
     // sky
     this.sky = new THREE.Mesh(
-      new THREE.PlaneGeometry(2, 2, 144, 96),
+      new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
         vertexShader: SKY_VERT,
         fragmentShader: SKY_FRAG,
         uniforms: {
           uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uMood: { value: this.mood },
-          uWaves: { value: this.splashes.waves }, uRadii: { value: this.splashes.radii },
+          uSpace:this.crystal.space, uPan:this.crystal.pan, uCover:this.crystal.cover,
         },
         depthWrite: false,
       }),
     );
     this.sky.frustumCulled = false;
-    // Water and motes are drawn before the tinted glass. The lenses still
-    // write depth so splash particles behind them cannot cover the quotes.
     this.sky.renderOrder = -100;
     this.scene.add(this.sky);
 
@@ -243,13 +237,8 @@ export class BubbleEngine {
     this.stars.frustumCulled = false;
     this.scene.add(this.stars);
 
-    this.scene.add(this.ribbon, this.disk, ...this.rings.bands);
+    this.scene.add(this.ribbon);
     this.surface=new OpticalSurface(this.renderer);
-    this.hall=new AssemblyHall(this.scene,this.surface,this.tier==="lite",geometry=>{
-      this.sphereGeo.dispose();
-      this.sphereGeo=geometry;
-      for(const o of this.orbs)o.mesh.geometry=geometry;
-    });
 
     this.resizeObs = new ResizeObserver(this.resize);
     this.resizeObs.observe(stage);
@@ -294,16 +283,26 @@ export class BubbleEngine {
     const size = this.fluid.half;
     const oldX = size.x,
       oldY = size.y;
-    size.x = Math.max(1, (w - left - (w <= 540 ? 30 : 54)) * unit * 0.5);
-    size.y = Math.max(1, (h - top - bottom - 18) * unit * 0.5);
+    // Fit the near bevel inside the available frustum, reserving the
+    // perspective expansion and yaw of the nearest two corners.
+    const x = Math.max(1, (w - left - (w <= 540 ? 14 : 32)) * unit * .5);
+    const y = Math.max(1, (h - top - bottom - 12) * unit * .5);
+    const depth = Math.min(x,y) * .64;
+    const fit = this.homePos.z / (this.homePos.z + depth + x*.088 + y*.065);
+    this.crystal.half.set((x-.069*depth)*fit,(y-.046*depth)*fit,depth*fit);
+    size.x = this.crystal.half.x * .976;
+    size.y = this.crystal.half.y * .976;
+    size.z = this.crystal.half.z * .976;
     for (const o of this.orbs) {
       o.p.x *= size.x / oldX;
       o.p.y *= size.y / oldY;
       o.r *= Math.sqrt((size.x * size.y) / (oldX * oldY));
     }
     this.sizeOrbs();
-    if (this.fluid.clustered) this.fluid.place(this.orbs);
-    if (this.paused) for (const o of this.orbs) o.r = o.targetR;
+    if (oldX !== size.x || oldY !== size.y) {
+      this.fluid.place(this.orbs);
+      for (const o of this.orbs) o.r = o.targetR;
+    }
     this.sky.material.uniforms.uRes.value.set(w, h);
   };
 
@@ -331,7 +330,6 @@ export class BubbleEngine {
         o.glowAmtTarget = a;
       });
       this.sizeOrbs();
-      this.fluid.arrange(this.orbs);
     }
     const avg = data.length ? data.reduce((s, d) => s + d.changePct, 0) / data.length : 0;
     const usMood = data.length > 0 && isUsQuote(data[0].code);
@@ -352,7 +350,7 @@ export class BubbleEngine {
     const caps = this.orbs.map((o) => o.datum.cap);
     const capMax = Math.max(1, ...caps);
     const { x, y } = this.fluid.half;
-    const fill = this.stage.clientWidth <= 540 ? 0.433 : 0.358;
+    const fill = this.stage.clientWidth <= 540 ? 0.46 : 0.442;
     const budget = (4 * x * y * fill) / Math.PI;
     let area = 0;
     for (const o of this.orbs) {
@@ -361,8 +359,7 @@ export class BubbleEngine {
     }
     const scale = Math.sqrt(budget / Math.max(0.01, area));
     this.fluid.unit = Math.sqrt(budget / Math.max(1, this.orbs.length));
-    this.fluid.half.z = Math.min(155, this.fluid.unit * 1.32);
-    for (const o of this.orbs) o.targetR = Math.min(0.56 * Math.min(x, y), o.targetR * scale);
+    for (const o of this.orbs) o.targetR = Math.min(0.50 * Math.min(x, y), o.targetR * scale);
   }
 
   private introDone = false;
@@ -389,6 +386,9 @@ export class BubbleEngine {
         uniforms: {
           uTime: { value: 0 },
           uSeed: { value: seed },
+          uSpace:this.crystal.space, uPan:this.crystal.pan,
+          uFog:{value:this.crystal.fog}, uHalf:{value:this.crystal.half},
+          uNeighbor:{value:new THREE.Vector4()}, uNeighborColor:{value:new THREE.Color()},
           uImpact: { value: new THREE.Vector3(1, 0, 0) },
           uStrain: { value: skin.strain },
           uPull: { value: skin.pull },
@@ -410,9 +410,7 @@ export class BubbleEngine {
         },
       });
       const mesh = new THREE.Mesh(this.sphereGeo, mat);
-      // Composite each leading lens with its own hardware before drawing
-      // the smaller neighbours. No bracket can obscure another quote.
-      mesh.renderOrder = 1+2*Math.min(3,this.orbs.length);
+      mesh.renderOrder = 1;
       const halo = new THREE.Mesh(
         this.haloGeo,
         new THREE.ShaderMaterial({
@@ -544,10 +542,8 @@ export class BubbleEngine {
     this.cancelDrag();
   }
 
-  setClustered(on: boolean) {
-    this.fluid.clustered = on;
-    if (on && this.paused) this.fluid.place(this.orbs);
-    if (on) this.fluid.arrange(this.orbs);
+  setCalm(on: boolean) {
+    this.fluid.calm = on;
   }
 
   setAutoRotate(on: boolean) {
@@ -695,7 +691,8 @@ export class BubbleEngine {
   /* ── the loop ─────────────────────────────────────────────────────────── */
 
   private step(dt: number) {
-    this.fluid.advance(this.orbs, dt / 60, this.hover);
+    this.fluid.eye.copy(this.camera.position);
+    this.fluid.advance(this.orbs, dt / 60, this.focusIndex ?? this.hover);
     for (const o of this.orbs) {
       o.pulse *= Math.pow(0.965, dt);
       o.dim += (o.dimTarget - o.dim) * Math.min(1, 0.1 * dt);
@@ -739,7 +736,7 @@ export class BubbleEngine {
 
     // camera
     const idle = now - this.idleSince > 5000;
-    this.controls.autoRotateSpeed = .76 * Math.cos(this.elapsed * .23);
+    this.controls.autoRotateSpeed = .29 * Math.cos(this.elapsed * .27);
     this.controls.autoRotate = !this.paused && this.autoRotate && idle && this.focusIndex === null && this.hover === null;
     if (this.focusIndex !== null && this.orbs[this.focusIndex]) {
       const o = this.orbs[this.focusIndex];
@@ -771,6 +768,19 @@ export class BubbleEngine {
       const o = this.orbs[i];
       const u = o.mesh.material.uniforms;
       o.hover += ((i === this.hover || this.fluid.held === o ? 1 : 0) - o.hover) * Math.min(1, 0.18 * dt);
+      o.mesh.geometry=this.crystal.lens(i,this.tier==="lite",i===this.inspecting,this.sphereGeo);
+      let nearest=Infinity;
+      u.uNeighbor.value.w=0;
+      for(const other of this.orbs) {
+        if(other===o) continue;
+        const gap=o.p.distanceTo(other.p)-o.r-other.r;
+        if(gap>=nearest)continue;
+        nearest=gap;
+        const dir=this.tmp.subVectors(other.p,o.p).transformDirection(this.camera.matrixWorldInverse);
+        const amount=Math.exp(-Math.max(0,gap)/Math.max(1,other.r));
+        u.uNeighbor.value.set(dir.x,dir.y,dir.z,amount);
+        u.uNeighborColor.value.copy(other.glow);
+      }
       o.mesh.position.copy(o.p);
       o.mesh.scale.setScalar(o.r);
       u.uTime.value = time;
@@ -798,20 +808,15 @@ export class BubbleEngine {
       this.ribbon.scale.setScalar(body.r);
       this.ribbon.quaternion.copy(this.camera.quaternion);
     }
-    this.disk.material.uniforms.uSpan.value.set(this.fluid.half.x,this.fluid.half.y);
-    this.disk.material.uniforms.uPx.value=this.dpr;
-    this.disk.material.uniforms.uTime.value=time;
-    this.rings.update(time, this.orbs, this.inspecting ?? this.hover, this.inspecting, this.camera.quaternion);
     this.surface.update(now);
-    const parallax=this.pointerInside && !this.drag && !this.paused && this.inspecting===null;
-    this.hall.update(time,this.fluid.half,this.rings.bands,this.inspecting!==null,
-      parallax?this.pointer.x:0,parallax?this.pointer.y:0);
+    this.crystal.update(this.renderer,time,this.camera,this.orbs);
     this.mood.lerp(this.moodTarget, 0.02);
     this.sky.material.uniforms.uTime.value = time;
     this.stars.material.uniforms.uTime.value = time;
     this.stars.rotation.y = time * 0.004;
 
     this.renderer.render(this.scene, this.camera);
+    this.crystal.transmit(this.renderer,this.camera);
     this.events.onFrame?.();
   };
 
@@ -833,11 +838,8 @@ export class BubbleEngine {
     disposeControls(this.controls);
     this.clearOrbs();
     this.surface.dispose();
-    this.hall.dispose();
+    this.crystal.dispose();
     this.ribbon.dispose();
-    this.disk.material.dispose();
-    this.disk.geometry.dispose();
-    this.rings.dispose();
     this.sphereGeo.dispose();
     this.haloGeo.dispose();
     this.splashes.dispose();

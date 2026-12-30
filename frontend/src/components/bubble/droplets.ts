@@ -73,20 +73,21 @@ export class Skin {
 type Contact = (drop: Drop, normal: Vector3, strength: number, wall: boolean) => void;
 
 // Velocities are scene units per second. The depth of the current is limited
-// so that a small company can't spend an entire orbit behind a larger one.
+// so that a small company can't stay hidden behind a larger one.
 export class Droplets {
   constructor(private onContact?: Contact) {}
   half = new Vector3(700, 450, 90);
   unit = 90;
   held: Drop | null = null;
   target = new Vector3();
+  eye = new Vector3(0,0,1750);
   private time = 0;
   private accumulator = 0;
 
   // Settle the cap-ranked lenses around the leader. Sample the largest
   // remaining openings in screen space, then separate near-tangent pairs.
   // This is recomputed only on a resize, rank change or market switch.
-  clustered = true;
+  calm = false;
   private anchors: Vector3[] = [];
 
   arrange(drops: Drop[]) {
@@ -110,7 +111,7 @@ export class Droplets {
         }
         const score=Math.min(gap,1.28)-.052*distance+.055*Math.cos(angle-i*2.4);
         if(score>best){
-          a.set(x,y,half.z*(i===0?.72:i===1?.36:.63*Math.cos(i*2.87)-.23));
+          a.set(x,y,half.z*(i===0?.17:i===1?.08:.22*Math.cos(i*2.87)));
           best=score;
         }
       }
@@ -140,12 +141,15 @@ export class Droplets {
     this.arrange(drops);
     drops.forEach((o,i)=>{
       o.p.copy(this.anchors[i]);
-      o.v.set(0,0,0);
+      const reach = Math.max(0,this.half.z-o.targetR);
+      o.p.z = MathUtils.clamp(o.p.z,-reach,reach);
+      const angle = o.seed * 5.6 + i * 2.4;
+      o.v.set(Math.cos(angle), Math.sin(angle), .82*Math.sin(angle*2+.86)).multiplyScalar(this.unit * 1.15);
     });
   }
 
   advance(drops: Drop[], seconds: number, hovered: number | null) {
-    this.accumulator += Math.min(seconds, 0.06);
+    this.accumulator += Math.min(seconds, 0.06) * (this.calm && !this.held ? .32 : 1);
     const dt = 1 / 120;
     while (this.accumulator >= dt) {
       this.accumulator -= dt;
@@ -159,13 +163,13 @@ export class Droplets {
   private pressure(depth: number, closing: number, radius: number, dt: number) {
     const omega = 17 * MathUtils.clamp(Math.sqrt(this.unit / radius), 0.79, 1.26);
     const strain = depth / radius;
-    return dt * Math.max(0, omega * omega * depth * (1 + 18 * strain * strain) + 0.19 * omega * closing);
+    return dt * Math.max(0, omega * omega * depth * (1 + 18 * strain * strain) + 0.115 * omega * closing);
   }
 
   private touch(o: Drop, sign: number, depth: number, dv: number, approach: number, contact: number, wall = false) {
-    o.skin.press(normal, sign, depth / o.r, Math.min(0.83, 1.62 * dv / o.r));
+    o.skin.press(normal, sign, depth / o.r, Math.min(1.04, 1.91 * dv / o.r));
     // One pulse on entry, even if the pointer holds a drop against a wall.
-    // The board has 20 companies plus the four edges.
+    // The board has 20 companies plus the six glass walls.
     const bit = 1 << contact;
     o.skin.touching |= bit;
     if (o.skin.previous & bit) return;
@@ -196,7 +200,7 @@ export class Droplets {
       if (o === this.held) {
         // The tether may press into the edge, but cannot wind up offscreen.
         for (const axis of axes) {
-          const reach = axis === "z" ? this.half.z : Math.max(1, this.half[axis] - 0.77 * o.r);
+          const reach = Math.max(1, this.half[axis] - 0.77 * o.r);
           normal[axis] = MathUtils.clamp(this.target[axis], -reach, reach) - p[axis];
         }
         o.skin.stretch(dt, normal, o.r);
@@ -204,39 +208,30 @@ export class Droplets {
         v.clampLength(0, 8 * this.unit);
       } else {
         o.skin.stretch(dt, null, o.r);
-        const anchor=this.anchors[i];
-        if (this.clustered && anchor) {
-          const amplitude=this.unit*(i===0?.038:.102);
-          const spring=1-Math.exp(-dt*3.3);
-          v.x+=((anchor.x+amplitude*fx-p.x)*1.22-v.x)*spring;
-          v.y+=((anchor.y+amplitude*fy-p.y)*1.22-v.y)*spring;
-          v.z+=((anchor.z+amplitude*Math.sin(t*.7+s)-p.z)*1.6-v.z)*spring;
-        } else {
-          v.x += (speed * fx - v.x) * dt * 0.93;
-          v.y += (speed * fy - v.y) * dt * 0.93;
-          v.z += (Math.sin(0.72 * t + s * 7) * this.half.z * 0.74 - p.z) * dt * 2.7 - v.z * dt * 2;
-        }
-        if (i === hovered) v.multiplyScalar(Math.exp(-dt * 4));
+        // Maintain a current after impacts without snapping back to a slot.
+        // Accelerate along the new heading so rebounding pairs separate.
+        const planar = Math.hypot(v.x,v.y);
+        const drive = MathUtils.clamp(1.25 * speed / Math.max(planar, speed * .42) - 1, -.9, .9);
+        v.x += (speed * fx * .76 + v.x * (drive * 1.42 - .24)) * dt;
+        v.y += (speed * fy * .76 + v.y * (drive * 1.42 - .24)) * dt;
+        const current = Math.sin(.81*t+s*7+p.x/this.unit*.45) + .47*Math.cos(phase+p.y/this.unit);
+        v.z += (speed * current * 1.29 - .48 * v.z - .23 * p.z) * dt;
+        if (i === hovered) v.multiplyScalar(Math.exp(-dt * 12));
         v.clampLength(0, 6 * this.unit);
       }
       p.addScaledVector(v, dt);
       for (const axis of axes) {
-        const extent = axis === "z" ? this.half.z : Math.max(1, this.half[axis] - o.r);
+        const extent = Math.max(1, this.half[axis] - o.r);
         const direction = Math.sign(p[axis]);
         if (Math.abs(p[axis]) <= extent) continue;
         const approach = direction * v[axis];
-        if (axis === "z") {
-          p.z = direction * extent;
-          if (approach > 0) v.z *= -0.48;
-          continue;
-        }
         normal.set(0, 0, 0);
         normal[axis] = direction;
         const depth = Math.min(0.28 * o.r, Math.abs(p[axis]) - extent);
         p[axis] = direction * (extent + depth);
         const dv = this.pressure(depth, approach, o.r, dt);
         v[axis] -= direction * dv;
-        this.touch(o, 1, depth, dv, approach, drops.length + (axis === "x" ? 0 : 2) + (direction > 0 ? 1 : 0), true);
+        this.touch(o, 1, depth, dv, approach, drops.length + (axis === "x" ? 0 : axis === "y" ? 2 : 4) + (direction > 0 ? 1 : 0), true);
       }
     }
     for (let i = 0; i < drops.length; i++) {
@@ -244,9 +239,22 @@ export class Droplets {
       for (let j = i + 1; j < drops.length; j++) {
         const b = drops[j];
         normal.subVectors(b.p, a.p);
-        // A shallow layer of displaced water limits occlusion in depth.
-        normal.z *= this.clustered ? .15 : .56;
         const contact = a.r + b.r;
+        // At different depths, divert the current around the projected
+        // captions without registering a false collision or an impact flash.
+        const eyeDistance = this.eye.z - .5*(a.p.z+b.p.z);
+        const ratio = eyeDistance>800 ? normal.z/eyeDistance : 0;
+        const x = normal.x - ratio*(this.eye.x-.5*(a.p.x+b.p.x));
+        const y = normal.y - ratio*(this.eye.y-.5*(a.p.y+b.p.y));
+        const lateral = Math.hypot(x,y);
+        if (lateral < .94*contact && Math.abs(normal.z) > .36*contact) {
+          const force = 54 * (.94*contact-lateral)*dt / Math.max(.001,lateral);
+          const dx = x*force, dy = y*force;
+          a.v.x -= dx*b.r/contact;
+          a.v.y -= dy*b.r/contact;
+          b.v.x += dx*a.r/contact;
+          b.v.y += dy*a.r/contact;
+        }
         const squared = normal.lengthSq();
         if (squared >= contact * contact) continue;
         const distance = Math.sqrt(squared);
@@ -274,6 +282,11 @@ export class Droplets {
       }
     }
     for (const o of drops) {
+      // Bound elastic compression after resolving simultaneous corner hits.
+      for (const axis of axes) {
+        const limit = Math.max(0,this.half[axis]-.72*o.r);
+        o.p[axis] = MathUtils.clamp(o.p[axis],-limit,limit);
+      }
       o.skin.settle(dt, 17 * MathUtils.clamp(Math.sqrt(this.unit / o.targetR), 0.76, 1.25));
       o.wobble *= Math.exp(-dt * 3.8);
       o.age += dt;

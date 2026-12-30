@@ -22,7 +22,7 @@ function moduleFor(file) {
 
 test("every optical material and Blender module is pinned on the asset CDN", () => {
   const cdn = JSON.parse(read("../../backend/app/data/asset_cdn.json"));
-  for (const file of ["orrery-v1.glb", "gel-8192-v1.ktx2", "gel-2048-v1.ktx2"]) {
+  for (const file of ["lenses-v2.glb", "crystal-v1.glb", "nebulosa-v1.webp", "gel-8192-v1.ktx2", "gel-2048-v1.ktx2"]) {
     const key = "3d/bubbles/" + file;
     const data = read("../public/" + key);
     const digest = createHash("sha256").update(data).digest("hex");
@@ -38,20 +38,25 @@ test("every optical material and Blender module is pinned on the asset CDN", () 
     }
   }
 });
-test("the orrery decodes into three metallic sections and two closed lens meshes", async () => {
-  const bytes = read("../public/3d/bubbles/orrery-v1.glb");
+test("the glass shell has a rounded profile and the lens set contains no hardware", async () => {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const { scene } = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), "");
-  for (const name of ["Bezel", "Reticle", "Gallery", "Lens", "LensTouch"]) {
-    const g = scene.getObjectByName(name).geometry;
-    assert.ok(g.attributes.normal && g.index.count > 1000);
-    if (name.startsWith("Lens")) {
+  for (const [file, expected] of [
+    ["lenses-v2", ["Lens", "LensMacro", "LensTouch"]],
+    ["crystal-v1", ["Crystal"]],
+  ]) {
+    const bytes = read("../public/3d/bubbles/" + file + ".glb");
+    const { scene } = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), "");
+    assert.deepEqual(scene.children.map((o) => o.name).sort(), expected);
+    for (const mesh of scene.children) {
+      const g = mesh.geometry;
+      assert.ok(g.attributes.normal && g.index.count > 1000);
       g.computeBoundingSphere();
-      assert.ok(Math.abs(g.boundingSphere.radius - 1) < 0.001);
-    } else assert.ok(g.attributes.color);
+      if (mesh.name.startsWith("Lens")) assert.ok(Math.abs(g.boundingSphere.radius - 1) < 0.001);
+      else assert.ok(g.boundingSphere.radius > 1.69 && g.boundingSphere.radius < Math.sqrt(3));
+    }
   }
 });
-test("ranked lenses keep distinct centers across aspect ratios and recover after dragging", () => {
+test("lenses collide without input and remain contained after dragging in four aspect ratios", () => {
   const { Droplets, Skin } = moduleFor("droplets");
   for (const [x, y] of [
     [700, 420],
@@ -59,9 +64,10 @@ test("ranked lenses keep distinct centers across aspect ratios and recover after
     [620, 198],
     [380, 700],
   ]) {
-    const fluid = new Droplets();
-    const unit = (fluid.unit = Math.sqrt((4 * x * y * 0.36) / Math.PI / 20));
-    fluid.half.set(x, y, unit);
+    let hits = 0;
+    const fluid = new Droplets((_, __, ___, wall) => { if (!wall) hits++; });
+    const unit = (fluid.unit = Math.sqrt((4 * x * y * 0.442) / Math.PI / 20));
+    fluid.half.set(x, y, Math.min(x,y)*.64);
     const bodies = Array.from({ length: 20 }, (_, i) => {
       const r = unit * (i === 0 ? 1.88 : i === 1 ? 1.57 : 0.84);
       return {
@@ -82,12 +88,19 @@ test("ranked lenses keep distinct centers across aspect ratios and recover after
       assert.ok(Math.abs(a.p.x) + a.r <= x && Math.abs(a.p.y) + a.r <= y);
       for (const b of bodies) if (b !== a) assert.ok(a.p.distanceTo(b.p) > 0.91 * (a.r + b.r));
     }
+    const start = bodies.map((o) => o.p.clone());
+    for (let i = 0; i < 480; i++) fluid.advance(bodies, 1 / 60, null);
+    assert.ok(hits >= 12, String(hits));
+    assert.ok(bodies.filter((o, i) => o.p.distanceTo(start[i]) > .5 * unit).length >= 12);
     fluid.held = bodies[0];
     fluid.target.set(x, y, 0);
     for (let i = 0; i < 45; i++) fluid.advance(bodies, 1 / 60, null);
     fluid.held = null;
     for (let i = 0; i < 300; i++) fluid.advance(bodies, 1 / 60, null);
-    assert.ok(bodies[0].p.length() < unit * 1.2);
+    for (const o of bodies) {
+      assert.ok(Math.abs(o.p.x) + .72 * o.r <= x + .001 && Math.abs(o.p.y) + .72 * o.r <= y + .001);
+      assert.ok(Math.abs(o.p.z) + .72 * o.r <= fluid.half.z + .001);
+    }
     assert.ok(bodies.every((o) => Number.isFinite(o.p.length())));
   }
 });
@@ -101,4 +114,46 @@ test("the curved price chart preserves sample order and suppresses missing data"
   ribbon.plot([120], new THREE.Color());
   assert.equal(ribbon.visible, false);
   ribbon.dispose();
+});
+
+test("an impact compresses and rebounds from each of the six glass planes", () => {
+  const { Droplets, Skin } = moduleFor("droplets");
+  for (const axis of ["x", "y", "z"]) for (const sign of [-1, 1]) {
+    const hits = [];
+    const fluid = new Droplets((o, n, power, wall) => hits.push([n[axis], wall]));
+    fluid.half.setScalar(400);
+    const o = {
+      r: 90, targetR: 90, seed: .42, age: 5, wobble: 0, skin: new Skin(),
+      p: new THREE.Vector3(), v: new THREE.Vector3(), impact: new THREE.Vector3(),
+    };
+    o.p[axis] = sign * 308;
+    o.v[axis] = sign * 220;
+    let compressed = false;
+    for (let i = 0; i < 36; i++) {
+      fluid.advance([o], 1 / 120, null);
+      compressed ||= o.skin.pads.some((pad) => pad.w > .02);
+      assert.ok(Math.abs(o.p[axis]) + .72 * o.r <= 400);
+    }
+    assert.deepEqual(hits, [[sign, true]]);
+    assert.ok(compressed && sign * o.v[axis] < -65);
+    assert.ok(sign * o.p[axis] < 310);
+  }
+});
+
+test("a head-on pair separates and transfers momentum without a phantom depth hit", () => {
+  const { Droplets, Skin } = moduleFor("droplets");
+  const fluid = new Droplets();
+  fluid.half.setScalar(550);
+  const pair = [-1, 1].map((sign) => ({
+    r: 90, targetR: 90, seed: 1, age: 5, wobble: 0, skin: new Skin(),
+    p: new THREE.Vector3(sign * 96, 0, 0), v: new THREE.Vector3(-sign * 195, 0, 0),
+    impact: new THREE.Vector3(),
+  }));
+  for (let i = 0; i < 36; i++) fluid.advance(pair, 1 / 120, null);
+  assert.ok(pair[0].v.x < -80 && pair[1].v.x > 80);
+  assert.ok(pair.every((o) => o.wobble > 0 && o.skin.strain.elements.some((x) => x !== 0)));
+  pair[0].p.set(0,0,210);
+  pair[1].p.set(0,0,-210);
+  fluid.advance(pair,1/120,null);
+  assert.ok(pair.every((o) => !o.skin.touching));
 });
