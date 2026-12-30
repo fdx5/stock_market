@@ -33,7 +33,7 @@ test('incomplete kit leaves existing furniture visible', () => {
 });
 
 test('shipped hall modules decode and survive mobile culling and re-entry', async () => {
-  const glb = read('../public/3d/exchange-floor/interior-v3.glb');
+  const glb = read('../public/3d/exchange-floor/interior-v4.glb');
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
   const { model, chair } = baseHall();
@@ -54,10 +54,30 @@ test('shipped hall modules decode and survive mobile culling and re-entry', asyn
   assert.ok(kits.every(count => count > 0));
   assert.ok(kits.reduce((sum, count) => sum + count, 0) < seats.count);
   for (const batch of result.group.children) {
-    assert.ok(batch.count > 0 && Number.isFinite(batch.boundingSphere.radius), batch.name);
+    assert.ok(Number.isFinite(batch.boundingSphere.radius), batch.name);
+    assert.equal(batch.count === 0, batch.name.startsWith('Distant_'), batch.name);
     assert.ok(batch.geometry.hasAttribute('uv'), batch.name);
   }
+  const all = { intersectsSphere: () => true };
+  const distant = result.group.getObjectByName('Distant_Chair_Saddle');
+  assert.ok(distant.geometry.index.count < seats.geometry.index.count * .5);
+  for (const eye of [new three.Vector3(0, 1.6, 10), new three.Vector3(0, 1.6, -10)]) {
+    result.update(all, eye);
+    assert.ok(distant.count && seats.count);
+    assert.equal(distant.count + seats.count, FLOOR.seats.length);
+    // A chair keeps its exact placement and leather colour across both batches.
+    const slots = new Map();
+    for (const batch of [seats, distant]) {
+      for (let i = 0; i < batch.count; i++) {
+        slots.set(batch.instanceMatrix.array.slice(16*i, 16*i+16).join(), batch.instanceColor.getX(i));
+      }
+    }
+    for (let i = 0; i < FLOOR.seats.length; i++) {
+      assert.equal(slots.get(original.slice(16*i, 16*i+16).join()), leather[i*3]);
+    }
+  }
   result.update({ intersectsSphere: sphere => sphere.center.x > 0 });
+  assert.equal(distant.count, 0);
   assert.ok(seats.count > 0 && seats.count < FLOOR.seats.length);
   result.update({ intersectsSphere: () => true });
   assert.equal(seats.count, FLOOR.seats.length);
@@ -93,4 +113,17 @@ test('stone colour and paired slope/roughness maps ship at 4096 square', () => {
     assert.equal(image.readUInt16LE(26) & 0x3fff, 4096);
     assert.equal(image.readUInt16LE(28) & 0x3fff, 4096);
   }
+});
+
+test('desktop fittings contain printable key faces and separate controls', async () => {
+  const glb = read('../public/3d/exchange-floor/joinery-v2.glb');
+  const { scene } = await new GLTFLoader().parseAsync(
+    glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
+  const keys = scene.children.find(mesh => mesh.name.startsWith('Keyboard_Ivory'));
+  keys.geometry.computeBoundingBox();
+  const {min, max} = keys.geometry.boundingBox;
+  assert.ok(min.y > .006 && max.y < .011);
+  assert.ok(max.x - min.x > .38 && max.z - min.z > .08);
+  assert.ok(scene.getObjectByName('Mouse_Rubber').geometry.index.count > 100);
+  assert.ok(scene.getObjectByName('Intercom_Status'));
 });

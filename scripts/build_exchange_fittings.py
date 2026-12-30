@@ -10,7 +10,7 @@ from pathlib import Path
 import bpy
 
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
-TARGET = ROOT / "public/3d/exchange-floor/joinery-v1.glb"
+TARGET = ROOT / "public/3d/exchange-floor/joinery-v2.glb"
 PLAN = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -108,45 +108,176 @@ for ring in PLAN["tower"]["rings"]:
         block(gold, 0, y-.105, r-.008, .023, .105, .05, tau*i/144, .004)
 commit("Soffit")
 
-# Workstation insert. Tapered individual keycaps over the baked base,
-# split modifiers, space bar, arrows and a separate numeric pad.
-for row in range(6):
-    widths = [[1]*15, [1]*13+[2], [1.5]+[1]*12+[1.5],
-              [1.75]+[1]*11+[2.25], [2.25]+[1]*10+[2.75],
-              [1.25]*3+[6.25]+[1.25]*4][row]
-    x = -.202
-    z = (row - 2.5)*.018
-    for w in widths + [1]*7:
-        if x > .202:
-            break
-        cx = x + w*.009
-        block(graphite,cx,0,z,w*.018-.001,.006,.0165,taper=.0014)
-        if w < 3:
-            part(ivory, [(cx+dx,.0061,z+dz) for dx,dz in [(-.0035,-.0015),(-.0005,-.0015),(-.0005,-.0025),(-.0035,-.0025)]], [(0,1,2,3)])
-        x += w*.018
+# Each legend is actual vector type on top of the key. Bake the glyph
+# contours once per prototype, so no font requests are needed at runtime.
+from math import pi
+from mathutils import Vector
+
+
+def mark(text, x, y, z, size=.0053):
+    font = bpy.data.curves.new('Key legend', 'FONT')
+    font.body, font.size, font.resolution_u = text, size, 2
+    font.align_x, font.align_y = 'CENTER', 'CENTER'
+    obj = bpy.data.objects.new('Legend', font)
+    bpy.context.collection.objects.link(obj)
+    mesh = obj.to_mesh()
+    part(ivory, [(x+p.co.x,y,z-p.co.y) for p in mesh.vertices],
+         [tuple(p.vertices) for p in mesh.polygons])
+    obj.to_mesh_clear()
+    bpy.data.objects.remove(obj, do_unlink=True)
+
+
+def wire(mat, points, r, n=7):
+    points = list(map(Vector, points))
+    axis = Vector((0,1,0))
+    vs, fs = [], []
+    for i,p in enumerate(points):
+        tangent = (points[min(i+1,len(points)-1)]-points[max(i-1,0)]).normalized()
+        axis = (axis - tangent*axis.dot(tangent)).normalized()
+        if axis.length < .1:
+            axis = tangent.orthogonal().normalized()
+        cross = tangent.cross(axis)
+        for j in range(n):
+            vs.append(p + r*(axis*cos(j*tau/n) + cross*sin(j*tau/n)))
+            if i:
+                a,b = i*n+j, i*n+(j+1)%n
+                fs.append((a-n,b-n,b,a))
+    part(mat,vs,fs,True)
+
+
+poly = finish("Rubber", (.011,.014,.017), .04,.63)
+accent = finish("Ocean keys", (.018,.113,.135), .26,.37)
+signal = finish("Status", (.12,.86,.71), .15,.33,1.4)
+
+
+def key(row, col, label, w=1, h=1):
+    x = -.203 + .018*(col+w*.5)
+    z = .018*(row+h*.5-3)
+    top = .007+.00032*(row-3)**2
+    half, depth = .009*w-.00065, .009*h-.00065
+    vs, fs = [], []
+    # Chamfered corners, a stepped skirt and a soft shoulder.
+    for i,(dy,cut) in enumerate(((0,0),(top-.001,.0011),(top,.00195))):
+        a,b = half-cut, depth-cut
+        d = .0012
+        vs += [(x+dx,dy,z+dz) for dx,dz in
+               [(-a+d,b),(a-d,b),(a,b-d),(a,-b+d),(a-d,-b),(-a+d,-b),(-a,-b+d),(-a,b-d)]]
+        if i:
+            for j in range(8):
+                u,v = i*8+j,i*8+(j+1)%8
+                fs.append((u-8,v-8,v,u))
+    fs.append(tuple(range(16,24)))
+    mat = accent if label in ('Esc','Enter','Num') else poly if w>1 or row==0 else graphite
+    part(mat,vs,fs)
+    if label:
+        mark(label,x,top+.00015,z,.0067 if len(label)==1 else .0051)
+
+
+for j,label in enumerate(['Esc']+['F'+str(n) for n in range(1,13)]):
+    key(0, j+(1+(j-1)//4)*.54 if j else 0,label)
+for row, (start, text, end) in enumerate([
+    (None, '`1234567890-=', ('Back',2)),
+    (('Tab',1.5),'QWERTYUIOP[]',('|',1.5)),
+    (('Caps',1.75),"ASDFGHJKL;'",('Enter',2.25)),
+    (('Shift',2.25),'ZXCVBNM,./',('Shift',2.75)),
+],1):
+    x = 0
+    if start:
+        key(row,0,*start)
+        x = start[1]
+    for ch in text:
+        key(row,x,ch)
+        x += 1
+    key(row,x,*end)
+x = 0
+for label in ['Ctrl','Fn','Alt','','Alt','Fn','Menu','Ctrl']:
+    width = 1.25 if label else 6.25
+    key(5,x,label,width)
+    x += width
+for j,line in enumerate([['Prt','Scr','Brk'],['Ins','Home','PgU'],['Del','End','PgD'],
+                         [],[None,'^'],['<','v','>']]):
+    for i,s in enumerate(line):
+        if s:
+            key(j,15.28+i,s)
+for j,line in enumerate(['N/*-', '789+', '456', '123E', '0 .']):
+    for i,s in enumerate(line):
+        if s!=' ':
+            key(j+1,18.62+i,{'N':'Num','E':'Ent'}.get(s,s),2 if s=='0' else 1,2 if s in '+E' else 1)
+for x in (.145,.16,.175):
+    block(signal if x<.15 else poly,x,.001,-.047,.006,.0008,.0025)
+for x in (-.055,.055):
+    block(ivory,x,.0075,.046,.006,.0007,.001)
 commit("Keyboard")
 
-# Contoured handset, metal cradle and keypad on the existing intercom.
+# Trading turret with a waisted handset and a curled return cable.
 block(bronze,-.071,0,0,.046,.009,.158)
 for z in [-.058,.058]:
-    block(graphite,-.071,.008,z,.047,.029,.043,taper=.003)
-block(graphite,-.071,.027,0,.031,.017,.144)
-for x in [-.026,0,.026]:
-    for z in [.038,.052,.066]:
-        block(graphite,x,.001,z,.022,.004,.011,taper=.001)
-for z in [-.057,-.033,-.009,.015,.039,.063]:
-    block(gold,.071,0,z,.024,.004,.012)
-commit("Intercom", .002)
+    block(poly,-.071,.008,z,.047,.029,.043,taper=.003)
+vs,fs = [],[]
+for i in range(19):
+    k = (i-9)/9
+    w = .015+.008*abs(k)**2
+    h = .037+.009*(1-k*k)
+    for j in range(16):
+        a = tau*j/16
+        vs.append((-.071+w*cos(a),h+.010*sin(a),k*.078))
+        if i:
+            u,v = 16*i+j,16*i+(j+1)%16
+            fs.append((u-16,v-16,v,u))
+fs += [tuple(reversed(range(16))),tuple(range(288,304))]
+part(graphite,vs,fs,True)
+coil = [(-.071,.032,.072),(-.073,.015,.094),(-.084,-.034,.112)]
+for i in range(153):
+    t=i/152
+    coil.append((-.088-.031*sin(t*pi)+.006*sin(19*tau*t),
+                 -.042+.006*cos(19*tau*t),.114-.184*t))
+wire(poly,coil+[(-.112,-.042,-.097),(-.079,-.031,-.095),(-.071,-.026,-.084)],.00145,6)
+for j,line in enumerate(['123','456','789','*0#']):
+    for i,ch in enumerate(line):
+        x,z = (i-1)*.024,.034+.014*j
+        block(graphite,x,.001,z,.021,.004,.011,taper=.001)
+        mark(ch,x,.0052,z,.0065)
+for i in range(6):
+    z = -.057+i*.024
+    block(accent if i == 0 else graphite,.071,0,z,.025,.004,.015)
+    block(signal if i in [0,2] else gold,.091,0,z,.003,.003,.008)
+    mark('L'+str(i+1),.071,.0042,z)
+for z in (-.028,.028):
+    block(poly,0,0,z,.086,.004,.004)
+for i in range(8):
+    block(poly,0,.0001,-.072+i*.004,.051,.002,.0019)
+# Surround the existing illuminated LCD with a recessed rim.
+for x in (-.042,.042):
+    block(poly,x,0,0,.004,.004,.055)
+for j in range(5):
+    block(graphite,-.031+j*.006,.0033,.012,.003,.0005,.004+j*.002)
+block(graphite,.014,.0034,-.012,.033,.00045,.003)
+block(graphite,.020,.0034,-.006,.021,.00045,.002)
+commit("Intercom")
 
-# Sculpted shell over the old rectangular mouse base and a recessed wheel.
-for y, w, length, offset in [(.000, .036, .061, 0), (.017, .036, .061, 0),
-                             (.024, .034, .056, .003), (.031, .029, .042, .013),
-                             (.036, .018, .025, .019), (.037, .001, .001, .019)]:
-    ring = [(w*sin(tau*i/24), y, offset + length*cos(tau*i/24)) for i in range(24)]
-    if y:
-        part(graphite, previous + ring, [(i,(i+1)%24,(i+1)%24+24,i+24) for i in range(24)], True)
-    previous = ring
-block(bronze,0,.024,-.023,.008,.009,.017,taper=.001)
+# Continuous split palm shell with thumb flare, rubber wheel and side buttons.
+vs,fs = [],[]
+for j in range(33):
+    a = j/32
+    z = -.062+.124*a
+    radius = max(0,1-(2*a-1)**4)**.26
+    for i in range(17):
+        t = pi*i/16
+        x = .037*cos(t)*radius
+        y = .004+(.031+.01*sin(2.9*a-.73))*sin(t)**.64*radius
+        vs.append((x,y,z))
+        if i and j:
+            k = j*17+i
+            fs.append((k-18,k-17,k,k-1))
+part(graphite,vs,fs,True)
+wire(poly,[vs[k*17+8] for k in range(2,17)],.0009)
+wire(poly,[vs[16*17+i] for i in range(17)],.00075)
+wire(poly,[(-.004,.032,-.026),(.004,.032,-.026)],.010,22)
+for i in range(9):
+    a = (i-4)*.29
+    wire(bronze,[(x,.032+.010*cos(a),-.026+.010*sin(a)) for x in (-.0037,.0037)],.00048,5)
+for z in (-.017,.002):
+    block(poly,-.034,.016,z,.005,.006,.015,taper=.0006)
 commit("Mouse")
 
 bpy.ops.export_scene.gltf(filepath=str(TARGET), export_format="GLB", export_yup=True,

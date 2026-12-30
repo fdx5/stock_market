@@ -443,8 +443,8 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         releases.push(() => volume.dispose());
         return volume;
       }) : undefined;
-    const kitReady = optionalKit("joinery-v1.glb");
-    const interiorReady = optionalKit("interior-v3.glb");
+    const kitReady = optionalKit("joinery-v2.glb");
+    const interiorReady = optionalKit("interior-v4.glb");
     const atelierReady = loadAtelier(signal,mobile,maxAniso).then(maps=>{
       const release = () => Object.values(maps).forEach(disposeTexSafe);
       if (disposed || signal.aborted) release();
@@ -989,7 +989,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     // Live sea in the window panorama: desktop only (mouse/keyboard, not touch). ?sea=1 forces it on, ?sea=0 off.
     const liveSea = params.get("sea") === "1" || (params.get("sea") !== "0" && !touch && !appleTouch && !mobile);
     const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex, depth: skyDepthTex }, camera, screens.group, initialEnvTex, liveSea,
-      atelier["calcite-4k-v1"] ? atelier["honing-4k-v1"] : undefined);
+      atelier["calcite-4k-v1"] ? atelier["honing-4k-v1"] : undefined, backend === "webgpu");
     if (measure) canvas.dataset.quarry = atelier["calcite-4k-v1"] ?
       (atelier["honing-4k-v1"] ? "4k-pbr" : "4k") : "base";
     scene.add(fx.group);
@@ -998,7 +998,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     releases.push(fittings.dispose);
     const joinery = kit && installJoinery(kit, fx.group, mobile);
     if (joinery) releases.push(joinery.dispose);
-    if (measure) canvas.dataset.joinery = joinery ? "v1" : "base";
+    if (measure) canvas.dataset.joinery = joinery ? "v2" : "base";
     const tour = new ShowcaseTour();
     const stopTour = () => {
       if (!tour.isActive()) return;
@@ -1655,14 +1655,14 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         lastCamYaw = lookYaw; lastCamPitch = lookPitch;
         camera.updateMatrixWorld();
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
-        if (mobile || rendered) interior?.update(frustum);
+        if (mobile || rendered) interior?.update(frustum, camera.position);
+        joinery?.update(camera.position, frustum);
       }
-      joinery?.update(camera.position);
       fx.tick(now, step, reduced.matches);
       const deferScreenUpload = Boolean(drag) || now < jumpUploadQuietUntil || keys.size > 0 || Math.abs(touchX) > 0.02 || Math.abs(touchForward) > 0.02;
       screens.tick(now, reduced.matches, camMoved ? frustum : undefined, deferScreenUpload);
       if (pipeline) pipeline.render(); else renderer.render(scene, camera);
-      if (!rendered && !mobile) interior?.update(frustum);
+      if (!rendered && !mobile) interior?.update(frustum, camera.position);
       rendered = true;
       if (ready && now - lastArtwork > (mobile ? 400 : 450)) {
         lastArtwork = now;

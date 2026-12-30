@@ -6,7 +6,7 @@
 
 - 데스크톱은 천창을 통해 들어오는 방향광에 4096×4096 그림자 맵을 한 번 생성한다. 지붕 위 베이크용 덮개, 발광면, 유리와 승강기 등 움직이는 물체는 그림자를 드리우지 않는다. 시간대별로 광량과 색온도를 바꾼다. 모바일 경량 경로는 기존 베이크 조명을 사용한다.
 - WebGPU에서 대리석과 수면의 화면 공간 반사는 가로·세로 각각 렌더 크기의 65%로 계산한다. SSR을 일시 중지하더라도 출력 픽셀 비율을 바꾸지 않는다. 장면을 나가거나 후처리를 재구성할 때는 개별 패스의 렌더 타깃도 해제한다.
-- Blender 5.2에서 저장소 루트의 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_fittings.py`를 실행하면 `frontend/public/3d/exchange-floor/joinery-v1.glb`를 만든다. 이 파일은 별도의 원본 텍스처가 필요 없다. 전광판 링의 하부 장식은 `layout.json`을 기준으로 계산하며 키보드, 마우스, 전화기는 카메라에서 7m 이내(경량 경로 4m)에서만 추가로 그린다.
+- Blender 5.2에서 저장소 루트의 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_fittings.py`를 실행하면 `frontend/public/3d/exchange-floor/joinery-v2.glb`를 만든다. 이 파일은 별도의 원본 텍스처가 필요 없다. 전광판 링의 하부 장식은 `layout.json`을 기준으로 계산하며 키보드, 마우스, 전화기는 카메라에서 7m 이내(경량 경로 4m)에서만 추가로 그린다.
 - `/exchange?exchangeMetrics=1&testChange=0`에서 캔버스의 `data-joinery`가 `v1`이면 부품을 불러온 상태다. 파일을 불러오지 못하면 `base`로 표시하며 기존 홀로 입장할 수 있다. 모바일 첫 조명 전환은 기존 창문 셰이더의 텍스처만 교체한다.
 
 ## 기존 공간 구성
@@ -91,13 +91,13 @@ python scripts/exchange_ktx2.py frontend/public/3d/exchange-floor --toktx <KTX-S
 ### 2026-12-30 거래소 실내 구조와 가구
 
 - 기존 데스크톱 v7·모바일 v6의 평면과 이동 경로, 전광판 위치를 유지한다. `interior.ts`는 `layout.json`에 맞춰 기둥과 아치, 난간, 계단, 데스크, 의자, 소파 부품을 배치한다. 의자와 소파의 기존 표면은 추가 모델의 배치를 검사한 뒤 교체한다. 원본 모델의 재질명이나 좌석 위치가 바뀌면 `replaceSeats`의 범위도 함께 검증한다.
-- Blender 5.2에서 저장소 루트를 기준으로 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py`를 실행하면 근접 음영과 표면 좌표를 포함한 `frontend/public/3d/exchange-floor/interior-v3.glb`가 생성된다. 금속·석재·목재·가죽·직물에 원본 모델의 표면 맵을 재사용한다. 모바일에서는 시야 밖의 반복 부품을 제외한다.
-- `joinery-v1.glb`와 `interior-v3.glb`는 독립적으로 불러온다. 다운로드에 실패하면 해당 부분은 기본 모델을 유지한다. `/exchange?exchangeMetrics=1`의 캔버스에서 `data-interior`와 `data-joinery`로 적용 여부를 확인한다.
+- Blender 5.2에서 저장소 루트를 기준으로 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py`를 실행하면 근접 음영과 표면 좌표를 포함한 `frontend/public/3d/exchange-floor/interior-v4.glb`가 생성된다. 금속·석재·목재·가죽·직물에 원본 모델의 표면 맵을 재사용한다. 모바일에서는 시야 밖의 반복 부품을 제외한다.
+- `joinery-v2.glb`와 `interior-v4.glb`는 독립적으로 불러온다. 다운로드에 실패하면 해당 부분은 기본 모델을 유지한다. `/exchange?exchangeMetrics=1`의 캔버스에서 `data-interior`와 `data-joinery`로 적용 여부를 확인한다.
 
 
-### 실내 구조 3차 모델과 간접광
+### 실내 구조 4차 모델과 간접광
 
-- `interior-v3.glb`에는 12개 중앙 지지부, 48개 천창 트러스, 창틀, 모니터 고정부, 화단과 러그가 포함된다. 기본 홀의 중앙 금속봉 6개는 전광판 앞을 지나지 않도록 새 모델을 정상 로드한 경우에만 반지름 2.79m로 옮긴다. 화면 위치와 터치 영역은 원래 배치 그대로다.
+- `interior-v4.glb`에는 12개 중앙 지지부, 48개 천창 트러스, 창틀, 모니터 고정부, 화단과 러그가 포함된다. 기본 홀의 중앙 금속봉 6개는 전광판 앞을 지나지 않도록 새 모델을 정상 로드한 경우에만 반지름 2.79m로 옮긴다. 화면 위치와 터치 영역은 원래 배치 그대로다.
 - `python scripts/bake_exchange_light.py`는 NumPy, SciPy, Numba와 평면 데이터를 사용해 조명별 기여도를 계산한다. `hall-light-v2.bin`은 가로 192, 깊이 192, 높이 72개의 표본으로 구성된 4채널 무손실 gzip 데이터다. 채널별로 천창과 창가, 실내 조명, 가구와 건물 주변의 차폐, 전광판의 영향을 담는다. 층판, 기둥, 가구 등을 단순화한 공간에서 40개 방향의 첫 충돌을 찾는다. 반사율을 적용해 두 번의 확산 반사를 미리 계산하고 조명 모드에 맞춰 합성한다.
 - 데스크톱 WebGPU는 AO 처리 시 깊이로부터 월드 좌표를 복원하고 간접광을 합성한다. 모바일과 WebGL2, AO를 끈 경우에는 조명 볼륨을 다운로드하지 않는다. 초기 그림자를 계산한 후에는 데스크톱에서도 시야에 들어오는 인스턴스만 그린다. 화면 출력 해상도 설정은 유지한다.
 - `?exchangeMetrics=1`의 `data-lighting`은 조명 볼륨 적용 시 `volume`, 기본 라이트맵 사용 시 `baked`다. `data-interior`의 `supports`는 이동한 금속봉의 정점 수다. 재생성 검사는 `frontend`에서 `node --test tests/exchange-interior.test.mjs`로 실행한다.
@@ -109,3 +109,9 @@ python scripts/exchange_ktx2.py frontend/public/3d/exchange-floor --toktx <KTX-S
 - `data-quarry`는 두 맵을 적용하면 `4k-pbr`, 색상만 적용하면 `4k`, 기본 모델이면 `base`를 표시한다. 모바일은 색상 맵만 요청한다.
 - Blender 모델에는 의자 조절부, 베젤과 버튼, 계단 손잡이 마감과 난간 체결부가 포함된다. 좌석별 가죽 색상과 배치는 고정하며 수첩, 헤드셋, 화분이 놓인 자리와 비어 있는 자리를 섞는다.
 - 데스크톱에서는 유리에 홀의 원통형 경계를 이용한 HDR 반사를 적용한다. 화면 공간 반사가 켜져 있으면 석재와 연마한 금속에 주변 물체를 반영한다. AO 합성 단계에서 발광면을 보호하며 고대비 경계를 보정하고 이동 중에는 추가 텍스처 업로드를 미룬다.
+
+### 근접 마감과 시야별 처리
+
+- `scripts/build_exchange_fittings.py`에서 키캡 높이, 문자 윤곽, 전화기 숫자판과 수화기 선, 마우스 버튼과 휠을 모델링한다. 화면 안의 가까운 좌석에만 추가 부품을 배치하고 좌석 구성이 유지되면 GPU 인스턴스 버퍼를 다시 쓰지 않는다.
+- `scripts/build_exchange_interior.py`에서 쿠션 가장자리를 접어 봉제선을 만들고 직물 좌표를 면에 투영한다. 원거리용 `Distant_` 메시에는 원본과 같은 재질과 근접 음영을 쓴다. 의자는 13m, 소파는 17m를 넘어갈 때 전환하고 각각 11m, 15m 안으로 돌아오면 근접 모델을 쓴다. 원거리 부품이 없는 경우 원본을 유지한다. 최초 정적 그림자는 원본만 사용한다.
+- 데스크톱 WebGPU의 4096×4096 태양 그림자 맵은 5×5 가중 필터를 하드웨어 비교 9회로 계산한다. 그림자가 화면 픽셀 위치에 따라 달라지지 않도록 광원 기준으로 표본을 정한다. WebGL2는 기존 필터를 사용한다.

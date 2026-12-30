@@ -12,7 +12,7 @@ from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
 PLAN = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
-TARGET = ROOT / "public/3d/exchange-floor/interior-v3.glb"
+TARGET = ROOT / "public/3d/exchange-floor/interior-v4.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 parts = {}
 
@@ -36,6 +36,7 @@ steel = finish("Nickel", (.54, .56, .58), .88, .23)
 bronze = finish("Gunmetal", (.105, .074, .054), .75, .31)
 rubber = finish("Polymer", (.019, .021, .025), .23, .49)
 hide = finish("Saddle", (.265, .091, .032), .025, .41)
+cord = finish("Binding", (.35, .238, .146), 0, .72)
 piping = finish("Welt", (.087, .034, .013), .02, .55)
 oak = finish("Timber", (.42, .25, .145), .06, .36)
 rug = finish("Wool", (.036,.092,.113), 0,.92)
@@ -114,6 +115,15 @@ def commit(name):
         for loop in mesh.loops:
             a, b = coords[loop.vertex_index]
             uv.data[loop.index].uv = (a/tile, b/tile)
+        if mat in (hide, ivory, teal):
+            # Use a metre-scaled weave on each panel, including the sides.
+            # Adjacent loops on each projection share exactly the same UVs.
+            for face in mesh.polygons:
+                axis = max(range(3),key=lambda k:abs(face.normal[k]))
+                a,b = [(1,2),(0,2),(0,1)][axis]
+                for index in face.loop_indices:
+                    p = mesh.vertices[mesh.loops[index].vertex_index].co
+                    uv.data[index].uv = (p[a]/tile,p[b]/tile)
         bm = bmesh.new()
         bm.from_mesh(mesh)
         bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=.000015)
@@ -126,6 +136,19 @@ def commit(name):
         objects.append(obj)
     if name in ("Chair", "Settee", "Lounge", "Drawer", "Headset", "Ledger", "Succulent"):
         occlusion(objects)
+    # Only the dense, soft upholstery gets a second tessellation. Retain
+    # the original hardware and piping at every distance. Decimation follows
+    # the curved silhouette and carries the same contact colours and UVs.
+    if name in ("Chair","Settee","Lounge"):
+        for obj in objects:
+            if obj.active_material not in (hide,ivory,teal):
+                continue
+            lod = obj.copy()
+            lod.name = "Distant_" + obj.name
+            bpy.context.collection.objects.link(lod)
+            decimate = lod.modifiers.new("Far upholstery", "DECIMATE")
+            decimate.ratio = .41 if name == "Chair" else .31
+            decimate.use_collapse_triangulate = True
     parts.clear()
 
 
@@ -167,7 +190,7 @@ def power(x, e):
     return copysign(abs(x)**e, x)
 
 
-def upholstery(mat, center, size, tilt=0, bend=0, seam=None, detail=24, folds=.003, roll=.37, curve=0, lean=0):
+def upholstery(mat, center, size, tilt=0, bend=0, seam=False, detail=24, folds=.003, roll=.37, curve=0, lean=0):
     """Tailored superellipsoid, lumbar curve, corner tension folds and raised welt."""
     w, h, d = [v/2 for v in size]
     ox, oy, oz = center
@@ -191,9 +214,17 @@ def upholstery(mat, center, size, tilt=0, bend=0, seam=None, detail=24, folds=.0
         return (ox+x*cos(lean)-y*sin(lean), oy+y*cos(lean)+x*sin(lean), oz+z)
 
     levels = [-1.57079,-1.55,-1.39,-1.12,-.8,-.49,-.22,-.066,0,.066,.22,.49,.8,1.12,1.39,1.55,1.57079] if detail>=40 else [-1.57079,-1.51,-1.24,-.87,-.42,-.11,0,.11,.42,.87,1.24,1.51,1.57079]
-    surface(mat, [[point(i*tau/detail, p) for i in range(detail+1)] for p in levels], True, True)
+    # Form the cord from a continuous folded edge. Avoid putting a second
+    # mesh nearly coplanar with the cushion, especially at shallow angles.
+    profile = [(p, 0) for p in levels]
     if seam:
-        tube(seam, [point(i*tau/detail, .066 if detail>=40 else .11, .003) for i in range(detail)], .0034, 5, True)
+        k = levels.index(.22 if detail>=40 else .11)
+        p = levels[k]
+        dt = .0028 / (h * roll * sin(p)**(roll-1) * cos(p))
+        profile[k:k+1] = [(p+dt*i, lift) for i,lift in
+            [(-2,0),(-1.35,-.002),(-.78,.0017),(0,.003),(.78,.0017),(1.35,-.002),(2,0)]]
+    surface(mat,[[point(i*tau/detail, p, lift) for i in range(detail+1)]
+                 for p, lift in profile],True,True)
 
 
 def chair():
@@ -213,7 +244,7 @@ def chair():
     tube(steel,[(.05,.35,.05),(.17,.324,.05),(.22,.30,.04)],.007)
     box(rubber,(.228,.30,.04),(.072,.019,.038),chamfer=.005)
     upholstery(rubber,(0,.38,-.015),(.506,.055,.483),detail=16,folds=0)
-    upholstery(hide,(0,.435,-.024),(.502,.106,.485),seam=piping,detail=24)
+    upholstery(hide,(0,.435,-.024),(.502,.106,.485),seam=True,detail=24)
     # Curved split back shell, cushioned lumbar, rolled top and headrest.
     upholstery(piping,(0,.798,.301),(.50,.532,.056),.15,-.063,detail=20,curve=.023)
     for j in range(3):
@@ -252,15 +283,40 @@ def sofa(r, span, count, name):
     upholstery(ivory,(0,.232,-.115),(length,.29,.832),detail=40,folds=.001)
     for j in range(count):
         x = (j+.5-count*.5)*width
-        upholstery(ivory,(x,.478,-.237),(width-.009,.212,.626),seam=ivory,detail=56,folds=.003)
-        upholstery(ivory,(x,.749,.151),(width-.005,.529,.237),.18,-.018,detail=56,folds=.004,roll=.48)
+        sit = .004*sin(j*7.29)
+        upholstery(ivory,(x,.478+sit,-.237),(width-.009,.212+sit,.626),seam=True,detail=64,folds=.003)
+        upholstery(ivory,(x,.749,.151+sit),(width-.005,.529+sit,.237),.18+sit*4,-.018,
+                   detail=64,folds=.004,roll=.48)
         if j%2 == 0:
-            upholstery(teal if j%4==0 else hide,(x-.018,.794,-.084),(.412,.409,.165),.37,-.02,
-                       detail=56,folds=.009,roll=.50,curve=.034,lean=.19 if x>0 else -.14)
+            # Rolled, pinched borders and the pull of a recessed centre button.
+            side = 1 if x>0 else -1
+            textile = teal if j%4==0 else hide
+            cx, cy, cz = x+.039*side, .788+sit, -.078
+            lean = .18 if x>0 else -.13
+            def puff(a, b, facing):
+                rnd = (abs(a)**6+abs(b)**6)**(1/6)
+                flat = max(0,1-rnd**3)
+                depth = .017+.087*flat**.65
+                tuck = .043*exp(-11*(a*a+b*b))
+                crease = .013*sin(21*a+4*b)*exp(-((abs(b)-.84)/.15)**2)*abs(a)
+                crease += .009*cos(18*b+2*a)*abs(b)**3*abs(a)**3
+                lx, ly = a*.216, b*.206
+                return (cx+lx*cos(lean)-ly*sin(lean), cy+ly*cos(lean)+lx*sin(lean),
+                        cz+ly*.36+facing*(depth-tuck+crease))
+            def rim(i, size=1):
+                t = i*tau/56
+                k = size*(abs(cos(t))**6+abs(sin(t))**6)**(-1/6)
+                return k*cos(t), k*sin(t)
+            rings = [.002,.09,.17,.26,.38,.51,.64,.74,.82,.89,.94,.98,1]
+            layers = [[puff(*rim(i,r),face) for i in range(57)]
+                      for face in (-1,1) for r in (rings if face==-1 else reversed(rings))]
+            surface(textile,layers,True,True)
+            tube(cord,[puff(*rim(i),0) for i in range(56)],.003,6,True)
+            tube(textile,[(cx,cy,cz-.058),(cx,cy,cz-.066),(cx,cy,cz-.069)],[.014,.014,.009],16)
     for k in [-1,1]:
         x = k*(length/2-.095)
         upholstery(ivory,(x,.37,-.103),(.196,.56,.80),detail=40)
-        upholstery(hide,(x,.68,-.097),(.193,.123,.806),seam=hide,detail=40)
+        upholstery(hide,(x,.68,-.097),(.193,.123,.806),seam=True,detail=40)
     for vs, _, _, _ in parts.values():
         for i,(x,negz,y) in enumerate(vs):
             p = polar(r-negz,x/r,y)
@@ -660,6 +716,6 @@ for row in range(3):
     bank(row)
 pedestal()
 bpy.ops.export_scene.gltf(filepath=str(TARGET), export_format="GLB", export_yup=True,
-                          export_meshopt_compression_enable=True,
+                          export_apply=True, export_meshopt_compression_enable=True,
                           export_normals=True, export_texcoords=True, export_materials="EXPORT")
 print("Interior", TARGET, TARGET.stat().st_size)

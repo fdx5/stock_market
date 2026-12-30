@@ -130,8 +130,13 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
       sources.set(obj.material.name, obj.material);
     }
   });
+  const distant = new Map<string, Mesh>();
   kit.traverse(part => {
     if (!(part instanceof Mesh) || !(part.material instanceof MeshStandardMaterial)) return;
+    if (part.name.startsWith("Distant_")) {
+      distant.set(part.name.slice("Distant_".length), part);
+      return;
+    }
     const type = part.name.split("_")[0] as Placement;
     if (Object.prototype.hasOwnProperty.call(instances, type)) prototypes.push({part, material: part.material, type});
   });
@@ -142,7 +147,8 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
   group.name = "Interior";
   const maps = new Map<Texture, Texture>();
   const batches: InstancedMesh[] = [];
-  const cull: ((frustum: Frustum) => void)[] = [];
+  const cull: ((frustum: Frustum, eye?: Vector3) => void)[] = [];
+  const prepared = new Set<MeshStandardMaterial>();
   // The source uses quantized UVs. Our prototypes already carry metre-based
   // UVs. Share the decoded bitmap, but remove the original scale and offset.
   const unscaled = (texture: Texture | null) => {
@@ -165,7 +171,8 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
       material.roughness = .38;
       material.envMapIntensity = .82;
     }
-    if (source) {
+    if (source && !prepared.has(material)) {
+      prepared.add(material);
       material.normalMap = unscaled(source.normalMap);
       material.normalScale.copy(source.normalScale);
       if (material.name === "Timber" || material.name === "Limestone") {
@@ -175,62 +182,81 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
       if (source.map && ["Saddle", "Boucle", "Wool", "Velvet"].includes(material.name)) {
         material.map = unscaled(source.map);
         // Compensate for the dark albedo of the leather and carpet scans.
-        if (material.name === "Saddle") material.color.setRGB(5.4, 3.6, 2.6);
+        if (material.name === "Saddle") material.color.setRGB(4.7, 3.3, 2.38);
         else material.color.multiplyScalar(material.name === "Wool" ? 8.6 : 1.43);
       }
       material.roughnessMap = unscaled(source.roughnessMap);
-      if (material.roughnessMap) material.roughness = material.name === "Saddle" ? .86 : material.name === "Nickel" ? .6 : .94;
+      if (material.roughnessMap) material.roughness = material.name === "Saddle" ? .98 : material.name === "Nickel" ? .6 : .94;
       if (material.name === "Saddle" || material.name === "Boucle" || material.name === "Velvet") {
-        material.normalScale.multiplyScalar(1.7);
+        material.normalScale.multiplyScalar(material.name === "Saddle" ? 1.35 : 1.12);
       }
     }
     const poses = instances[type];
-    const batch = new InstancedMesh(part.geometry, material, poses.length);
-    batch.name = part.name;
-    batch.receiveShadow = !mobile;
-    batch.castShadow = !mobile && material.name !== "Alabaster";
     const leather = type === "Chair" && material.name === "Saddle";
     const shades = leather ? poses.map((_, i) =>
       new Color().setScalar(.72 + .26 * Math.sin(i*13.74))) : undefined;
-    const place = (slot: number, index: number) => {
-      batch.setMatrixAt(slot, poses[index]);
-      if (shades) batch.setColorAt(slot, shades[index]);
-    };
-    poses.forEach((_, index) => place(index, index));
-    batch.computeBoundingSphere();
-    group.add(batch);
-    batches.push(batch);
-    // The first desktop sun pass needs every caster. After the static
-    // shadow map is ready, limit both renderers to visible instances.
-    if (poses.length > 1) {
-      const bounds = part.geometry.boundingSphere!;
-      const spheres = poses.map(pose => bounds.clone().applyMatrix4(pose));
-      const active = poses.slice();
-      cull.push(frustum => {
-        let count = 0, changed = false;
-        for (let i = 0; i < poses.length; i++) {
-          if (!frustum.intersectsSphere(spheres[i])) continue;
-          if (active[count] !== poses[i]) {
-            active[count] = poses[i];
-            place(count, i);
-            changed = true;
-          }
-          count++;
-        }
+    const makeBatch = (mesh: Mesh) => {
+      const batch = new InstancedMesh(mesh.geometry, material, poses.length);
+      batch.name = mesh.name;
+      batch.receiveShadow = !mobile;
+      batch.castShadow = !mobile && material.name !== "Alabaster";
+      const active: number[] = [];
+      let count = 0, changed = false;
+      const place = (index: number) => {
+        const slot = count++;
+        if (active[slot] === index) return;
+        active[slot] = index;
+        batch.setMatrixAt(slot, poses[index]);
+        if (shades) batch.setColorAt(slot, shades[index]);
+        changed = true;
+      };
+      const flush = () => {
         batch.count = count;
         if (changed) {
           batch.instanceMatrix.needsUpdate = true;
           if (batch.instanceColor) batch.instanceColor.needsUpdate = true;
         }
-      });
-    }
+        count = 0;
+        changed = false;
+      };
+      poses.forEach((_, i) => place(i));
+      flush();
+      batch.computeBoundingSphere();
+      // Use all original casters for the first static sun pass.
+      if (mesh !== part) batch.count = 0;
+      group.add(batch);
+      batches.push(batch);
+      return { place, flush };
+    };
+    const near = makeBatch(part);
+    if (poses.length <= 1) continue;
+    const simplified = distant.get(part.name);
+    const far = simplified ? makeBatch(simplified) : undefined;
+    const bounds = part.geometry.boundingSphere!;
+    const spheres = poses.map(pose => bounds.clone().applyMatrix4(pose));
+    const isFar = new Uint8Array(poses.length);
+    const cutoff = type === "Chair" ? 12 : 16;
+    cull.push((frustum, eye) => {
+      for (let i = 0; i < poses.length; i++) {
+        if (!frustum.intersectsSphere(spheres[i])) continue;
+        if (far && eye) {
+          // A two-metre transition band avoids rapid switches at the threshold.
+          const threshold = cutoff + (isFar[i] ? -1 : 1);
+          isFar[i] = Number(eye.distanceToSquared(spheres[i].center) > threshold * threshold);
+          if (isFar[i]) { far.place(i); continue; }
+        }
+        near.place(i);
+      }
+      near.flush();
+      far?.flush();
+    });
   }
   const stats = replaceSeats(model);
   return {
     group,
     stats: { ...stats, batches: batches.length, finishes: maps.size },
-    update(frustum: Frustum) {
-      for (const compact of cull) compact(frustum);
+    update(frustum: Frustum, eye?: Vector3) {
+      for (const compact of cull) compact(frustum, eye);
     },
     dispose() {
       group.removeFromParent();

@@ -243,6 +243,7 @@ export function createAtriumFX(
   /** Desktop: replace the photo's frozen water with the live sea (seaFx). */
   liveSea = false,
   honing?: Texture,
+  stableSun = false,
 ): AtriumFX {
   const group = new Group();
   group.name = "AtriumV6FX";
@@ -267,6 +268,33 @@ export function createAtriumFX(
     sun.shadow.normalBias = .018;
     sun.shadow.bias = -.00006;
     sun.shadow.radius = 2.8;
+    if (stableSun) {
+      // A separable 1:3:4:3:1 tent in light space. Pair adjacent texels
+      // using hardware depth comparison to evaluate the moving footprint
+      // in nine reads with no random screen-space rotation.
+      const size = sun.shadow.mapSize.x;
+      const filterNode = ({ depthTexture, shadowCoord }: {depthTexture: Texture; shadowCoord: Node<"vec3">}) => {
+        const texel = shadowCoord.xy.mul(size).sub(.5);
+        const f = fract(texel);
+        const base = tslFloor(texel).add(.5);
+        const weights = [vec2(4).sub(f.mul(3)), vec2(7), vec2(1).add(f.mul(3))];
+        const offsets = [
+          vec2(3).sub(f.mul(2)).div(weights[0]).sub(2),
+          vec2(3).add(f).div(7),
+          f.div(weights[2]).add(2),
+        ];
+        let sum: Node<"float"> = float(0);
+        for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+          const tap = base.add(vec2(offsets[i].x, offsets[j].y)).div(size);
+          // Depth comparison returns a scalar even though the Three
+          // declaration preserves the generic colour texture's vec4 type.
+          const hit = texture(depthTexture, tap).compare(shadowCoord.z) as unknown as Node<"float">;
+          sum = sum.add(hit.mul(weights[i].x).mul(weights[j].y));
+        }
+        return sum.div(144);
+      };
+      Object.assign(sun.shadow, { filterNode });
+    }
     sun.shadow.autoUpdate = false;
     sun.shadow.needsUpdate = true;
     group.add(sun.target, sun);

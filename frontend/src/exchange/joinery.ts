@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3 } from "three";
+import { type Frustum, Sphere, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3 } from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import { float, smoothstep, uv } from "three/tsl";
 import { FLOOR } from "./market";
@@ -58,22 +58,27 @@ export function installJoinery(kit: Group, parent: Group, mobile: boolean) {
   parent.add(contacts);
   batches.push(contacts);
 
-  const last = new Vector3(0, -100, 0);
-  const position = new Vector3();
+  // The engraved legends and curled phone cords are visible only nearby.
+  // Keep buffers unchanged while walking within the same cluster of desks.
+  const slots: typeof desks = [];
+  const area = new Sphere(new Vector3(), .72);
   const range = mobile ? 4 : 7;
   return {
-    update(eye: Vector3) {
-      if (last.distanceToSquared(eye) < .25) return;
-      last.copy(eye);
-      let count = 0;
+    update(eye: Vector3, frustum: Frustum) {
+      let count = 0, changed = false;
       for (const desk of desks) {
-        if (position.setFromMatrixPosition(desk.keyboard).distanceToSquared(eye) > range * range) continue;
-        for (const { mesh, key } of detail) mesh.setMatrixAt(count, desk[key]);
+        area.center.setFromMatrixPosition(desk.keyboard);
+        if (area.center.distanceToSquared(eye) > range * range || !frustum.intersectsSphere(area)) continue;
+        if (slots[count] !== desk) {
+          slots[count] = desk;
+          for (const { mesh, key } of detail) mesh.setMatrixAt(count, desk[key]);
+          changed = true;
+        }
         count++;
       }
       for (const { mesh } of detail) {
         mesh.count = count;
-        if (count) mesh.instanceMatrix.needsUpdate = true;
+        if (changed) mesh.instanceMatrix.needsUpdate = true;
       }
     },
     dispose() {
