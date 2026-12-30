@@ -86,3 +86,10 @@ python scripts/exchange_ktx2.py frontend/public/3d/exchange-floor --toktx <KTX-S
 - 디스플레이: 전광판·코어 화면은 무광 블랙 루버와 근접 시 LED 소자(2.5/4mm), 데스크 모니터는 광택 커버 유리·시야각 감쇠·근접 시 RGB 서브픽셀. 격자는 한 칸이 약 3px 이상일 때만 보인다.
 - 60fps 사다리: SSR 끔(입장 직후 대형 텍스처 업로드로 꺼졌다면 60fps가 10초 유지될 때 최대 2회 다시 켠다) → 픽셀 비율 1.25 → 블룸·AO 끔 → 1.0. `?ao=0`, `?ssr=0`으로 비교할 수 있다. RTX 3070 1080p 프로덕션 빌드 기준 평균 3.6→4.1ms, 회전 p99 11.2ms.
 - 휴대폰·iPad는 v6 에셋(`bake-v6.json`, KTX2)을 그대로 쓴다.
+
+
+### 2026-12-30 거래소 실내 구조와 가구
+
+- 기존 데스크톱 v7·모바일 v6의 평면과 이동 경로, 전광판 위치를 유지한다. `interior.ts`는 `layout.json`에 맞춰 기둥과 아치, 난간, 계단, 데스크, 의자, 소파 부품을 배치한다. 의자와 소파의 기존 표면은 추가 모델의 배치를 검사한 뒤 교체한다. 원본 모델의 재질명이나 좌석 위치가 바뀌면 `replaceSeats`의 범위도 함께 검증한다.
+- Blender 5.2에서 저장소 루트를 기준으로 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py`를 실행하면 근접 음영과 표면 좌표를 포함한 `frontend/public/3d/exchange-floor/interior-v1.glb`가 생성된다. 금속·석재·목재·가죽·직물에 원본 모델의 표면 맵을 재사용한다. 모바일에서는 시야 밖의 반복 부품을 제외한다.
+- `joinery-v1.glb`와 `interior-v1.glb`는 독립적으로 불러온다. 다운로드에 실패하면 해당 부분은 기본 모델을 유지한다. `/exchange?exchangeMetrics=1`의 캔버스에서 `data-interior`와 `data-joinery`로 적용 여부를 확인한다.

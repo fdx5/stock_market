@@ -1,0 +1,178 @@
+import { type Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3, type Object3D, type Texture } from "three";
+import { FLOOR } from "./market";
+
+const rad = Math.PI / 180;
+
+function at(a: number, r = 0, height = 0, facing = a) {
+  return new Matrix4().makeRotationY(facing).setPosition(r * Math.sin(a), height, r * Math.cos(a));
+}
+
+function placements() {
+  const rail: Matrix4[] = [];
+  FLOOR.levels.forEach((y, i) => {
+    for (let t = 0; t < 360; t += 5) {
+      if (FLOOR.openings.some(gap => gap.level === i + 1 && t > gap.a0 - .3 && t < gap.a1 + .3)) continue;
+      rail.push(at(t * rad, FLOOR.radii.gallery + .04, y));
+    }
+  });
+  const banks = FLOOR.aisles.map(t => at(t * rad));
+  return {
+    Chair: FLOOR.seats.map(({ r, t }, i) => at(t * rad, r + 1.18, .013, t * rad + .17 * Math.sin(i * 17))),
+    Drawer: FLOOR.seats.map(({ r, t }) => at(t * rad + .42 / r, r + .25, 0, t * rad)),
+    Vault: FLOOR.columnAngles.map(t => at(t * rad)),
+    Lounge: FLOOR.lounges.map(({ t }) => at(t * rad, 0, .15)),
+    Settee: FLOOR.sofas.map(({ t, y }) => at(t * rad, 0, y)),
+    Stair: [new Matrix4()], Rail: rail,
+    Bank0: banks, Bank1: banks, Bank2: banks,
+  };
+}
+
+type Placement = keyof ReturnType<typeof placements>;
+const chairFinish = /^(Satin titanium aluminium|Anodized obsidian metal|Espresso saddle leather|Carbon knit mesh)/i;
+const sofaFinish = /^(Ivory linen weave|Camel throw cushion|Slate blue throw cushion|Espresso saddle leather|Smoked walnut trim)/i;
+
+// The chairs were joined into eight prop sectors. Their four finishes have
+// separate primitives. Sofa upholstery shares primitives with the lounge rug,
+// desk blotters and trim. Keep these triangles and the original walnut frames.
+function replaceSeats(model: Object3D) {
+  const center = new Vector3(), v = new Vector3();
+  let chairParts = 0, sofaFaces = 0;
+  model.updateMatrixWorld(true);
+  model.traverse(obj => {
+    if (!(obj instanceof Mesh) || !(obj.material instanceof MeshStandardMaterial)) return;
+    const name = obj.material.name;
+    let group = obj.parent;
+    while (group && !/^(Props_?\d+|fixtures)$/i.test(group.name)) group = group.parent;
+    if (!group) return;
+    if (group.name !== "fixtures") {
+      if (chairFinish.test(name)) {
+        obj.visible = false;
+        chairParts++;
+      }
+      return;
+    }
+    if (!sofaFinish.test(name)) return;
+    const geo = obj.geometry;
+    const indices = geo.index;
+    if (!indices) return;
+    const position = geo.getAttribute("position");
+    const keep: number[] = [];
+    for (let i = 0; i < indices.count; i += 3) {
+      const a = indices.getX(i), b = indices.getX(i+1), c = indices.getX(i+2);
+      center.fromBufferAttribute(position, a).add(v.fromBufferAttribute(position, b))
+        .add(v.fromBufferAttribute(position, c)).multiplyScalar(1/3).applyMatrix4(obj.matrixWorld);
+      const r = Math.hypot(center.x, center.z);
+      const angle = Math.atan2(center.x, center.z) / rad;
+      const inside = (t: number, width: number) => Math.abs((angle - t + 540) % 360 - 180) <= width;
+      const lounge = r > 18.96 && r < 19.98 && center.y > .21 && center.y < 1.21
+        && FLOOR.lounges.some(s => inside(s.t, 7.6));
+      const sofa = r > 25 && FLOOR.sofas.some(s => Math.abs(s.r-r) < .64 &&
+        center.y > s.y+.06 && center.y < s.y+1.06 && inside(s.t,s.span/2+.12));
+      if (lounge || sofa) sofaFaces++;
+      else keep.push(a,b,c);
+    }
+    if (!keep.length) obj.visible = false;
+    else if (keep.length !== indices.count) geo.setIndex(keep);
+  });
+  return { chairParts, sofaFaces };
+}
+
+const finishes: Record<string, string> = {
+  Timber: "American walnut", Limestone: "Architectural warm travertine",
+  Boucle: "Ivory linen weave", Velvet: "Slate acoustic fabric", Saddle: "Espresso saddle leather",
+};
+
+export function installInterior(kit: Group, model: Group, mobile: boolean) {
+  const instances = placements();
+  const prototypes: { part: Mesh; material: MeshStandardMaterial; type: Placement }[] = [];
+  const sources = new Map<string, MeshStandardMaterial>();
+  model.traverse(obj => {
+    if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial && obj.material.lightMap) {
+      sources.set(obj.material.name, obj.material);
+    }
+  });
+  kit.traverse(part => {
+    if (!(part instanceof Mesh) || !(part.material instanceof MeshStandardMaterial)) return;
+    const type = part.name.split("_")[0] as Placement;
+    if (Object.prototype.hasOwnProperty.call(instances, type)) prototypes.push({part, material: part.material, type});
+  });
+  // Leave the original GLB intact if a partial or incompatible kit was served.
+  if (Object.keys(instances).some(key => !prototypes.some(p => p.type === key))) return;
+
+  const group = new Group();
+  group.name = "Interior";
+  const maps = new Map<Texture, Texture>();
+  const batches: InstancedMesh[] = [];
+  const cull: ((frustum: Frustum) => void)[] = [];
+  // The source uses quantized UVs. Our prototypes already carry metre-based
+  // UVs. Share the decoded bitmap, but remove the original scale and offset.
+  const unscaled = (texture: Texture | null) => {
+    if (!texture) return null;
+    let map = maps.get(texture);
+    if (!map) {
+      map = texture.clone();
+      map.channel = 0;
+      map.repeat.set(1, 1);
+      map.offset.set(0, 0);
+      map.updateMatrix();
+      maps.set(texture, map);
+    }
+    return map;
+  };
+  for (const { part, material, type } of prototypes) {
+    const source = sources.get(finishes[material.name]);
+    if (source) {
+      material.normalMap = unscaled(source.normalMap);
+      material.normalScale.copy(source.normalScale);
+      if (material.name === "Timber" || material.name === "Limestone") {
+        material.map = unscaled(source.map);
+        material.color.set(material.name === "Timber" ? "#ffe5ca" : "#fff7ef");
+      }
+      material.roughnessMap = unscaled(source.roughnessMap);
+      if (material.roughnessMap) material.roughness = .94;
+    }
+    const poses = instances[type];
+    const batch = new InstancedMesh(part.geometry, material, poses.length);
+    batch.name = part.name;
+    batch.receiveShadow = !mobile;
+    batch.castShadow = !mobile && material.name !== "Alabaster";
+    poses.forEach((matrix, index) => batch.setMatrixAt(index, matrix));
+    batch.computeBoundingSphere();
+    group.add(batch);
+    batches.push(batch);
+    // Desktop also needs off-camera casters for reflections and sun shadows.
+    // On mobile, compact each static batch to the visible rows on camera changes.
+    if (mobile && poses.length > 1) {
+      const bounds = part.geometry.boundingSphere!;
+      const spheres = poses.map(pose => bounds.clone().applyMatrix4(pose));
+      const active = poses.slice();
+      cull.push(frustum => {
+        let count = 0, changed = false;
+        for (let i = 0; i < poses.length; i++) {
+          if (!frustum.intersectsSphere(spheres[i])) continue;
+          if (active[count] !== poses[i]) {
+            active[count] = poses[i];
+            batch.setMatrixAt(count, poses[i]);
+            changed = true;
+          }
+          count++;
+        }
+        batch.count = count;
+        if (changed) batch.instanceMatrix.needsUpdate = true;
+      });
+    }
+  }
+  const stats = replaceSeats(model);
+  return {
+    group,
+    stats: { ...stats, batches: batches.length, finishes: maps.size },
+    update(frustum: Frustum) {
+      for (const compact of cull) compact(frustum);
+    },
+    dispose() {
+      group.removeFromParent();
+      for (const batch of batches) batch.dispose();
+      for (const map of maps.values()) map.dispose();
+    },
+  };
+}

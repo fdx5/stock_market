@@ -19,6 +19,7 @@ import bakeV6 from "./bake-v6.json";
 import { furnishAtrium, loadAtelier, tailor } from './atelier';
 import { createAtriumFX, ShowcaseTour, type AtriumMood, type TrackedLightmapMat } from "./atriumFx";
 import { entrancePose, FLOOR, MARKETS, STORAGE_ASSETS, type FloorSnapshot, type Language } from "./market";
+import { installInterior } from "./interior";
 import { installJoinery } from "./joinery";
 import { createScreens } from "./screens";
 
@@ -415,22 +416,27 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       return tex;
     };
     // Load the optional fittings alongside the main GLB. Bound the wait on slow connections.
-    const kitController = new AbortController();
-    const cancelKit = () => kitController.abort();
-    signal.addEventListener("abort", cancelKit, { once: true });
-    const kitTimeout = window.setTimeout(cancelKit, 6000);
-    const kitReady = fetch(STORAGE_ASSETS + "/joinery-v1.glb", { signal: kitController.signal }).then(async response => {
-      if (!response.ok) throw new Error("Fittings unavailable");
-      const kit = (await loader.parseAsync(await response.arrayBuffer(), "")).scene;
-      if (disposed || signal.aborted) { releaseModel(kit); return; }
-      releases.push(() => releaseModel(kit));
-      return kit;
-    }).catch(() => {
-      if (!signal.aborted) console.warn("[exchange] Using base furnishings");
-    }).finally(() => {
-      clearTimeout(kitTimeout);
-      signal.removeEventListener("abort", cancelKit);
-    });
+    const optionalKit = async (file: string) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      signal.addEventListener("abort", cancel, { once: true });
+      const timeout = window.setTimeout(cancel, 9000);
+      try {
+        const response = await fetch(STORAGE_ASSETS + "/" + file, { signal: controller.signal });
+        if (!response.ok) throw new Error("Fittings unavailable");
+        const kit = (await loader.parseAsync(await response.arrayBuffer(), "")).scene;
+        if (disposed || signal.aborted) { releaseModel(kit); return; }
+        releases.push(() => releaseModel(kit));
+        return kit;
+      } catch {
+        if (!signal.aborted) console.warn("[exchange] Using original furnishings for", file);
+      } finally {
+        clearTimeout(timeout);
+        signal.removeEventListener("abort", cancel);
+      }
+    };
+    const kitReady = optionalKit("joinery-v1.glb");
+    const interiorReady = optionalKit("interior-v1.glb");
     const atelierReady = loadAtelier(signal,mobile,maxAniso).then(maps=>{
       const release = () => Object.values(maps).forEach(disposeTexSafe);
       if (disposed || signal.aborted) release();
@@ -607,7 +613,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       if (initialPreviewMap) disposeTexSafe(initialPreviewMap);
       throw signal.reason ?? new Error("Trading hall GPU context was lost");
     }
-    const [atelier, kit] = await Promise.all([atelierReady, kitReady]);
+    const [atelier, kit, interiorKit] = await Promise.all([atelierReady, kitReady, interiorReady]);
     signal.throwIfAborted();
     if (disposed) throw new Error('Trading hall context was lost');
     // Deduplicate identical GLB texture wrappers referencing the exact same decoded image & sampler state
@@ -757,6 +763,13 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const doorBase = doorNodes.map(pair => pair.map(n => n?.rotation.y ?? 0));
     const doorOpen = LIFTS.map(() => 1);
 
+    const interior = interiorKit && installInterior(interiorKit, model, mobile);
+    if (interior) {
+      scene.add(interior.group);
+      releases.push(interior.dispose);
+    }
+    if (measure) canvas.dataset.interior = interior ? JSON.stringify(interior.stats) : "base";
+
     // Lossless GPU Draw-Call Optimization: batch static non-interactive prop meshes (chairs, tables, plants, brass/leather
     // furniture) by (material, attribute-layout, North/South hemisphere). Preserves 100% identical visuals, PBR materials,
     // and hemisphere frustum culling while cutting ~65-80 GPU draw calls EVERY SINGLE FRAME!
@@ -783,7 +796,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const tmpCenter = new Vector3();
     model.traverse(child => {
       if (!(child instanceof Mesh)) return;
-      if (groupOf(child) !== "props") return;
+      if (!child.visible || groupOf(child) !== "props") return;
       if (child.userData.panel || Array.isArray(child.material) || hasProtectedAncestor(child)) return;
       if (child.matrixWorld.determinant() < 0) return;
       const geo = child.geometry;
@@ -1353,6 +1366,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       const ratio = maxRatio(width, height);
       if (dpr === ratio && canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio)) return;
       dpr = ratio;
+      lastCamX = Infinity;
       aspect = camera.aspect = inspectCamera.aspect = width / height;
       camera.fov = aspect < 1 ? Math.min(96, Math.max(72, 2 * Math.atan(Math.tan(31 * RAD) / aspect) / RAD)) : 62;
       camera.updateProjectionMatrix();
@@ -1595,7 +1609,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         events.lift?.({ inside: inside >= 0 ? inside : null, floor: levelOf(state.y), moving, cabins: cabins.map(levelOf) });
       }
       if (levelOf(state.y) !== lastFloor) { lastFloor = levelOf(state.y); events.floor?.(lastFloor); }
-      const camMoved =
+      const camMoved = !Number.isFinite(lastCamX) ||
         Math.abs(camera.position.x - lastCamX) > 1e-4 ||
         Math.abs(camera.position.y - lastCamY) > 1e-4 ||
         Math.abs(camera.position.z - lastCamZ) > 1e-4 ||
@@ -1607,6 +1621,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         lastCamYaw = lookYaw; lastCamPitch = lookPitch;
         camera.updateMatrixWorld();
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
+        interior?.update(frustum);
       }
       joinery?.update(camera.position);
       fx.tick(now, step, reduced.matches);

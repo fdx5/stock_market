@@ -1,0 +1,411 @@
+"""Rebuild the trading hall's repeatable architectural and furniture modules.
+Blender 5.2 -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py
+Coordinates follow layout.json (metres, Y up). Each finish is one instancing batch.
+"""
+from math import sin, cos, tau, pi, radians, exp, copysign, sqrt
+from pathlib import Path
+import json
+import bpy
+import bmesh
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+ROOT = Path(__file__).resolve().parents[1] / "frontend"
+PLAN = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
+TARGET = ROOT / "public/3d/exchange-floor/interior-v1.glb"
+bpy.ops.wm.read_factory_settings(use_empty=True)
+parts = {}
+
+
+def finish(name, rgb, metal=0, rough=.4, glow=0):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    mat.use_backface_culling = True
+    bs = mat.node_tree.nodes["Principled BSDF"].inputs
+    bs["Base Color"].default_value = (*rgb, 1)
+    bs["Metallic"].default_value = metal
+    bs["Roughness"].default_value = rough
+    if glow:
+        bs["Emission Color"].default_value = (*rgb, 1)
+        bs["Emission Strength"].default_value = glow
+    return mat
+
+
+brass = finish("Satin", (.87, .55, .24), .88, .25)
+steel = finish("Nickel", (.54, .56, .58), .88, .23)
+bronze = finish("Gunmetal", (.105, .074, .054), .75, .31)
+rubber = finish("Polymer", (.019, .021, .025), .23, .49)
+hide = finish("Saddle", (.265, .091, .032), .025, .41)
+piping = finish("Welt", (.087, .034, .013), .02, .55)
+oak = finish("Timber", (.42, .25, .145), .06, .36)
+ivory = finish("Boucle", (.82, .72, .61), 0, .87)
+teal = finish("Velvet", (.025, .145, .16), 0, .78)
+trav = finish("Limestone", (.77, .68, .56), 0, .44)
+lamp = finish("Alabaster", (1, .57, .26), .04, .34, 3.6)
+
+
+def polar(r, a, y, side=0):
+    return Vector((r*sin(a)+side*cos(a), y, r*cos(a)-side*sin(a)))
+
+
+def surface(mat, rows, smooth=True, cap=False):
+    # Each row is a cross section. Distance UVs keep grain at physical scale.
+    verts, faces, shading, uv = parts.setdefault(mat, ([], [], [], []))
+    base = len(verts)
+    n = len(rows[0])
+    v = 0
+    for j, row in enumerate(rows):
+        if j:
+            v += (Vector(row[0])-Vector(rows[j-1][0])).length
+        u = 0
+        for i, (x, y, z) in enumerate(row):
+            if i:
+                u += (Vector(row[i])-Vector(row[i-1])).length
+            verts.append((x, -z, y))
+            uv.append((u, v))
+            if j and i:
+                k = base + j*n + i
+                faces.append((k-n-1, k-n, k, k-1))
+                shading.append(smooth)
+    if cap:
+        faces.extend([tuple(range(base+n-2, base-1, -1)), tuple(range(len(verts)-n, len(verts)-1))])
+        shading.extend([False, False])
+
+
+def occlusion(objects):
+    # Bake short-range diffuse occlusion on the upholstery and hardware.
+    verts, faces = [], []
+    for obj in objects:
+        mesh = obj.data
+        base = len(verts)
+        verts.extend(v.co[:] for v in mesh.vertices)
+        faces.extend(tuple(i+base for i in p.vertices) for p in mesh.polygons)
+    tree = BVHTree.FromPolygons(verts, faces)
+    directions = []
+    for i in range(24):
+        r = sqrt((i+.5)/24)
+        directions.append(Vector((r*cos(2.39996*i), r*sin(2.39996*i), sqrt(1-r*r))))
+    for obj in objects:
+        mesh = obj.data
+        colors = mesh.color_attributes.new(name="Contact", type="BYTE_COLOR", domain="POINT")
+        for v in mesh.vertices:
+            p = v.co+v.normal*.001
+            rotation = v.normal.to_track_quat("Z","Y")
+            total = 0
+            for direction in directions:
+                dist = tree.ray_cast(p, rotation @ direction, .28)[3]
+                if dist is not None:
+                    total += 1-dist/.28
+            gain = max(.15, 1-total/24)**1.45
+            colors.data[v.index].color = (gain,gain,gain,1)
+        mesh.color_attributes.render_color_index = 0
+
+
+def commit(name):
+    objects = []
+    for mat, (vs, fs, smooth, coords) in parts.items():
+        mesh = bpy.data.meshes.new(name + "_" + mat.name)
+        mesh.from_pydata(vs, [], fs)
+        mesh.materials.append(mat)
+        mesh.polygons.foreach_set("use_smooth", smooth)
+        uv = mesh.uv_layers.new(name="Surface")
+        tile = .26 if mat in (hide, ivory, teal) else 1.3
+        for loop in mesh.loops:
+            a, b = coords[loop.vertex_index]
+            uv.data[loop.index].uv = (a/tile, b/tile)
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=.000015)
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        bm.to_mesh(mesh)
+        bm.free()
+        mesh.update()
+        obj = bpy.data.objects.new(mesh.name, mesh)
+        bpy.context.collection.objects.link(obj)
+        objects.append(obj)
+    if name in ("Chair", "Settee", "Lounge", "Drawer"):
+        occlusion(objects)
+    parts.clear()
+
+
+def tube(mat, points, radius, n=8, closed=False):
+    pts = [Vector(p) for p in points]
+    rows = []
+    axis = None
+    for i, p in enumerate(pts):
+        before = pts[i-1] if i or closed else p
+        after = pts[(i+1) % len(pts)] if i+1 < len(pts) or closed else p
+        t = (after-before).normalized()
+        if axis is None:
+            axis = Vector((0, 1, 0)) if abs(t.y) < .92 else Vector((1, 0, 0))
+        axis = (axis-t*axis.dot(t)).normalized()
+        other = t.cross(axis)
+        r = radius[i] if isinstance(radius, list) else radius
+        rows.append([p + r*(axis*cos(j*tau/n)+other*sin(j*tau/n)) for j in range(n+1)])
+    surface(mat, rows + [rows[0]] if closed else rows, cap=not closed)
+
+
+def turned(mat, pos, profile, n=24, ribs=0, amp=0):
+    c = Vector(pos)
+    surface(mat, [[c+polar(r+amp*cos(ribs*tau*i/n), tau*i/n, y) for i in range(n+1)]
+                  for r, y in profile], cap=True)
+
+
+def box(mat, center, size, angle=0, chamfer=0):
+    x, y, z = [v/2 for v in size]
+    b = min(chamfer, x*.8, y*.8, z*.8)
+    rows = []
+    for h, cut in ([(-y, b), (-y+b, 0), (y-b, 0), (y, b)] if b else [(-y,0),(y,0)]):
+        sx, sz = x-cut, z-cut
+        rows.append([Vector(center)+polar(j*sz, angle, h, i*sx)
+                     for i, j in [(-1,1),(1,1),(1,-1),(-1,-1),(-1,1)]])
+    surface(mat, rows, False, True)
+
+
+def power(x, e):
+    return copysign(abs(x)**e, x)
+
+
+def upholstery(mat, center, size, tilt=0, bend=0, seam=None, detail=24, folds=.003, roll=.37, curve=0, lean=0):
+    """Tailored superellipsoid, lumbar curve, corner tension folds and raised welt."""
+    w, h, d = [v/2 for v in size]
+    ox, oy, oz = center
+
+    def point(t, phi, raised=0):
+        # Equally spaced section samples, including the flat parts of the panel.
+        k = (abs(cos(t))**5.6+abs(sin(t))**5.6)**(-1/5.6)
+        u, v = cos(t)*k, sin(t)*k
+        ring = power(cos(phi), roll)
+        height = power(sin(phi), roll)
+        x = u * (w*ring+raised)
+        z = v * (d*ring+raised)
+        tension = exp(-((abs(u)-.88)/.17)**2) * sin(42*u+4*v+3*height)
+        z += folds*tension*v*ring
+        y = h*height + folds*.6*sin(8*v+19*u)*height*ring
+        z += tilt*y + bend*(x/w)**2 + curve*(y/h)**2
+        return (ox+x*cos(lean)-y*sin(lean), oy+y*cos(lean)+x*sin(lean), oz+z)
+
+    levels = [-1.57079,-1.51,-1.24,-.87,-.42,-.11,0,.11,.42,.87,1.24,1.51,1.57079]
+    surface(mat, [[point(i*tau/detail, p) for i in range(detail+1)] for p in levels], True, True)
+    if seam:
+        tube(seam, [point(i*tau/detail, .11, .002) for i in range(detail)], .0034, 5, True)
+
+
+def chair():
+    # Twin-wheel casters, elliptical five-ray base, telescoping gas lift.
+    for i in range(5):
+        a = i*tau/5
+        tube(steel, [polar(r,a,y) for r,y in [(.03,.122),(.09,.12),(.20,.096),(.293,.081),(.306,.065)]],
+             [.031,.026,.019,.016,.015], 8)
+        c = polar(.305, a, .031)
+        for s in (-1,1):
+            tube(rubber, [c+polar(0,a,0,s*u) for u in [.004,.009,.021,.025]], [.024,.031,.031,.025], 10)
+            tube(steel, [c+polar(0,a,0,s*u) for u in [.024,.026]], .012, 8)
+        box(rubber, c+Vector((0,.025,0)), (.014,.045,.043), a)
+    turned(steel,(0,0,0),[(.038,.076),(.057,.095),(.058,.127),(.036,.155),(.024,.164),(.024,.333)],16)
+    turned(rubber,(0,0,0),[(.042,.135),(.039,.219),(.033,.228)],16)
+    box(rubber,(0,.339,0),(.29,.076,.29),chamfer=.015)
+    tube(steel,[(.05,.35,.05),(.17,.324,.05),(.22,.30,.04)],.007)
+    box(rubber,(.228,.30,.04),(.072,.019,.038),chamfer=.005)
+    upholstery(rubber,(0,.38,-.015),(.506,.055,.483),detail=16,folds=0)
+    upholstery(hide,(0,.435,-.024),(.502,.106,.485),seam=piping,detail=24)
+    # Curved split back shell, cushioned lumbar, rolled top and headrest.
+    upholstery(piping,(0,.798,.301),(.50,.532,.056),.15,-.063,detail=20,curve=.023)
+    for j in range(3):
+        y = .624+j*.173
+        upholstery(hide,(0,y,.238+(y-.798)*.15),(.488,.183,.122),.15,-.06,detail=20,folds=.002)
+    for side in (-1,1):
+        tube(steel, [(side*x,y,z) for x,y,z in [(.065,.345,.09),(.074,.38,.23),(.087,.45,.275),(.13,.59,.30),(.174,.84,.307),(.166,.976,.343),(.147,1.002,.321)]],
+             [.018,.023,.021,.014,.011,.01,.009])
+        tube(brass,[(side*.074,.985,.32),(side*.074,1.14,.34)],.009)
+        tube(steel,[(side*x,y,z) for x,y,z in [(.17,.367,.085),(.258,.387,.08),(.27,.419,.06),(.27,.552,.01),(.26,.602,-.018)]],
+             [.017,.023,.021,.016,.02])
+        upholstery(hide,(side*.26,.625,-.02),(.079,.048,.266),detail=12,folds=.0007)
+        for by, bz in [(.84,.307),(.59,.30)]:
+            tube(steel,[(side*(.174 if by>.7 else .13),by,bz-.032),(side*(.174 if by>.7 else .13),by,bz+.01)],.019,10)
+    upholstery(hide,(0,1.155,.301),(.335,.152,.108),-.17,-.028,detail=16)
+    tube(brass,[(-.149,.776,.306),(0,.776,.332),(.149,.776,.306)],.006)
+    for z, w in [(.312,.185),(.31,-.185)]:
+        tube(hide,[(w,.595,z-.034),(w,.76,z-.014),(w,.93,z+.021)],.003,5)
+    commit("Chair")
+
+
+def sofa(r, span, count, name):
+    # Single module in a radial coordinate frame. Curvature follows the
+    # retained plinth and rear walnut veneer, with room for rolled armrests.
+    length = r*radians(span)
+    width = (length-.386)/count
+    upholstery(ivory,(0,.232,-.115),(length,.29,.832),detail=40,folds=.001)
+    for j in range(count):
+        x = (j+.5-count*.5)*width
+        upholstery(ivory,(x,.478,-.237),(width-.009,.212,.626),seam=ivory,detail=56,folds=.003)
+        upholstery(ivory,(x,.749,.151),(width-.005,.529,.237),.18,-.018,detail=56,folds=.004,roll=.48)
+        if j%2 == 0:
+            upholstery(teal if j%4==0 else hide,(x-.018,.794,-.084),(.412,.409,.165),.37,-.02,
+                       detail=56,folds=.009,roll=.50,curve=.034,lean=.19 if x>0 else -.14)
+    for k in [-1,1]:
+        x = k*(length/2-.095)
+        upholstery(ivory,(x,.37,-.103),(.196,.56,.80),detail=40)
+        upholstery(hide,(x,.68,-.097),(.193,.123,.806),seam=hide,detail=40)
+    for vs, _, _, _ in parts.values():
+        for i,(x,negz,y) in enumerate(vs):
+            p = polar(r-negz,x/r,y)
+            vs[i] = (p.x,-p.z,p.y)
+    if name == "Settee":
+        for side in [-1,1]:
+            a = radians(side*4.55)
+            for j in range(8):
+                angle=a+side*.0034*j
+                box(oak,polar(26.395,angle,1.83),(.065,3.37,.093),angle,.008)
+            box(bronze,polar(26.323,a,1.895),(.16,1.52,.081),a,.017)
+            p=polar(26.215,a,1.89)
+            turned(lamp,p,[(.058,-.54),(.073,-.47),(.073,.47),(.058,.54)],32,8,.006)
+            for sign in [-1,1]:
+                y=p.y+sign*.507
+                tube(brass,[polar(26.21,a,y),polar(26.4,a,y)],.038,10)
+                turned(brass,(p.x,y,p.z),[(.076,-.055),(.084,-.03),(.084,.03),(.076,.055)],24)
+    commit(name)
+
+
+def vault():
+    # One 30-degree bay. Preserve the central 48cm vertical data channel.
+    col = PLAN["radii"]["column"]
+    origin = (0, 0, col)
+    turned(trav, origin, [(.70,.215),(.728,.255),(.71,.315),(.676,.374),
+                         (.64,.416),(.625,.51),(.601,.575),(.591,.69)], 144, 36, .012)
+    for y, r in [(.24,.735),(.56,.643),(.68,.611),(15.7,.68),(15.89,.79),(16.22,.904)]:
+        turned(brass,(0,0,col+(.34 if y>15 else 0)),[(r-.045,y-.033),(r,y-.012),(r,y+.012),(r-.045,y+.032)],64)
+    # Reeded shaft with separate shadow channels and turned necking rings.
+    for j in range(36):
+        a = tau*j/36
+        if cos(a) < -.82:
+            continue
+        tube(trav, [polar(r,a,y)+Vector(origin) for r,y in [
+            (.564,.6),(.565,.74),(.542,1.48),(.54,14.94),(.58,15.5),(.631,15.76)]],
+            [.029,.039,.039,.039,.043,.048],8)
+    for y in [1.43,4.07,6.28,8.57,10.79,13.03,15.28]:
+        turned(bronze,(0,0,col+.068),[(.566,y-.034),(.59,y-.026),(.59,y+.026),(.566,y+.034)],56)
+        turned(brass,(0,0,col+.068),[(.59,y-.009),(.597,y-.005),(.597,y+.005),(.59,y+.009)],56)
+    turned(bronze,(0,0,col+.34),[(.575,15.65),(.635,15.75),(.755,15.96),(.92,16.26),
+                           (.93,16.36),(.85,16.41)],96,24,.018)
+    # Branching load paths and recessed lines of light below each arch.
+    for sign in [-1,1]:
+        for j in range(3):
+            path = []
+            for k in range(25):
+                u = k/24
+                a = sign*radians(14.95)*u**1.6
+                h = 15.71 + (3.17-j*.16)*(1-(1-u)**2)
+                path.append(polar(col-.49*u-.09-j*.16,a,h))
+            tube(oak if j==1 else bronze,path,[.124-.068*k/24 for k in range(25)],10)
+            tube(brass,[p+Vector((0,-.073,-.053)) for p in path],.023,7)
+        # Sweeping wishbone under the long roof ribs. Tie rods at the splice plates.
+        path=[]
+        for k in range(37):
+            u=k/36
+            path.append(polar(col-.18-16.0*max(0,(k-2)/34),0,16.13+3.09*(1-(1-min(1,u*2.55))**2.25)-.18*u,
+                              sign*(.245+.40*sin(pi*u)**1.4)))
+        tube(bronze,path,[.145-.083*k/36 for k in range(37)],10)
+        tube(brass,[p+Vector((0,-.082,0)) for p in path],.028,8)
+        for k in [7,10,13,17,21,25,29,33]:
+            p = path[k]
+            tube(steel,[p,Vector((0,p.y+.48,p.z))],.025,6)
+            tube(brass,[p-Vector((0,0,.073)),p+Vector((0,0,.073))],.14 if k<14 else .108,10)
+    for j in range(15):
+        a=tau*j/15
+        tube(brass,[polar(r,a,y)+Vector((0,0,col+.34)) for r,y in [(.632,15.72),(.69,15.88),(.875,16.15),(.934,16.29)]],.023,7)
+    commit("Vault")
+
+
+def stairs():
+    for f in PLAN["walk"]["flights"]:
+        a,b = radians(f["aFrom"]),radians(f["aTo"])
+        dr = f["r1"]-f["r0"]
+        mid = (f["r0"]+f["r1"])/2
+        h = f["y1"]-f["y0"]
+        count = f["steps"]
+        direction = 1 if b>a else -1
+        for k in range(count):
+            start = a+(b-a)*k/count
+            top = f["y0"]+h*(k+1)/count
+            # Eased leading edge, inlaid traction strips and recessed oak riser.
+            box(oak,polar(mid,start+.004*direction,top-.11),(.041,.129,dr-.02),start,.006)
+            box(bronze,polar(mid,start,top-.041),(.057,.028,dr),start,.005)
+            box(lamp,polar(mid,start-.00145*direction,top-.047),(.011,.011,dr-.082),start)
+            for dx in [.034,.056]:
+                box(brass,polar(mid,start+dx*direction/mid,top+.003),(.009,.004,dr-.053),start)
+        for side,r in [(-1,f["r0"]-.03),(1,f["r1"]+.03)]:
+            path = [polar(r,a+(b-a)*k/48,f["y0"]+h*k/48+1.04) for k in range(49)]
+            tube(oak,path,.046,12)
+            tube(brass,[p-Vector((0,.051,0)) for p in path],.018,7)
+            for k in range(9):
+                u = .026+.948*k/8
+                angle = a+(b-a)*u
+                y = f["y0"]+h*u
+                pos = polar(r+side*.045,angle,y)
+                tube(bronze,[pos+Vector((0,j,0)) for j in [-.27,.085,.95,1.012]], [.028,.022,.014,.024],8)
+                for height in [-.229,-.104,.16,.87,.993]:
+                    tube(brass,[polar(r+side*offset,angle,y+height) for offset in [-.016,.062,.079]],
+                         [.029,.03,.022],8)
+                tube(brass,[polar(r,angle-.002,y+1.04-h*.002/(b-a)),polar(r,angle+.002,y+1.04+h*.002/(b-a))],.052,10)
+    commit("Stair")
+
+
+def rail():
+    # Single 5-degree cast baluster with recessed glass clamps.
+    for x in [-.06,.06]:
+        tube(bronze,[Vector((x*width,y,offset)) for width,y,offset in
+                     [(1,.072,0),(.88,.18,0),(.32,.49,-.028),(.32,.67,-.028),(.8,1.01,0),(1,1.06,0)]],
+             [.023,.016,.012,.012,.014,.021],7)
+    for y in [.115,.553,1.021]:
+        box(brass,(0,y,.008),(.162 if y!=.553 else .079,.05,.079),chamfer=.009)
+        tube(steel,[(0,y,-.031),(0,y,-.04)],.011,8)
+    commit("Rail")
+
+
+def bank(row):
+    desk = next(d for d in PLAN["desks"] if d["row"]==row)
+    r = desk["r"]
+    a,b = radians(desk["a0"]),radians(desk["a1"])
+    for sign, edge in [(-1,a),(1,b)]:
+        box(oak,polar(r+.353,edge,.75,sign*.018),(.042,.056,.874),edge,.01)
+        box(bronze,polar(r+.35,edge,.07,sign*.01),(.038,.089,.818),edge,.006)
+        for j in range(14):
+            c=polar(r+.35+(j-6.5)*.0485,edge,.398,sign*.012)
+            tube(oak,[c+Vector((0,y,0)) for y in [-.28,-.252,.26,.313]], [.012,.022,.022,.012],7)
+    # Curved, ribbed walnut modesty panel under the acoustic screen.
+    n=round((b-a)*r/.084)
+    for j in range(1,n):
+        u=j/n
+        angle=a+(b-a)*u
+        box(oak,polar(r-.064,angle,.404),(.041,.604,.027),angle)
+    for y in [.095,.37,.424,.695,1.058]:
+        tube(brass if y!=.695 else bronze,[polar(r-(.117 if y>1 else .087),a+(b-a)*k/42,y) for k in range(43)],
+             .014 if y!=.695 else .025,6)
+    tube(lamp,[polar(r-.089,a+(b-a)*k/42,.671) for k in range(43)],.005,5)
+    commit("Bank"+str(row))
+
+
+def pedestal():
+    for y, height in [(.146,.246),(.365,.177),(.525,.129)]:
+        box(oak,(0,y,.26),(.391,height,.028),chamfer=.006)
+        box(bronze,(0,y+height*.24,.277),(.177,.028,.011),chamfer=.004)
+        tube(brass,[(-.08,y+height*.24,.282),(-.065,y+height*.24,.297),
+                    (.065,y+height*.24,.297),(.08,y+height*.24,.282)],.006,6)
+    tube(steel,[(.145,.526,.271),(.145,.526,.282)],.012,10)
+    commit("Drawer")
+
+
+chair()
+sofa(19.55,15,5,"Lounge")
+sofa(25.65,6,3,"Settee")
+vault()
+stairs()
+rail()
+for row in range(3):
+    bank(row)
+pedestal()
+bpy.ops.export_scene.gltf(filepath=str(TARGET), export_format="GLB", export_yup=True,
+                          export_meshopt_compression_enable=True,
+                          export_normals=True, export_texcoords=True, export_materials="EXPORT")
+print("Interior", TARGET, TARGET.stat().st_size)
