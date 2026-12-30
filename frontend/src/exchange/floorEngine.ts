@@ -19,6 +19,7 @@ import bakeV6 from "./bake-v6.json";
 import { furnishAtrium, loadAtelier, tailor } from './atelier';
 import { createAtriumFX, ShowcaseTour, type AtriumMood, type TrackedLightmapMat } from "./atriumFx";
 import { entrancePose, FLOOR, MARKETS, STORAGE_ASSETS, type FloorSnapshot, type Language } from "./market";
+import { lightHall, loadHallLight } from "./hallLight";
 import { installInterior } from "./interior";
 import { installJoinery } from "./joinery";
 import { createScreens } from "./screens";
@@ -435,8 +436,15 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         signal.removeEventListener("abort", cancel);
       }
     };
+    const fieldReady = !mobile && backend === "webgpu" && params.get("ao") !== "0" && params.get("bloom") !== "0"
+      ? loadHallLight(signal).then(volume => {
+        if (!volume) return;
+        if (disposed || signal.aborted) { volume.dispose(); return; }
+        releases.push(() => volume.dispose());
+        return volume;
+      }) : undefined;
     const kitReady = optionalKit("joinery-v1.glb");
-    const interiorReady = optionalKit("interior-v1.glb");
+    const interiorReady = optionalKit("interior-v2.glb");
     const atelierReady = loadAtelier(signal,mobile,maxAniso).then(maps=>{
       const release = () => Object.values(maps).forEach(disposeTexSafe);
       if (disposed || signal.aborted) release();
@@ -613,7 +621,8 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       if (initialPreviewMap) disposeTexSafe(initialPreviewMap);
       throw signal.reason ?? new Error("Trading hall GPU context was lost");
     }
-    const [atelier, kit, interiorKit] = await Promise.all([atelierReady, kitReady, interiorReady]);
+    const [atelier, kit, interiorKit, field] = await Promise.all([atelierReady, kitReady, interiorReady, fieldReady]);
+    if (measure) canvas.dataset.lighting = field ? "volume" : "baked";
     signal.throwIfAborted();
     if (disposed) throw new Error('Trading hall context was lost');
     // Deduplicate identical GLB texture wrappers referencing the exact same decoded image & sampler state
@@ -1280,6 +1289,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         const glow = surface.b;           // screens, LEDs, coves: never darkened
         const factor = mix(float(1), occlusion, float(.9).mul(float(1).sub(glow)));
         let rgb = sceneColor.rgb.mul(factor);
+        if (field) rgb = lightHall(field, camera, depth.r, rgb, glow, fx.golden, fx.night);
         if (wantSSR) {
           // Polished stone floor mirrors the desks, screens and core (only pixels the marble marks are traced).
           // Marble (r~0.185-0.22) and water (r~0.03) only ever sample lod = 4*r^2 in [0.004, 0.20] (strictly between
@@ -1621,13 +1631,14 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         lastCamYaw = lookYaw; lastCamPitch = lookPitch;
         camera.updateMatrixWorld();
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
-        interior?.update(frustum);
+        if (mobile || rendered) interior?.update(frustum);
       }
       joinery?.update(camera.position);
       fx.tick(now, step, reduced.matches);
       const deferScreenUpload = Boolean(drag) || now < jumpUploadQuietUntil || keys.size > 0 || Math.abs(touchX) > 0.02 || Math.abs(touchForward) > 0.02;
       screens.tick(now, reduced.matches, camMoved ? frustum : undefined, deferScreenUpload);
       if (pipeline) pipeline.render(); else renderer.render(scene, camera);
+      if (!rendered && !mobile) interior?.update(frustum);
       rendered = true;
       if (ready && now - lastArtwork > (mobile ? 400 : 450)) {
         lastArtwork = now;

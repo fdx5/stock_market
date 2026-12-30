@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { gunzipSync } from 'node:zlib';
 import ts from 'typescript';
 import * as three from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -32,13 +33,17 @@ test('incomplete kit leaves existing furniture visible', () => {
 });
 
 test('shipped hall modules decode and survive mobile culling and re-entry', async () => {
-  const glb = read('../public/3d/exchange-floor/interior-v1.glb');
+  const glb = read('../public/3d/exchange-floor/interior-v2.glb');
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
   const { model, chair } = baseHall();
   const result = api.installInterior(scene, model, true);
   assert.equal(chair.visible, false);
   const seats = result.group.getObjectByName('Chair_Saddle');
+  assert.equal(result.group.getObjectByName('Drum_Nickel').count, 12);
+  assert.equal(result.group.getObjectByName('Roof_Gunmetal').count, 48);
+  assert.equal(result.group.getObjectByName('Panel_Polymer').count,
+    FLOOR.screens.filter(s => ['counter', 'desk'].includes(s.kind)).length);
   assert.equal(seats.count, FLOOR.seats.length);
   assert.ok(seats.geometry.hasAttribute('color'));
   const original = seats.instanceMatrix.array.slice();
@@ -54,4 +59,22 @@ test('shipped hall modules decode and survive mobile culling and re-entry', asyn
   model.add(result.group);
   result.dispose();
   assert.equal(result.group.parent, null);
+});
+
+test('hall light volume uses X, Z, Y coordinates with independent emitter channels', () => {
+  const data = gunzipSync(read('../public/3d/exchange-floor/hall-light-v1.bin'));
+  assert.equal(data.length, 192 * 192 * 72 * 4);
+  function sample(x, y, z) {
+    const ix = Math.floor((x+27)*192/54), iz = Math.floor((z+27)*192/54);
+    const iy = Math.floor((y+.5)*72/21);
+    const start = ((iy*192+iz)*192+ix)*4;
+    return data.subarray(start, start+4);
+  }
+  const seat = FLOOR.seats[0];
+  const a = seat.t * Math.PI/180, r = seat.r + .39;
+  const panel = sample(r*Math.sin(a), 1.04, r*Math.cos(a));
+  assert.ok(panel[3] > sample(0, 1, 18)[3]);
+  assert.ok(sample(0, 6, 24.86)[1] > sample(0, 6, 18)[1]);
+  assert.ok(sample(0, 5, 25.42)[2] < sample(0, 5, 24.12)[2]);
+  assert.ok(sample(0, 9.8, 14)[0] > sample(0, 9.8, 23)[0]);
 });

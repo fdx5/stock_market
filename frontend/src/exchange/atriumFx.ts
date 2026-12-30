@@ -50,14 +50,14 @@ type MoodSpec = {
 
 const MOODS: Record<AtriumMood, MoodSpec> = {
   daylight: {
-    sun: 7.4,
+    sun: 9.5,
     exposure: 0.86,
     bg: "#26303d",
     sky: "#d2d8e0",
     ground: "#342d26",
     hemi: 0.25,
     envIntensity: 0.48,
-    lightmapMul: 0.66,
+    lightmapMul: 0.57,
     skylightColor: "#b6daff",
     skylightEmit: 3.9,
     windowGoldenMix: 0.0,
@@ -72,14 +72,14 @@ const MOODS: Record<AtriumMood, MoodSpec> = {
     reflectBoost: 0.88,
   },
   golden: {
-    sun: 5.8,
+    sun: 7.1,
     exposure: 0.82,
     bg: "#282018",
     sky: "#d6a87a",
     ground: "#281c14",
     hemi: 0.24,
     envIntensity: 0.42,
-    lightmapMul: 0.47,
+    lightmapMul: 0.41,
     skylightColor: "#c8905c",
     skylightEmit: 2.65,
     windowGoldenMix: 1.0,
@@ -121,6 +121,8 @@ export type TrackedLightmapMat = { mat: MeshStandardMaterial | MeshPhysicalNodeM
 type TrackedEmitMat = { mat: MeshStandardMaterial; kind: "skylight" | "cove"; base: number };
 export type AtriumFX = {
   lights: ReturnType<typeof marketLights>;
+  golden: Node<"float">;
+  night: Node<"float">;
   group: Group;
   setMood: (mood: AtriumMood) => void;
   getMood: () => AtriumMood;
@@ -256,14 +258,14 @@ export function createAtriumFX(
   const daySun = new Color("#fff1d8"), eveningSun = new Color("#ffac61");
   if (sun) {
     sun.target.position.set(0, 8, 0);
-    sun.position.set(32, 59, -17);
+    sun.position.set(26, 60, 19);
     sun.castShadow = true;
     Object.assign(sun.shadow.camera, { left: -28, right: 28, bottom: -28, top: 28, near: 22, far: 102 });
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.mapSize.set(4096, 4096);
     sun.shadow.normalBias = .018;
     sun.shadow.bias = -.00006;
-    sun.shadow.radius = 2.1;
+    sun.shadow.radius = 2.8;
     sun.shadow.autoUpdate = false;
     sun.shadow.needsUpdate = true;
     group.add(sun.target, sun);
@@ -794,12 +796,12 @@ export function createAtriumFX(
     const cloudMask = smoothstep(float(-0.12), float(0.55), cloudA);
     // Match the roof highlight to the solar key.
     const radialDir = normalize(positionWorld.xz.add(vec2(0.001, 0.001)));
-    const sunDot = clamp(dot(radialDir, vec2(0.883, -0.469)).mul(0.5).add(0.5), float(0.0), float(1.0));
+    const sunDot = clamp(dot(radialDir, vec2(0.807, 0.590)).mul(0.5).add(0.5), float(0.0), float(1.0));
     const sunHaze = pow(sunDot, float(3.0)).mul(float(1.0).sub(uWindowNightMix));
     const skyBase = uSkylightColor.mul(float(0.56).add(cloudMask.mul(0.89)));
     const skyWithSun = skyBase.add(vec3(0.42, 0.34, 0.22).mul(sunHaze.mul(0.55)));
     const view = normalize(positionWorld.sub(cameraPosition));
-    const alignment = max(dot(view, normalize(vec3(32, 51, -17))), 0);
+    const alignment = max(dot(view, normalize(vec3(26, 52, 19))), 0);
     const corona = pow(alignment, 42).mul(1.6).add(pow(alignment, 720).mul(12));
     sm.emissiveNode = skyWithSun.add(vec3(1, .83, .62).mul(corona).mul(float(1).sub(uWindowNightMix))).mul(uSkylightEmit);
     disposables.push(sm, src);
@@ -876,9 +878,9 @@ export function createAtriumFX(
         baseUv.x.mul(me[0]).add(baseUv.y.mul(me[3])).add(me[6]),
         baseUv.x.mul(me[1]).add(baseUv.y.mul(me[4])).add(me[7]),
       );
-      const ring = 1.2, arc = 1.25, joint = .00125;
+      const ring = 1.2, arc = 1.25, joint = .0018;
       const xz = positionWorld.xz;
-      const slabBaseUv = xz.div(1.5);
+      const slabBaseUv = xz.div(2.55);
       const tint = src.color.clone().multiplyScalar(isDark ? 0.84 : 0.72);
       const tintVec = vec3(tint.r, tint.g, tint.b);
       const grout = vec3(isDark ? .05 : .44, isDark ? .045 : .42, isDark ? .04 : .39);
@@ -931,12 +933,16 @@ export function createAtriumFX(
         // Calacatta: warm white ground, crisper grey veins; Emperador keeps its own palette, just a touch richer.
         const graded = isDark
           ? base.mul(float(.94).add(slab.z.mul(.12)))
-          : mix(vec3(luminance3(base)), base, 1.1).sub(.86).mul(1.24).add(.86).mul(vec3(1.0, .985, .955)).mul(float(.965).add(slab.z.mul(.07)));
-        return mix(graded.clamp(0, 1), grout, slab.w).mul(tintVec);
+          : mix(vec3(luminance3(base)), base, 1.1).sub(.86).mul(1.24).add(.86).mul(vec3(1.0, .985, .955)).mul(float(.92).add(slab.z.mul(.13)));
+        const stone = mix(graded.clamp(0, 1), grout, slab.w).mul(tintVec);
+        if (!mobile) return stone;
+        const edge = smoothstep(20.5, 23.6, xz.length());
+        const side = smoothstep(24.2, 26.45, xz.length());
+        return stone.mul(float(1).sub(edge.mul(.28)).add(side.mul(.19)));
       })();
       // The polish varies within a slab. Fine mineral relief broadens
       // reflections without increasing the screen-space reflection radius.
-      const grain = mx_noise_float(xz.mul(19.0), .026, 0);
+      const grain = mx_noise_float(xz.mul(19.0), .038, 0);
       const polish = slab.z.sub(.5).mul(.06).add(baseRough).add(grain.mul(levelFloor));
       pm.roughnessNode = mix(polish, float(.85), slab.w);
       pm.clearcoatNode = mix(float(baseCoat), float(0), slab.w);
@@ -1667,7 +1673,7 @@ export function createAtriumFX(
   applyMood(1, 0);
 
   return {
-    group, lights,
+    group, lights, golden: uWindowGoldenMix, night: uWindowNightMix,
     setMood(mood: AtriumMood) {
       if (mood === targetMood) return;
       targetMood = mood;

@@ -12,7 +12,7 @@ from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
 PLAN = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
-TARGET = ROOT / "public/3d/exchange-floor/interior-v1.glb"
+TARGET = ROOT / "public/3d/exchange-floor/interior-v2.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 parts = {}
 
@@ -38,6 +38,7 @@ rubber = finish("Polymer", (.019, .021, .025), .23, .49)
 hide = finish("Saddle", (.265, .091, .032), .025, .41)
 piping = finish("Welt", (.087, .034, .013), .02, .55)
 oak = finish("Timber", (.42, .25, .145), .06, .36)
+rug = finish("Wool", (.036,.092,.113), 0,.92)
 ivory = finish("Boucle", (.82, .72, .61), 0, .87)
 teal = finish("Velvet", (.025, .145, .16), 0, .78)
 trav = finish("Limestone", (.77, .68, .56), 0, .44)
@@ -181,14 +182,18 @@ def upholstery(mat, center, size, tilt=0, bend=0, seam=None, detail=24, folds=.0
         z = v * (d*ring+raised)
         tension = exp(-((abs(u)-.88)/.17)**2) * sin(42*u+4*v+3*height)
         z += folds*tension*v*ring
-        y = h*height + folds*.6*sin(8*v+19*u)*height*ring
+        y = h*height + folds*.34*sin(8*v+19*u)*height*ring
+        # Corner folds disappear smoothly at the poles of the cushion.
+        tuck = folds*exp(-((abs(u)-.73)/.18)**2)*ring
+        z -= tuck*sin(31*u+height*5)*v*abs(height)**2
+        y -= folds*height*(1-u*u)*(1-v*v)*ring
         z += tilt*y + bend*(x/w)**2 + curve*(y/h)**2
         return (ox+x*cos(lean)-y*sin(lean), oy+y*cos(lean)+x*sin(lean), oz+z)
 
-    levels = [-1.57079,-1.51,-1.24,-.87,-.42,-.11,0,.11,.42,.87,1.24,1.51,1.57079]
+    levels = [-1.57079,-1.55,-1.39,-1.12,-.8,-.49,-.22,-.066,0,.066,.22,.49,.8,1.12,1.39,1.55,1.57079] if detail>=40 else [-1.57079,-1.51,-1.24,-.87,-.42,-.11,0,.11,.42,.87,1.24,1.51,1.57079]
     surface(mat, [[point(i*tau/detail, p) for i in range(detail+1)] for p in levels], True, True)
     if seam:
-        tube(seam, [point(i*tau/detail, .11, .002) for i in range(detail)], .0034, 5, True)
+        tube(seam, [point(i*tau/detail, .066 if detail>=40 else .11, .003) for i in range(detail)], .0034, 5, True)
 
 
 def chair():
@@ -252,6 +257,18 @@ def sofa(r, span, count, name):
             p = polar(r-negz,x/r,y)
             vs[i] = (p.x,-p.z,p.y)
     if name == "Settee":
+        # Woven runners follow the gallery arc, flush under the return sofa.
+        # The centre and borders share vertices. Stacked layers would
+        # flicker when the gallery is viewed at a shallow angle.
+        ticks=[0,.053,.074,.105,.114,3.506,3.515,3.546,3.567,3.62]
+        ticks[5:5]=[.114+3.392*j/52 for j in range(1,52)]
+        cuts=[0,.053,.074,.105,.114,1.506,1.515,1.546,1.567,1.62]
+        for j,(z0,z1) in enumerate(zip(cuts,cuts[1:])):
+            for k,(x0,x1) in enumerate(zip(ticks,ticks[1:])):
+                depth=min(j,len(cuts)-2-j,k,len(ticks)-2-k)
+                mat=ivory if depth in (1,3) else rug
+                surface(mat,[[polar(24.36+z,(x-1.81)/25.65,.012)
+                              for x in (x0,x1)] for z in (z1,z0)],False)
         for side in [-1,1]:
             a = radians(side*4.55)
             for j in range(8):
@@ -396,6 +413,151 @@ def pedestal():
     commit("Drawer")
 
 
+
+def cables():
+    # One of twelve bays. Pairs of triangulated braces are seated in machined
+    # clevises. All struts terminate inside the drum's lipped casing.
+    for r, y in [(1.95,.48),(1.95,.85),(2.49,2.14),(2.49,2.95),
+                 (4.37,14.62),(4.37,15.97),(4.97,18.57),(6.51,19.02)]:
+        tube(steel if y<1 else brass,[polar(r,radians(i/2),y) for i in range(-30,31)],.022,8)
+    for lo,hi,r0,r1 in [(1,2.13,1.8,2.24),(2.96,3.52,2.22,2.37),
+                        (5.06,6.4,1.72,2.09),(9.43,10.72,2.64,3.09),
+                        (13.55,14.61,3.47,4.06),(16.0,18.59,4.14,4.73)]:
+        for sign in (-1,1):
+            p = polar(r0,sign*.025,lo)
+            q = polar(r1,sign*.191,hi)
+            tube(bronze,[p,p.lerp(q,.09),p.lerp(q,.91),q],[.062,.044,.031,.053])
+            for a,b in [(p,q),(q,p)]:
+                tube(brass,[a.lerp(b,k) for k in [0,.018,.083,.094]],[.079,.08,.066,.047],10)
+        for r,y in [(r0,lo),(r1,hi)]:
+            box(steel,(0,y,r),(.23,.086,.188),chamfer=.018)
+            for dx in [-.061,.061]:
+                tube(brass,[(dx,y,r+.086),(dx,y,r+.114)],.024,6)
+        tube(steel,[(0,lo,r0),(0,hi,r1)],.023,10)
+    # Return-air grille around the light well and the crown reflector.
+    for j in range(14):
+        t=radians((j+.5)*30/14-15)
+        box(bronze,polar(1.925,t,.67),(.035,.33,.085),t+.28)
+        box(brass,polar(4.277,t,14.55),(.04,.117,.33),t)
+        box(oak,polar(5.98,t,19.004),(.114,.084,.91),t)
+    for ring in PLAN["tower"]["rings"]:
+        y=ring["y"]+ring["h"]/2+.19
+        r=ring["r"]
+        tube(steel,[polar(r+.13,radians(i/2),y) for i in range(-30,31)],.032)
+        for j in range(-3,4):
+            t=radians(j*4.2)
+            box(bronze,polar(r-.04,t,y),(.093,.081,.36),t,.014)
+            p=polar(r+.14,t,y)
+            tube(brass,[p,polar(r+.168,t,y)],.026,6)
+    commit("Drum")
+
+
+def roof_truss():
+    # A 7.5 degree glazing bar with insulated caps, fin plates, fasteners,
+    # paired tie rods and narrow shadow gaps beneath the skylight.
+    for x in [-.048,.048]:
+        tube(steel,[(x,19.793,6.64),(x,19.793,21.53)],.012,6)
+    for i in range(10):
+        r=7.2+i*1.55
+        box(bronze,(0,19.752,r),(.203,.054,.203),chamfer=.012)
+        for sign in [-1,1]:
+            tube(brass,[(sign*.062,19.74,r),(sign*.062,19.707,r)],.027,6)
+    for i in range(5):
+        r=7.2+i*3.1
+        tube(bronze,[(0,19.744,r),(0,19.451,r+1.55),(0,19.744,r+3.1)],.022,8)
+        tube(steel,[(0,19.45,r+1.55),(0,19.747,r+1.55)],.019)
+        tube(brass,[(-.068,19.454,r+1.55),(.068,19.454,r+1.55)],.046,8)
+    commit("Roof")
+
+
+def windows():
+    # Reproduce the clear spans from build_exchange_atrium.build_perimeter.
+    # Only draw frames where the wall has glazing, preserving paintings.
+    wall=PLAN["radii"]["wall"]
+    levels=[0,*PLAN["levels"],PLAN["room"]["height"]-.05]
+    for level,(lo,hi) in enumerate(zip(levels,levels[1:])):
+        hi-=.45
+        blocked=[(w["t"]-4.3,w["t"]+4.3) for w in PLAN["artWalls"] if w["level"]==level]
+        end=6.7 if level else 9.6
+        blocked.extend([(0,end),(113.3,126.7),(233.3,246.7),(360-end,360)])
+        spans=[] if level else [(-9,9)]
+        cursor=0
+        for a,b in sorted(blocked):
+            if a-cursor>=8.5:
+                pad=min(3.2,(a-cursor)*.22)
+                spans.append((cursor+pad,a-pad))
+            cursor=max(cursor,b)
+        for a,b in spans:
+            a,b=radians(a),radians(b)
+            n=max(2,round((b-a)*(wall-.14)/1.55))
+            transom=lo+(hi-lo)*.68
+            for j in range(n+1):
+                t=a+(b-a)*j/n
+                box(bronze,polar(wall-.221,t,(lo+hi)/2),(.09,hi-lo-.32,.087),t,.012)
+                box(steel,polar(wall-.268,t,(lo+hi)/2),(.026,hi-lo-.36,.014),t)
+                for y in [lo+.29,transom,hi-.245]:
+                    box(brass,polar(wall-.27,t,y),(.112,.093,.024),t,.006)
+                    tube(bronze,[polar(wall-.284,t,y),polar(wall-.294,t,y)],.018,6)
+            for r,y,size,mat in [(wall-.246,lo+.212,.034,oak),(wall-.196,transom,.024,steel),
+                                 (wall-.214,hi-.203,.049,bronze),(wall-.234,hi-.264,.013,lamp)]:
+                tube(mat,[polar(r,a+(b-a)*j/(3*n),y) for j in range(3*n+1)],size,6)
+    commit("Casement")
+
+
+def terminal():
+    # Per-display hardware in local monitor coordinates. No geometry over
+    # the active pixels or the click surface.
+    box(bronze,(0,-.156,-.004),(.553,.014,.021),chamfer=.004)
+    box(steel,(0,-.156,.008),(.059,.003,.003))
+    box(lamp,(.249,-.156,.008),(.006,.002,.003))
+    box(rubber,(0,0,-.042),(.368,.186,.024),chamfer=.01)
+    for i in range(-5,6):
+        box(steel,(i*.027,.082,-.054),(.014,.002,.003))
+    tube(steel,[(-.048,0,-.069),(.048,0,-.069)],.024,8)
+    commit("Panel")
+
+
+def accessories():
+    # Swivelling monitor-foot hub and cable conduit behind the keyboard.
+    turned(bronze,(0,.78,.08),[(.112,0),(.113,.008),(.084,.014),(.056,.018)],24)
+    turned(steel,(0,.78,.08),[(.049,.018),(.048,.054),(.034,.064)],20)
+    tube(rubber,[(0,.83,.08),(-.032,.892,.076),(-.031,.976,.087),(0,1.03,.081)],.012,6)
+    for sign in (-1,1):
+        tube(rubber,[(sign*x,y,z) for x,y,z in [(.046,1.04,.081),(.077,.928,.065),(.145,.805,.041),(.192,.761,.031)]],.004,6)
+    commit("Hub")
+
+
+def greenery():
+    # Individual curved blades emerging from the existing stone trough.
+    import random
+    rng=random.Random(304)
+    greens=[finish("Leaf"+str(i),c,0,.43) for i,c in enumerate([
+        (.018,.091,.041),(.065,.195,.063),(.132,.265,.084)])]
+    for i in range(136):
+        t=radians(rng.uniform(-10.4,10.4))
+        base=polar(rng.uniform(20.415,20.58),t,.741)
+        theta=rng.random()*tau
+        h=rng.uniform(.24,.69)
+        reach=rng.uniform(.09,.31)
+        width=rng.uniform(.034,.067)
+        rows=[]
+        for j in range(9):
+            s=j/8
+            tip=base+polar(reach*s*s,theta,h*(1.67*s-.89*s*s))
+            w=width*(.024+sin(pi*s)**.78)
+            rows.append([tip+polar(.22*w*abs(k),theta,.24*w*abs(k),k*w) for k in [-1,0,1]])
+        mat=rng.choice(greens)
+        mat.use_backface_culling=False
+        surface(mat,rows)
+    commit("Foliage")
+
+
+cables()
+roof_truss()
+windows()
+terminal()
+accessories()
+greenery()
 chair()
 sofa(19.55,15,5,"Lounge")
 sofa(25.65,6,3,"Settee")

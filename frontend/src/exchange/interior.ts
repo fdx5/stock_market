@@ -15,6 +15,9 @@ function placements() {
       rail.push(at(t * rad, FLOOR.radii.gallery + .04, y));
     }
   });
+  const panels = FLOOR.screens.filter(s => s.kind === "desk" || s.kind === "counter").map(s =>
+    new Matrix4().makeRotationY(s.yaw * rad).multiply(new Matrix4().makeRotationX((s.tilt ?? 0) * rad))
+      .scale(new Vector3(s.w / .53, s.h / .30, 1)).setPosition(s.x, s.y, s.z));
   const banks = FLOOR.aisles.map(t => at(t * rad));
   return {
     Chair: FLOOR.seats.map(({ r, t }, i) => at(t * rad, r + 1.18, .013, t * rad + .17 * Math.sin(i * 17))),
@@ -22,6 +25,12 @@ function placements() {
     Vault: FLOOR.columnAngles.map(t => at(t * rad)),
     Lounge: FLOOR.lounges.map(({ t }) => at(t * rad, 0, .15)),
     Settee: FLOOR.sofas.map(({ t, y }) => at(t * rad, 0, y)),
+    Drum: Array.from({ length: 12 }, (_, i) => at(i * Math.PI / 6)),
+    Roof: Array.from({ length: 48 }, (_, i) => at(i * Math.PI / 24)),
+    Foliage: FLOOR.lounges.map(({t}) => at(t * rad)),
+    Casement: [new Matrix4()],
+    Panel: panels,
+    Hub: FLOOR.seats.map(({r, t}) => at(t * rad, r)),
     Stair: [new Matrix4()], Rail: rail,
     Bank0: banks, Bank1: banks, Bank2: banks,
   };
@@ -36,7 +45,7 @@ const sofaFinish = /^(Ivory linen weave|Camel throw cushion|Slate blue throw cus
 // desk blotters and trim. Keep these triangles and the original walnut frames.
 function replaceSeats(model: Object3D) {
   const center = new Vector3(), v = new Vector3();
-  let chairParts = 0, sofaFaces = 0;
+  let chairParts = 0, sofaFaces = 0, supports = 0;
   model.updateMatrixWorld(true);
   model.traverse(obj => {
     if (!(obj instanceof Mesh) || !(obj.material instanceof MeshStandardMaterial)) return;
@@ -49,6 +58,26 @@ function replaceSeats(model: Object3D) {
         obj.visible = false;
         chairParts++;
       }
+      return;
+    }
+    // Six long hangers at radius 3.35 ran through the lower video wall.
+    // Shift both ends into the housing, leaving the crown hardware intact.
+    if (/^Satin titanium aluminium/i.test(name)) {
+      const position = obj.geometry.getAttribute("position");
+      const inverse = obj.matrixWorld.clone().invert();
+      for (let i = 0; i < position.count; i++) {
+        v.fromBufferAttribute(position, i).applyMatrix4(obj.matrixWorld);
+        if (Math.min(Math.abs(v.y - 3.8), Math.abs(v.y - 19)) > .004) continue;
+        const t = Math.round((Math.atan2(v.x, v.z) / rad - 30) / 60) * 60 + 30;
+        const dx = Math.sin(t * rad), dz = Math.cos(t * rad);
+        if (Math.hypot(v.x - 3.35*dx, v.z - 3.35*dz) > .023) continue;
+        v.x -= .56 * dx;
+        v.z -= .56 * dz;
+        v.applyMatrix4(inverse);
+        position.setXYZ(i, v.x, v.y, v.z);
+        supports++;
+      }
+      if (supports) position.needsUpdate = true;
       return;
     }
     if (!sofaFinish.test(name)) return;
@@ -74,11 +103,11 @@ function replaceSeats(model: Object3D) {
     if (!keep.length) obj.visible = false;
     else if (keep.length !== indices.count) geo.setIndex(keep);
   });
-  return { chairParts, sofaFaces };
+  return { chairParts, sofaFaces, supports };
 }
 
 const finishes: Record<string, string> = {
-  Timber: "American walnut", Limestone: "Architectural warm travertine",
+  Nickel: "Satin titanium aluminium", Wool: "Charcoal acoustic carpet", Timber: "American walnut", Limestone: "Architectural warm travertine",
   Boucle: "Ivory linen weave", Velvet: "Slate acoustic fabric", Saddle: "Espresso saddle leather",
 };
 
@@ -121,6 +150,11 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
   };
   for (const { part, material, type } of prototypes) {
     const source = sources.get(finishes[material.name]);
+    if (material.metalness > .65) material.envMapIntensity = 1.45;
+    if (material.name === "Saddle") {
+      material.roughness = .38;
+      material.envMapIntensity = .82;
+    }
     if (source) {
       material.normalMap = unscaled(source.normalMap);
       material.normalScale.copy(source.normalScale);
@@ -128,8 +162,17 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
         material.map = unscaled(source.map);
         material.color.set(material.name === "Timber" ? "#ffe5ca" : "#fff7ef");
       }
+      if (source.map && ["Saddle", "Boucle", "Wool", "Velvet"].includes(material.name)) {
+        material.map = unscaled(source.map);
+        // Compensate for the dark albedo of the leather and carpet scans.
+        if (material.name === "Saddle") material.color.setRGB(5.4, 3.6, 2.6);
+        else material.color.multiplyScalar(material.name === "Wool" ? 8.6 : 1.43);
+      }
       material.roughnessMap = unscaled(source.roughnessMap);
-      if (material.roughnessMap) material.roughness = .94;
+      if (material.roughnessMap) material.roughness = material.name === "Saddle" ? .86 : material.name === "Nickel" ? .6 : .94;
+      if (material.name === "Saddle" || material.name === "Boucle" || material.name === "Velvet") {
+        material.normalScale.multiplyScalar(1.7);
+      }
     }
     const poses = instances[type];
     const batch = new InstancedMesh(part.geometry, material, poses.length);
@@ -140,9 +183,9 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
     batch.computeBoundingSphere();
     group.add(batch);
     batches.push(batch);
-    // Desktop also needs off-camera casters for reflections and sun shadows.
-    // On mobile, compact each static batch to the visible rows on camera changes.
-    if (mobile && poses.length > 1) {
+    // The first desktop sun pass needs every caster. After the static
+    // shadow map is ready, limit both renderers to visible instances.
+    if (poses.length > 1) {
       const bounds = part.geometry.boundingSphere!;
       const spheres = poses.map(pose => bounds.clone().applyMatrix4(pose));
       const active = poses.slice();

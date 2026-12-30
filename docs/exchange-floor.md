@@ -91,5 +91,13 @@ python scripts/exchange_ktx2.py frontend/public/3d/exchange-floor --toktx <KTX-S
 ### 2026-12-30 거래소 실내 구조와 가구
 
 - 기존 데스크톱 v7·모바일 v6의 평면과 이동 경로, 전광판 위치를 유지한다. `interior.ts`는 `layout.json`에 맞춰 기둥과 아치, 난간, 계단, 데스크, 의자, 소파 부품을 배치한다. 의자와 소파의 기존 표면은 추가 모델의 배치를 검사한 뒤 교체한다. 원본 모델의 재질명이나 좌석 위치가 바뀌면 `replaceSeats`의 범위도 함께 검증한다.
-- Blender 5.2에서 저장소 루트를 기준으로 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py`를 실행하면 근접 음영과 표면 좌표를 포함한 `frontend/public/3d/exchange-floor/interior-v1.glb`가 생성된다. 금속·석재·목재·가죽·직물에 원본 모델의 표면 맵을 재사용한다. 모바일에서는 시야 밖의 반복 부품을 제외한다.
-- `joinery-v1.glb`와 `interior-v1.glb`는 독립적으로 불러온다. 다운로드에 실패하면 해당 부분은 기본 모델을 유지한다. `/exchange?exchangeMetrics=1`의 캔버스에서 `data-interior`와 `data-joinery`로 적용 여부를 확인한다.
+- Blender 5.2에서 저장소 루트를 기준으로 `blender -b --factory-startup --python-exit-code 1 -P scripts/build_exchange_interior.py`를 실행하면 근접 음영과 표면 좌표를 포함한 `frontend/public/3d/exchange-floor/interior-v2.glb`가 생성된다. 금속·석재·목재·가죽·직물에 원본 모델의 표면 맵을 재사용한다. 모바일에서는 시야 밖의 반복 부품을 제외한다.
+- `joinery-v1.glb`와 `interior-v2.glb`는 독립적으로 불러온다. 다운로드에 실패하면 해당 부분은 기본 모델을 유지한다. `/exchange?exchangeMetrics=1`의 캔버스에서 `data-interior`와 `data-joinery`로 적용 여부를 확인한다.
+
+
+### 실내 구조 2차 모델과 간접광
+
+- `interior-v2.glb`에는 12개 중앙 지지부, 48개 천창 트러스, 창틀, 모니터 고정부, 화단과 러그가 포함된다. 기본 홀의 중앙 금속봉 6개는 전광판 앞을 지나지 않도록 새 모델을 정상 로드한 경우에만 반지름 2.79m로 옮긴다. 화면 위치와 터치 영역은 원래 배치 그대로다.
+- `python scripts/bake_exchange_light.py`는 NumPy와 평면 데이터를 사용해 조명별 기여도를 계산한다. `hall-light-v1.bin`은 가로 192, 깊이 192, 높이 72개의 표본으로 구성된 4채널 무손실 gzip 데이터다. 채널별로 천창과 창가, 실내 조명, 가구와 건물 주변의 차폐, 전광판의 영향을 담는다. 실시간 광선 추적 대신 전산 비용이 작은 근사 모델을 사용한다.
+- 데스크톱 WebGPU는 AO 처리 시 깊이로부터 월드 좌표를 복원하고 간접광을 합성한다. 모바일과 WebGL2, AO를 끈 경우에는 조명 볼륨을 다운로드하지 않는다. 초기 그림자를 계산한 후에는 데스크톱에서도 시야에 들어오는 인스턴스만 그린다. 화면 출력 해상도 설정은 유지한다.
+- `?exchangeMetrics=1`의 `data-lighting`은 조명 볼륨 적용 시 `volume`, 기본 라이트맵 사용 시 `baked`다. `data-interior`의 `supports`는 이동한 금속봉의 정점 수다. 재생성 검사는 `frontend`에서 `node --test tests/exchange-interior.test.mjs`로 실행한다.

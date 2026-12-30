@@ -20,7 +20,7 @@ import {
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { MeshStandardNodeMaterial, type UniformNode } from "three/webgpu";
-import { abs, attribute, dot, float, Fn, fract, fwidth, If, length, max, mix, normalView, positionViewDirection, smoothstep, step, texture as textureNode, uniform, uv, vec2, vec3 } from "three/tsl";
+import { abs, attribute, dot, emissive, float, Fn, output, vec4, fract, fwidth, If, length, max, mix, normalView, positionViewDirection, smoothstep, step, texture as textureNode, uniform, uv, vec2, vec3 } from "three/tsl";
 import { FLOOR, companyLogo, shortTime, type ExchangeMarket, type FloorSnapshot, type Language } from "./market";
 import {
   LIVE_PANELS, OUTER_TICKER_ATLAS, PAGES, PAINTERS, paintColumn, paintOuterTicker, paintTicker, setTickerLogoListener,
@@ -241,6 +241,12 @@ export function createScreens(quality: number, lite = false, upload?: (texture: 
   const byPanel = new Map<string, Screen[]>();
   for (const s of FLOOR.screens) byPanel.set(s.id, [...(byPanel.get(s.id) ?? []), s]);
 
+  // Anti-reflective cover glass. Compress only reflected light so the
+  // skylight cannot turn a dark panel white at steep viewing angles.
+  function coatDisplay(m: MeshStandardNodeMaterial) {
+    const glare = output.rgb.sub(emissive).max(0);
+    m.outputNode = vec4(emissive.add(glare.div(glare.mul(8).add(1))), output.a);
+  }
   function glass(map: Texture, intensity = 1) {
     // Glossy glass, but the reflection stays well under the picture: visible, never washing it out.
     if (!lite) return display(map, intensity);
@@ -259,6 +265,7 @@ export function createScreens(quality: number, lite = false, upload?: (texture: 
     const led = attribute<"float">("led", "float");
     const cells = attribute<"vec2">("cells", "vec2");
     m.roughnessNode = mix(float(.1), float(.46), led);
+    coatDisplay(m);
     m.envMapIntensity = .3;
     // Keep texture sample and fwidth() outside dynamic branches (100% WGSL uniform-control-flow valid),
     // and skip SMD LED / RGB subpixel stripe ALU on the ~99% of screen fragments where resolve == 0!
@@ -323,6 +330,7 @@ export function createScreens(quality: number, lite = false, upload?: (texture: 
       // Scroll in the shader: a uniform offset, so moving text costs no texture upload at all.
       const offset = uniform(0);
       const mat = new MeshStandardNodeMaterial({ color: 0x000000, roughness: .12, metalness: 0 });
+      coatDisplay(mat);
       mat.envMapIntensity = .3;
       mat.emissiveNode = id === "tickerA" ? outerTickerTexture(tex, offset, outerCount, outerRepeats).rgb.mul(1.25)
         : textureNode(tex, uv().add(vertical ? vec2(0, offset) : vec2(offset, 0))).rgb.mul(1.1);
