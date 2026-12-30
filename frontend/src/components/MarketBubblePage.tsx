@@ -132,7 +132,7 @@ export default function MarketBubblePage() {
   const [sector, setSector] = useState<string | null>(null);
   const [tracking,setTracking] = useState<string|null>(null);
   const [calm, setCalm] = useState(false);
-  const [auto, setAuto] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [cinema, setCinema] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [paused, setPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [expanded, setExpanded] = useState(false);
 
@@ -289,8 +289,8 @@ export default function MarketBubblePage() {
     engineRef.current?.setCalm(calm);
   }, [calm]);
   useEffect(() => {
-    engineRef.current?.setAutoRotate(auto);
-  }, [auto]);
+    engineRef.current?.setCinema(cinema);
+  }, [cinema]);
   useEffect(() => {
     engineRef.current?.setPaused(paused);
   }, [paused]);
@@ -506,8 +506,11 @@ export default function MarketBubblePage() {
         <button type="button" onClick={() => {setTracking(null); engineRef.current?.resetCamera();}} title="처음 시점으로">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 8a9 9 0 1 1 0 8M4 2v6h6"/></svg><span>시점 초기화</span>
         </button>
-        <button type="button" className={auto ? "is-on" : ""} aria-pressed={auto} onClick={() => setAuto((v) => !v)} title="자동 회전">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 17c-6 0-10-2-10-5s4-5 10-5 10 2 10 5c0 2-2 3-4 4M9 13l4 4-4 4"/><circle cx="12" cy="11" r="1"/></svg><span>자동 회전</span>
+        <button type="button" className={cinema ? "is-on" : ""} aria-pressed={cinema} title="시네마뷰" aria-label="시네마뷰" onClick={() => {
+          if (!cinema) { setTracking(null); setPaused(false); }
+          setCinema(v => !v);
+        }}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4z"/></svg><span>시네마뷰</span>
         </button>
         <button type="button" aria-pressed={paused} title={paused ? "움직임 재생" : "움직임 일시정지"} onClick={() => setPaused(v => !v)}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d={paused ? "M4 1l10 7-10 7Z" : "M3 2h3v12H3zM10 2h3v12h-3z"}/></svg><span>{paused ? "재생" : "정지"}</span>

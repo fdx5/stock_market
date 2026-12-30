@@ -13,6 +13,7 @@ export interface Drop {
 }
 
 const normal = new Vector3();
+const sight = new Vector3(), lateral = new Vector3();
 const axes = ["x", "y", "z"] as const;
 
 // Independent oscillations on each axis let a second impact blend into
@@ -61,12 +62,12 @@ export class Skin {
     const v = this.rate.elements, m = this.strain.elements;
     let power = 0;
     for (let i = 0; i < 9; i++) {
-      v[i] -= (frequency * frequency * m[i] + 8.6 * v[i]) * dt;
+      v[i] -= (frequency * frequency * m[i] + 5.9 * v[i]) * dt;
       m[i] += v[i] * dt;
       power += m[i] * m[i];
     }
     // Limit simultaneous compressions without changing their principal axes.
-    if (power > 0.081) this.strain.multiplyScalar(Math.sqrt(0.081 / power));
+    if (power > 0.137) this.strain.multiplyScalar(Math.sqrt(0.137 / power));
   }
 }
 
@@ -161,22 +162,27 @@ export class Droplets {
   // A short spring contact replaces the instantaneous hard-sphere bounce.
   // Stiffness increases near the compression limit, particularly on fast throws.
   private pressure(depth: number, closing: number, radius: number, dt: number) {
-    const omega = 17 * MathUtils.clamp(Math.sqrt(this.unit / radius), 0.79, 1.26);
+    const omega = 15.8 * MathUtils.clamp(Math.sqrt(this.unit / radius), 0.79, 1.26);
     const strain = depth / radius;
-    return dt * Math.max(0, omega * omega * depth * (1 + 18 * strain * strain) + 0.115 * omega * closing);
+    return dt * Math.max(0, omega * omega * depth * (1 + 18 * strain * strain) + 0.074 * omega * closing);
   }
 
   private touch(o: Drop, sign: number, depth: number, dv: number, approach: number, contact: number, wall = false) {
-    o.skin.press(normal, sign, depth / o.r, Math.min(1.04, 1.91 * dv / o.r));
+    // One short impulse starts the squash. The continuing pressure drives
+    // the rebound until separation. Both participants receive the same
+    // contact direction with opposite signs, including simultaneous hits.
+    const bit = 1 << contact;
+    const fresh = (o.skin.previous & bit) === 0;
+    const energy = MathUtils.clamp(approach / (1.82 * this.unit), 0, 1);
+    const kick = Math.min(1.36, 2.96 * dv / o.r) + (fresh ? .96*energy : 0);
+    o.skin.press(normal, sign, depth / o.r, kick);
     // One pulse on entry, even if the pointer holds a drop against a wall.
     // The board has 20 companies plus the six glass walls.
-    const bit = 1 << contact;
     o.skin.touching |= bit;
-    if (o.skin.previous & bit) return;
-    const energy = Math.min(1, approach / (1.85 * this.unit));
+    if (!fresh) return;
     if (energy < 0.15 || o.age < 0.105 || energy < o.wobble * 0.6) return;
     o.impact.copy(normal).multiplyScalar(sign);
-    o.wobble = energy;
+    o.wobble = Math.sqrt(energy);
     o.age = 0;
     if (energy > 0.34 && (wall || sign > 0)) this.onContact?.(o, normal, energy, wall);
   }
@@ -210,10 +216,10 @@ export class Droplets {
         o.skin.stretch(dt, null, o.r);
         // Maintain a current after impacts without snapping back to a slot.
         // Accelerate along the new heading so rebounding pairs separate.
-        const planar = Math.hypot(v.x,v.y);
-        const drive = MathUtils.clamp(1.25 * speed / Math.max(planar, speed * .42) - 1, -.9, .9);
-        v.x += (speed * fx * .76 + v.x * (drive * 1.42 - .24)) * dt;
-        v.y += (speed * fy * .76 + v.y * (drive * 1.42 - .24)) * dt;
+        const speedNow = Math.hypot(v.x,v.y,.61*v.z);
+        const drive = MathUtils.clamp(1.41 * speed / Math.max(speedNow, speed * .42) - 1, -.9, .9);
+        v.x += (speed * fx * .89 + v.x * (drive * 1.42 - .24)) * dt;
+        v.y += (speed * fy * .89 + v.y * (drive * 1.42 - .24)) * dt;
         const current = Math.sin(.81*t+s*7+p.x/this.unit*.45) + .47*Math.cos(phase+p.y/this.unit);
         v.z += (speed * current * 1.29 - .48 * v.z - .23 * p.z) * dt;
         if (i === hovered) v.multiplyScalar(Math.exp(-dt * 12));
@@ -242,18 +248,14 @@ export class Droplets {
         const contact = a.r + b.r;
         // At different depths, divert the current around the projected
         // captions without registering a false collision or an impact flash.
-        const eyeDistance = this.eye.z - .5*(a.p.z+b.p.z);
-        const ratio = eyeDistance>800 ? normal.z/eyeDistance : 0;
-        const x = normal.x - ratio*(this.eye.x-.5*(a.p.x+b.p.x));
-        const y = normal.y - ratio*(this.eye.y-.5*(a.p.y+b.p.y));
-        const lateral = Math.hypot(x,y);
-        if (lateral < .94*contact && Math.abs(normal.z) > .36*contact) {
-          const force = 54 * (.94*contact-lateral)*dt / Math.max(.001,lateral);
-          const dx = x*force, dy = y*force;
-          a.v.x -= dx*b.r/contact;
-          a.v.y -= dy*b.r/contact;
-          b.v.x += dx*a.r/contact;
-          b.v.y += dy*a.r/contact;
+        sight.copy(this.eye).sub(a.p).addScaledVector(normal,-.5).normalize();
+        const along = normal.dot(sight);
+        lateral.copy(normal).addScaledVector(sight,-along);
+        const gap = lateral.length();
+        if (gap < .94*contact && Math.abs(along) > .38*contact) {
+          const force = 64 * (.94*contact-gap)*dt / Math.max(.001,gap);
+          a.v.addScaledVector(lateral,-force*b.r/contact);
+          b.v.addScaledVector(lateral, force*a.r/contact);
         }
         const squared = normal.lengthSq();
         if (squared >= contact * contact) continue;
@@ -287,8 +289,8 @@ export class Droplets {
         const limit = Math.max(0,this.half[axis]-.72*o.r);
         o.p[axis] = MathUtils.clamp(o.p[axis],-limit,limit);
       }
-      o.skin.settle(dt, 17 * MathUtils.clamp(Math.sqrt(this.unit / o.targetR), 0.76, 1.25));
-      o.wobble *= Math.exp(-dt * 3.8);
+      o.skin.settle(dt, 14.8 * MathUtils.clamp(Math.sqrt(this.unit / o.targetR), 0.76, 1.25));
+      o.wobble *= Math.exp(-dt * 2.45);
       o.age += dt;
     }
   }

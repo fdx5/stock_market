@@ -16,6 +16,7 @@ import { isUsQuote } from "../../quoteTone";
 
 import { Droplets, Skin, type Drop } from "./droplets";
 import { OpticalSurface } from "./opticalSurface";
+import { cubeView, cinemaView, DISTANCE, HALF } from "./framing";
 import { Crystal } from "./crystal";
 import { PriceRibbon } from "./priceRibbon";
 import { Splashes } from "./splashes";
@@ -128,7 +129,11 @@ export class BubbleEngine {
   private selectTimer: number | null = null;
   private focusIndex: number | null = null;
   private resetting = 0;
-  private autoRotate = true;
+  private cinema = true;
+  private shotTime = 0;
+  private heading = 0;
+  private elevation = 0;
+  private homeFrame = cubeView(1,1);
   private idleSince = performance.now();
   private raycaster = new THREE.Raycaster();
   private resizeObs: ResizeObserver;
@@ -162,10 +167,10 @@ export class BubbleEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
 
-    this.camera = new THREE.PerspectiveCamera(38, 1, 10, 9000);
+    this.camera = new THREE.PerspectiveCamera(28, 1, 10, 15000);
     this.homeTarget = new THREE.Vector3();
-    this.homePos = new THREE.Vector3(133, 128, 1750);
-    this.camera.position.set(1270, 682, 2520);
+    this.homePos = new THREE.Vector3(0, 0, DISTANCE);
+    this.camera.position.set(3990, 1840, 6150);
 
     this.controls = new OrbitControls(this.camera, stage);
     this.controls.enableDamping = true;
@@ -174,10 +179,9 @@ export class BubbleEngine {
     this.controls.rotateSpeed = 0.55;
     this.controls.zoomSpeed = 0.8;
     this.controls.minDistance = 420;
-    this.controls.maxDistance = 3000;
+    this.controls.maxDistance = DISTANCE * 1.8;
     this.controls.minPolarAngle = 0.25;
     this.controls.maxPolarAngle = Math.PI * 0.62;
-    this.controls.autoRotateSpeed = 0.2;
     this.controls.touches.ONE = THREE.TOUCH.ROTATE;
     this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
     this.controls.target.copy(this.homeTarget);
@@ -271,38 +275,17 @@ export class BubbleEngine {
     }
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
-    const short = h <= 460 && w > 540;
-    const slim = w <= 930 || short;
-    const left = slim ? 0 : 272;
-    const top = short ? 48 : slim ? (w <= 540 ? 81 : 60) : 70;
-    const bottom = short ? 53 : slim ? 110 : 74;
-    // Move the projection centre into the clear area without stretching glass.
-    this.camera.fov = 38;
-    this.camera.setViewOffset(w, h, -left / 2, (bottom - top) / 2, w, h);
-    const unit = (2 * this.homePos.z * Math.tan(THREE.MathUtils.degToRad(19))) / h;
-    const size = this.fluid.half;
-    const oldX = size.x,
-      oldY = size.y;
-    // Fit the near bevel inside the available frustum, reserving the
-    // perspective expansion and yaw of the nearest two corners.
-    const x = Math.max(1, (w - left - (w <= 540 ? 14 : 32)) * unit * .5);
-    const y = Math.max(1, (h - top - bottom - 12) * unit * .5);
-    const depth = Math.min(x,y) * .64;
-    const fit = this.homePos.z / (this.homePos.z + depth + x*.088 + y*.065);
-    this.crystal.half.set((x-.069*depth)*fit,(y-.046*depth)*fit,depth*fit);
-    size.x = this.crystal.half.x * .976;
-    size.y = this.crystal.half.y * .976;
-    size.z = this.crystal.half.z * .976;
-    for (const o of this.orbs) {
-      o.p.x *= size.x / oldX;
-      o.p.y *= size.y / oldY;
-      o.r *= Math.sqrt((size.x * size.y) / (oldX * oldY));
-    }
-    this.sizeOrbs();
-    if (oldX !== size.x || oldY !== size.y) {
-      this.fluid.place(this.orbs);
-      for (const o of this.orbs) o.r = o.targetR;
-    }
+    const frame = cubeView(w,h);
+    const atHome = this.introDone && this.focusIndex === null && !this.drag &&
+      Math.abs(this.camera.position.length()-DISTANCE) < 20 &&
+      this.camera.position.angleTo(this.homePos)<.15;
+    this.homePos.copy(frame.home);
+    this.homeFrame = frame;
+    if (atHome || (this.cinema && this.focusIndex === null && this.introDone)) this.resetCamera();
+    this.camera.fov = frame.fov;
+    this.camera.setViewOffset(w,h,frame.offsetX,frame.offsetY,w,h);
+    this.crystal.half.setScalar(HALF);
+    this.fluid.half.setScalar(HALF*.985);
     this.sky.material.uniforms.uRes.value.set(w, h);
   };
 
@@ -350,7 +333,7 @@ export class BubbleEngine {
     const caps = this.orbs.map((o) => o.datum.cap);
     const capMax = Math.max(1, ...caps);
     const { x, y } = this.fluid.half;
-    const fill = this.stage.clientWidth <= 540 ? 0.46 : 0.442;
+    const fill = .518;
     const budget = (4 * x * y * fill) / Math.PI;
     let area = 0;
     for (const o of this.orbs) {
@@ -369,7 +352,7 @@ export class BubbleEngine {
     // out in the dark and glides in as they grow.
     if (!this.introDone && data.length) {
       this.introDone = true;
-      this.resetting = 90;
+      this.resetCamera();
     }
     data.forEach((d) => {
       const [g, a] = glowFor(d.changePct, isUsQuote(d.code));
@@ -534,7 +517,11 @@ export class BubbleEngine {
 
   resetCamera() {
     this.focusIndex = null;
-    this.resetting = 90;
+    this.resetting = 82;
+    this.shotTime = 0;
+    this.heading = this.homeFrame.yaw;
+    this.elevation = this.homeFrame.pitch;
+    this.idleSince = 0;
   }
 
   setPaused(on: boolean) {
@@ -546,8 +533,33 @@ export class BubbleEngine {
     this.fluid.calm = on;
   }
 
-  setAutoRotate(on: boolean) {
-    this.autoRotate = on;
+  setCinema(on: boolean) {
+    this.cinema = on;
+    if (on) this.idleSince=0;
+  }
+
+  private resumeShot() {
+    const p=this.camera.position;
+    this.heading=Math.atan2(p.x,p.z);
+    this.elevation=THREE.MathUtils.clamp(Math.asin(p.y/p.length()),.11,.33);
+    this.shotTime=0;
+  }
+
+  private frameShot(frame: ReturnType<typeof cubeView>, dt:number, speed:number) {
+    const camera=this.camera;
+    const mix=1-Math.exp(-speed*dt);
+    this.controls.target.lerp(this.homeTarget,mix);
+    // Travel via the shortest azimuth, never through the glass on reset.
+    const p=camera.position, yaw=Math.atan2(p.x,p.z);
+    const delta=frame.yaw-yaw;
+    const distance=THREE.MathUtils.lerp(p.length(),frame.home.length(),mix);
+    const pitch=THREE.MathUtils.lerp(Math.asin(p.y/p.length()),frame.pitch,mix);
+    p.setFromSphericalCoords(distance,Math.PI/2-pitch,yaw+mix*Math.atan2(Math.sin(delta),Math.cos(delta)));
+    const view=camera.view!;
+    camera.fov=THREE.MathUtils.lerp(camera.fov,frame.fov,mix);
+    camera.setViewOffset(view.fullWidth,view.fullHeight,
+      THREE.MathUtils.lerp(view.offsetX,frame.offsetX,mix),
+      THREE.MathUtils.lerp(view.offsetY,frame.offsetY,mix),view.width,view.height);
   }
 
   /** Where a sphere's top edge is on screen, for the hover card. */
@@ -573,6 +585,7 @@ export class BubbleEngine {
     this.idleSince = Infinity;
   };
   private onControlEnd = () => {
+    this.resumeShot();
     this.idleSince = performance.now();
   };
   private setPointer(e: PointerEvent) {
@@ -735,22 +748,24 @@ export class BubbleEngine {
     }
 
     // camera
-    const idle = now - this.idleSince > 5000;
-    this.controls.autoRotateSpeed = .29 * Math.cos(this.elapsed * .27);
-    this.controls.autoRotate = !this.paused && this.autoRotate && idle && this.focusIndex === null && this.hover === null;
     if (this.focusIndex !== null && this.orbs[this.focusIndex]) {
       const o = this.orbs[this.focusIndex];
       this.controls.target.lerp(o.p, 1 - 0.94 ** dt);
       const dir = this.tmp.subVectors(this.camera.position, this.controls.target).normalize();
       const h = this.stage.clientHeight, w = this.stage.clientWidth;
-      const zoom = Math.max(7.3, 5.55*h/w, h<610 ? 9.6 : 0);
+      const focal = .5*h*this.camera.projectionMatrix.elements[5];
+      const zoom = focal / Math.min(.255*w,(h<610 ? .149 : .194)*h);
       const want = this.tmp2.copy(o.p).addScaledVector(dir,
-        this.inspecting===null ? o.r * 6.5 + 420 : Math.max(421,o.r*zoom));
+        this.inspecting===null ? o.r * zoom + 640 : Math.max(421,o.r*zoom));
       this.camera.position.lerp(want, 1 - 0.955 ** dt);
     } else if (this.resetting > 0) {
       this.resetting = Math.max(0, this.resetting - dt);
-      this.controls.target.lerp(this.homeTarget, 1 - 0.92 ** dt);
-      this.camera.position.lerp(this.homePos, 1 - 0.94 ** dt);
+      this.frameShot(this.homeFrame,dt,.076);
+    } else if (this.cinema && !this.paused && !this.drag && now-this.idleSince > 1750) {
+      this.shotTime+=dt/60;
+      const view=this.camera.view!;
+      const shot=cinemaView(view.width,view.height,this.shotTime,this.heading,this.elevation);
+      this.frameShot(shot,dt,.092);
     }
     this.controls.update(dt / 60);
 
@@ -809,7 +824,7 @@ export class BubbleEngine {
       this.ribbon.quaternion.copy(this.camera.quaternion);
     }
     this.surface.update(now);
-    this.crystal.update(this.renderer,time,this.camera,this.orbs);
+    this.crystal.update(this.renderer,time,this.camera,this.orbs,this.inspecting!==null,dt);
     this.mood.lerp(this.moodTarget, 0.02);
     this.sky.material.uniforms.uTime.value = time;
     this.stars.material.uniforms.uTime.value = time;

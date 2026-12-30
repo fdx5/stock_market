@@ -149,11 +149,49 @@ test("a head-on pair separates and transfers momentum without a phantom depth hi
     p: new THREE.Vector3(sign * 96, 0, 0), v: new THREE.Vector3(-sign * 195, 0, 0),
     impact: new THREE.Vector3(),
   }));
-  for (let i = 0; i < 36; i++) fluid.advance(pair, 1 / 120, null);
+  let compression = 0, rebound = 0;
+  for (let i = 0; i < 72; i++) {
+    fluid.advance(pair, 1 / 120, null);
+    compression = Math.min(compression, pair[0].skin.strain.elements[0]);
+    rebound = Math.max(rebound, pair[0].skin.strain.elements[0]);
+  }
+  assert.ok(compression < -.16 && rebound > .045, [compression, rebound].join(","));
+  assert.ok(pair[0].impact.dot(pair[1].impact) < -.99);
   assert.ok(pair[0].v.x < -80 && pair[1].v.x > 80);
   assert.ok(pair.every((o) => o.wobble > 0 && o.skin.strain.elements.some((x) => x !== 0)));
   pair[0].p.set(0,0,210);
   pair[1].p.set(0,0,-210);
   fluid.advance(pair,1/120,null);
   assert.ok(pair.every((o) => !o.skin.touching));
+});
+
+test("cinema frames the entire equal-sided cube through a seamless 360-degree pass", () => {
+  const { cubeView, cinemaView, HALF } = moduleFor("framing");
+  for (const [w,h] of [[1232,725],[1440,900],[393,570],[844,390],[320,465],[820,850]]) {
+    const home = cubeView(w,h);
+    const cam = new THREE.PerspectiveCamera(30,w/h,10,15000);
+    const rail = w>930 && h>460;
+    const short = h<=460 && w>540;
+    for (let t=0; t<=64; t+=.25) {
+      const f=cinemaView(w,h,t,home.yaw,home.pitch);
+      cam.fov=f.fov;
+      cam.setViewOffset(w,h,f.offsetX,f.offsetY,w,h);
+      cam.position.copy(f.home);
+      cam.lookAt(0,0,0);
+      cam.updateMatrixWorld();
+      let left=w,right=0,top=h,bottom=0;
+      for (const x of [-HALF,HALF]) for (const y of [-HALF,HALF]) for (const z of [-HALF,HALF]) {
+        const p=new THREE.Vector3(x,y,z).project(cam);
+        left=Math.min(left,(1+p.x)*w/2);
+        right=Math.max(right,(1+p.x)*w/2);
+        top=Math.min(top,(1-p.y)*h/2);
+        bottom=Math.max(bottom,(1-p.y)*h/2);
+      }
+      assert.ok(left>(rail?277:0) && right<w-(rail?139:0));
+      assert.ok(top>(rail?0:short?47:w<=540?80:58));
+      assert.ok(bottom<h-(rail?0:short?51:103));
+      if(t===32) assert.ok(f.home.z*home.home.z<0);
+      if(t===64) assert.ok(f.home.distanceTo(home.home)<1e-6);
+    }
+  }
 });

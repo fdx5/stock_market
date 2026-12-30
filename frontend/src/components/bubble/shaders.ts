@@ -14,14 +14,18 @@ vec3 shape(vec3 n){
   float speed=length(uFlow);
   vec3 axis=uFlow/max(.001,speed);
   float stream=dot(n,axis);
-  float k=min(speed*.019,.092);
+  float k=min(speed*.027,.108);
   p+=k*(1.5*axis*stream-.5*n);
   float tip=dot(n,uPull)/max(.001,length(uPull));
   p+=uPull*(smoothstep(-.16,1.,tip)-.21);
   p-=n*length(uPull)*.22*(1.-tip*tip);
   // Travelling capillary wave and a slight trailing taper.
   float a=2.8*uTime+uSeed*8.;
-  float wave=sin(7.*(1.-f)-19.*uHitAge)*.019*uWobble;
+  float phase=1.-f-3.25*uHitAge;
+  float wave=sin(7.5*phase)*(.018+.052*exp(-2.6*abs(phase)))*uWobble;
+  // The far hemisphere trails the contact point, then snaps forward.
+  float surge=.095*sin(15.*uHitAge-2.*(1.-f))*uWobble;
+  p+=surge*(.5*n-1.5*f*uImpact);
   float taper=-.57*k*stream*stream*stream;
   float swell=.013*sin(3.7*n.y+2.5*n.x+a)+.008*cos(4.*n.z-3.3*n.x+a*.61);
   p+=n*(wave+taper+swell);
@@ -33,10 +37,10 @@ vec3 shape(vec3 n){
     if(pad.w<=0.) continue;
     float h=dot(p,pad.xyz);
     float spread=smoothstep(0.,.04,pad.w);
-    float bulge=pad.w*.48*smoothstep(-.4,.42,h);
+    float bulge=pad.w*.71*smoothstep(-.4,.42,h);
     p+=(p-h*pad.xyz)*bulge;
     float gap=1.-pad.w-h;
-    float shoulder=.19+.38*pad.w;
+    float shoulder=.23+.52*pad.w;
     float k=max(0.,shoulder-abs(gap));
     p-=pad.xyz*(max(-gap,0.)+.25*k*k/shoulder)*spread;
   }
@@ -106,6 +110,7 @@ void main(){
   // Two distinct depths inside the gel. Refraction and view parallax move
   // the embedded inclusions more slowly than the outer meniscus.
   vec2 offset=fract(vec2(uSeed*.371,uSeed*.689));
+  offset+=vec2(.014*sin(t*1.27),.009*cos(t*.72))+.011*vRipple*R.xy;
   vec2 samplePos=offset+.24*(d+.42*T.xy+.11*V.xy);
   vec3 pocket=texture2D(uSurface,samplePos+vec2(.0,-uTime*.0014)).rgb;
   vec3 core=texture2D(uSurface,offset+.19*(d+.8*T.xy-.16*V.xy)).rgb;
@@ -182,11 +187,23 @@ void main(){
   vec3 positionWS=cameraPosition-transpose(mat3(viewMatrix))*vV;
   vec3 p=positionWS/uHalf;
   vec3 qFog=p*vec3(.55,.68,.47);
-  float wind=uTime*.051;
+  float wind=uTime*.134;
   vec2 mist=texture(uFog,qFog+vec3(wind,-wind*.48,.31*wind)).rg;
   float depth=clamp(.5-.5*p.z,0.,1.);
   col+=(vec3(.58,.16,1.)*smoothstep(.57,.86,mist.r)+vec3(.01,.7,1.)*
     smoothstep(.54,.94,mist.g))*depth*veil*.27;
+  // The clear skin reflects a wide key and thin light strips over the
+  // darker fruit gel. The moving fluid has a separate focal plane.
+  vec2 key=R.xy-vec2(-.65,.48);
+  key.y+=.46*key.x+.96*key.x*key.x;
+  float soft=spot(key,vec2(3.4,14.));
+  vec3 spectral=texture2D(uSpace,.5+uPan+.64*ray.xy+.015*N.xy).rgb;
+  col+=abs(spectral-behind)*(.32+vRipple)*veil;
+  col+=vec3(.82,.93,1.)*soft*(.21+smoothstep(.57,.78,soft)*1.14)*smoothstep(.5,.68,r);
+  col+=vec3(.7,.88,1.)*spot(key-vec2(.014,.12),vec2(5.,46.))*.82;
+  float foc=R.x+.19*R.y+.04*sin(11.*R.y+t);
+  col+=mix(polar,vec3(1.),.67)*exp(-abs(foc-.52)*53.)*pow(rim,1.9);
+  col+=mix(brand,vec3(.92,.99,1.),.42)*vRipple*.59*veil;
   // Glass medallion and a shadow cast onto the recessed quote plane.
   vec2 seal=d-vec2(.0,.375);
   float radius=length(seal);

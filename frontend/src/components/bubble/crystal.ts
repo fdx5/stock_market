@@ -48,6 +48,7 @@ export class Crystal {
   readonly space = { value: null as THREE.Texture | null };
   readonly pan = { value: new THREE.Vector2() };
   readonly cover = { value: new THREE.Vector2() };
+  private focus = { value: 0 };
   private clock = { value: 0 };
   readonly fog = turbulence();
   private pixels = new THREE.Vector2(1,1);
@@ -66,7 +67,7 @@ export class Crystal {
     const geometry=new THREE.BoxGeometry(2,2,2);
     const uniforms={
       uHalf:{value:this.half}, uSpace:this.space, uPan:this.pan, uCover:this.cover,
-      uTime:this.clock, uFog:{value:this.fog}, uFrame:this.frame, uPixels:{value:this.pixels},
+      uTime:this.clock, uFocus:this.focus, uFog:{value:this.fog}, uFrame:this.frame, uPixels:{value:this.pixels},
       uCenters:{value:this.centers}, uCurrents:{value:this.currents}, uColors:{value:this.colors},
     };
     this.inner=new THREE.Mesh(geometry,new THREE.ShaderMaterial({
@@ -120,8 +121,10 @@ export class Crystal {
     return this.lenses.get(key) ?? fallback;
   }
 
-  update(renderer:THREE.WebGLRenderer,time:number,camera:THREE.PerspectiveCamera,drops:(Drop & {glow:THREE.Color})[]){
+  update(renderer:THREE.WebGLRenderer,time:number,camera:THREE.PerspectiveCamera,drops:(Drop & {glow:THREE.Color})[],inspect:boolean,dt:number){
+    this.focus.value+=((inspect?1:0)-this.focus.value)*(1-Math.exp(-.12*dt));
     renderer.getDrawingBufferSize(this.pixels);
+    const smooth = 1-Math.exp(-5*Math.max(0,time-this.clock.value));
     this.clock.value=time;
     const look=camera.getWorldDirection(this.look);
     this.pan.value.set(.19*look.x+.014*Math.sin(.13*time),.16*look.y+.009*Math.cos(.16*time));
@@ -132,7 +135,11 @@ export class Crystal {
       if(!o){this.centers[i].w=0;continue;}
       this.centers[i].set(o.p.x,o.p.y,o.p.z,o.r);
       const scale=1/Math.max(o.r,1);
-      this.currents[i].set(o.v.x*scale,o.v.y*scale,o.v.z*scale,o.wobble);
+      const flow=this.currents[i];
+      flow.x+=(o.v.x*scale-flow.x)*smooth;
+      flow.y+=(o.v.y*scale-flow.y)*smooth;
+      flow.z+=(o.v.z*scale-flow.z)*smooth;
+      flow.w=o.wobble;
       this.colors[i].copy(o.glow);
     }
   }

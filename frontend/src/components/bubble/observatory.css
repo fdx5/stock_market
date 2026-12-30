@@ -906,3 +906,36 @@ html:has(.ob[data-expanded]) .ng-family-immersive .ng-content {
 @container market-water (max-width:370px) {
   .ob .ob-tools .ob-mode span { display:none; }
 }
+
+/* Leave the full height clear for the glass. Keep all instruments reachable. */
+@container market-water (min-width:931px) and (min-height:461px) {
+  .ob .ob-top {
+    display:grid; grid-template-columns:245px 1fr 112px;
+    grid-template-areas:"brand . live" "markets . live";
+    padding:15px 18px 0 22px;gap:13px 0;background:none;
+  }
+  .ob .ob-brand { grid-area:brand; }
+  .ob .ob-markets { grid-area:markets; justify-content:space-between; }
+  .ob .ob-markets button { flex:1; min-width:0; padding:8px 0; }
+  .ob .ob-live {
+    grid-area:live; align-self:start;display:flex;flex-wrap:wrap;justify-content:center;
+    width:112px;letter-spacing:.03em;gap:8px 5px;
+  }
+  .ob .ob-orbit { margin:2px 0 0; }
+  .ob .ob-pulse { top:119px; bottom:72px; }
+  .ob .ob-tools {
+    top:50%; right:18px; bottom:auto; left:auto; width:112px;
+    flex-direction:column; align-items:stretch; transform:translateY(-50%);
+    gap:5px; padding:5px; box-sizing:border-box;
+  }
+  .ob .ob-tools button { justify-content:flex-start; white-space:nowrap; gap:7px; font-size:12px; padding:10px 8px; }
+  .ob .ob-hint { display:none; }
+  .ob .ob-history,.ob .ob-inspect { left:calc(50% + 69px); }
+  .ob .ob-inspect { top:20px; }
+  .ob .ob-history { bottom:22px; }
+}
+
+@container market-water (min-width:371px) and (max-width:930px) {
+  .ob .ob-tools button[aria-label="시네마뷰"] span { display:inline; }
+  .ob .ob-tools button[aria-label="시네마뷰"] { gap:4px; }
+}
