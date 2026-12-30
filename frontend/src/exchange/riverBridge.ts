@@ -65,6 +65,8 @@ export function buildRiverBridge(
   time: Node<"float">,
   gold: Node<"float">,
   night: Node<"float">,
+  celestial: Node<"vec3">,
+  liveSea: boolean,
 ) {
   const root = new Group();
   root.name = "River / cable-stayed crossing";
@@ -134,7 +136,7 @@ export function buildRiverBridge(
     spec = 0.0,
     alsoReflect = false,
   ) => {
-    if (alsoReflect) reflectPieces.push(bake(g.clone(), paint, glow, spec));
+    if (alsoReflect && !liveSea) reflectPieces.push(bake(g.clone(), paint, glow, spec));
     target.push(bake(g, paint, glow, spec));
   };
 
@@ -479,7 +481,7 @@ export function buildRiverBridge(
 
   const body = mergeList(solidPieces);
   const tail = mergeList(tailPieces);
-  const reflectionGeo = mergeList(reflectPieces);
+  const reflectionGeo = liveSea ? new BufferGeometry() : mergeList(reflectPieces);
 
   // ---- 4. Curved Traffic (follows the full sweeping spline and fades smoothly inside abutments) ----
   const carPieces: BufferGeometry[] = [];
@@ -628,7 +630,7 @@ export function buildRiverBridge(
     const wetDark = float(1.0).sub(wetBand.mul(0.36));
 
     // Subtle specular sheen on steel, asphalt & cabins (mul-chain avoids pow log2/exp2)
-    const sunDir = normalize(vec3(0.46, 0.42, -0.78));
+    const sunDir = celestial;
     const sa = max(dot(viewDir, sunDir), float(0.0));
     const sa2 = sa.mul(sa);
     const sunAlign = sa2.mul(sa2).mul(sa2);
@@ -750,6 +752,9 @@ export function buildRiverBridge(
   const trafficMesh = new Mesh(cars, traffic);
   trafficMesh.frustumCulled = false;
   const reflectionMesh = new Mesh(reflectionGeo, mirror);
+  // Desktop traces the span against the animated water normal. The phone
+  // path retains its cheaper reflected mesh without doubling the desktop deck.
+  reflectionMesh.visible = !liveSea;
   reflectionMesh.scale.y = -1;
   reflectionMesh.renderOrder = -10;
   const ferryMesh = new Mesh(ferries, ferryMat);

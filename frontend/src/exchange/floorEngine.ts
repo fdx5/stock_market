@@ -375,8 +375,8 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         return volume;
       }) : undefined;
     const kitReady = optionalKit("joinery-v2.glb");
-    const interiorReady = optionalKit("interior-v4.glb");
-    const atelierReady = loadAtelier(signal,mobile,maxAniso).then(maps=>{
+    const interiorReady = optionalKit("interior-v5.glb");
+    const atelierReady = loadAtelier(signal, mobile, maxAniso, !mobile && backend === "webgpu" && deviceMem >= 8).then(maps=>{
       const release = () => Object.values(maps).forEach(disposeTexSafe);
       if (disposed || signal.aborted) release();
       else releases.push(release);
@@ -553,7 +553,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       throw signal.reason ?? new Error("Trading hall GPU context was lost");
     }
     const [atelier, kit, interiorKit, field] = await Promise.all([atelierReady, kitReady, interiorReady, fieldReady]);
-    if (measure) canvas.dataset.lighting = field ? "volume" : "baked";
+    if (measure) canvas.dataset.lighting = field?.bounce ? "cycles" : field ? "volume" : "baked";
     signal.throwIfAborted();
     if (disposed) throw new Error('Trading hall context was lost');
     // Deduplicate identical GLB texture wrappers referencing the exact same decoded image & sampler state
@@ -922,7 +922,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const fx = createAtriumFX(model, scene, renderer, sky, lightmapped, mobile, { initial: initialSkyTex, depth: skyDepthTex }, camera, screens.group, initialEnvTex, liveSea,
       atelier["calcite-4k-v1"] ? atelier["honing-4k-v1"] : undefined, backend === "webgpu");
     if (measure) canvas.dataset.quarry = atelier["calcite-4k-v1"] ?
-      (atelier["honing-4k-v1"] ? "4k-pbr" : "4k") : "base";
+      ((atelier["calcite-4k-v1"].image as ImageBitmap).width === 8192 ? "8k" : "4k") + (atelier["honing-4k-v1"] ? "-pbr" : "") : "base";
     scene.add(fx.group);
     releases.push(fx.dispose);
     const fittings = furnishAtrium(fx.group, atelier, fx.lights.material);
@@ -1585,10 +1585,13 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         joinery?.update(camera.position, frustum);
       }
       fx.tick(now, step, reduced.matches);
+      // Shadow maps need all static casters, even behind the viewer.
+      const recapture = fx.refreshShadows();
+      if (recapture) interior?.update();
       const deferScreenUpload = Boolean(drag) || now < jumpUploadQuietUntil || keys.size > 0 || Math.abs(touchX) > 0.02 || Math.abs(touchForward) > 0.02;
       screens.tick(now, reduced.matches, camMoved ? frustum : undefined, deferScreenUpload);
       if (pipeline) pipeline.render(); else renderer.render(scene, camera);
-      if (!rendered && !mobile) interior?.update(frustum, camera.position);
+      if ((!rendered && !mobile) || recapture) interior?.update(frustum, camera.position);
       rendered = true;
       if (ready && now - lastArtwork > (mobile ? 400 : 450)) {
         lastArtwork = now;

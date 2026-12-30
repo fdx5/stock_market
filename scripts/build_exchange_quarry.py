@@ -1,4 +1,4 @@
-"""Synthesize a seamless 4K stone scan equivalent and a matching linear
+"""Synthesize a seamless 8K stone scan equivalent and a matching linear
 slope/roughness map from periodic scalar fields. No input photographs.
 Python 3, NumPy, opencv-python. Run from the repository root.
 """
@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-SIZE = 4096
+SIZE = 8192
 OUT = Path(__file__).resolve().parents[1] / 'frontend/public/3d/exchange-floor/atelier'
 rng = np.random.default_rng(83124)
 axis = np.arange(SIZE, dtype=np.float32) / SIZE
@@ -31,6 +31,8 @@ def save(name, r, g, b, quality):
     pixels = np.empty((SIZE, SIZE, 3), dtype=np.uint8)
     for i, plane in enumerate((b, g, r)):
         pixels[:, :, i] = np.clip(plane, 0, 255)
+    if name.startswith("honing"):
+        pixels = cv2.resize(pixels, (4096, 4096), interpolation=cv2.INTER_AREA)
     path = OUT / (name+'.webp')
     assert cv2.imwrite(str(path), pixels, [cv2.IMWRITE_WEBP_QUALITY, quality])
     print(path.name, path.stat().st_size)
@@ -59,11 +61,15 @@ fork = ridges(fault + .125*field(8, 11, s, t) + fine*.016, .008)*density
 trace = ridges(field(10, 15, s, t-s), .015)*np.clip(mist*1.6+.18*clouds,0,1)
 patina = ridges(fault + .045 + .028*fine, .016) * np.clip(field(6, 8), 0, 1)
 crystals = rng.standard_normal(dx.shape, dtype=np.float32)
-quartz = 233 + 6.2*clouds + 1.5*crystals - 41*mist - 99*main - 66*fork - 62*trace
-save("calcite-4k-v1", quartz+3-30*patina, quartz-57*patina, quartz-6-87*patina+9*mist, 94)
+# Thin shear fractures terminate at the edge of mineral inclusions.
+shear = field(9, 16, s, t+s+s) + .03*field(65, 72, s, t)
+splits = ridges(shear, .009) * np.clip(.23 + .62*field(9, 8, s, t) - mist, 0, 1)
+silt = ridges(fault - .034 + .017*fine, .007) * density
+quartz = 233 - 72*splits - 44*silt + 6.2*clouds + 1.5*crystals - 41*mist - 99*main - 66*fork - 62*trace
+save("calcite-8k-v2", quartz+3-30*patina, quartz-57*patina, quartz-6-87*patina+9*mist, 94)
 # The cut is honed flat. Keep the mineral relief shallow and use roughness
 # for most of the contrast in a grazing reflection.
-height = .22*clouds - .32*main - .15*fork + .022*crystals - .13*trace
-rough = 98 + 16*clouds + 52*mist + 61*main + 36*trace + 6*crystals
-save("honing-4k-v1", 128+103*(np.roll(height,1,1)-np.roll(height,-1,1)),
-     128+103*(np.roll(height,1,0)-np.roll(height,-1,0)), rough, 90)
+height = -.20*splits - .12*silt + .22*clouds - .32*main - .15*fork + .022*crystals - .13*trace
+rough = 92 + 42*splits + 38*silt + 10*field(14, 94, s, t) + 16*clouds + 52*mist + 61*main + 36*trace + 6*crystals
+save("honing-4k-v2", 128+154*(np.roll(height,1,1)-np.roll(height,-1,1)),
+     128+154*(np.roll(height,1,0)-np.roll(height,-1,0)), rough, 90)

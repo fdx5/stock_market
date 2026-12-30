@@ -15,13 +15,13 @@ import {
 import {
   abs, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, normalViewGeometry, normalWorldGeometry, modelViewMatrix, clamp, cos, dFdx, dFdy, dot, equirectUV, float, Fn, fract, If, log2, max, min, mix,
   mx_fractal_noise_float, mx_noise_float, normalView, normalWorld, normalize, positionLocal, positionViewDirection,
-  atan, floor as tslFloor, fwidth, hash, positionWorld, pow, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4,
+  refract, atan, floor as tslFloor, fwidth, hash, positionWorld, pow, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4,
 } from "three/tsl";
 import { buildRiverBridge } from "./riverBridge";
 import { marketLights } from "./atelier";
 import { FLOOR } from "./market";
 import { createBullCelebrationFX } from "./bullCelebrationFx";
-import { blur4, createLiveSea, SEA_WATERLINE_V, type SeaPrep } from "./seaFx";
+import { blur4, createLiveSea, SEA_WATERLINE_V, SKY_CITY_RADIUS, SKY_CYL_HEIGHT, SKY_WATER_Y, SKY_YAW_OFFSET, type SeaPrep } from "./seaFx";
 
 export type AtriumMood = "daylight" | "golden" | "night";
 
@@ -50,14 +50,14 @@ type MoodSpec = {
 
 const MOODS: Record<AtriumMood, MoodSpec> = {
   daylight: {
-    sun: 9.5,
-    exposure: 0.86,
+    sun: 10.6,
+    exposure: 0.84,
     bg: "#26303d",
-    sky: "#d2d8e0",
+    sky: "#d4e7fa",
     ground: "#342d26",
     hemi: 0.25,
     envIntensity: 0.48,
-    lightmapMul: 0.57,
+    lightmapMul: 0.54,
     skylightColor: "#b6daff",
     skylightEmit: 3.9,
     windowGoldenMix: 0.0,
@@ -72,20 +72,20 @@ const MOODS: Record<AtriumMood, MoodSpec> = {
     reflectBoost: 0.88,
   },
   golden: {
-    sun: 7.1,
+    sun: 8.3,
     exposure: 0.82,
     bg: "#282018",
     sky: "#d6a87a",
     ground: "#281c14",
     hemi: 0.24,
     envIntensity: 0.42,
-    lightmapMul: 0.41,
-    skylightColor: "#c8905c",
+    lightmapMul: 0.34,
+    skylightColor: "#bd9c92",
     skylightEmit: 2.65,
     windowGoldenMix: 1.0,
     windowNightMix: 0.0,
     windowExposure: 1.08,
-    coveMul: 1.19,
+    coveMul: 1.34,
     godRayColor: "#dda25a",
     godRayOpacity: 0.023,
     holoBoost: 0.86,
@@ -97,20 +97,20 @@ const MOODS: Record<AtriumMood, MoodSpec> = {
     sun: 0,
     exposure: 0.77,
     bg: "#050810",
-    sky: "#162848",
+    sky: "#153652",
     ground: "#090d16",
-    hemi: 0.15,
+    hemi: 0.21,
     envIntensity: 0.30,
     lightmapMul: 0.14,
-    skylightColor: "#0e1c36",
+    skylightColor: "#10334a",
     skylightEmit: 0.24,
     windowGoldenMix: 0.0,
     windowNightMix: 1.0,
     windowExposure: 1.16,
-    coveMul: 0.98,
+    coveMul: .88,
     godRayColor: "#3c8ed0",
-    godRayOpacity: 0.028,
-    holoBoost: 1.02,
+    godRayOpacity: 0.008,
+    holoBoost: 1.16,
     moteColor: "#64b6dc",
     moteOpacity: 0.26,
     reflectBoost: 1.0,
@@ -124,6 +124,7 @@ export type AtriumFX = {
   golden: Node<"float">;
   night: Node<"float">;
   group: Group;
+  refreshShadows: () => boolean;
   setMood: (mood: AtriumMood) => void;
   getMood: () => AtriumMood;
   /** Upgrade 1-texture instant-boot skyline material to full 3-mood crossfade fallback once inactive moods load. */
@@ -257,10 +258,13 @@ export function createAtriumFX(
   // The sun and the static shell never move. Render one depth atlas and
   // crossfade the actual light through the three moods without rebaking.
   const sun = mobile ? null : new DirectionalLight("#fff1d8", MOODS.daylight.sun);
-  const daySun = new Color("#fff1d8"), eveningSun = new Color("#ffac61");
+  const daySun = new Color("#fff5e5"), eveningSun = new Color("#ff9949");
+  const solar = uniform(new Vector3(26, 60, 19).normalize());
+  const cyanSpill = new Color("#24dbff");
+  let west = false, recapture = false;
   if (sun) {
     sun.target.position.set(0, 8, 0);
-    sun.position.set(26, 60, 19);
+    sun.position.set(26, 68, 19);
     sun.castShadow = true;
     Object.assign(sun.shadow.camera, { left: -28, right: 28, bottom: -28, top: 28, near: 22, far: 102 });
     sun.shadow.camera.updateProjectionMatrix();
@@ -327,7 +331,9 @@ export function createAtriumFX(
   const uSkylightColor = uniform(new Color(MOODS.daylight.skylightColor));
   const uSkylightEmit = uniform(MOODS.daylight.skylightEmit);
 
-  const sea = liveSea ? createLiveSea({ time: uTime, golden: uWindowGoldenMix, night: uWindowNightMix }) : null;
+  // A common light at infinity for the roof, exterior, bridge and water.
+  const celestial = normalize(mix(solar, normalize(vec3(.38, .34, -.86)), uWindowNightMix));
+  const sea = liveSea ? createLiveSea({ time: uTime, celestial, golden: uWindowGoldenMix, night: uWindowNightMix }) : null;
   if (sea) disposables.push(sea);
 
   // Keep unused constructor refs clean (zero-pass analytical marble reflection replaces double-render reflector!)
@@ -352,12 +358,9 @@ export function createAtriumFX(
   // rigid guarantees 100% straight, distortion-free skyscraper verticals across all 4 atrium stories, while
   // skyline-depth-v7.webp supplies depth-tiered aerial perspective, glass-facade Fresnel reflections, and an
   // exact sky mask so infinite-distance drifting clouds, sun/moon and beacons sit physically behind the towers.
-  const SKY_CITY_RADIUS = Math.max((FLOOR.radii?.wall ?? 26.6) + 35.4, 62.0);
-  const SKY_WATER_Y = -6.0;
-  const SKY_CYL_HEIGHT = (Math.PI * 0.5) * SKY_CITY_RADIUS * 0.96;
   const skyDepthTex = skyline.depth ?? null;
-  disposables.push(buildRiverBridge(group, uTime, uWindowGoldenMix, uWindowNightMix));
-  const SKY_YAW_OFFSET = 0.54;
+  disposables.push(buildRiverBridge(group, uTime, uWindowGoldenMix, uWindowNightMix, celestial, !!sea));
+
 
   // Detected prominent Manhattan skyscraper spire tips [u, v, phase] for subtle FAA red aviation beacons.
   const SPIRE_BEACONS: readonly [number, number, number][] = [
@@ -388,7 +391,7 @@ export function createAtriumFX(
     // Rigid cylindrical projection: zero UV warping, 100% straight skyscraper verticals from 1F..4F!
     const cylDirXZ = normalize(vec3(hitPos.x, float(0.0), hitPos.z));
     const uBase = fract(equirectUV(cylDirXZ).x.add(float(SKY_YAW_OFFSET)));
-    const vRaw = float(0.571).sub(hitPos.y.sub(float(SKY_WATER_Y)).div(float(SKY_CYL_HEIGHT)));
+    const vRaw = float(SEA_WATERLINE_V).sub(hitPos.y.sub(float(SKY_WATER_Y)).div(float(SKY_CYL_HEIGHT)));
     const overBot = max(vRaw.sub(0.88), float(0.0));
     const vBotSoft = float(0.88).add(overBot.div(float(1.0).add(overBot.mul(9.5))));
     const overTop = max(float(0.10).sub(vRaw), float(0.0));
@@ -420,20 +423,18 @@ export function createAtriumFX(
   type WindowSkyCoords = ReturnType<typeof buildWindowSkyCoords>;
 
   const buildVrWaterWave = (viewDir: WindowSkyCoords["viewDir"]) => {
-    // True 3D ray-plane intersection with the Hudson River directly beneath the exchange tower:
-    // worldXZ = viewDir.xz / max(0.08, -viewDir.y) -> 100% physically foreshortened VR perspective even at -89° straight down!
-    const downDenom = max(float(0.08), viewDir.y.negate());
-    const wp = viewDir.xz.div(downDenom).mul(9.5);
-    // Organic 4-octave 3D fractal noise river ripples (matches real Hudson River wind chop — zero plastic sine stripes!)
-    const tDrift = uTime.mul(0.22);
-    const nLarge = mx_fractal_noise_float(vec3(wp.x.mul(0.85), wp.y.mul(1.65), tDrift), 3);
-    const nFine = mx_noise_float(vec3(wp.x.mul(3.4).add(tDrift), wp.y.mul(6.8).sub(tDrift.mul(0.7)), tDrift.mul(0.6)));
-    const h = nLarge.mul(0.70).add(nFine.mul(0.30));
-    // Finite-difference-free directional wave slope perturbation for live 16K skyline reflection shimmer
-    const dx = mx_noise_float(vec3(wp.x.mul(2.1).add(11.3), wp.y.mul(4.2), tDrift));
-    const dz = mx_noise_float(vec3(wp.x.mul(2.1), wp.y.mul(4.2).add(23.7), tDrift.mul(1.15)));
-    const nearFade = smoothstep(float(0.38), float(0.78), viewDir.y.negate());
-    return { h, dx: dx.mul(nearFade), dz: dz.mul(nearFade), nearFade };
+    // Compact world-space wave spectrum for phones and the boot panorama.
+    const down = viewDir.y.negate().max(.018);
+    const wp = cameraPosition.xz.add(viewDir.xz.mul(cameraPosition.y.sub(SKY_WATER_Y).div(down)));
+    const drift = uTime.mul(.38);
+    const broad = mx_noise_float(wp.mul(vec2(.66, 1.37)).sub(vec2(drift, drift.mul(.32))));
+    const capillary = mx_noise_float(wp.mul(vec2(2.57, 5.41)).add(vec2(broad, drift.mul(-2.16))));
+    const near = smoothstep(.09, .39, down);
+    const swell = dot(wp, vec2(.82,.36)).sub(uTime.mul(1.52)).add(broad.mul(1.9));
+    const cross = dot(wp, vec2(1.21,-2.64)).sub(uTime.mul(2.4)).add(sin(swell)).add(capillary.mul(3));
+    const h = broad.mul(.68).add(sin(cross).mul(.19)).add(capillary.mul(near).mul(.61));
+    return { h, dx: cos(swell).mul(.28).add(broad.mul(.71)),
+      dz: cos(cross).mul(.29).add(capillary.mul(near).mul(1.24)) };
   };
 
   const buildWindowEmissive = (
@@ -454,15 +455,15 @@ export function createAtriumFX(
         const seaCol = sea.shade(seaCtx.prep, sceneCol, seaCtx.photoLow(), seaCtx.samplePano);
         sceneCol.assign(mix(sceneCol, seaCol, sea.weight(vRaw)));
       });
-    } else If(vRaw.greaterThan(float(0.86)), () => {
+    } else If(vRaw.greaterThan(float(SEA_WATERLINE_V)), () => {
       const wave = buildVrWaterWave(viewDir);
       const reflCol = sampleRefl(wave.dx, wave.dz);
-      const downBlend = smoothstep(float(0.87), float(1.10), vRaw);
+      const downBlend = smoothstep(SEA_WATERLINE_V, SEA_WATERLINE_V + .026, vRaw);
       const cosTheta = clamp(viewDir.y.negate(), float(0.0), float(1.0));
-      const waterFresnel = float(0.08).add(float(0.92).mul(pow(float(1.0).sub(cosTheta), float(4.2))));
+      const waterFresnel = float(.053).add(float(.947).mul(pow(float(1).sub(cosTheta), float(4.6))));
       const deepDay = vec3(0.045, 0.115, 0.165);
       const deepGold = vec3(0.078, 0.056, 0.062);
-      const deepNight = vec3(0.008, 0.088, 0.132);
+      const deepNight = vec3(.004, .033, .059);
       const deepWater = mix(mix(deepDay, deepGold, uWindowGoldenMix), deepNight, uWindowNightMix);
       const waveShadedDeep = deepWater.mul(float(0.84).add(wave.h.mul(0.32)));
       const reflTint = mix(
@@ -476,11 +477,11 @@ export function createAtriumFX(
         vec3(0.16, 0.68, 0.84),
         uWindowNightMix,
       );
-      const vrRiver = mix(waveShadedDeep, reflCol.mul(reflTint).mul(0.92), waterFresnel).add(glintCol.mul(crestGlint.mul(0.28)));
+      const vrRiver = mix(waveShadedDeep, reflCol.mul(reflTint).mul(uWindowNightMix.mul(.68).add(.92)), waterFresnel).add(glintCol.mul(crestGlint.mul(0.28)));
       sceneCol.assign(mix(sceneCol, vrRiver, downBlend));
     });
     If(vRaw.lessThan(float(0.06)), () => {
-      const upBlend = smoothstep(float(0.05), float(-0.22), vRaw);
+      const upBlend = float(1).sub(smoothstep(-.22, .05, vRaw));
       const zenDay = vec3(0.110, 0.315, 0.640);
       const zenGold = vec3(0.220, 0.295, 0.510);
       const zenNight = vec3(0.014, 0.042, 0.120);
@@ -489,8 +490,7 @@ export function createAtriumFX(
     });
 
     // ---- 3D Living Atmosphere, Depth Separation & Glass Reflections (breaks the flat-photo illusion) ----
-    // Bearing to the sky sun/moon in the open gap between towers
-    const bearing = normalize(vec3(23.25, 22.7, -57.48).sub(cameraPosition));
+    const bearing = celestial;
     const sep = viewDir.sub(bearing).length();
     const sunDot = clamp(dot(viewDir, bearing), float(0.0), float(1.0));
     const bldgMask = float(1.0).sub(hitSky).mul(float(1.0).sub(smoothstep(float(SEA_WATERLINE_V - 0.004), float(SEA_WATERLINE_V + 0.004), vRaw)));
@@ -599,7 +599,7 @@ export function createAtriumFX(
     // 3. Sky-occluded Sun/Moon disc + delicate crepuscular wrap-glow around skyscraper silhouettes
     const warm = mix(vec3(0.32, 0.24, 0.16), vec3(1.5, 0.54, 0.14), uWindowGoldenMix);
     const glow = mix(warm, vec3(0.17, 0.32, 0.68), uWindowNightMix);
-    const disc = float(1.0).sub(smoothstep(float(0.022), float(0.024), sep));
+    const disc = float(1.0).sub(smoothstep(float(.0044), float(.0065), sep));
     const halo = float(1.0).div(sep.mul(sep).mul(128.0).add(1.0));
     const skyOcc = hitSky;
     // Disc is strictly occluded behind buildings; soft atmospheric Mie halo subtly wraps around tower edges
@@ -676,9 +676,9 @@ export function createAtriumFX(
             texture(skyNightTex, skyUv, float(0.0)).rgb,
             uWindowNightMix,
           );
-      // Boot material (single skyline, compiled before reveal) stays sea-free so first paint costs nothing extra;
+      // The boot material shares the compact phone water shader.
       // the live sea arrives with the async-precompiled 16K material and the 3-mood crossfade material.
-      const seaPrep = sea && !singleTex ? sea.prepare(uBase, vRaw) : null;
+      const seaPrep = sea && !singleTex ? sea.prepare(coords.viewDir) : null;
       const pano8 = (u: Node<"float">, v: Node<"float">) => {
         const p = vec2(fract(u), clamp(v, float(0.004), float(0.996)));
         if (singleTex) return texture(singleTex, p, float(0.0)).rgb;
@@ -702,6 +702,10 @@ export function createAtriumFX(
         const uRefl = fract(uBase.add(dx.mul(0.0055)));
         const vRefl = clamp(float(0.571).sub(abs(vRaw.sub(0.571)).mul(0.56)).add(dz.mul(0.026)), float(0.04), float(0.565));
         const reflUv = vec2(uRefl, vRefl);
+        if (mobileSky) return mix(
+          mix(mobileSky.day.sample(reflUv).level(float(0)).rgb, mobileSky.golden.sample(reflUv).level(float(0)).rgb, mobileSky.goldenMix),
+          mobileSky.night.sample(reflUv).level(float(0)).rgb, mobileSky.nightMix,
+        );
         if (singleTex) return texture(singleTex, reflUv, float(0.0)).rgb;
         return mix(
           mix(texture(skyDayTex, reflUv, float(0.0)).rgb, texture(skyGoldenTex, reflUv, float(0.0)).rgb, uWindowGoldenMix),
@@ -760,7 +764,7 @@ export function createAtriumFX(
         blended.assign(texture(texL, tileUv, lod).rgb);
       });
 
-      const seaPrep = sea ? sea.prepare(uBase, vRaw) : null;
+      const seaPrep = sea ? sea.prepare(coords.viewDir) : null;
       const pano16 = (u: Node<"float">, v: Node<"float">, lodIn: Node<"float">) => {
         const uw = fract(u);
         const right = step(float(0.5), uw);
@@ -825,12 +829,12 @@ export function createAtriumFX(
     const cloudMask = smoothstep(float(-0.12), float(0.55), cloudA);
     // Match the roof highlight to the solar key.
     const radialDir = normalize(positionWorld.xz.add(vec2(0.001, 0.001)));
-    const sunDot = clamp(dot(radialDir, vec2(0.807, 0.590)).mul(0.5).add(0.5), float(0.0), float(1.0));
+    const sunDot = clamp(dot(radialDir, normalize(solar.xz)).mul(0.5).add(0.5), float(0.0), float(1.0));
     const sunHaze = pow(sunDot, float(3.0)).mul(float(1.0).sub(uWindowNightMix));
     const skyBase = uSkylightColor.mul(float(0.56).add(cloudMask.mul(0.89)));
     const skyWithSun = skyBase.add(vec3(0.42, 0.34, 0.22).mul(sunHaze.mul(0.55)));
     const view = normalize(positionWorld.sub(cameraPosition));
-    const alignment = max(dot(view, normalize(vec3(26, 52, 19))), 0);
+    const alignment = max(dot(view, solar), 0);
     const corona = pow(alignment, 42).mul(1.6).add(pow(alignment, 720).mul(12));
     sm.emissiveNode = skyWithSun.add(vec3(1, .83, .62).mul(corona).mul(float(1).sub(uWindowNightMix))).mul(uSkylightEmit);
     disposables.push(sm, src);
@@ -1035,7 +1039,18 @@ export function createAtriumFX(
       const direction = normalize(hit.sub(vec3(0, 3.6, 8.5)));
       const reflection = texture(initialEnv, equirectUV(direction), 0).rgb.min(3.0);
       const gain = float(.20).add(edge.mul(.43)).mul(float(1).sub(uWindowNightMix.mul(.78)));
-      gm.emissiveNode = tint.add(reflection.mul(gain));
+      // A round trip through a parallel glass sheet displaces the rear
+      // reflection along the pane. Use Snell's law for the internal angle.
+      const normal = normalWorldGeometry.mul(mix(float(1), float(-1), step(0, dot(view, normalWorldGeometry))));
+      const inside = refract(view, normal, float(1 / 1.52));
+      const cosInside = dot(inside, normal).abs().max(.1);
+      const path = float(isCore ? .036 : .024).div(cosInside);
+      const shift = inside.add(normal.mul(cosInside)).mul(path);
+      const behind = normalize(hit.add(shift).sub(vec3(0, 3.6, 8.5)));
+      const rear = texture(initialEnv, equirectUV(behind), 0).rgb.min(3)
+        .mul(vec3(.80, .99, .94));
+      gm.emissiveNode = tint.add(mix(reflection, rear, float(.4).sub(edge.mul(.32))).mul(gain))
+        .add(vec3(.015, .13, .15).mul(edge).mul(uWindowNightMix));
     }
     if (currentEnvMap) gm.envMap = currentEnvMap;
     envMats.set(gm, gm.envMapIntensity);
@@ -1075,12 +1090,17 @@ export function createAtriumFX(
     // Mask strictly to the vaulted atrium ceiling: oculus halos + 12 radial roof ribs + 12 vaulted arches
     const yMask = smoothstep(float(15.4), float(16.1), positionWorld.y);
     const rDist = positionWorld.xz.length();
-    const rMask = smoothstep(float(23.6), float(22.0), rDist);
+    const rMask = float(1).sub(smoothstep(22, 23.6, rDist));
     const ceilingMask = yMask.mul(rMask);
 
     const warmRgb = vec3(src.emissive.r, src.emissive.g, src.emissive.b).mul(float(baseEmit)).mul(uCoveWarmMul);
     const ceilRgb = uCeilingColor.mul(uCeilingIntensity);
-    nm.emissiveNode = mix(warmRgb, ceilRgb, ceilingMask);
+    // Keep the perimeter sconces warm. Let the smaller recessed strips
+    // pick up the cyan of the central column once daylight fades.
+    const trim = /soft warm accent/i.test(src.name)
+      ? mix(warmRgb, vec3(.055, 1.13, 1.48), uWindowNightMix.mul(rMask).mul(.94))
+      : warmRgb;
+    nm.emissiveNode = mix(trim, ceilRgb, ceilingMask);
     disposables.push(nm, src);
     coveNodeCache.set(src.uuid, nm);
     return nm;
@@ -1494,7 +1514,7 @@ export function createAtriumFX(
       const fy = abs(huv.y.sub(0.48)).sub(boxHalf.y);
       const outsideFrame = smoothstep(float(-0.02), float(0.04), fx.max(fy));
       // Warm 2900K museum halogen amber-ivory glow strictly on the plaster surround
-      haloMat.colorNode = vec3(1.0, 0.84, 0.58).mul(float(0.52).mul(uCoveWarmMul));
+      haloMat.colorNode = mix(vec3(1, .84, .58), vec3(.14, .82, 1), uWindowNightMix).mul(float(0.52).mul(uCoveWarmMul));
       haloMat.opacityNode = softGlow.mul(edgeClean).mul(outsideFrame).mul(0.58);
       const haloMesh = new Mesh(mergedHalos, haloMat);
       haloMesh.matrixAutoUpdate = false;
@@ -1630,8 +1650,21 @@ export function createAtriumFX(
       curGodRay.lerp(tmpColor.set(spec.godRayColor), k);
       curMote.lerp(tmpColor.set(spec.moteColor), k);
 
+      // Cross through diffuse twilight to move the key without sliding a
+      // stale shadow across the floor or rebuilding a 4K map every frame.
+      const toWest = curWinGolden > .5;
+      if (west !== toWest) {
+        west = toWest;
+        solar.value.set(west ? -50 : 26, west ? 25 : 60, west ? 20 : 19).normalize();
+        if (sun) {
+          sun.position.copy(solar.value).multiplyScalar(68).add(sun.target.position);
+          sun.shadow.needsUpdate = recapture = true;
+        }
+      }
       if (sun) {
-        sun.intensity += (spec.sun - sun.intensity) * k;
+        sun.intensity = Math.max(0, 1 - curWinNight - curWinGolden) * MOODS.daylight.sun
+          + curWinGolden * MOODS.golden.sun;
+        sun.intensity *= Math.abs(1 - curWinGolden * 2);
         sun.color.copy(daySun).lerp(eveningSun, curWinGolden);
       }
       renderer.toneMappingExposure = curExposure;
@@ -1692,11 +1725,11 @@ export function createAtriumFX(
 
     if (colorsChanged) for (const mat of coreGlass) mat.color.copy(curCoreGlass);
 
-    const spillBoost = 0.45 + curCoreStrength * 0.95;
-    if (colorsChanged) coreLightLow.color.copy(curCorePrimary);
+    const spillBoost = 0.45 + curCoreStrength * 0.95 + .72 * curWinNight;
+    if (colorsChanged) coreLightLow.color.copy(curCorePrimary).lerp(cyanSpill, curWinNight * .48);
     coreLightLow.intensity = (mobile ? 8.5 : 12.0) * spillBoost * curHolo * breath;
     if (coreLightMid) {
-      if (colorsChanged) coreLightMid.color.copy(curCorePrimary);
+      if (colorsChanged) coreLightMid.color.copy(curCorePrimary).lerp(cyanSpill, curWinNight * .56);
       coreLightMid.intensity = 14.0 * spillBoost * curHolo * breath;
     }
 
@@ -1706,15 +1739,15 @@ export function createAtriumFX(
     const ceilBlend = clampVal(0.24 + curCoreStrength * 0.62, 0, 1);
     if (curCoreStrength < 0.02 && rallyBoost < 0.005) {
       if (colorsChanged) {
-        uCeilingColor.value.copy(C_WARM_CEILING);
+        uCeilingColor.value.copy(C_WARM_CEILING).lerp(cyanSpill, .965 * curWinNight);
         uCeilingIntensity.value = 2.0 * curCoveMul;
         if (ceilingLight) {
-          ceilingLight.color.copy(C_WARM_CEILING);
+          ceilingLight.color.copy(uCeilingColor.value);
           ceilingLight.intensity = 4.5 * curCoveMul;
         }
       }
     } else {
-      uCeilingColor.value.copy(C_WARM_CEILING).lerp(curCorePrimary, ceilBlend);
+      uCeilingColor.value.copy(C_WARM_CEILING).lerp(cyanSpill, .965 * curWinNight).lerp(curCorePrimary, ceilBlend);
       if (rallyBoost > 0.005) uCeilingColor.value.lerp(usConvention ? C_US_RALLY_EMERALD : C_RALLY_CRIMSON, rallyBoost);
       uCeilingIntensity.value = 2.1 * curCoveMul * curCoreIntensity * breath * rallyMul;
       if (ceilingLight) {
@@ -1731,6 +1764,11 @@ export function createAtriumFX(
 
   return {
     group, lights, golden: uWindowGoldenMix, night: uWindowNightMix,
+    refreshShadows() {
+      const pending = recapture;
+      recapture = false;
+      return pending;
+    },
     setMood(mood: AtriumMood) {
       if (mood === targetMood) return;
       targetMood = mood;

@@ -117,6 +117,7 @@ function replaceSeats(model: Object3D) {
 }
 
 const finishes: Record<string, string> = {
+  Satin: "Champagne brushed brass", Gunmetal: "Dark architectural bronze",
   Nickel: "Satin titanium aluminium", Wool: "Charcoal acoustic carpet", Timber: "American walnut", Limestone: "Architectural warm travertine",
   Boucle: "Ivory linen weave", Velvet: "Slate acoustic fabric", Saddle: "Espresso saddle leather",
 };
@@ -147,7 +148,7 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
   group.name = "Interior";
   const maps = new Map<Texture, Texture>();
   const batches: InstancedMesh[] = [];
-  const cull: ((frustum: Frustum, eye?: Vector3) => void)[] = [];
+  const cull: ((frustum?: Frustum, eye?: Vector3) => void)[] = [];
   const prepared = new Set<MeshStandardMaterial>();
   // The source uses quantized UVs. Our prototypes already carry metre-based
   // UVs. Share the decoded bitmap, but remove the original scale and offset.
@@ -187,6 +188,11 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
       }
       material.roughnessMap = unscaled(source.roughnessMap);
       if (material.roughnessMap) material.roughness = material.name === "Saddle" ? .98 : material.name === "Nickel" ? .6 : .94;
+      if (material.metalness > .65) {
+        const brushed = material.name === "Satin";
+        material.normalScale.multiplyScalar(brushed ? .85 : .55);
+        if (material.roughnessMap) material.roughness = brushed ? .69 : material.name === "Gunmetal" ? .92 : .56;
+      }
       if (material.name === "Saddle" || material.name === "Boucle" || material.name === "Velvet") {
         material.normalScale.multiplyScalar(material.name === "Saddle" ? 1.35 : 1.12);
       }
@@ -238,7 +244,7 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
     const cutoff = type === "Chair" ? 12 : 16;
     cull.push((frustum, eye) => {
       for (let i = 0; i < poses.length; i++) {
-        if (!frustum.intersectsSphere(spheres[i])) continue;
+        if (frustum && !frustum.intersectsSphere(spheres[i])) continue;
         if (far && eye) {
           // A two-metre transition band avoids rapid switches at the threshold.
           const threshold = cutoff + (isFar[i] ? -1 : 1);
@@ -255,7 +261,7 @@ export function installInterior(kit: Group, model: Group, mobile: boolean) {
   return {
     group,
     stats: { ...stats, batches: batches.length, finishes: maps.size },
-    update(frustum: Frustum, eye?: Vector3) {
+    update(frustum?: Frustum, eye?: Vector3) {
       for (const compact of cull) compact(frustum, eye);
     },
     dispose() {

@@ -1,27 +1,10 @@
-/* Live Tidewater-inspired optical sea for the exterior window panoramas (desktop only).
- *
- * Adapted from the dgreenheck/tidewater optical model (matching Wave Zone & Drone View) into WebGPU TSL:
- *  - Every water pixel below the far-shore waterline (v = 0.5713) is projected onto a real horizontal water
- *    plane using the panorama's exact geometry (camera ~14 m above water, far bank ~1.3 km);
- *  - Calm, serene 4-layer periodic ripple field (built off-thread in seaWaveWorker) with hardware anisotropic
- *    LEAN variance filtering (E[s^2] - E[s]^2) + screen-footprint specular AA -> crisp liquid ripples up close,
- *    silky alias-free sheen toward the far bank, drifting mirror-calm "cat's paws";
- *  - Exact dielectric air-water Fresnel (eta = 1.333) + Tidewater roughness-tilted sky reflections (Rup)
- *    with physically calibrated reflection LOD so Manhattan towers, golden facades & night neon shimmer
- *    vividly across the ripples with zero frozen boat-wake bleed from the original photo;
- *  - Volumetric Beer-Lambert spectral absorption + analytical Henyey-Greenstein single scattering along
- *    the refracted view ray + physical GGX/Smith microfacet glints tailored per Exchange mood:
- *      · Daylight (주간): crisp sapphire-emerald optical depth, clear skyscraper reflections & sunlit glints (햇빛 윤슬)
- *      · Golden Hour (골든아워): deep twilight-indigo ripple troughs contrasting with molten amber-gold & rose
- *        sunset sky/tower reflections, backlit honey wave-crest translucency & golden sunset shimmer path
- *      · Neon Night (네온나이트): deep serene obsidian-cyan water infused with mystical drifting cyan
- *        subsurface luminescence & delicate caustic veins, crisp rippling HDR skyline lights & silvery-cyan
- *        moonlight glints (달빛 윤슬).
- * Cost: single branch over water pixels only, 4 wave fetches + 2 panorama fetches, WGSL uniform-control-flow safe. */
+/* Tidewater-style dielectric river. The water plane, shadows and bridge
+ * share world coordinates. Only distant radiance uses the city panorama.
+ * Wave moments are prefiltered in seaWaveWorker for stable grazing detail. */
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, RGBAFormat, UnsignedByteType } from "three";
 import type { Node } from "three/webgpu";
 import {
-  asin, atan, clamp, cos, dFdx, dFdy, dot, exp, float, length, log2, max, min, mix, normalize, pow, refract,
+  atan, cameraPosition, fract, step, clamp, cos, dFdx, dFdy, dot, exp, float, length, log2, max, min, mix, normalize, pow, refract,
   sin, smoothstep, sqrt, tan, texture, uniform, vec2, vec3,
 } from "three/tsl";
 import type { SeaWaveOut } from "./seaWaveWorker";
@@ -37,7 +20,10 @@ const V_PER_RAD = 16380 / (2 * Math.PI) / 4096;
 const EYE = 14.0;      // photo camera height above the water (m)
 const FAR = 1300.0;    // distance to the far bank (m)
 const DEP_FAR = Math.atan(EYE / FAR);
-const TAU = Math.PI * 2;
+export const SKY_CITY_RADIUS = 62;
+export const SKY_CYL_HEIGHT = Math.PI * .48 * SKY_CITY_RADIUS;
+export const SKY_YAW_OFFSET = .54;
+export const SKY_WATER_Y = -6;
 const PI = Math.PI;
 const ETA_WATER = 1.333;
 const INV_ETA = 1 / ETA_WATER;
@@ -45,29 +31,20 @@ const INV_ETA2 = INV_ETA * INV_ETA;
 
 const WAVE_SIZE = 256;
 
-// Calm, serene multi-scale ripples in metres: [tile size, direction (rad), drift speed (m/s), RMS slope].
-// Coherent river-current direction (~0.22 rad) with physical deep-water dispersion speeds (~0.7..2.7 m/s) so the
-// water unmistakably flows and breathes when seen from 40..250 m away while remaining silky and tranquil.
+// [tile metres, bearing radians, drift m/s, RMS slope]. Wind chop cuts
+// across the slower current, breaking the vertical reflections into bands.
 const LAYERS: [number, number, number, number][] = [
-  [16.0,  0.20, 2.65, 0.033],
-  [6.8,   0.46, 1.75, 0.030],
-  [2.6,  -0.16, 1.12, 0.025],
-  [1.05,  0.62, 0.70, 0.018],
+  [12.8,  0.34, 1.28, 0.018],
+  [5.3,   1.42, 1.04, 0.022],
+  [1.91,  1.72, 0.74, 0.018],
+  [0.74,  1.23, 0.52, 0.012],
 ];
 
-// Mood-specific celestial light positions in panorama space: [azimuth u in [0,1), elevation rad].
-const SUN_DAY_U = 0.275;
-const SUN_DAY_ELEV = 0.285;    // crisp afternoon sunlight (~16.3°)
-const SUN_GOLD_U = 0.245;
-const SUN_GOLD_ELEV = 0.132;   // low molten golden sunset (~7.6°)
-const MOON_NIGHT_U = 0.308;
-const MOON_NIGHT_ELEV = 0.205; // serene nocturnal moon (~11.7°)
-
-export type SeaMoodUniforms = { time: F; golden: F; night: F };
+export type SeaMoodUniforms = { time: F; celestial: V3; golden: F; night: F };
 
 export type LiveSea = {
   /** Screen-derivative inputs; must be evaluated OUTSIDE any branch (WGSL uniform control flow). */
-  prepare: (uSky: F, vRaw: F) => SeaPrep;
+  prepare: (view: V3) => SeaPrep;
   /** Full Tidewater shading for one pixel; safe inside a branch (explicit LOD / gradient sampling only). */
   shade: (prep: SeaPrep, photo: V3, photoLow: V3, samplePano: (u: F, v: F, lod: F) => V3) => V3;
   /** 0 above the waterline .. 1 on live water (keeps piers, seawall and moored boats from the photo). */
@@ -79,11 +56,11 @@ export type LiveSea = {
 };
 
 export type SeaPrep = {
-  u: F; vRaw: F; dep: F; dist: F; radial: V2; tangent: V2; P: V2; dPdx: V2; dPdy: V2; footprint: F;
+  dep: F; radial: V2; tangent: V2; P: V2; dPdx: V2; dPdy: V2; footprint: F;
 };
 
 export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
-  const { time, golden, night } = uniforms;
+  const { time, celestial, golden, night } = uniforms;
 
   const data = new Uint8Array(WAVE_SIZE * WAVE_SIZE * 4);
   for (let i = 0; i < data.length; i += 4) { data[i] = 128; data[i + 1] = 128; data[i + 2] = 128; data[i + 3] = 0; }
@@ -117,17 +94,17 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
   // Crisp, seamless transition right beneath the far-shoreline row (eliminates any pale photo-water strip).
   const weight = (vRaw: F) => smoothstep(float(SEA_WATERLINE_V + 0.0005), float(SEA_WATERLINE_V + 0.0085), vRaw);
 
-  const prepare = (uSky: F, vRaw: F): SeaPrep => {
-    const dep = clamp(vRaw.sub(SEA_WATERLINE_V).div(V_PER_RAD).add(DEP_FAR), float(DEP_FAR), float(1.22)).toVar("seaDep");
-    const dist = float(EYE).div(tan(dep)).toVar("seaDist");
-    const az = uSky.mul(TAU);
-    const radial = vec2(cos(az), sin(az)).toVar("seaRadial");
+  const prepare = (view: V3): SeaPrep => {
+    const eye = cameraPosition.y.sub(SKY_WATER_Y);
+    const dep = atan(view.y.negate().max(.001), length(view.xz).max(.001)).clamp(DEP_FAR, 1.55).toVar("seaDep");
+    const dist = eye.div(tan(dep)).min(FAR).toVar("seaDist");
+    const radial = normalize(view.xz).toVar("seaRadial");
     const tangent = vec2(radial.y.negate(), radial.x);
-    const P = radial.mul(dist).toVar("seaP");
+    const P = cameraPosition.xz.add(radial.mul(dist)).toVar("seaP");
     const dPdx = dFdx(P).toVar("seaPdx");
     const dPdy = dFdy(P).toVar("seaPdy");
     const footprint = max(length(dPdx), length(dPdy)).toVar("seaFoot");
-    return { u: uSky, vRaw, dep, dist, radial, tangent, P, dPdx, dPdy, footprint };
+    return { dep, radial, tangent, P, dPdx, dPdy, footprint };
   };
 
   const rot = (p: V2, c: number, s: number) => vec2(p.x.mul(c).sub(p.y.mul(s)), p.x.mul(s).add(p.y.mul(c)));
@@ -164,6 +141,38 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     return float(1.0).sub(g2).div(pow(denom, float(1.5)).mul(4.0 * PI));
   };
 
+  // Inverse of the cable-stayed crossing transform in riverBridge.ts.
+  const cosR = Math.cos(-.085), sinR = Math.sin(-.085);
+  const bridgeLocal = (p: V2) => rot(p, cosR, sinR);
+  const bridgeReflection = (prep: SeaPrep, ray: V3, water: V3, fresnel: F) => {
+    const p = bridgeLocal(prep.P.add(vec2(0, 43))).toVar();
+    const d = bridgeLocal(prep.radial.mul(ray.z).add(prep.tangent.mul(ray.x))).toVar();
+    // A second intersection follows the curved approach spans. Clamp the
+    // denominator for rays parallel to the bridge, and reject back rays.
+    const inv = float(1).div(d.y.negate().max(.02));
+    const first = p.x.add(p.y.mul(inv).mul(d.x));
+    const curve = first.abs().sub(26).clamp(0, 20);
+    const t = p.y.add(curve.mul(curve).mul(mix(float(.0105), float(.0185), step(0, first)))).mul(inv).toVar();
+    const x = p.x.add(t.mul(d.x)).toVar();
+    const a = x.abs();
+    const h = t.mul(ray.y).add(smoothstep(26, 52, a).mul(1.45)).toVar();
+    const active = smoothstep(.02, .12, d.y.negate()).mul(smoothstep(0, .45, t))
+      .mul(float(1).sub(smoothstep(39, 45, a))).mul(float(1).sub(smoothstep(.4, 1.2, prep.footprint)));
+    const band = (v: F, half: number, feather: number) =>
+      float(1).sub(smoothstep(half, half + feather, v.abs()));
+    const deck = band(h.sub(3.15), .34, .27);
+    const tower = band(a.sub(20), .32, .32).mul(band(h.sub(10), 6.75, .5));
+    const piers = band(a.sub(20), .84, .27).max(band(a.sub(28.5), .54, .35))
+      .max(band(a.sub(36), .64, .41)).mul(band(h.sub(1.5), 1.55, .2));
+    const shadow = band(p.y, 1.64, 2.6).mul(band(p.x, 37, 5)).mul(.45);
+    const silhouette = deck.max(tower).max(piers).mul(active);
+    const base = water.mul(float(1).sub(shadow)).mul(float(1).sub(silhouette.mul(.54)));
+    const lamps = band(fract(x.mul(.25).add(.5)).sub(.5), .026, .078).mul(band(h.sub(4.435), .09, .35));
+    const rim = band(h.sub(3.41), .047, .105).add(tower.mul(.26));
+    const light = vec3(1.0,.49,.15).mul(lamps.mul(3.6)).add(vec3(.11,.78,1).mul(rim));
+    return base.add(light.mul(active).mul(fresnel.add(.08)).mul(night.add(golden.mul(.32))));
+  };
+
   const surface = (prep: SeaPrep) => {
     const grad = vec2(0.0, 0.0).toVar("seaGrad");
     const height = float(0.0).toVar("seaH");
@@ -175,9 +184,10 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     for (const [tile, dir, speed, slope] of LAYERS) {
       const c = Math.cos(-dir), s = Math.sin(-dir);
       const inv = 1 / tile;
-      const q = rot(prep.P, c, s).mul(inv).sub(vec2(time.mul(speed * inv), float(0.0)));
-      const gx = rot(prep.dPdx, c, s).mul(inv);
-      const gy = rot(prep.dPdy, c, s).mul(inv);
+      const scale = vec2(inv, inv * (tile < 6 ? .48 : .89));
+      const q = rot(prep.P, c, s).mul(scale).sub(vec2(time.mul(speed * inv), float(0.0)));
+      const gx = rot(prep.dPdx, c, s).mul(scale);
+      const gy = rot(prep.dPdy, c, s).mul(scale);
       const t = texture(waveTex, q).grad(gx, gy);
       const amp3 = gust.mul(slope * 3.0);
       const mean = vec2(t.r, t.g).mul(2.0).sub(1.0);
@@ -189,7 +199,7 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
 
     // Two gentle, organically warped analytical traveling river swells so slow liquid undulations & reflection
     // ripples visibly glide across the river even at 80..300 m viewing distance (zero choppiness, pure serene flow!).
-    const swellFade = float(1.0).sub(smoothstep(float(0.045), float(DEP_FAR), prep.dep).mul(0.45));
+    const swellFade = smoothstep(DEP_FAR, .12, prep.dep).mul(.45).add(.55);
     const swWarpA = sin(prep.P.y.mul(0.055).sub(time.mul(0.22))).mul(1.35);
     const swPhaseA = prep.P.x.mul(0.22).add(prep.P.y.mul(0.065)).sub(time.mul(0.86)).add(swWarpA);
     const swSlopeA = cos(swPhaseA).mul(0.019).mul(swellFade);
@@ -202,26 +212,31 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     grad.addAssign(vec2(swSlopeB.mul(0.88), swSlopeB.mul(-0.46)));
     height.addAssign(sin(swPhaseB).mul(0.075).mul(swellFade));
 
+    // Current curls around the two main pier footings, with short waves
+    // fading into the wind field. Attenuate subpixel crests before shading.
+    const q = bridgeLocal(prep.P.add(vec2(0, 43)));
+    const offset = vec2(q.x.sub(mix(float(-20), float(20), step(0, q.x))), q.y);
+    const radius = length(offset).max(.01);
+    const wake = sin(radius.mul(5.8).sub(time.mul(3.6)).add(gust.mul(2)))
+      .mul(exp(radius.mul(-.31))).mul(float(1).sub(smoothstep(.12, .56, prep.footprint)));
+    grad.addAssign(rot(offset.div(radius), cosR, -sinR).mul(wake.mul(.081)));
     return { grad, height, lostVar, gust };
   };
 
-  // Trace a ray leaving the water at `elev` (rad above horizontal) and lateral turn `turn` (rad) from a point
-  // `dist` metres out, to the far bank; return the panorama (u, v) the photo camera sees there.
-  const reflectUv = (prep: SeaPrep, elev: F, turn: F) => {
-    const run = max(float(FAR).sub(prep.dist), float(2.0));
-    const hit = run.mul(tan(min(elev, float(1.45))));
-    const camElev = atan(hit.sub(EYE).div(FAR));
-    const v = clamp(float(SEA_WATERLINE_V).sub(camElev.add(DEP_FAR).mul(V_PER_RAD)), float(0.006), float(SEA_WATERLINE_V - 0.0015));
-    const u = prep.u.add(run.mul(tan(clamp(turn, float(-0.7), float(0.7)))).div(FAR * TAU));
+  // Intersect the reflected ray with the same cylindrical shoreline used
+  // for the direct view. A reflection meets its building at the waterline
+  // regardless of floor or where the viewer stands along the window.
+  const reflectUv = (prep: SeaPrep, ray: V3) => {
+    const d = prep.radial.mul(ray.z).add(prep.tangent.mul(ray.x));
+    const a = dot(d, d).max(.0001);
+    const b = dot(prep.P, d);
+    const c = dot(prep.P, prep.P).sub(SKY_CITY_RADIUS ** 2);
+    const t = sqrt(b.mul(b).sub(a.mul(c)).max(0)).sub(b).div(a).max(0);
+    const hit = prep.P.add(d.mul(t));
+    const u = atan(hit.y, hit.x).div(2 * Math.PI).add(.5 + SKY_YAW_OFFSET);
+    const v = float(SEA_WATERLINE_V).sub(ray.y.mul(t).div(SKY_CYL_HEIGHT))
+      .clamp(.006, SEA_WATERLINE_V - .0015);
     return { u, v };
-  };
-
-  // Build unit celestial light vector in local pixel frame (x = tangent, y = up, z = radial).
-  const celestialDir = (prep: SeaPrep, uLight: number, elevLight: number): V3 => {
-    const dAz = float(uLight * TAU).sub(prep.u.mul(TAU));
-    const ce = Math.cos(elevLight);
-    const se = Math.sin(elevLight);
-    return vec3(sin(dAz).mul(ce), float(se), cos(dAz).mul(ce));
   };
 
   const luminance = (c: V3) => dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -254,16 +269,13 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     const rRaw = viewDir.sub(n.mul(vn.mul(2.0)));
     const rUp = max(rRaw.y, float(0.004)).add(rough1D.mul(1.05).mul(float(1.0).sub(max(rRaw.y, float(0.0)))));
     const rTilt = normalize(vec3(rRaw.x, rUp, rRaw.z)).toVar("seaReflDir");
-    const elev = asin(clamp(rTilt.y, float(0.003), float(0.999)));
-    const turn = atan(rTilt.x, max(rTilt.z, float(0.05)));
-
     // Calibrated reflection cone LOD: keeps Manhattan skyscrapers, sunset facades & night neon windows
     // recognizably crisp and shimmering across foreground/mid-river ripples (LOD ~0.7..3.2), softening
     // smoothly toward LOD ~4.0 only near the distant horizon (never smearing the 16K skyline to LOD 7!).
-    const farDist = smoothstep(float(0.22), float(DEP_FAR), prep.dep);
+    const farDist = float(1).sub(smoothstep(float(DEP_FAR), float(.22), prep.dep));
     const blurPx = rough1D.mul(V_PER_RAD * 4096 * 0.11).add(1.0);
-    const lodSharp = clamp(log2(blurPx).add(farDist.mul(1.5)), float(0.45), float(4.1)).toVar("seaLod");
-    const uvW = reflectUv(prep, elev, turn);
+    const lodSharp = clamp(log2(blurPx).add(.62).add(farDist.mul(1.5)), float(1.32), float(4.1)).toVar("seaLod");
+    const uvW = reflectUv(prep, rTilt);
     const reflWave = samplePano(uvW.u, uvW.v, lodSharp).toVar("seaReflW");
 
     // Secondary softly stretched reflection tap just below the primary ray to recreate authentic shimmering
@@ -271,22 +283,19 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     const streakUvV = clamp(uvW.v.add(0.010).add(sR.mul(0.08)), float(0.006), float(SEA_WATERLINE_V - 0.0015));
     const reflStreak = samplePano(uvW.u, streakUvV, min(lodSharp.add(1.35), float(5.2)));
 
-    // Mood-specific primary celestial light vector (smoothly blended across Day / Golden Hour / Neon Night).
-    const Lday = celestialDir(prep, SUN_DAY_U, SUN_DAY_ELEV);
-    const Lgold = celestialDir(prep, SUN_GOLD_U, SUN_GOLD_ELEV);
-    const Lnight = celestialDir(prep, MOON_NIGHT_U, MOON_NIGHT_ELEV);
-    const L = normalize(Lday.mul(dayW).add(Lgold.mul(golden)).add(Lnight.mul(night))).toVar("seaLight");
+    const L = vec3(dot(celestial.xz, prep.tangent), celestial.y,
+      dot(celestial.xz, prep.radial)).toVar("seaLight");
 
     // ---- 1. CRISP SKY & SKYLINE REFLECTIONS + HDR CITY LIGHT COLUMNS ----
     const lumW = luminance(reflWave);
     const lumS = luminance(reflStreak);
     // Crisp HDR highlight lift on bright skyscraper windows, waterfront lamps, and sunlit glass facades
     const calmSharp = float(1.0).sub(smoothstep(float(0.018), float(0.075), rough1D));
-    const hdrLift = smoothstep(float(0.46), float(0.92), lumW)
-      .mul(mix(mix(float(0.65), float(1.15), golden), float(2.85), night))
+    const hdrLift = smoothstep(float(.32), float(.81), lumW)
+      .mul(mix(mix(float(0.65), float(1.15), golden), float(4.3), night))
       .mul(float(0.45).add(calmSharp.mul(0.55)));
     // Vertical city-light & sunset-tower shimmer streak contribution (strongest at night & golden hour)
-    const streakBoost = smoothstep(float(0.28), float(0.82), lumS)
+    const streakBoost = smoothstep(float(.18), float(.72), lumS)
       .mul(mix(mix(float(0.10), float(0.32), golden), float(0.72), night));
     const reflBase = reflWave.mul(float(1.0).add(hdrLift)).add(reflStreak.mul(streakBoost));
 
@@ -299,7 +308,7 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     //  - Golden Hour: rich warm amber-rose sunset reflection & sunlit tower gold
     //  - Neon Night: keep warm city lights golden-vivid while infusing dark sky/shadow reflections with mystical cyan!
     const nightLightMask = smoothstep(float(0.24), float(0.68), lumW);
-    const nightReflTint = mix(vec3(0.28, 0.96, 1.18), vec3(1.12, 1.02, 0.96), nightLightMask);
+    const nightReflTint = mix(vec3(.51, .93, 1.08), vec3(1.12, 1.02, 0.96), nightLightMask);
     const reflTint = mix(
       mix(vec3(0.95, 1.01, 1.07), vec3(1.20, 0.87, 0.71), golden),
       nightReflTint,
@@ -354,12 +363,12 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
 
     const inLight = mix(
       mix(vec3(0.68, 0.84, 0.94), vec3(0.54, 0.23, 0.08), golden),
-      vec3(0.025, 0.30, 0.42),
+      vec3(.014, .093, .14),
       night,
     );
     const ambLight = mix(
       mix(vec3(0.10, 0.21, 0.30), vec3(0.034, 0.036, 0.076), golden),
-      vec3(0.003, 0.072, 0.112),
+      vec3(.004, .041, .065),
       night,
     );
     const inScatter = inLight.mul(lightEntry).mul(sigS).mul(hg)
@@ -385,26 +394,10 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     // Golden Hour warm honey-amber backlit wave-crest translucency (contrasts cleanly with deep twilight-indigo troughs!)
     const sssGold = vec3(0.30, 0.12, 0.026).mul(crest.mul(crest).mul(facing.mul(0.32).add(backLit.mul(0.90)))).mul(0.76).mul(openWaterFade);
 
-    // Neon Night mystical cyan subsurface luminescence:
-    //  1) Flowing serene cyan underwater current silk (auraSilk) gliding smoothly with the river current
-    //  2) Ethereal flowing underwater cyan caustic veins (causticVeins)
-    //  3) Luminous electric-cyan wave-crest & ripple-shoulder internal glow (preserving dark glassy troughs!)
-    const auraA = sin(prep.P.x.mul(0.032).sub(time.mul(0.46)).add(sin(prep.P.y.mul(0.025).sub(time.mul(0.22))).mul(1.8)))
-      .mul(0.5).add(0.5);
-    const auraB = sin(prep.P.x.mul(0.022).add(prep.P.y.mul(0.034)).sub(time.mul(0.38)).add(cos(prep.P.x.mul(0.026).sub(time.mul(0.20))).mul(1.5)))
-      .mul(0.5).add(0.5);
-    const auraSilk = smoothstep(float(0.18), float(0.86), auraA.mul(0.55).add(auraB.mul(0.45)));
-    const causticA = sin(prep.P.x.mul(0.115).sub(prep.P.y.mul(0.055)).sub(time.mul(0.78)).add(grad.x.mul(18.0))).mul(0.5).add(0.5);
-    const causticB = sin(prep.P.x.mul(0.088).add(prep.P.y.mul(0.095)).sub(time.mul(0.62)).add(grad.y.mul(18.0))).mul(0.5).add(0.5);
-    const causticVeins = pow(causticA.mul(causticB), float(2.1)).mul(smoothstep(float(0.025), float(0.22), prep.dep));
-
-    const bioDeep = vec3(0.002, 0.135, 0.205);
-    const bioCaustic = vec3(0.014, 0.56, 0.74);
-    const bioCrest = vec3(0.028, 0.70, 0.88);
-    const calmCyanGlow = bioDeep.mul(float(0.22).add(auraSilk.mul(0.82)))
-      .add(bioCaustic.mul(causticVeins.mul(0.44).mul(float(0.55).add(auraSilk.mul(0.70)))))
-      .add(bioCrest.mul(crest.mul(crest).mul(float(0.15).add(slopeMag.mul(0.48)).add(backLit.mul(0.36))).mul(float(0.44).add(auraSilk.mul(0.82)))))
-      .mul(openWaterFade);
+    // Cool ambient radiance is faint in the troughs. Most colour at night
+    // comes from the broken reflections of the buildings and bridge LEDs.
+    const calmCyanGlow = vec3(.002, .031, .054).mul(openWaterFade)
+      .mul(crest.mul(.5).add(slopeMag.mul(.34)).add(gust.mul(.19)));
 
     const bodyCol = bodyBase
       .add(sssDay.mul(dayW))
@@ -414,8 +407,8 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     // Combine optical water body with exact dielectric Fresnel reflections:
     // At night, give mystical cyan body a rich luminous presence all the way toward the skyline while keeping
     // mirrored glowing skyscraper reflections razor-clear on top!
-    const fresScale = mix(mix(float(0.93), float(0.90), golden), float(0.72), night);
-    const fresMix = clamp(fres.mul(fresScale).add(mix(float(0.035), float(0.016), night)), float(0.0), float(0.95));
+    const fresScale = mix(mix(float(1), float(1.06), golden), float(1.21), night);
+    const fresMix = clamp(fres.mul(fresScale).add(mix(float(.044), float(.056), night)), float(0.0), float(0.95));
     const waterLit = mix(bodyCol, reflCol, fresMix).toVar("seaLit");
 
     // ---- 4. TIDEWATER MICROFACET GGX + SMITH SUNLIGHT / SUNSET / MOONLIGHT GLINTS (윤슬) ----
@@ -453,7 +446,7 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
       vec3(0.14, 0.78, 0.96),
       night,
     );
-    const ribbonGain = mix(mix(float(0.24), float(0.52), golden), float(0.40), night);
+    const ribbonGain = mix(mix(float(0.24), float(0.52), golden), float(.12), night);
     const sparkle = min(specMicro.mul(glintGain).add(specBroad.mul(mix(float(1.00), float(1.45), golden))), float(2.65));
     const glitterCol = mix(
       mix(vec3(1.18, 1.22, 1.14), vec3(1.52, 0.84, 0.32), golden),
@@ -468,7 +461,8 @@ export function createLiveSea(uniforms: SeaMoodUniforms): LiveSea {
     const troughBase = mix(float(0.89), float(0.84), night);
     const troughGain = mix(float(0.20), float(0.28), night);
     const troughShade = troughBase.add(crest.mul(troughGain));
-    const sea = max(waterLit.add(glints).mul(troughShade), vec3(0.0));
+    const illuminated = max(waterLit.add(glints).mul(troughShade), vec3(0.0));
+    const sea = bridgeReflection(prep, rTilt, illuminated, fresMix);
 
     // Ultra-clean far-shore feather: color-match the tiny pier-edge photo pixels to each mood so ZERO cool grey band appears!
     const photoShoreGraded = mix(

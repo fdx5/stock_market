@@ -12,7 +12,7 @@ from mathutils.bvhtree import BVHTree
 
 ROOT = Path(__file__).resolve().parents[1] / "frontend"
 PLAN = json.loads((ROOT / "src/exchange/layout.json").read_text(encoding="utf8"))
-TARGET = ROOT / "public/3d/exchange-floor/interior-v4.glb"
+TARGET = ROOT / "public/3d/exchange-floor/interior-v5.glb"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 parts = {}
 
@@ -209,6 +209,10 @@ def upholstery(mat, center, size, tilt=0, bend=0, seam=False, detail=24, folds=.
         # Corner folds disappear smoothly at the poles of the cushion.
         tuck = folds*exp(-((abs(u)-.73)/.18)**2)*ring
         z -= tuck*sin(31*u+height*5)*v*abs(height)**2
+        # Saddle crown flattens below the sit bones. Evaluate in local metres
+        # so the dimples meet continuously at the top of the cushion.
+        if seam and d > h and mat == hide:
+            y -= .008 * max(height, 0)**3 * exp(-((abs(x)-.083)/.078)**2-((z-.02)/.123)**2)
         y -= folds*height*(1-u*u)*(1-v*v)*ring
         z += tilt*y + bend*(x/w)**2 + curve*(y/h)**2
         return (ox+x*cos(lean)-y*sin(lean), oy+y*cos(lean)+x*sin(lean), oz+z)
@@ -245,6 +249,11 @@ def chair():
     box(rubber,(.228,.30,.04),(.072,.019,.038),chamfer=.005)
     upholstery(rubber,(0,.38,-.015),(.506,.055,.483),detail=16,folds=0)
     upholstery(hide,(0,.435,-.024),(.502,.106,.485),seam=True,detail=24)
+    # Individual saddle stitches along the front welt.
+    for i in range(30):
+        x = -.174 + .012*i
+        z = -.024 - .2425 * (1-abs(x/.251)**5.6)**(1/5.6)
+        tube(piping,[(x-.004,.437,z+.0007),(x,.437,z-.0016),(x+.004,.437,z+.0007)],.00095,4)
     # Curved split back shell, cushioned lumbar, rolled top and headrest.
     upholstery(piping,(0,.798,.301),(.50,.532,.056),.15,-.063,detail=20,curve=.023)
     for j in range(3):
@@ -459,6 +468,11 @@ def rail():
         for x in [-.046,.046]:
             tube(steel,[(x,y,-.031),(x,y,-.046)],.014,8)
             tube(rubber,[(x,y,-.046),(x,y,-.048)],.006,6)
+    # Rubber glazing shoes and the two visible borders of the clamping plate.
+    for y in [.115, 1.021]:
+        box(rubber, (0,y,.051), (.146,.043,.008), chamfer=.002)
+        for side in [-1,1]:
+            box(bronze, (side*.07,y,-.032), (.004,.033,.003))
     commit("Rail")
 
 
@@ -551,6 +565,10 @@ def roof_truss():
         tube(bronze,[(0,19.744,r),(0,19.451,r+1.55),(0,19.744,r+3.1)],.022,8)
         tube(steel,[(0,19.45,r+1.55),(0,19.747,r+1.55)],.019)
         tube(brass,[(-.068,19.454,r+1.55),(.068,19.454,r+1.55)],.046,8)
+        # Paired splice plates around the pin and projecting hex nuts.
+        for side in [-1,1]:
+            box(bronze,(side*.043,19.478,r+1.55),(.009,.132,.174),chamfer=.004)
+            tube(steel,[(side*.068,19.454,r+1.55),(side*.083,19.454,r+1.55)],.023,6)
     commit("Roof")
 
 

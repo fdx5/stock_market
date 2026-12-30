@@ -33,7 +33,7 @@ test('incomplete kit leaves existing furniture visible', () => {
 });
 
 test('shipped hall modules decode and survive mobile culling and re-entry', async () => {
-  const glb = read('../public/3d/exchange-floor/interior-v4.glb');
+  const glb = read('../public/3d/exchange-floor/interior-v5.glb');
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const { scene } = await loader.parseAsync(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength), '');
   const { model, chair } = baseHall();
@@ -106,12 +106,31 @@ test('hall light volume uses X, Z, Y coordinates with independent emitter channe
   assert.ok(sample(0, 9.8, 14)[0] > sample(0, 9.8, 23)[0]);
 });
 
-test('stone colour and paired slope/roughness maps ship at 4096 square', () => {
-  for (const name of ['calcite', 'honing']) {
-    const image = read(`../public/3d/exchange-floor/atelier/${name}-4k-v1.webp`);
+test('Cycles volume separates the four lighting rigs and keeps the central cyan spill local', () => {
+  const data = gunzipSync(read('../public/3d/exchange-floor/bounce-v1.bin'));
+  assert.equal(data.length, 96 * 96 * 24 * 4);
+  const mean = (c, lo, hi) => {
+    let sum = 0, count = 0;
+    for (let i = 0; i < data.length / 4; i++) {
+      const radius = Math.hypot(i % 96 - 47.5, Math.floor(i / 96) % 96 - 47.5) * 54 / 96;
+      if (radius >= lo && radius < hi) { sum += data[i * 4 + c]; count++; }
+    }
+    return sum / count;
+  };
+  assert.ok(mean(0, 8, 13) > 20);
+  assert.ok(mean(1, 0, 26) > 1);
+  assert.ok(mean(2, 18, 23) > mean(2, 0, 5));
+  assert.ok(mean(3, 0, 5) > mean(3, 18, 23));
+});
+
+test('stone colour and matching slope maps ship at the expected sizes', () => {
+  for (const [name, size] of [
+    ['calcite-4k-v1', 4096], ['honing-4k-v1', 4096], ['calcite-8k-v2', 8192], ['honing-4k-v2', 4096],
+  ]) {
+    const image = read(`../public/3d/exchange-floor/atelier/${name}.webp`);
     assert.equal(image.toString('ascii', 8, 16), 'WEBPVP8 ');
-    assert.equal(image.readUInt16LE(26) & 0x3fff, 4096);
-    assert.equal(image.readUInt16LE(28) & 0x3fff, 4096);
+    assert.equal(image.readUInt16LE(26) & 0x3fff, size);
+    assert.equal(image.readUInt16LE(28) & 0x3fff, size);
   }
 });
 

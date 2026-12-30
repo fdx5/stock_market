@@ -10,18 +10,21 @@ import { cdn } from '../staticCdn';
 import { FLOOR } from './market';
 
 const names = ['calcite-4k-v1','honing-4k-v1','verde','brocade','meridian'] as const;
+const highFinish = { 'calcite-4k-v1': 'calcite-8k-v2', 'honing-4k-v1': 'honing-4k-v2' };
 export type Atelier = Partial<Record<typeof names[number], Texture>>;
 
 // Limit concurrent bitmap decodes on touch devices. A delayed CDN gets one
 // same-origin retry. A missing finish always leaves the baked hall usable.
-export async function loadAtelier(signal: AbortSignal, mobile: boolean, anisotropy: number) {
+export async function loadAtelier(signal: AbortSignal, mobile: boolean, anisotropy: number, high = false) {
   const textures: Atelier = {};
   const pending = names.filter(key => !mobile || key !== 'honing-4k-v1');
   const next = async () => {
     while (!signal.aborted) {
       const key = pending.shift();
       if (!key) return;
-      const path = '/3d/exchange-floor/atelier/' + key + '.webp';
+      const stone = key === 'calcite-4k-v1' || key === 'honing-4k-v1';
+      const file = high && stone ? highFinish[key] : key;
+      const path = '/3d/exchange-floor/atelier/' + file + '.webp';
       for (const url of new Set(key.includes('-4k-') ? [path] : [cdn(path),path])) {
         const controller = new AbortController();
         const cancel = () => controller.abort();
@@ -51,6 +54,16 @@ export async function loadAtelier(signal: AbortSignal, mobile: boolean, anisotro
     }
   };
   await Promise.all(Array.from({length:mobile?2:4},next));
+  // Never pair the legacy veins with the new mineral relief.
+  if (high && !signal.aborted && !textures['calcite-4k-v1']) {
+    const orphan = textures['honing-4k-v1'];
+    if (orphan?.image instanceof ImageBitmap) orphan.image.close();
+    orphan?.dispose();
+    delete textures['honing-4k-v1'];
+    pending.push('calcite-4k-v1', 'honing-4k-v1');
+    high = false;
+    await next();
+  }
   return textures;
 }
 
