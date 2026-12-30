@@ -1,6 +1,6 @@
 import {
   AgXToneMapping, Box3, BoxGeometry, BufferAttribute, BufferGeometry, ClampToEdgeWrapping, Color, CylinderGeometry, DirectionalLight, EquirectangularReflectionMapping, Float32BufferAttribute, Frustum, Group, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, NoColorSpace, NormalBlending, UnsignedByteType, PointLight, RepeatWrapping, Vector3, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial,
-  PerspectiveCamera, Raycaster, SRGBColorSpace, Scene, Sphere, Texture, TextureLoader, Vector2, WebGPUCoordinateSystem,
+  PCFShadowMap, PerspectiveCamera, Raycaster, SRGBColorSpace, Scene, Sphere, Texture, TextureLoader, Vector2, WebGPUCoordinateSystem,
   type Ray,
   type Material, type Object3D,
 } from "three";
@@ -18,7 +18,8 @@ import bakeV7 from "./bake.json";
 import bakeV6 from "./bake-v6.json";
 import { furnishAtrium, loadAtelier, tailor } from './atelier';
 import { createAtriumFX, ShowcaseTour, type AtriumMood, type TrackedLightmapMat } from "./atriumFx";
-import { FLOOR, MARKETS, STORAGE_ASSETS, type FloorSnapshot, type Language } from "./market";
+import { entrancePose, FLOOR, MARKETS, STORAGE_ASSETS, type FloorSnapshot, type Language } from "./market";
+import { installJoinery } from "./joinery";
 import { createScreens } from "./screens";
 
 export type { AtriumMood };
@@ -308,7 +309,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
   // iPadOS/iOS Safari uses Metal-backed WebGL2 directly (avoids experimental Safari WebGPU hangs/OOM crashes!).
   const renderer = new WebGPURenderer({
     canvas,
-    antialias: !(mobile && dense),
+    antialias: !(mobile && dense && (isIPad || deviceMem < 4)),
     alpha: false,
     powerPreference: "high-performance",
     forceWebGL: retryWithWebGL || appleTouch || !("gpu" in navigator && navigator.gpu),
@@ -363,7 +364,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const ktx = compressed ? new KTX2Loader().setWorkerLimit(1).detectSupport(renderer) : undefined;
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     if (ktx) loader.setKTX2Loader(ktx);
-    const maxAniso = mobile ? 2 : Math.min(4, renderer.getMaxAnisotropy());
+    const maxAniso = Math.min(mobile ? 4 : 8, renderer.getMaxAnisotropy());
     const useBitmapUpload = !appleTouch && backend === "webgpu" && typeof createImageBitmap === "function";
     const closeBitmapOnUpload = (tex: Texture) => {
       const img = tex.image as unknown;
@@ -413,6 +414,23 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       }
       return tex;
     };
+    // Load the optional fittings alongside the main GLB. Bound the wait on slow connections.
+    const kitController = new AbortController();
+    const cancelKit = () => kitController.abort();
+    signal.addEventListener("abort", cancelKit, { once: true });
+    const kitTimeout = window.setTimeout(cancelKit, 6000);
+    const kitReady = fetch(STORAGE_ASSETS + "/joinery-v1.glb", { signal: kitController.signal }).then(async response => {
+      if (!response.ok) throw new Error("Fittings unavailable");
+      const kit = (await loader.parseAsync(await response.arrayBuffer(), "")).scene;
+      if (disposed || signal.aborted) { releaseModel(kit); return; }
+      releases.push(() => releaseModel(kit));
+      return kit;
+    }).catch(() => {
+      if (!signal.aborted) console.warn("[exchange] Using base furnishings");
+    }).finally(() => {
+      clearTimeout(kitTimeout);
+      signal.removeEventListener("abort", cancelKit);
+    });
     const atelierReady = loadAtelier(signal,mobile,maxAniso).then(maps=>{
       const release = () => Object.values(maps).forEach(disposeTexSafe);
       if (disposed || signal.aborted) release();
@@ -589,7 +607,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       if (initialPreviewMap) disposeTexSafe(initialPreviewMap);
       throw signal.reason ?? new Error("Trading hall GPU context was lost");
     }
-    const atelier = await atelierReady;
+    const [atelier, kit] = await Promise.all([atelierReady, kitReady]);
     signal.throwIfAborted();
     if (disposed) throw new Error('Trading hall context was lost');
     // Deduplicate identical GLB texture wrappers referencing the exact same decoded image & sampler state
@@ -931,6 +949,19 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       scene.environment = environment = initialEnvTex;
       for (const m of propMaterials) m.envMap = initialEnvTex;
     }
+    // Only the structural shell and fixed furniture occlude the sun. The opaque
+    // plaster weather cap above the roof glass exists solely for the Cycles bake.
+    if (!mobile) {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = PCFShadowMap;
+      model.traverse(node => {
+        if (!(node instanceof Mesh) || hasProtectedAncestor(node)) return;
+        const mat = node.material;
+        if (Array.isArray(mat) || mat.transparent || groupOf(node) === "emit") return;
+        node.receiveShadow = true;
+        node.castShadow = !/architectural matte plaster/i.test(mat.name);
+      });
+    }
     scene.add(model);
     scene.add(screens.group);
     // Live sea in the window panorama: desktop only (mouse/keyboard, not touch). ?sea=1 forces it on, ?sea=0 off.
@@ -940,6 +971,9 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     releases.push(fx.dispose);
     const fittings = furnishAtrium(fx.group, atelier, fx.lights.material);
     releases.push(fittings.dispose);
+    const joinery = kit && installJoinery(kit, fx.group, mobile);
+    if (joinery) releases.push(joinery.dispose);
+    if (measure) canvas.dataset.joinery = joinery ? "v1" : "base";
     const tour = new ShowcaseTour();
     const stopTour = () => {
       if (!tour.isActive()) return;
@@ -1182,10 +1216,22 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     let wantAO = wantBloom && params.get("ao") !== "0" && backend === "webgpu";
     let wantSSR = wantAO && params.get("ssr") !== "0";
     const ssrStrength = float(Number(params.get("ssrk") ?? 1));
-    const buildPipeline = () => {
+    // RenderPipeline owns only the final quad. Retire the pass targets too
+    // when SSR is toggled or the visitor leaves the exchange.
+    const passes: { dispose(): void }[] = [];
+    const releasePipeline = () => {
       pipeline?.dispose();
+      for (const node of passes.reverse()) node.dispose();
+      passes.length = 0;
+      currentScenePass = undefined;
+      pipeline = undefined;
+    };
+    releases.push(releasePipeline);
+    const buildPipeline = () => {
+      releasePipeline();
       pipeline = new RenderPipeline(renderer);
       const scenePass = pass(scene, camera);
+      passes.push(scenePass);
       currentScenePass = scenePass;
       const sceneColor = scenePass.getTextureNode("output");
       let color: ReturnType<typeof vec4> | typeof sceneColor = sceneColor;
@@ -1210,11 +1256,12 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         const depth = scenePass.getTextureNode("depth");
         const sceneNormal = sample(uv => unpackRGBToNormal(packed.sample(uv).rgb));
         const aoPass = ao(depth, sceneNormal, camera);
+        passes.push(aoPass);
         aoPass.resolutionScale = .5;
-        aoPass.radius.value = .6;         // metres: chair legs, desk skirts, sofa seams, monitor feet
+        aoPass.radius.value = .46;         // metres: chair legs, desk skirts, sofa seams, monitor feet
         aoPass.thickness.value = .9;
         aoPass.distanceExponent.value = 1.6;
-        aoPass.scale.value = 1.2;
+        aoPass.scale.value = 1.55;
         aoPass.samples.value = 12;
         const occlusion = aoPass.getTextureNode().sample(screenUV).r;
         const glow = surface.b;           // screens, LEDs, coves: never darkened
@@ -1226,7 +1273,8 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
           // mip 0 and mip 1). Clamping roughnessNode at 0.5 and trimming unused blur mip levels 2..4 eliminates 3
           // full-screen 25-tap blur passes every single frame with identical LOD on all reflective floor/water pixels!
           const reflection = ssr(sceneColor, depth, sceneNormal, { metalnessNode: surface.r, roughnessNode: surface.g.min(0.5), camera });
-          reflection.resolutionScale = .5;
+          passes.push(reflection);
+          reflection.resolutionScale = .65;
           reflection.maxDistance.value = 14;
           reflection.thickness.value = .08;
           reflection.quality.value = .5;
@@ -1239,18 +1287,19 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         }
         color = vec4(rgb, sceneColor.a);
       }
-      const lit = color.add(bloom(color, .085, .36, 1.48));
+      const halo = bloom(color, .112, .29, 1.45);
+      passes.push(halo);
+      const lit = color.add(halo);
       const centered = screenUV.sub(vec2(0.5, 0.5)).mul(2.0);
       const vig = float(1.0).sub(smoothstep(float(0.42), float(1.36), centered.length()).mul(0.15));
-      const graded = vibrance(lit, float(0.04));
+      const graded = vibrance(lit, float(0.14));
       pipeline.outputNode = vec4(graded.rgb.mul(vig), lit.a);
       if (measure) canvas.dataset.ao = (wantAO ? "ao" : "-") + (wantAO && wantSSR ? "+ssr" : "");
     };
     if (wantBloom) buildPipeline();
-    releases.push(() => { pipeline?.dispose(); currentScenePass = undefined; });
 
     const keys = new Set<string>();
-    const state = { ...FLOOR.spawn, y: 0 };
+    const state = { ...entrancePose(), y: 0 };
     let eyeY = state.y;
     const cabins = LIFTS.map(() => 0), cabinTarget = LIFTS.map(() => 0);
     let lastLift = -1, lastFloor = -1, wasMoving = false;
@@ -1273,8 +1322,18 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     const pause = () => { keys.clear(); touchX = touchForward = velX = velZ = 0; };
     const isField = (event: KeyboardEvent) => event.target instanceof HTMLElement &&
       !!event.target.closest("input,button,select,textarea,a,[contenteditable],[role=dialog]");
-    // Cap DPR: 1.5x on desktop & flagship Android, 1.35x on iPad, 1.25x on low-memory phones.
-    const maxRatio = () => Math.min(window.devicePixelRatio || 1, isIPad ? 1.35 : mobile ? 1.25 : 1.5);
+    // Supersample thin rails and display type on 1x desktops. Keep the
+    // ratio fixed during movement and bound the extra MSAA/G-buffer allocation.
+    const maxRatio = (width: number, height: number) => {
+      const native = window.devicePixelRatio || 1;
+      if (mobile) {
+        const baseline = isIPad ? 1.35 : 1.25;
+        const sharp = Math.min(1.75, Math.sqrt(960_000 / (width * height)));
+        return Math.min(native, Math.max(baseline, sharp));
+      }
+      const target = Math.min(2, Math.max(1.4, native));
+      return Math.max(Math.min(native, 1.5), Math.min(target, Math.sqrt(4_200_000 / (width * height))));
+    };
 
     let canvasRect: DOMRect | null = null;
     const refreshCanvasRect = () => { canvasRect = canvas.getBoundingClientRect(); };
@@ -1291,7 +1350,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       const { width, height } = rect;
       if (width <= 0 || height <= 0) return;
       canvasRect = rect;
-      const ratio = maxRatio();
+      const ratio = maxRatio(width, height);
       if (dpr === ratio && canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio)) return;
       dpr = ratio;
       aspect = camera.aspect = inspectCamera.aspect = width / height;
@@ -1430,7 +1489,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         frames.push(elapsed);
         if (frames.length > 2400) frames.splice(0, 600);
       }
-      if (dpr !== maxRatio()) resize();
+      if (canvasRect && dpr !== maxRatio(canvasRect.width, canvasRect.height)) resize();
       // When inspecting a 3D sculpture, pause the hall simulation & render ONLY the lightweight 360° studio!
       if (inspectingId) {
         if (orbit.autoRotate && !reduced.matches) orbit.targetTheta += step * 0.34;
@@ -1549,6 +1608,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
         camera.updateMatrixWorld();
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
       }
+      joinery?.update(camera.position);
       fx.tick(now, step, reduced.matches);
       const deferScreenUpload = Boolean(drag) || now < jumpUploadQuietUntil || keys.size > 0 || Math.abs(touchX) > 0.02 || Math.abs(touchForward) > 0.02;
       screens.tick(now, reduced.matches, camMoved ? frustum : undefined, deferScreenUpload);
@@ -1951,7 +2011,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
     }
     if (measure) {
       // Repeatable screenshots/timings: put the camera on an exact pose (only with ?exchangeMetrics).
-      const w = window as unknown as { __exchangePose?: (p: Pose) => void };
+      const w = window as unknown as { __exchangePose?: (p: Pose) => void; __exchangePick?: (x: number, y: number) => unknown };
       w.__exchangePose = p => {
         stopTour(); pause();
         state.x = p.x; state.z = p.z; state.y = eyeY = p.y ?? 0;
@@ -1959,7 +2019,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
       };
       (window as unknown as { __exchangeSea?: (on: boolean) => void }).__exchangeSea = on => fx.setSeaEnabled(on);
       releases.push(() => { delete (window as unknown as { __exchangeSea?: unknown }).__exchangeSea; });
-      (window as unknown as { __exchangePick?: (x: number, y: number) => unknown }).__exchangePick = (x, y) => {
+      w.__exchangePick = (x, y) => {
         const rect = canvas.getBoundingClientRect();
         pointer.set((x - rect.left) / rect.width * 2 - 1, -(y - rect.top) / rect.height * 2 + 1);
         ray.setFromCamera(pointer, camera);
@@ -1969,7 +2029,7 @@ export async function createFloor(host: HTMLDivElement, canvas: HTMLCanvasElemen
           return { name: h.object.name, parent: h.object.parent?.name, mat, d: +h.distance.toFixed(2), p: h.point.toArray().map(v => +v.toFixed(2)) };
         });
       };
-      releases.push(() => { delete w.__exchangePose; });
+      releases.push(() => { delete w.__exchangePose; delete w.__exchangePick; });
     }
     return {
       move(x, forward) { if (Math.abs(x) > .05 || Math.abs(forward) > .05) stopTour(); touchX = clamp(x, -1, 1); touchForward = clamp(forward, -1, 1); },

@@ -15,6 +15,9 @@ const planetAssets = path.resolve(
 // can always call relative paths, matching the single-origin production setup.
 export default defineConfig(({ mode }) => {
   return {
+  // KTX2Loader locates its JS/WASM relative to import.meta.url. Moving
+  // it into .vite/deps breaks both URLs on the mobile exchange in dev.
+  optimizeDeps: { exclude: ["three/addons/loaders/KTX2Loader.js"] },
   build: { assetsDir: "assets/app-r2" },
   css: { postcss: { plugins: [lightTone({ include: fileURLToPath(new URL("./src", import.meta.url)) })] } },
   plugins: [

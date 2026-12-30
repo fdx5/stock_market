@@ -3,7 +3,7 @@
  * central neon rods, 3-mood atmosphere controller, and cinematic showcase tour for KOSPIMAP Exchange v6-Ultra. */
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color,
-  CylinderGeometry, DoubleSide, Group, InstancedMesh, Mesh, MeshStandardMaterial,
+  CylinderGeometry, DataTexture, DirectionalLight, DoubleSide, Group, InstancedMesh, Mesh, MeshStandardMaterial,
   Object3D, PlaneGeometry, PointLight, Points, RingGeometry, Vector3,
   type HemisphereLight, type Scene, type Texture,
 } from "three";
@@ -26,6 +26,7 @@ import { blur4, createLiveSea, SEA_WATERLINE_V, type SeaPrep } from "./seaFx";
 export type AtriumMood = "daylight" | "golden" | "night";
 
 type MoodSpec = {
+  sun: number;
   exposure: number;
   bg: string;
   sky: string;
@@ -49,55 +50,58 @@ type MoodSpec = {
 
 const MOODS: Record<AtriumMood, MoodSpec> = {
   daylight: {
-    exposure: 0.79,
+    sun: 7.4,
+    exposure: 0.86,
     bg: "#26303d",
     sky: "#d2d8e0",
     ground: "#342d26",
-    hemi: 0.37,
+    hemi: 0.25,
     envIntensity: 0.48,
-    lightmapMul: 0.89,
-    skylightColor: "#9eb8d4",
-    skylightEmit: 0.58,
+    lightmapMul: 0.66,
+    skylightColor: "#b6daff",
+    skylightEmit: 3.9,
     windowGoldenMix: 0.0,
     windowNightMix: 0.0,
     windowExposure: 1.12,
     coveMul: 1.04,
     godRayColor: "#e6d8be",
-    godRayOpacity: 0.024,
+    godRayOpacity: 0.012,
     holoBoost: 0.76,
     moteColor: "#e6d9c0",
     moteOpacity: 0.18,
     reflectBoost: 0.88,
   },
   golden: {
-    exposure: 0.72,
+    sun: 5.8,
+    exposure: 0.82,
     bg: "#282018",
     sky: "#d6a87a",
     ground: "#281c14",
     hemi: 0.24,
     envIntensity: 0.42,
-    lightmapMul: 0.60,
+    lightmapMul: 0.47,
     skylightColor: "#c8905c",
-    skylightEmit: 0.50,
+    skylightEmit: 2.65,
     windowGoldenMix: 1.0,
     windowNightMix: 0.0,
     windowExposure: 1.08,
     coveMul: 1.19,
     godRayColor: "#dda25a",
-    godRayOpacity: 0.038,
+    godRayOpacity: 0.023,
     holoBoost: 0.86,
     moteColor: "#deb882",
     moteOpacity: 0.24,
     reflectBoost: 0.94,
   },
   night: {
-    exposure: 0.69,
+    sun: 0,
+    exposure: 0.77,
     bg: "#050810",
     sky: "#162848",
     ground: "#090d16",
     hemi: 0.15,
     envIntensity: 0.30,
-    lightmapMul: 0.23,
+    lightmapMul: 0.14,
     skylightColor: "#0e1c36",
     skylightEmit: 0.24,
     windowGoldenMix: 0.0,
@@ -242,7 +246,29 @@ export function createAtriumFX(
   group.matrixAutoUpdate = false;
   group.updateMatrix();
   const disposables: { dispose: () => void }[] = [];
-  const envMats: (MeshStandardNodeMaterial | MeshPhysicalNodeMaterial)[] = [];
+  // Explicit HDR maps bypass scene.environmentIntensity in Three. Preserve
+  // each finish's reflectance but dim the captured daytime hall after sunset.
+  const envMats = new Map<MeshStandardMaterial | MeshStandardNodeMaterial | MeshPhysicalNodeMaterial, number>();
+
+  // The sun and the static shell never move. Render one depth atlas and
+  // crossfade the actual light through the three moods without rebaking.
+  const sun = mobile ? null : new DirectionalLight("#fff1d8", MOODS.daylight.sun);
+  const daySun = new Color("#fff1d8"), eveningSun = new Color("#ffac61");
+  if (sun) {
+    sun.target.position.set(0, 8, 0);
+    sun.position.set(32, 59, -17);
+    sun.castShadow = true;
+    Object.assign(sun.shadow.camera, { left: -28, right: 28, bottom: -28, top: 28, near: 22, far: 102 });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.normalBias = .018;
+    sun.shadow.bias = -.00006;
+    sun.shadow.radius = 2.1;
+    sun.shadow.autoUpdate = false;
+    sun.shadow.needsUpdate = true;
+    group.add(sun.target, sun);
+    disposables.push(sun);
+  }
 
   const uTime = uniform(0);
   const uGodRayColor = uniform(new Color(MOODS.daylight.godRayColor));
@@ -578,6 +604,21 @@ export function createAtriumFX(
     return vec4(clip.xy, clip.w.mul(.999995), clip.w);
   };
 
+  // On WebGL the first material swap can block for shader compilation.
+  // Reserve distinct sampler slots up front, but fetch only the active panorama.
+  // Until the other images arrive, both blend weights are zero.
+  const placeholder = () => {
+    const tex = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    tex.colorSpace = skyline.initial.colorSpace;
+    tex.needsUpdate = true;
+    disposables.push(tex);
+    return texture(tex);
+  };
+  const mobileSky = mobile && !sea ? {
+    day: texture(skyline.initial), golden: placeholder(), night: placeholder(),
+    goldenMix: uniform(0), nightMix: uniform(0), ready: false,
+  } : null;
+
   const makeParallaxSkylineWindow = (src?: MeshStandardMaterial, singleTex?: Texture) => {
     // Single-tex instant boot (only 1 skyline downloaded before reveal!) or full 3-mood crossfade material.
     const wm = new MeshStandardNodeMaterial({
@@ -593,8 +634,12 @@ export function createAtriumFX(
       const { uSky, vSky, uBase, vBase, vRaw } = coords;
       const skyUv = vec2(uSky, vSky);
       // Primary 8K/4K fetch outside dynamic branches (explicit lod 0 on non-mipmapped fallback textures)
-      const blended = singleTex
-        ? texture(singleTex, skyUv, float(0.0)).rgb
+      const blended = mobileSky
+        ? mix(
+            mix(mobileSky.day.sample(skyUv).level(float(0)).rgb, mobileSky.golden.sample(skyUv).level(float(0)).rgb, mobileSky.goldenMix),
+            mobileSky.night.sample(skyUv).level(float(0)).rgb, mobileSky.nightMix,
+          )
+        : singleTex ? texture(singleTex, skyUv, float(0.0)).rgb
         : mix(
             mix(texture(skyDayTex, skyUv, float(0.0)).rgb, texture(skyGoldenTex, skyUv, float(0.0)).rgb, uWindowGoldenMix),
             texture(skyNightTex, skyUv, float(0.0)).rgb,
@@ -737,22 +782,26 @@ export function createAtriumFX(
   let skylightMatCache: MeshStandardNodeMaterial | null = null;
   const makeAtmosphericSkylight = (src: MeshStandardMaterial) => {
     const sm = new MeshStandardNodeMaterial({
+      side: DoubleSide,
       color: new Color("#101824"),
       roughness: 0.14,
       metalness: 0.02,
     });
-    const domePos = positionWorld.xz.mul(0.055);
+    const domePos = positionWorld.xz.mul(0.082);
     const drift = vec2(uTime.mul(0.008), uTime.mul(0.004));
     // 2-octave FBM saves ~33% ALU across the vaulted skylight dome while preserving soft wispy cloud motion!
     const cloudA = mx_fractal_noise_float(domePos.add(drift), 2, 2.0, 0.52, 1.0);
     const cloudMask = smoothstep(float(-0.12), float(0.55), cloudA);
-    // Directional warm sunlit haze matching Cycles sun azimuth (36 deg)
+    // Match the roof highlight to the solar key.
     const radialDir = normalize(positionWorld.xz.add(vec2(0.001, 0.001)));
-    const sunDot = clamp(dot(radialDir, vec2(0.58, 0.81)).mul(0.5).add(0.5), float(0.0), float(1.0));
+    const sunDot = clamp(dot(radialDir, vec2(0.883, -0.469)).mul(0.5).add(0.5), float(0.0), float(1.0));
     const sunHaze = pow(sunDot, float(3.0)).mul(float(1.0).sub(uWindowNightMix));
-    const skyBase = uSkylightColor.mul(float(0.82).add(cloudMask.mul(0.32)));
+    const skyBase = uSkylightColor.mul(float(0.56).add(cloudMask.mul(0.89)));
     const skyWithSun = skyBase.add(vec3(0.42, 0.34, 0.22).mul(sunHaze.mul(0.55)));
-    sm.emissiveNode = skyWithSun.mul(uSkylightEmit);
+    const view = normalize(positionWorld.sub(cameraPosition));
+    const alignment = max(dot(view, normalize(vec3(32, 51, -17))), 0);
+    const corona = pow(alignment, 42).mul(1.6).add(pow(alignment, 720).mul(12));
+    sm.emissiveNode = skyWithSun.add(vec3(1, .83, .62).mul(corona).mul(float(1).sub(uWindowNightMix))).mul(uSkylightEmit);
     disposables.push(sm, src);
     return sm;
   };
@@ -764,6 +813,7 @@ export function createAtriumFX(
     const cached = marbleNodeCache.get(src.uuid);
     if (cached) return cached;
     const pm = new MeshPhysicalNodeMaterial({
+      side: src.side,
       color: src.color.clone().multiplyScalar(isDark ? 0.84 : 0.72),
       map: src.map,
       normalMap: src.normalMap,
@@ -773,9 +823,9 @@ export function createAtriumFX(
       metalness: src.metalness,
       lightMap: src.lightMap,
       lightMapIntensity: src.lightMapIntensity,
-      clearcoat: isDark ? 0.62 : 0.56,
-      clearcoatRoughness: isDark ? 0.12 : 0.13,
-      envMapIntensity: isDark ? 0.82 : 0.72,
+      clearcoat: isDark ? 0.84 : 0.76,
+      clearcoatRoughness: isDark ? 0.09 : 0.11,
+      envMapIntensity: isDark ? 1.12 : 0.92,
     });
     // Zero-extra-pass analytical honed Calacatta marble reflection sheen + live central-core & ceiling bounce glow!
     // Guarded by a warp-coherent 1F floor branch so walls, columns, plinths & upper floors skip all Perlin noise ALU.
@@ -795,6 +845,19 @@ export function createAtriumFX(
           const ceilBounce = uCeilingColor.mul(domeRing.mul(0.045).mul(uCeilingIntensity));
           const reflMask = floorYMask.mul(upMask).mul(fresnel).mul(stoneGrain).mul(uReflectStrength);
           out.assign(coreBounce.add(ceilBounce).mul(reflMask));
+        });
+        // Fold the promenade into twelve sectors. Only the nearest pendant
+        // contributes a pool of light, with no extra per-object light passes.
+        const r = positionWorld.xz.length();
+        If(r.greaterThan(21.5).and(normalWorld.y.greaterThan(.95)).and(positionWorld.y.lessThan(14.1)), () => {
+          const sector = Math.PI / 6;
+          const angle = atan(positionWorld.x, positionWorld.z).div(sector);
+          const offset = fract(angle.add(.5)).sub(.5).mul(sector);
+          const arc = offset.mul(r);
+          const dr = r.sub(24.86);
+          const falloff = float(1).div(float(1).add(dr.mul(dr).add(arc.mul(arc)).mul(.47)));
+          const wash = falloff.mul(falloff).mul(uCoveWarmMul).mul(mobile ? 0 : 1);
+          out.addAssign(vec3(.58, .31, .115).mul(wash));
         });
         return out;
       })();
@@ -871,7 +934,10 @@ export function createAtriumFX(
           : mix(vec3(luminance3(base)), base, 1.1).sub(.86).mul(1.24).add(.86).mul(vec3(1.0, .985, .955)).mul(float(.965).add(slab.z.mul(.07)));
         return mix(graded.clamp(0, 1), grout, slab.w).mul(tintVec);
       })();
-      const polish = slab.z.sub(.5).mul(.06).add(baseRough);
+      // The polish varies within a slab. Fine mineral relief broadens
+      // reflections without increasing the screen-space reflection radius.
+      const grain = mx_noise_float(xz.mul(19.0), .026, 0);
+      const polish = slab.z.sub(.5).mul(.06).add(baseRough).add(grain.mul(levelFloor));
       pm.roughnessNode = mix(polish, float(.85), slab.w);
       pm.clearcoatNode = mix(float(baseCoat), float(0), slab.w);
     }
@@ -880,7 +946,7 @@ export function createAtriumFX(
     for (const entry of lightmapped) {
       if (entry.mat === src) entry.mat = pm;
     }
-    envMats.push(pm);
+    envMats.set(pm, pm.envMapIntensity);
     disposables.push(pm, src);
     marbleNodeCache.set(src.uuid, pm);
     return pm;
@@ -909,7 +975,7 @@ export function createAtriumFX(
       ? uCoreColor.mul(edge.mul(0.32).mul(uCoreIntensity))
       : vec3(0.46, 0.78, 0.85).mul(edge.mul(0.16));
     if (currentEnvMap) gm.envMap = currentEnvMap;
-    envMats.push(gm);
+    envMats.set(gm, gm.envMapIntensity);
     disposables.push(gm, src);
     glassNodeCache.set(src.uuid, gm);
     return gm;
@@ -972,8 +1038,8 @@ export function createAtriumFX(
       m.envMapIntensity = 0.68;
     } else if (kind === "wood") {
       m.normalScale.multiplyScalar(1.36);
-      m.roughness = Math.max(0.30, m.roughness * 0.90);
-      m.envMapIntensity = 0.56;
+      m.roughness = Math.max(0.37, m.roughness * 0.94);
+      m.envMapIntensity = 0.68;
     } else {
       m.normalScale.multiplyScalar(1.36);
     }
@@ -1070,6 +1136,10 @@ export function createAtriumFX(
         if (/white filament/i.test(m.name)) return highlightLED;
         return /cyan filament|floor light well/i.test(m.name) ? primaryLED : accentLED;
       }
+      if (m.envMap || (m.lightMap && /brass|bronze|walnut|oak|titanium|leather/i.test(m.name))) {
+        if (currentEnvMap) m.envMap = currentEnvMap;
+        envMats.set(m, m.envMapIntensity);
+      }
       return m;
     });
     if (replaced) child.material = Array.isArray(child.material) ? nextMats : nextMats[0];
@@ -1133,7 +1203,7 @@ export function createAtriumFX(
     const causticGlow = poolCausticCol.mul(caustic.mul(0.42).add(0.06)).mul(uHoloBoost);
     waterMat.emissiveNode = causticGlow.add(poolSheenCol.mul(waterFresnel));
     if (currentEnvMap) waterMat.envMap = currentEnvMap;
-    envMats.push(waterMat);
+    envMats.set(waterMat, waterMat.envMapIntensity);
     disposables.push(waterMat);
     const detachedWater = new Set<MeshStandardMaterial>();
     waterNode.traverse(o => {
@@ -1471,7 +1541,9 @@ export function createAtriumFX(
       curExposure += (spec.exposure - curExposure) * k;
       curHemi += (spec.hemi - curHemi) * k;
       curEnv += (spec.envIntensity - curEnv) * k;
-      curLmMul += (spec.lightmapMul - curLmMul) * k;
+      // Phones use the baked sun only, so keep the full daylight fill there.
+      const fill = mobile && targetMood !== "night" ? (targetMood === "daylight" ? .89 : .60) : spec.lightmapMul;
+      curLmMul += (fill - curLmMul) * k;
       curSkyEmit += (spec.skylightEmit - curSkyEmit) * k;
       curWinGolden += (spec.windowGoldenMix - curWinGolden) * k;
       curWinNight += (spec.windowNightMix - curWinNight) * k;
@@ -1495,12 +1567,18 @@ export function createAtriumFX(
       curGodRay.lerp(tmpColor.set(spec.godRayColor), k);
       curMote.lerp(tmpColor.set(spec.moteColor), k);
 
+      if (sun) {
+        sun.intensity += (spec.sun - sun.intensity) * k;
+        sun.color.copy(daySun).lerp(eveningSun, curWinGolden);
+      }
       renderer.toneMappingExposure = curExposure;
       if (scene.background instanceof Color) scene.background.copy(curBg);
       hemiLight.color.copy(curSky);
       hemiLight.groundColor.copy(curGround);
       hemiLight.intensity = curHemi;
       scene.environmentIntensity = curEnv;
+      const hdrGain = 1 - .28 * curWinGolden - .78 * curWinNight;
+      for (const [mat, gain] of envMats) mat.envMapIntensity = gain * hdrGain;
 
       for (const item of lightmapped) item.mat.lightMapIntensity = item.base * curLmMul;
       for (const item of trackedEmits) {
@@ -1514,6 +1592,10 @@ export function createAtriumFX(
 
       uWindowGoldenMix.value = curWinGolden;
       uWindowNightMix.value = curWinNight;
+      if (mobileSky?.ready) {
+        mobileSky.goldenMix.value += (spec.windowGoldenMix - mobileSky.goldenMix.value) * k;
+        mobileSky.nightMix.value += (spec.windowNightMix - mobileSky.nightMix.value) * k;
+      }
       uWindowExposure.value = curWinExp;
       uSkylightColor.value.copy(curSkylight);
       uSkylightEmit.value = curSkyEmit;
@@ -1531,9 +1613,11 @@ export function createAtriumFX(
 
       if (
         Math.abs(spec.exposure - curExposure) < 0.0008 &&
-        Math.abs(spec.lightmapMul - curLmMul) < 0.0008 &&
+        Math.abs(fill - curLmMul) < 0.0008 &&
         Math.abs(spec.windowGoldenMix - curWinGolden) < 0.0008 &&
         Math.abs(spec.windowNightMix - curWinNight) < 0.0008 &&
+        (!mobileSky?.ready || (Math.abs(spec.windowGoldenMix - mobileSky.goldenMix.value) < .0008 &&
+          Math.abs(spec.windowNightMix - mobileSky.nightMix.value) < .0008)) &&
         Math.abs(targetCoreIntensity - curCoreIntensity) < 0.001 &&
         Math.abs(targetCoreStrength - curCoreStrength) < 0.001
       ) {
@@ -1547,10 +1631,10 @@ export function createAtriumFX(
 
     const spillBoost = 0.45 + curCoreStrength * 0.95;
     if (colorsChanged) coreLightLow.color.copy(curCorePrimary);
-    coreLightLow.intensity = (mobile ? 8.5 : 4.2) * spillBoost * curHolo * breath;
+    coreLightLow.intensity = (mobile ? 8.5 : 12.0) * spillBoost * curHolo * breath;
     if (coreLightMid) {
       if (colorsChanged) coreLightMid.color.copy(curCorePrimary);
-      coreLightMid.intensity = 6.5 * spillBoost * curHolo * breath;
+      coreLightMid.intensity = 14.0 * spillBoost * curHolo * breath;
     }
 
     const rallyBoost = celebration.getRallyBoost();
@@ -1607,6 +1691,15 @@ export function createAtriumFX(
       skyDayTex = day;
       skyGoldenTex = golden;
       skyNightTex = night;
+      if (mobileSky) {
+        mobileSky.day.value = day;
+        mobileSky.golden.value = golden;
+        mobileSky.night.value = night;
+        mobileSky.nightMix.value = skyline.initial === night ? 1 : 0;
+        mobileSky.ready = true;
+        moodDirty = true;
+        return null;
+      }
       const next = makeParallaxSkylineWindow(undefined, undefined);
       if (deferBind) {
         pendingFallbackMat?.dispose();
@@ -1675,7 +1768,7 @@ export function createAtriumFX(
     },
     setEnvironment(env: Texture) {
       currentEnvMap = env;
-      for (const m of envMats) {
+      for (const m of envMats.keys()) {
         m.envMap = env;
         m.needsUpdate = true;
       }

@@ -4,7 +4,7 @@ import { useLanguage } from "../i18n/LanguageContext";
 import { reportExchange } from "../useActivityTracking";
 import {
   ASSET_SINGLES, FLOOR, MARKETS, PANEL_LABELS, STORAGE_ASSETS, assetSymbol, changeText, changeTone, companyLogo, displayValue,
-  marketCode, rowsForPanel, stockDetailPath, stockIndex, useFloorQuotes, usePostSeries, useStockHistory, shortTime,
+  entrancePose, marketCode, rowsForPanel, stockDetailPath, stockIndex, useFloorQuotes, usePostSeries, useStockHistory, shortTime,
   type ExchangeMarket, type FloorSnapshot, type Language,
 } from "./market";
 import type { AtriumMood, FloorDriver, LiftState } from "./floorEngine";
@@ -414,7 +414,7 @@ export default function ExchangePage() {
   const audio = useRef<FloorAudio | null>(null);
   const audioPending = useRef(false);
   const activeAudio = useRef(true);
-  const currentPosition = useRef({ ...FLOOR.spawn });
+  const currentPosition = useRef({ ...entrancePose() });
   const displays = useRef({ snapshot: data, series: histories, language: lang });
   displays.current = { snapshot: data, series: histories, language: lang };
   const spec = MARKETS[market];
@@ -669,7 +669,7 @@ export default function ExchangePage() {
     </div>
     <div className="exchange-controls">
       <div className="exchange-station-list" aria-label={t(lang, "거래소 내부 이동", "Move to a station")}>
-        <button type="button" className="exchange-action" disabled={!driver} onClick={() => { driver?.jump(FLOOR.spawn); setFocus(undefined); }}>{t(lang, "입구", "Entrance")}</button>
+        <button type="button" className="exchange-action" disabled={!driver} onClick={() => { driver?.jump(entrancePose()); setFocus(undefined); }}>{t(lang, "입구", "Entrance")}</button>
         {FLOOR.stations.map(station => <button type="button" className="exchange-action" key={station.id} onClick={() => visit(station)}>{station[lang]}</button>)}
       </div>
       <div className="exchange-utilities">

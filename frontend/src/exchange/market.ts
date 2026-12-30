@@ -16,6 +16,14 @@ import layout from "./layout.json";
 /** The atrium plan (scripts/exchange_layout.py), shared with the Blender build. */
 export const FLOOR = layout;
 
+// In portrait the tall field of view caught the underside of the first
+// balcony. Stand just inside the opening, on the same central aisle.
+export function entrancePose() {
+  return typeof window !== "undefined" && window.matchMedia("(orientation: portrait)").matches
+    ? { ...FLOOR.spawn, z: FLOOR.radii.gallery - .65, pitch: .21 }
+    : FLOOR.spawn;
+}
+
 type Sample = { value: MarketMapResponse | null; failed: boolean };
 const EMPTY_SAMPLE: Sample = { value: null, failed: false };
 const SAMPLE_LIMIT = 80;
