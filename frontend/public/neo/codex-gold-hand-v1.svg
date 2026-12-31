@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="24" viewBox="-2 0 40 48">
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffeb"/><stop offset=".26" stop-color="#fff1aa"/><stop offset=".58" stop-color="#ffd35b"/><stop offset="1" stop-color="#cb8b20"/></linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b57817"/><stop offset="1" stop-color="#5b350c"/></linearGradient>
+    <filter id="glow" x="-70%" y="-60%" width="240%" height="220%"><feGaussianBlur stdDeviation="2.2"/></filter>
+    <path id="hand" d="M12 22V6.8A3 3 0 0 1 18 6.8V19.4A2.7 2.7 0 0 1 23.4 19.8V21.4A2.6 2.6 0 0 1 28.6 21.8V23.8A2.4 2.4 0 0 1 33.4 24.4V31.5C33.4 36.6 31 40.2 28.2 42V45H13.6V42.4C11 40.8 8.9 38.4 7.3 35.8L3.7 29.8C2.7 28 3.4 25.9 5.2 25.3C6.8 24.8 8 25.5 9 26.8L12 30.4Z"/>
+  </defs>
+  <use href="#hand" fill="#ffd75c" opacity=".5" filter="url(#glow)"/>
+  <use href="#hand" transform="translate(.7 2)" fill="url(#side)" stroke="#462c0e" stroke-width="1.1"/>
+  <use href="#hand" fill="url(#face)" stroke="#7c5318" stroke-width=".8" stroke-linejoin="round"/>
+  <path d="M13.4 21V7.2A1.6 1.6 0 0 1 15 5.4" fill="none" stroke="#fffbd9" stroke-width=".95" stroke-linecap="round"/>
+  <path d="M18 19.6V27M23.4 21.2V28M28.6 23.2V28.6M28.2 42H13.6" fill="none" stroke="#9b6317" stroke-width=".9" stroke-linecap="round"/>
+  <path d="M12 30.4L13.6 32.6" fill="none" stroke="#9b6317" stroke-width=".8" stroke-linecap="round"/>
+  <circle cx="15" cy="4.4" r="3.6" fill="#ffdb62" opacity=".75" filter="url(#glow)"/>
+  <circle cx="15" cy="4.6" r="1" fill="#fffef0"/>
+</svg>
