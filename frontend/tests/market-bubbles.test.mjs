@@ -206,6 +206,29 @@ test("cinema frames the entire wide glass chamber through a seamless 360-degree 
   }
 });
 
+test("the smoke footprint covers the disc and only cuts transparent corners", () => {
+  const geometry = moduleFor("smokeFlow").smokeGeometry();
+  const points = geometry.getAttribute("position");
+  const indices = geometry.index;
+  assert.equal(points.count, 8);
+  let area = 0;
+  for (let i = 0; i < indices.count; i += 3) {
+    const a = indices.getX(i), b = indices.getX(i+1), c = indices.getX(i+2);
+    const cross = (points.getX(b)-points.getX(a))*(points.getY(c)-points.getY(a))
+      - (points.getX(c)-points.getX(a))*(points.getY(b)-points.getY(a));
+    assert.ok(cross > 0);
+    area += cross/2;
+  }
+  for (let i=0; i<points.count; i++) {
+    const j=(i+1)%points.count;
+    const x=points.getX(i), y=points.getY(i);
+    const dx=points.getX(j)-x, dy=points.getY(j)-y;
+    assert.ok((x*dy-y*dx)/Math.hypot(dx,dy) >= 1-1e-6);
+  }
+  assert.ok(area >= Math.PI && area < 3.32);
+  geometry.dispose();
+});
+
 test("the three vapor streams share a slower smoke clock and one instanced mesh", () => {
   const { createVapor, SMOKE_RATE } = moduleFor("vapor");
   assert.equal(SMOKE_RATE, .30);
@@ -213,6 +236,7 @@ test("the three vapor streams share a slower smoke clock and one instanced mesh"
   const mesh = createVapor({ uSmokeTime: clock });
   const packets = mesh.geometry.getAttribute("parcel");
   assert.ok(packets.isInstancedBufferAttribute);
+  assert.equal(packets.count, 1344);
   assert.equal(mesh.geometry.instanceCount, packets.count);
   assert.equal(mesh.material.uniforms.uSmokeTime, clock);
   assert.equal(mesh.material.depthWrite, false);

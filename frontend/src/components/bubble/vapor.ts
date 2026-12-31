@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { FLOW_GLSL } from "./smokeFlow";
+import { FLOW_GLSL, smokeGeometry } from "./smokeFlow";
 
 // Scale only the smoke, including its reflection in glass. Travel, eddies
 // and texture advection must agree or wisps slide through the plume.
@@ -30,6 +30,15 @@ void main(){
   float t=uSmokeTime;
   float age=fract(parcel.y+t*speed);
   float born=t-age/speed;
+  float spread=smoothstep(.05,.95,age);
+  float surge=.5+.5*cos(3.1*born+.65*sin(1.75*born)+lane);
+  float envelope=smoothstep(.0,.17,age)*(1.-smoothstep(.60,1.,age));
+  float density=(.53+.84*surge*surge)*envelope/(.82+.74*spread);
+  vec3 cold=mix(vec3(.015,.64,.94),vec3(.13,.96,1.),surge*surge);
+  vec3 pearl=mix(vec3(.27,.43,1.),vec3(.87,.90,1.),surge);
+  tint=mix(cold,pearl,lane-.48*rising)*density*(1.-.96*uFocus);
+  float extent=smokeExtent(max(max(tint.r,tint.g),tint.b)*(.21*1.235*1.52),4.1);
+  if(extent==0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float x=2.*age-1.;
   float roll=born*1.86+parcel.x*2.+.58*sin(1.9*born);
   float wave=3.7*x-1.12*t+parcel.x*3.1;
@@ -37,7 +46,6 @@ void main(){
   vec2 swirl=vec2(sin(wave+.56*fold.y),cos(wave*1.28+lane));
   vec2 across=vec2(.34*swirl.x+.21*sin(2.3*x+.67*t), .37*swirl.y);
   // Start as a fine thread, then rise and uncurl into wider eddies.
-  float spread=smoothstep(.05,.95,age);
   across+=fold*(.062+.104*spread)+(.076+.119*spread)*vec2(cos(strand+wave),sin(strand-wave));
   across+=.022*vec2(sin(5.*born+strand),cos(4.*born+strand));
   float lift=.42*age*age-.16;
@@ -57,6 +65,7 @@ void main(){
     if(radius<=0.)continue;
     vec3 current=uCurrents[i].xyz;
     vec3 delta=world-uCenters[i].xyz;
+    if(dot(delta,delta)>=5.29*radius*radius)continue;
     float gap=length(delta)/radius;
     float influence=1.-smoothstep(.6,2.3,gap);
     vec3 outward=delta/(radius*sqrt(gap*gap+.09));
@@ -68,7 +77,7 @@ void main(){
   float radius=(.10+.105*seed)*(.82+.74*spread);
   float angle=strand+t*.24+age*1.75;
   mat2 spin=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
-  local=position.xy;
+  local=position.xy*extent;
   vec2 offset=spin*local*radius;
   vec3 billboard=transpose(mat3(viewMatrix))*vec3(offset,0.);
   vec3 fan=wallSlip(world,billboard*uHalf.y,radius*uHalf.y);
@@ -77,12 +86,6 @@ void main(){
   carried=(world-drift)/uHalf;
   vec4 mv=viewMatrix*vec4(world,1.);
   gl_Position=projectionMatrix*mv;
-  float surge=.5+.5*cos(3.1*born+.65*sin(1.75*born)+lane);
-  float envelope=smoothstep(.0,.17,age)*(1.-smoothstep(.60,1.,age));
-  float density=(.53+.84*surge*surge)*envelope/(.82+.74*spread);
-  vec3 cold=mix(vec3(.015,.64,.94),vec3(.13,.96,1.),surge*surge);
-  vec3 pearl=mix(vec3(.27,.43,1.),vec3(.87,.90,1.),surge);
-  tint=mix(cold,pearl,lane-.48*rising)*density*(1.-.96*uFocus);
   phase=seed*23.+age*.84;
 }`;
 
@@ -116,10 +119,7 @@ void main(){
 }`;
 
 export function createVapor(uniforms: Record<string, THREE.IUniform>) {
-  const geometry=new THREE.InstancedBufferGeometry();
-  const plane=new THREE.PlaneGeometry(2,2);
-  geometry.setIndex(plane.index);
-  geometry.setAttribute("position",plane.attributes.position);
+  const geometry=smokeGeometry();
   const strands=7, packets=64, lanes=3;
   const parcels=new Float32Array(lanes*strands*packets*4);
   let k=0;

@@ -40,6 +40,7 @@ export class Crystal {
   private inner: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
   private outer: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
   private centers=Array.from({length:20},()=>new THREE.Vector4());
+  private trails=Array.from({length:20},()=>new THREE.Vector4());
   private currents=Array.from({length:20},()=>new THREE.Vector4());
   private colors=Array.from({length:20},()=>new THREE.Color());
   private lenses=new Map<string,THREE.BufferGeometry>();
@@ -52,6 +53,7 @@ export class Crystal {
       uHalf:{value:this.half}, uSpace:this.space, uPan:this.pan, uCover:this.cover,
       uTime:this.clock, uSmokeTime:this.smokeTime, uFocus:this.focus, uFog:{value:this.fog}, uFrame:this.frame, uPixels:{value:this.pixels},
       uCenters:{value:this.centers}, uCurrents:{value:this.currents}, uColors:{value:this.colors},
+      uTrails:{value:this.trails},
       uFlow:{value:this.flow.texture},
     };
     this.inner=new THREE.Mesh(geometry,new THREE.ShaderMaterial({
@@ -142,6 +144,9 @@ export class Crystal {
       flow.y+=(o.v.y*scale-flow.y)*smooth;
       flow.z+=(o.v.z*scale-flow.z)*smooth;
       flow.w+=(o.wobble-flow.w)*smooth;
+      // All pixels see the same displaced wake centre and reciprocal radius.
+      const d = -.36*o.r;
+      this.trails[i].set(o.p.x+d*flow.x,o.p.y+d*flow.y,o.p.z+d*flow.z,o.r>0 ? 1/o.r : 0);
       this.colors[i].copy(o.tint).lerp(o.glow,.15);
     }
   }

@@ -9,9 +9,28 @@ const row = X + 1, slab = row * (Y + 1), length = slab * (Z + 1);
 const field = () => new Float32Array(length);
 const vector = () => [field(), field(), field()];
 const step = 1 / 30;
+
+// Circumscribe the original unit disc. The four clipped corners never
+// contribute to the fragment shader; UVs and the wall-slip map are affine.
+export function smokeGeometry() {
+  const g = new THREE.InstancedBufferGeometry();
+  const a = Math.SQRT2 - 1;
+  g.setAttribute("position", new THREE.Float32BufferAttribute([
+    -a,-1,0, a,-1,0, 1,-a,0, 1,a,0, a,1,0, -a,1,0, -1,a,0, -1,-a,0,
+  ], 3));
+  g.setIndex([0,1,7, 1,2,7, 7,2,6, 2,3,6, 6,3,5, 3,4,5]);
+  return g;
+}
 type Body = Pick<Drop, "p" | "v" | "r">;
 
 export const FLOW_GLSL = /* glsl */ `
+// A plume contributes at most peak * exp(-k*x) * (1-x), x = radius².
+// Bound log(1-x) by its tangents at 0 and .8. Only skip the outer tail
+// below a quarter of one 8-bit blend step, even at maximum noise density.
+float smokeExtent(float peak, float k) {
+  float b=log(max(1.,peak*1024.));
+  return sqrt(min(1.,min(b/(k+1.),(b+2.391)/(k+5.))));
+}
 uniform highp sampler3D uFlow;
 vec3 driftAt(vec3 world){
   vec3 packedFlow=texture(uFlow,.5+.5*world/uHalf).rgb;

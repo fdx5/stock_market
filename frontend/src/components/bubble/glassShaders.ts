@@ -51,6 +51,7 @@ export const INTERIOR_FRAG = OPTICS + /* glsl */ `
 uniform float uSmokeTime;
 uniform highp sampler3D uFog;
 uniform vec4 uCenters[20],uCurrents[20];
+uniform vec4 uTrails[20];
 uniform vec3 uColors[20];
 
 vec3 clouds(vec3 dir,float travel,vec4 wake){
@@ -59,6 +60,7 @@ vec3 clouds(vec3 dir,float travel,vec4 wake){
   float t=uSmokeTime*.134;
   vec3 stepRay=dir*travel/12.;
   vec3 p=(world-dir*travel+.5*stepRay)/uHalf;
+  vec3 stride=stepRay/uHalf;
 
   for(int i=0;i<12;i++){
     vec3 q=p*vec3(.46,.69,.49);
@@ -76,7 +78,7 @@ vec3 clouds(vec3 dir,float travel,vec4 wake){
     float density=mist*(.26+.74*ribbon);
     sum+=trans*density*mix(vec3(.016,.033,.069),vec3(.019,.067,.095),a.g);
     trans*=1.-.22*density;
-    p+=stepRay/uHalf;
+    p+=stride;
   }
   return sum*min(1.,travel/uHalf.z);
 }
@@ -109,24 +111,32 @@ void main(){
       if(r<=.0)continue;
       // Transport the gas behind a passing drop. Use the closest wake
       // along this ray, fading it in depth through the participating medium.
-      vec4 current=uCurrents[j];
-      vec3 trail=to-.36*r*current.xyz;
-      vec3 perp=(trail-I*dot(trail,I))/r;
-      float weight=max(.0,1.-dot(perp,perp)*.174);
-      weight*=weight;
-      wake.xyz+=weight*(.115*cross(I,perp)-.074*current.xyz+.19*current.w*perp);
-      wake.w+=weight*dot(-trail,I);
-      strength+=weight;
-      scatter+=weight*uColors[j]*(.014+.14*current.w);
+      vec3 trail=uTrails[j].xyz-world;
+      float invR=uTrails[j].w;
+      float depth=dot(trail,I);
+      vec3 perp=(trail-I*depth)*invR;
+      float weight=1.-dot(perp,perp)*.174;
+      if(weight>0.){
+        vec4 current=uCurrents[j];
+        weight*=weight;
+        wake.xyz+=weight*(.115*cross(I,perp)-.074*current.xyz+.19*current.w*perp);
+        wake.w-=weight*depth;
+        strength+=weight;
+        scatter+=weight*uColors[j]*(.014+.14*current.w);
+      }
       // Contact darkens the glass directly under the drop. The transmitted
       // key light concentrates into a smaller pool a little farther away.
-      float clearance=max(0.,dot(to,N)/r-1.);
-      float nearWall=1.-smoothstep(0.,1.35,clearance);
-      float distance2=dot(to,to)/(r*r);
-      shadow+=nearWall*.86*(1.-smoothstep(1.,2.4,distance2));
-      float along=dot(to,keyDir)/r;
-      if(incoming>0. && along>0. && along<5.){
-        vec3 lateral=to/r-along*keyDir;
+      float clearance=max(0.,dot(to,N)*invR-1.);
+      float distance2=dot(to,to)*invR*invR;
+      if(distance2<2.4){
+        float nearWall=1.-smoothstep(0.,1.35,clearance);
+        shadow+=nearWall*.86*(1.-smoothstep(1.,2.4,distance2));
+      }
+      float along=dot(to,keyDir)*invR;
+      // At 6 radii and along < 5, lateral² > 11. Both smoothsteps
+      // saturate and even the broadest caustic is below exp(-22).
+      if(distance2<36. && incoming>0. && along>0. && along<5.){
+        vec3 lateral=to*invR-along*keyDir;
         float radial=dot(lateral,lateral);
         float falloff=incoming*(1.-smoothstep(1.,5.,along));
         shadow+=falloff*(1.-smoothstep(.18,1.+.42*along,radial));
@@ -141,6 +151,7 @@ void main(){
       if(z<=0. || z>=nearest) continue;
       vec3 off=to-R*z;
       float h=dot(off,off)/max(r*r,.01);
+      if(h>=1.52)continue;
       // The reflection of a touching sphere is sharp. Distant reflections
       // scatter across the polished plane and lose their crisp outline.
       float blur=.06+.46*smoothstep(.0,5.,clearance);
@@ -232,6 +243,6 @@ void main(){
     }
     col=mix(col,texture2D(uFrame,uv).rgb,.985*mask);
   }
-  col=mix(col,texture2D(uFrame,uv).rgb,uFocus);
+  if(uFocus>0.) col=mix(col,texture2D(uFrame,uv).rgb,uFocus);
   gl_FragColor=vec4(col,1.);
 }`;

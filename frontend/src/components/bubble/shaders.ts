@@ -389,24 +389,25 @@ void main(){
 `;
 /* A soft additive halo behind each sphere, in the colour of its move. */
 export const HALO_VERT = /* glsl */ `
+attribute vec4 centerSize, colorAmount;
+varying vec4 glow;
 varying vec2 vUv;
 void main() {
   vUv = uv;
-  vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-  vec2 scale = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
-  mv.xy += position.xy * scale;
+  glow = colorAmount;
+  vec4 mv = modelViewMatrix * vec4(centerSize.xyz, 1.);
+  mv.xy += position.xy * centerSize.w;
   gl_Position = projectionMatrix * mv;
 }
 `;
 
 export const HALO_FRAG = /* glsl */ `
-uniform vec3 uGlow;
-uniform float uAmt;
+varying vec4 glow;
 varying vec2 vUv;
 void main() {
   float d = length(vUv - 0.5) * 2.0;
   float a = (1. - smoothstep(0.36, 1.0, d)) * smoothstep(0.26, 0.5, d);
-  gl_FragColor = vec4(uGlow * a * uAmt * .68, 1.0);
+  gl_FragColor = vec4(glow.rgb * a * glow.a * .68, 1.0);
 }
 `;
 

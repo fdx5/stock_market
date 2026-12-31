@@ -50,7 +50,6 @@ type Tier = "high" | "lite";
 
 interface Orb extends Drop {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  halo: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   labelCanvas: HTMLCanvasElement;
   labelTex: THREE.CanvasTexture;
   logoTex: THREE.Texture | null;
@@ -105,6 +104,7 @@ export class BubbleEngine {
   private dpr: number;
   private splashes = new Splashes(this.scene);
   private pendingLabels = new Set<Orb>();
+  private smokePrimed = false;
   private fluid = new Droplets(this.splashes.emit);
   private drag: { id: number; index: number; plane: THREE.Plane; offset: THREE.Vector3 } | null = null;
   private paused = false;
@@ -115,7 +115,14 @@ export class BubbleEngine {
   private ribbon = new PriceRibbon();
   private inspecting: number | null = null;
   private sphereGeo: THREE.BufferGeometry;
-  private haloGeo = new THREE.PlaneGeometry(1, 1);
+  // Additive halos share one draw. Two vec4s per drop replace 20 material
+  // updates, matrix traversals and separate blend-state submissions.
+  private haloCenters = new THREE.InstancedBufferAttribute(new Float32Array(20 * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  private haloColors = new THREE.InstancedBufferAttribute(new Float32Array(20 * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  private halos = new THREE.Mesh(new THREE.InstancedBufferGeometry(), new THREE.ShaderMaterial({
+    vertexShader: HALO_VERT, fragmentShader: HALO_FRAG, transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
   private sky: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private raf = 0;
@@ -245,7 +252,16 @@ export class BubbleEngine {
     this.stars.frustumCulled = false;
     this.scene.add(this.stars);
 
-    this.scene.add(this.ribbon);
+    const quad = new THREE.PlaneGeometry(1, 1);
+    this.halos.geometry.setIndex(quad.index);
+    this.halos.geometry.setAttribute("position", quad.attributes.position);
+    this.halos.geometry.setAttribute("uv", quad.attributes.uv);
+    this.halos.geometry.setAttribute("centerSize", this.haloCenters);
+    this.halos.geometry.setAttribute("colorAmount", this.haloColors);
+    this.halos.geometry.instanceCount = 0;
+    this.halos.frustumCulled = false;
+    this.halos.renderOrder = -1;
+    this.scene.add(this.halos, this.ribbon);
     this.surface=new OpticalSurface(this.renderer);
 
     this.resizeObs = new ResizeObserver(this.resize);
@@ -404,18 +420,6 @@ export class BubbleEngine {
       const mesh = new THREE.Mesh(this.sphereGeo, mat);
       mesh.renderOrder = 1;
       mesh.onBeforeRender = this.crystal.captureBackdrop;
-      const halo = new THREE.Mesh(
-        this.haloGeo,
-        new THREE.ShaderMaterial({
-          vertexShader: HALO_VERT,
-          fragmentShader: HALO_FRAG,
-          uniforms: { uGlow: { value: g.clone() }, uAmt: { value: 0 } },
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      );
-      halo.renderOrder = -1;
       const labelCanvas = document.createElement("canvas");
       labelCanvas.width = LABEL_W;
       labelCanvas.height = LABEL_H;
@@ -424,10 +428,9 @@ export class BubbleEngine {
       labelTex.colorSpace = THREE.SRGBColorSpace;
       labelTex.anisotropy = 4;
       mat.uniforms.uCaption.value = labelTex;
-      this.scene.add(halo, mesh);
+      this.scene.add(mesh);
       const o: Orb = {
         mesh,
-        halo,
         labelCanvas,
         labelTex,
         logoTex: null,
@@ -491,9 +494,8 @@ export class BubbleEngine {
     this.lastClick = null;
     if (this.selectTimer !== null) window.clearTimeout(this.selectTimer);
     for (const o of this.orbs) {
-      this.scene.remove(o.mesh, o.halo);
+      this.scene.remove(o.mesh);
       o.mesh.material.dispose();
-      o.halo.material.dispose();
       o.labelTex.dispose();
       o.logoTex?.dispose();
     }
@@ -610,6 +612,7 @@ export class BubbleEngine {
       this.setPointer(e);
       if (this.fluid.held || Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 7) {
         if (!this.fluid.held) {
+          this.stage.style.cursor = "grabbing";
           this.crystal.dragSmoke.begin(this.orbs[this.drag.index],this.elapsed);
           this.hover = null;
           this.events.onHover(null);
@@ -619,7 +622,6 @@ export class BubbleEngine {
         if (this.raycaster.ray.intersectPlane(this.drag.plane, this.tmp)) {
           this.fluid.target.copy(this.tmp).add(this.drag.offset);
         }
-        this.stage.style.cursor = "grabbing";
         return;
       }
     }
@@ -843,12 +845,12 @@ export class BubbleEngine {
       o.mesh.material.depthWrite = this.inspecting===null || this.inspecting===i;
       u.uGlow.value.copy(o.glow);
       u.uGlowAmt.value = o.glowAmt;
-      o.halo.position.copy(o.p);
-      o.halo.scale.setScalar(o.r * 3.3);
-      o.halo.material.uniforms.uGlow.value.copy(o.glow);
-      o.halo.material.uniforms.uAmt.value =
-        (o.glowAmt * 0.084 + o.pulse * 0.18 + o.hover * 0.11 + o.wobble * 0.14) * (1 - o.dim);
+      this.haloCenters.setXYZW(i, o.p.x, o.p.y, o.p.z, o.r * 3.3);
+      this.haloColors.setXYZW(i, o.glow.r, o.glow.g, o.glow.b,
+        (o.glowAmt * 0.084 + o.pulse * 0.18 + o.hover * 0.11 + o.wobble * 0.14) * (1 - o.dim));
     }
+    this.halos.geometry.instanceCount = this.orbs.length;
+    this.haloCenters.needsUpdate = this.haloColors.needsUpdate = true;
 
     if(this.inspecting!==null && this.orbs[this.inspecting]){
       const body=this.orbs[this.inspecting];
@@ -863,7 +865,20 @@ export class BubbleEngine {
     this.stars.material.uniforms.uTime.value = time;
     this.stars.rotation.y = time * 0.004;
 
+    // Submit one zero-motion (clipped) instance on startup so the first
+    // pointer move does not pay the drag material's compile and upload cost.
+    const smoke = this.crystal.dragSmoke.mesh;
+    const prime = !this.smokePrimed && !smoke.visible;
+    this.smokePrimed = true;
+    if (prime) {
+      smoke.geometry.instanceCount = 1;
+      smoke.visible = true;
+    }
     this.renderer.render(this.scene, this.camera);
+    if (prime) {
+      smoke.visible = false;
+      smoke.geometry.instanceCount = 0;
+    }
     this.crystal.transmit(this.renderer,this.camera);
     this.events.onFrame?.();
   };
@@ -889,7 +904,8 @@ export class BubbleEngine {
     this.crystal.dispose();
     this.ribbon.dispose();
     this.sphereGeo.dispose();
-    this.haloGeo.dispose();
+    this.halos.geometry.dispose();
+    this.halos.material.dispose();
     this.splashes.dispose();
     this.sky.geometry.dispose();
     this.sky.material.dispose();

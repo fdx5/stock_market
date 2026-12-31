@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { FLOW_GLSL } from "./smokeFlow";
+import { FLOW_GLSL, smokeGeometry } from "./smokeFlow";
 
 type Source = { p: THREE.Vector3; r: number; tint: THREE.Color };
 const RATE = 30;
@@ -28,6 +28,9 @@ void main(){
   float angle=origin.w*3.7+i*2.39996;
   float seed=.5+.5*sin(i*4.1+origin.w*2.3);
   life=age/(${LIFETIME}*(.80+.20*seed));
+  opacity=dye.w*smoothstep(0.,.17,age)*(1.-smoothstep(.15,1.,life))/(1.+1.84*life);
+  float extent=smokeExtent(opacity*(.24*1.405*1.12),3.1);
+  if(extent==0.){gl_Position=vec4(2.,2.,2.,1.);return;}
   float detach=smoothstep(.02,.56,age);
   float radius=motion.w;
   // Shed smoke from the sides of the moving sphere. The initial momentum
@@ -51,7 +54,7 @@ void main(){
     shift+=d*(max(0.,uCenters[j].w*1.04-gap)/gap);
   }
   world+=shift;
-  local=position.xy;
+  local=position.xy*extent;
   float size=radius*(.32+.12*seed+.34*detach+.93*life);
   vec3 offset=transpose(mat3(viewMatrix))*vec3(local*size,0.);
   vec3 fan=wallSlip(world,offset,size);
@@ -59,7 +62,6 @@ void main(){
   cube=world/uHalf;
   cloud=(world-drift-vec3(0.,radius*age*.29,0.))/uHalf.y;
   tint=sqrt(dye.rgb);
-  opacity=dye.w*smoothstep(0.,.17,age)*(1.-smoothstep(.15,1.,life))/(1.+1.84*life);
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
 }`;
 
@@ -106,10 +108,7 @@ export class DragSmoke {
   private expires = 0;
 
   constructor(uniforms: Record<string, THREE.IUniform>) {
-    const g=new THREE.InstancedBufferGeometry();
-    const plane=new THREE.PlaneGeometry(2,2);
-    g.setIndex(plane.index);
-    g.setAttribute("position",plane.attributes.position);
+    const g=smokeGeometry();
     g.setAttribute("origin",this.origins);
     g.setAttribute("motion",this.motions);
     g.setAttribute("dye",this.dyes);
