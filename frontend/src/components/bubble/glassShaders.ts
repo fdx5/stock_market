@@ -48,6 +48,7 @@ float edgeDistance(){
 `;
 
 export const INTERIOR_FRAG = OPTICS + /* glsl */ `
+uniform float uSmokeTime;
 uniform highp sampler3D uFog;
 uniform vec4 uCenters[20],uCurrents[20];
 uniform vec3 uColors[20];
@@ -55,7 +56,7 @@ uniform vec3 uColors[20];
 vec3 clouds(vec3 dir,float travel,vec4 wake){
   vec3 sum=vec3(0.);
   float trans=1.;
-  float t=uTime*.134;
+  float t=uSmokeTime*.134;
   vec3 stepRay=dir*travel/12.;
   vec3 p=(world-dir*travel+.5*stepRay)/uHalf;
 

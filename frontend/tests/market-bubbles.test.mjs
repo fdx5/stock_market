@@ -12,10 +12,10 @@ const read = (path) => readFileSync(new URL(path, import.meta.url));
 function moduleFor(file) {
   const api = {};
   runInNewContext(
-    ts.transpileModule(read("../src/components/bubble/" + file + ".ts").toString(), {
+    ts.transpileModule(read("../src/components/" + (file === "usSectorNames" ? "../neo/" : "bubble/") + file + ".ts").toString(), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText,
-    { exports: api, require: () => THREE },
+    { exports: api, require: (id) => id === "three" ? THREE : moduleFor(id.split("/").pop()) },
   );
   return api;
 }
@@ -206,14 +206,15 @@ test("cinema frames the entire wide glass chamber through a seamless 360-degree 
   }
 });
 
-test("the three vapor streams share one instanced mesh and the simulation clock", () => {
-  const { createVapor } = moduleFor("vapor");
+test("the three vapor streams share a slower smoke clock and one instanced mesh", () => {
+  const { createVapor, SMOKE_RATE } = moduleFor("vapor");
+  assert.equal(SMOKE_RATE, .30);
   const clock = { value: 0 };
-  const mesh = createVapor({ uTime: clock });
+  const mesh = createVapor({ uSmokeTime: clock });
   const packets = mesh.geometry.getAttribute("parcel");
   assert.ok(packets.isInstancedBufferAttribute);
   assert.equal(mesh.geometry.instanceCount, packets.count);
-  assert.equal(mesh.material.uniforms.uTime, clock);
+  assert.equal(mesh.material.uniforms.uSmokeTime, clock);
   assert.equal(mesh.material.depthWrite, false);
   assert.ok(mesh.renderOrder < 1);
   const occupied = [new Set(), new Set(), new Set()];
@@ -225,6 +226,115 @@ test("the three vapor streams share one instanced mesh and the simulation clock"
   assert.ok(occupied.every((bins) => bins.size === 32));
   mesh.geometry.dispose();
   mesh.material.dispose();
+});
+
+test("movers and weighted sectors include the last market rank and exclude the next", () => {
+  const { marketStats } = moduleFor("marketStats");
+  for (const [market,n] of [["kospi",500],["kosdaq",200],["nasdaq",200]]) {
+    const rows = Array.from({length:n+1}, (_,i) => ({
+      code:String(i+1), marcap:i===n-1 ? 1 : 3, close:100, sector:i===0 || i===n-1
+        ? market==="nasdaq" ? "Information Technology" : "정보기술" : "금융",
+      change_pct:i===n ? 99 : i===n-1 ? -14 : i===0 ? 2 : 1,
+    }));
+    const stats=marketStats(market,rows);
+    assert.equal(stats.count,n);
+    assert.equal(stats.movers[0].code,String(n));
+    assert.equal(stats.movers.length,3);
+    const technology=stats.sectors.find(s => s.sector==="정보기술");
+    assert.equal(technology.n,2);
+    assert.equal(technology.move,-2);
+    assert.equal(marketStats(market,rows.slice(0,35)).count,35);
+  }
+});
+
+test("pressure projection reduces divergence and confines the wake to the glass", () => {
+  const { SmokeFlow } = moduleFor("smokeFlow");
+  const flow = new SmokeFlow();
+  const { width:x, height:y, depth:z, data } = flow.texture.image;
+  const row=x+1, slab=row*(y+1);
+  const divergence=()=>{
+    const [u,v,w]=flow.velocity;
+    let total=0;
+    for(let k=0;k<z;k++) for(let j=0;j<y;j++) for(let i=0;i<x;i++){
+      const n=i+row*j+slab*k;
+      if(!i) assert.ok(u[n]===0 && u[n+x]===0);
+      if(!j) assert.ok(v[n]===0 && v[n+row*y]===0);
+      if(!k) assert.ok(w[n]===0 && w[n+slab*z]===0);
+      total+=(u[n+1]-u[n]+v[n+row]-v[n]+w[n+slab]-w[n])**2;
+    }
+    return total;
+  };
+  flow.stir({p:new THREE.Vector3(575,0,0),v:new THREE.Vector3(320,240,-90),r:160});
+  const before=divergence();
+  flow.project();
+  assert.ok(before>0 && divergence()<before*.05);
+  flow.advance(1/30,[]);
+  assert.ok(data.some(n=>n!==128));
+  const frame=data.slice();
+  flow.advance(0,[]);
+  assert.deepEqual(data,frame);
+  flow.advance(1/30,[]);
+  assert.ok(data.some(n=>n!==128));
+  flow.clear();
+  flow.advance(1/30,[]);
+  assert.ok(data.every(n=>n===128));
+  flow.texture.dispose();
+});
+
+test("dragging sheds interpolated smoke at a fixed rate within one bounded mesh", () => {
+  const { DragSmoke } = moduleFor("dragSmoke");
+  for (const hz of [15, 30, 60, 120]) {
+    const smoke = new DragSmoke({});
+    const { geometry } = smoke.mesh;
+    const origin = geometry.getAttribute("origin");
+    const orb = { p: new THREE.Vector3(), tint: new THREE.Color(1, 0, 0), r: 20 };
+    smoke.begin(orb, 0);
+    for (let i = 1; i <= hz * 10; i++) {
+      const t = i / hz;
+      orb.p.x = 120 * t;
+      smoke.update(t);
+      if (i === hz) {
+        assert.equal(geometry.instanceCount, 30 * origin.meshPerAttribute);
+        for (let k = 0; k < 30; k++) assert.equal(origin.getX(k), 4 * (k + 1));
+      }
+    }
+    assert.equal(geometry.instanceCount, origin.count * origin.meshPerAttribute);
+    assert.ok(origin.array.every(Number.isFinite));
+    smoke.dispose();
+  }
+});
+
+test("stationary holds do not emit and released smoke keeps its dye until it fades", () => {
+  const { DragSmoke } = moduleFor("dragSmoke");
+  const smoke = new DragSmoke({});
+  const { geometry } = smoke.mesh;
+  const dye = geometry.getAttribute("dye");
+  const orb = { p: new THREE.Vector3(), tint: new THREE.Color(1, 0, 0), r: 20 };
+  smoke.begin(orb, 0);
+  smoke.update(.5);
+  assert.equal(smoke.mesh.visible, false);
+  orb.p.y = 10;
+  smoke.update(.55);
+  smoke.end();
+  const count = geometry.instanceCount;
+  assert.ok(count > 0);
+  orb.p.y = 100;
+  smoke.update(.8);
+  assert.equal(geometry.instanceCount, count);
+  assert.equal(smoke.mesh.visible, true);
+  orb.tint.setRGB(0, 0, 1);
+  smoke.begin(orb, .8);
+  orb.p.x = 12;
+  smoke.update(.85);
+  assert.equal(dye.getX(0), 1);
+  assert.equal(dye.getZ(0), 0);
+  assert.equal(dye.getZ(count / dye.meshPerAttribute), 1);
+  smoke.end();
+  smoke.update(4.5);
+  assert.equal(smoke.mesh.visible, false);
+  smoke.clear();
+  assert.equal(geometry.instanceCount, 0);
+  smoke.dispose();
 });
 
 test("glass stays saturated and distinct with missing, grey and similar logos", () => {

@@ -9,7 +9,7 @@ type Market = "kospi" | "kosdaq" | "nasdaq";
 const PAGE_SIZE = 10;
 
 export default function MarketBubbleDiscussion({ item, market, colors, onClose }: {
-  item: StockBoardItem; market: Market; colors: [string, string]; onClose: () => void;
+  item: Pick<StockBoardItem,"code"|"name"|"close"|"change_pct">; market: Market; colors: [string, string]; onClose: () => void;
 }) {
   const [all, setAll] = useState<DiscussionPost[]>([]);
   const [source, setSource] = useState<UsSourceMode>("toss");

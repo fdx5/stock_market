@@ -376,6 +376,7 @@ export class BubbleEngine {
           uSeed: { value: seed },
           uFinish: { value: new THREE.Vector4(...finishFor(d.key)) },
           uSpace:this.crystal.space, uPan:this.crystal.pan, uFrame:this.crystal.frame,
+          uSmokeTime:this.crystal.smokeTime,
           uFog:{value:this.crystal.fog}, uHalf:{value:this.crystal.half},
           uNeighbor: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) },
           uNeighborColor: { value: Array.from({ length: 3 }, () => new THREE.Color()) },
@@ -485,6 +486,7 @@ export class BubbleEngine {
     this.inspecting=null;
     this.ribbon.visible=false;
     this.splashes.clear();
+    this.crystal.clearSmoke();
     this.pendingLabels.clear();
     this.lastClick = null;
     if (this.selectTimer !== null) window.clearTimeout(this.selectTimer);
@@ -608,6 +610,7 @@ export class BubbleEngine {
       this.setPointer(e);
       if (this.fluid.held || Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) > 7) {
         if (!this.fluid.held) {
+          this.crystal.dragSmoke.begin(this.orbs[this.drag.index],this.elapsed);
           this.hover = null;
           this.events.onHover(null);
         }
@@ -631,6 +634,7 @@ export class BubbleEngine {
   };
   private cancelDrag = () => {
     this.controls.rotateSpeed = 0.55;
+    this.crystal.dragSmoke.end();
     this.fluid.held = null;
     this.drag = null;
     this.down = null;

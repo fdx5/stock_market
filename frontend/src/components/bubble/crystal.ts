@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { createVapor } from "./vapor";
+import { createVapor, SMOKE_RATE } from "./vapor";
+import { DragSmoke } from "./dragSmoke";
+import { SmokeFlow } from "./smokeFlow";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { GLASS_VERT, INTERIOR_FRAG, PANE_FRAG } from "./glassShaders";
@@ -24,11 +26,14 @@ export class Crystal {
   readonly cover = { value: new THREE.Vector2() };
   private focus = { value: 0 };
   private clock = { value: 0 };
+  readonly smokeTime = { value: 0 };
   readonly fog = turbulence();
   private pixels = new THREE.Vector2(1,1);
   readonly frame = { value: new THREE.FramebufferTexture(1,1) };
   private backdropReady = false;
   private vapor: ReturnType<typeof createVapor>;
+  readonly dragSmoke: DragSmoke;
+  private flow = new SmokeFlow();
   private front = new THREE.Scene();
   private inner: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
   private outer: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
@@ -43,8 +48,9 @@ export class Crystal {
     const geometry=new THREE.BoxGeometry(2,2,2);
     const uniforms={
       uHalf:{value:this.half}, uSpace:this.space, uPan:this.pan, uCover:this.cover,
-      uTime:this.clock, uFocus:this.focus, uFog:{value:this.fog}, uFrame:this.frame, uPixels:{value:this.pixels},
+      uTime:this.clock, uSmokeTime:this.smokeTime, uFocus:this.focus, uFog:{value:this.fog}, uFrame:this.frame, uPixels:{value:this.pixels},
       uCenters:{value:this.centers}, uCurrents:{value:this.currents}, uColors:{value:this.colors},
+      uFlow:{value:this.flow.texture},
     };
     this.inner=new THREE.Mesh(geometry,new THREE.ShaderMaterial({
       uniforms,vertexShader:GLASS_VERT,fragmentShader:INTERIOR_FRAG,side:THREE.BackSide,depthWrite:false,
@@ -55,7 +61,8 @@ export class Crystal {
     this.inner.frustumCulled=this.outer.frustumCulled=false;
     this.inner.renderOrder=-90;
     this.vapor=createVapor(uniforms);
-    scene.add(this.inner,this.vapor);
+    this.dragSmoke=new DragSmoke(uniforms);
+    scene.add(this.inner,this.vapor,this.dragSmoke.mesh);
     this.front.add(this.outer);
     void this.load("lenses-v2.glb").catch(()=>{}); // Keep procedural lenses offline.
     void this.load("crystal-v1.glb").catch(()=>{}); // Keep the analytic box.
@@ -113,8 +120,12 @@ export class Crystal {
     this.focus.value+=((inspect?1:0)-this.focus.value)*(1-Math.exp(-.12*dt));
     renderer.getDrawingBufferSize(this.pixels);
     this.backdropReady=false;
-    const smooth = 1-Math.exp(-5*Math.max(0,time-this.clock.value));
+    const seconds = Math.max(0,time-this.clock.value);
+    const smooth = 1-Math.exp(-3*seconds);
+    if (drops.length) this.flow.advance(seconds,drops);
     this.clock.value=time;
+    this.smokeTime.value=time*SMOKE_RATE;
+    this.dragSmoke.update(time);
     const look=camera.getWorldDirection(this.look);
     this.pan.value.set(.19*look.x+.014*Math.sin(.13*time),.16*look.y+.009*Math.cos(.16*time));
     const ratio=camera.aspect/(1672/941);
@@ -123,14 +134,20 @@ export class Crystal {
       const o=drops[i];
       if(!o){this.centers[i].w=0;continue;}
       this.centers[i].set(o.p.x,o.p.y,o.p.z,o.r);
-      const scale=1/Math.max(o.r,1);
+      const scale=1/Math.max(o.r,1,o.v.length()/2.5);
       const flow=this.currents[i];
       flow.x+=(o.v.x*scale-flow.x)*smooth;
       flow.y+=(o.v.y*scale-flow.y)*smooth;
       flow.z+=(o.v.z*scale-flow.z)*smooth;
-      flow.w=o.wobble;
+      flow.w+=(o.wobble-flow.w)*smooth;
       this.colors[i].copy(o.tint).lerp(o.glow,.15);
     }
+  }
+
+  clearSmoke() {
+    this.dragSmoke.clear();
+    this.flow.clear();
+    for (const current of this.currents) current.set(0,0,0,0);
   }
 
   // Transparent lenses are depth sorted. Whichever draws first captures
@@ -169,6 +186,8 @@ export class Crystal {
     this.inner.geometry.dispose();
     this.vapor.geometry.dispose();
     this.vapor.material.dispose();
+    this.dragSmoke.dispose();
+    this.flow.texture.dispose();
     this.inner.material.dispose();
     this.outer.material.dispose();
     for(const lens of this.lenses.values())lens.dispose();

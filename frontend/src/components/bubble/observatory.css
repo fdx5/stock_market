@@ -891,6 +891,39 @@ html:has(.ob[data-expanded]) .ng-family-immersive .ng-content {
 .ob .ob-legend { background:linear-gradient(90deg,#03091de0,#03091d75); border-radius:9px; padding:7px 9px; box-sizing:border-box; width:244px; bottom:7px; }
 .ob .ob-legend-size { white-space:nowrap; font-size:10px; }
 .ob .ob-pulse { touch-action:pan-y; overscroll-behavior:contain; }
+.ob .ob-indices {
+  display:grid; gap:3px; border-bottom:1px solid #afcfff29; margin:0 0 14px; padding:0 0 12px;
+}
+.ob .ob-indices a {
+  display:grid; grid-template-columns:1fr 80px 61px; align-items:center;
+  padding:5px 0; text-align:right; font-size:12px; font-variant-numeric:tabular-nums;
+}
+.ob .ob-indices a:hover { background:#92d6ff10; }
+.ob .ob-indices span { text-align:left; color:#bcd4eb; font-weight:600; }
+.ob .ob-indices strong { font-size:13px; color:#f1f9ff; }
+.ob .ob-movers small { color:#9fb6cc; font-size:10px; overflow:hidden; text-overflow:ellipsis; }
+.ob .ob-sectors button:disabled { cursor:default; opacity:1; background:none; }
+.ob .ob-markets small { display:none; }
+@container market-water (max-width:930px) or (max-height:460px) {
+  .ob .ob-indices { display:none; }
+  .ob .ob-markets button { padding:4px 6px; min-width:0; font-size:12px; flex:1; }
+  .ob .ob-markets small {
+    display:flex; gap:4px; justify-content:center; font-size:10px; white-space:nowrap;
+    font-weight:500; margin-top:2px; font-variant-numeric:tabular-nums;
+  }
+  .ob .ob-markets .is-on b { color:inherit; }
+}
+@container market-water (max-width:540px) {
+  .ob .ob-markets { width:100%; }
+  .ob .ob-markets button { padding-inline:1px; }
+  .ob .ob-markets small { font-size:clamp(8px,2.6cqw,10px); gap:2px; }
+}
+@container market-water (min-width:541px) and (max-width:675px) {
+  .ob .ob-top { grid-template-columns:auto 1fr auto; padding-inline:8px; gap:4px; }
+  .ob .ob-live { gap:4px; white-space:nowrap; letter-spacing:0; }
+  .ob .ob-orbit { margin:0; padding:5px; font-size:10px; }
+  .ob .ob-markets button { padding-inline:2px; }
+}
 @container market-water (min-width:931px) and (max-width:1070px) {
   .ob .ob-tools button { font-size:12px; padding:8px; }
 }
@@ -898,7 +931,7 @@ html:has(.ob[data-expanded]) .ng-family-immersive .ng-content {
   .ob .ob-tools { right:10px; left:auto; transform:none; }
   .ob .ob-tools button:not(.ob-travel) span {display:none;}
   .ob .ob-tools .ob-expand {display:inline-flex;}
-  .ob .ob-pulse { right:330px;bottom:7px; padding:5px 8px; }
+  .ob .ob-pulse { right:365px;bottom:7px; padding:5px 8px; }
 }
 @container market-water (max-width:930px) {
   .ob .ob-pulse { touch-action:pan-x; }

@@ -83,7 +83,7 @@ uniform sampler2D uLogo,uCaption,uSurface,uSpace,uFrame;
 uniform vec2 uPan;
 uniform vec4 uNeighbor[3], uFinish;
 uniform vec3 uNeighborColor[3];
-uniform float uSurfaceMix;
+uniform float uSurfaceMix,uSmokeTime;
 uniform float uGhost,uHasLogo,uGlowAmt,uTime,uSeed,uHover,uPulse,uDim;
 uniform vec3 uTint,uLogoTint,uGlow;
 uniform mat4 modelMatrix,projectionMatrix;
@@ -349,7 +349,7 @@ void main(){
   col*=1.-.51*exp(-sq((f-.44)*14.));
   vec3 p=positionWS/uHalf;
   vec3 qFog=p*vec3(.55,.68,.47);
-  float wind=uTime*.134;
+  float wind=uSmokeTime*.134;
   vec2 mist=texture(uFog,qFog+vec3(wind,-wind*.48,.31*wind)).rg;
   float depth=clamp(wallDistance(positionWS,toWorld*V)/(2.*uHalf.y),0.,1.);
   col+=(vec3(.58,.16,1.)*smoothstep(.57,.86,mist.r)+vec3(.01,.7,1.)*

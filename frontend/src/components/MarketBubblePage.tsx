@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { StockBoard, StockBoardItem, api } from "../api/client";
+import { MarketMapItem, StockBoard, StockBoardItem, api } from "../api/client";
+import { useMarketIndices } from "../useMarketIndices";
+import { useMarketTicker } from "../useMarketTicker";
+import { API_POLL_MS } from "../apiPolling";
+import { startVisibilityAwareInterval } from "../pollVisibility";
+import { MARKET_LIMIT, marketStats, type Market } from "./bubble/marketStats";
 import { Link, navigate } from "../router";
 import { stockIconUrl } from "../stockIcon";
 import { usCompanyLogoProxyUrl } from "../usLogo";
@@ -19,8 +24,6 @@ import "./bubble/observatory.css";
  * medallion. A focused lens carries the stock’s recent price history.
  * The rendering lives in bubble/engine.ts; this file is the data and the instruments
  * around the glass — the pulse panel, sector focus, the hover card, the controls. */
-
-type Market = "kospi" | "kosdaq" | "nasdaq";
 
 const COUNT = 20;
 const MARKETS: { key: Market; label: string; title: string }[] = [
@@ -56,7 +59,7 @@ function capText(item: StockBoardItem, market: Market) {
   return item.marcap >= 1e12 ? `시총 ${(item.marcap / 1e12).toFixed(item.marcap >= 100e12 ? 0 : 1)}조 원` : `시총 ${Math.round(item.marcap / 1e8).toLocaleString("ko-KR")}억 원`;
 }
 
-function shortName(item: StockBoardItem, market: Market) {
+function shortName(item: Pick<StockBoardItem,"name"|"name_ko">, market: Market) {
   const name = market === "nasdaq" ? item.name_ko || item.name : item.name;
   return name.replace(/,?\s+(Inc\.?|Corporation|Corp\.?|Common Stock).*$/i, "");
 }
@@ -66,6 +69,46 @@ function signed(v: number, digits = 2) {
 }
 
 const tone = (v: number) => (v > 0.04 ? "up" : v < -0.04 ? "down" : "flat");
+
+function useMarketStats(market: Market) {
+  const [snapshot,setSnapshot] = useState<{market: Market; rows: MarketMapItem[]; stale: boolean}>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const fetchMap = { kospi: api.marketMap, kosdaq: api.kosdaqMap, nasdaq: api.nasdaqMap }[market];
+    let pending = false;
+    const load = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await fetchMap(MARKET_LIMIT[market], false, signal);
+        if (!result?.items?.length) throw Error("Empty market");
+        if (!signal.aborted) setSnapshot({market,rows:result.items,stale:false});
+      } catch {
+        if (!signal.aborted) setSnapshot(prev => ({ market, rows:prev?.market===market ? prev.rows : [], stale:true }));
+      } finally { pending = false; }
+    };
+    void load();
+    const stop = startVisibilityAwareInterval(load, API_POLL_MS);
+    return () => { controller.abort(); stop(); };
+  },[market]);
+  return useMemo(() => snapshot?.market === market
+    ? { ...marketStats(market,snapshot.rows), stale:snapshot.stale } : null, [snapshot,market]);
+}
+
+function useIndexQuotes() {
+  const { kospi, kosdaq } = useMarketIndices();
+  const nasdaq = useMarketTicker().find(item => item.symbol === "^IXIC");
+  return MARKETS.map(m => {
+    const quote = m.key === "nasdaq" ? nasdaq : m.key === "kospi" ? kospi : kosdaq;
+    const value = m.key === "nasdaq" ? nasdaq?.price : m.key === "kospi" ? kospi?.close : kosdaq?.close;
+    const change = quote?.change_pct;
+    const available = value != null && Number.isFinite(value) && value > 0;
+    const pct = available && change != null && Number.isFinite(change) ? change : null;
+    return { ...m, price: available ? value.toLocaleString("en-US",{minimumFractionDigits:2, maximumFractionDigits:2}) : "—",
+      change: pct == null ? "—" : signed(pct), tone: !pct ? "flat" : pct>0 ? "up" : "down" };
+  });
+}
 
 function Spark({ points }: { points: number[] }) {
   const pts = points.filter((p) => Number.isFinite(p));
@@ -125,10 +168,15 @@ export default function MarketBubblePage() {
   });
   const [snapshot, setBoard] = useState<StockBoard | null>(null);
   const board = snapshot?.market === market ? snapshot : null;
+  const stats = useMarketStats(market);
+  const indices = useIndexQuotes();
+  const coverage = !stats ? "집계 중" : !stats.count ? "시세 대기" :
+    `${stats.stale ? "이전 " : ""}시총 상위 ${stats.count}개`;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [hover, setHover] = useState<number | null>(null);
-  const [panelCode, setPanelCode] = useState<string | null>(null);
+  const [selection, setSelection] = useState<StockBoardItem | MarketMapItem | null>(null);
+  const panelCode = selection?.code;
   const [sector, setSector] = useState<string | null>(null);
   const [tracking,setTracking] = useState<string|null>(null);
   const [calm, setCalm] = useState(false);
@@ -137,7 +185,7 @@ export default function MarketBubblePage() {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
-    const escape = (e: KeyboardEvent) => { if(e.key==="Escape") { if (panelCode) setPanelCode(null); else if (tracking) setTracking(null); else setExpanded(false); } };
+    const escape = (e: KeyboardEvent) => { if(e.key==="Escape") { if (panelCode) setSelection(null); else if (tracking) setTracking(null); else setExpanded(false); } };
     document.addEventListener("keydown",escape);
     return () => document.removeEventListener("keydown",escape);
   }, [tracking,panelCode]);
@@ -162,6 +210,7 @@ export default function MarketBubblePage() {
   const items = useMemo(() => board?.items.slice().sort((a, b) => a.rank - b.rank).slice(0, COUNT) ?? [], [board]);
   const panelIndex = items.findIndex(item => item.code === panelCode);
   const panel = panelIndex < 0 ? null : panelIndex;
+  const panelItem = board && selection ? (panel === null ? stats?.movers.find(m => m.code === panelCode) ?? selection : items[panel]) : null;
   const logoOf = (item: StockBoardItem) => (market === "nasdaq" ? usCompanyLogoProxyUrl(item.code) : stockIconUrl(item.code));
 
   // data: full board on market change, the slim refresh every five seconds
@@ -169,7 +218,7 @@ export default function MarketBubblePage() {
     let alive = true;
     setLoading(true);
     setError("");
-    setPanelCode(null);
+    setSelection(null);
     setTracking(null);
     setSector(null);
     api
@@ -220,7 +269,7 @@ export default function MarketBubblePage() {
           hoverRef.current = i;
           setHover(i);
         },
-        onSelect: (i) => { setTracking(null); setPanelCode(itemsRef.current[i]?.code ?? null); },
+        onSelect: (i) => { setTracking(null); setSelection(itemsRef.current[i] ?? null); },
         onOpen: (i) => {
           const it = itemsRef.current[i];
           if (!it) return;
@@ -285,7 +334,9 @@ export default function MarketBubblePage() {
   }, [items, market]);
 
   useEffect(() => {
-    engineRef.current?.setSectorFocus(sector);
+    const present = items.some(it => (it.sector || "기타") === sector);
+    engineRef.current?.setSectorFocus(present ? sector : null);
+    if (!present && sector) setSector(null);
   }, [sector, items]);
   useEffect(() => {
     engineRef.current?.setCalm(calm);
@@ -331,20 +382,7 @@ export default function MarketBubblePage() {
     const down = items.filter((i) => i.change_pct < -0.04).length;
     const totalCap = items.reduce((s, i) => s + capValue(i), 0);
     const weighted = totalCap ? items.reduce((s, i) => s + capValue(i) * i.change_pct, 0) / totalCap : 0;
-    const movers = [...items].sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)).slice(0, 3);
-    const sectors = new Map<string, { n: number; cap: number; move: number }>();
-    for (const it of items) {
-      const k = it.sector || "기타";
-      const e = sectors.get(k) ?? { n: 0, cap: 0, move: 0 };
-      e.n += 1;
-      e.cap += capValue(it);
-      e.move += capValue(it) * it.change_pct;
-      sectors.set(k, e);
-    }
-    const sectorList = [...sectors.entries()]
-      .map(([k, e]) => ({ sector: k, n: e.n, share: totalCap ? e.cap / totalCap : 0, move: e.cap ? e.move / e.cap : 0 }))
-      .sort((a, b) => b.share - a.share);
-    return { up, down, flat: items.length - up - down, weighted, movers, sectors: sectorList };
+    return { up, down, flat: items.length - up - down, weighted };
   }, [items]);
 
   const openPanel = (i: number) => {
@@ -352,7 +390,7 @@ export default function MarketBubblePage() {
     if (!it) return;
     setTracking(null);
     engineRef.current?.focus(i);
-    setPanelCode(it.code);
+    setSelection(it);
     reportMarketBubbleEvent({ action: "bubble_click", market, code: it.code, name: it.name });
   };
 
@@ -376,7 +414,7 @@ export default function MarketBubblePage() {
           </span>
         </div>
         <nav className="ob-markets" role="tablist" aria-label="시장 선택">
-          {MARKETS.map((m) => (
+          {indices.map((m) => (
             <button
               key={m.key}
               type="button"
@@ -390,6 +428,7 @@ export default function MarketBubblePage() {
               }}
             >
               {m.label}
+              <small>{m.price} <b className={`is-${m.tone}`}>{m.change}</b></small>
             </button>
           ))}
         </nav>
@@ -405,6 +444,11 @@ export default function MarketBubblePage() {
 
       {items.length > 0 && (
         <aside className="ob-pulse" aria-label="시장 요약">
+          <div className="ob-indices" role="group" aria-label="주요 지수">
+            {indices.map(m => <Link key={m.key} to={`/${m.key}`}>
+              <span>{m.label}</span><strong>{m.price}</strong><b className={`is-${m.tone}`}>{m.change}</b>
+            </Link>)}
+          </div>
           <p className="ob-kicker">
             <span>{title.title}</span><span>시총 상위 {items.length}</span>
           </p>
@@ -423,15 +467,21 @@ export default function MarketBubblePage() {
             <span>보합 {pulse.flat}</span>
             <span className="is-down">하락 {pulse.down}</span>
           </p>
-          <h3>등락률 상위 <small>절댓값 기준</small></h3>
+          <h3>등락률 상위 <small>{coverage} · 절댓값</small></h3>
           <ol className="ob-movers">
-            {pulse.movers.map((m) => {
-              const i = items.indexOf(m);
+            {stats?.movers.map((m) => {
+              const i = items.findIndex(it => it.code === m.code);
+              const card = board?.items.find(it => it.code === m.code);
+              const name = shortName(card ?? m, market);
               return (
                 <li key={m.code}>
-                  <button type="button" onClick={() => openPanel(i)}>
-                    <span title={shortName(m, market)}>{shortName(m, market)}</span>
-                    <Spark points={m.points ?? []} />
+                  <button type="button" onClick={() => {
+                    if (i >= 0) return openPanel(i);
+                    setTracking(null);
+                    setSelection(m);
+                  }}>
+                    <span title={name}>{name}</span>
+                    {card && card.points?.length > 1 ? <Spark points={card.points} /> : <small>{m.code}</small>}
                     <b className={`is-${tone(m.change_pct)}`}>{signed(m.change_pct)}</b>
                   </button>
                 </li>
@@ -439,18 +489,22 @@ export default function MarketBubblePage() {
             })}
           </ol>
           <h3>
-            업종별 흐름 <small>{sector ? "다시 눌러 해제" : "선택해 강조"}</small>
+            업종별 흐름 <small>{coverage} · 가중</small>
           </h3>
           <ul className="ob-sectors">
-            {pulse.sectors.map((s) => (
+            {stats?.sectors.map((s) => {
+              const canFocus = items.some(it => (it.sector || "기타") === s.sector);
+              return (
               <li key={s.sector}>
-                <button type="button" className={sector === s.sector ? "is-on" : ""} aria-pressed={sector === s.sector} onClick={() => { setTracking(null); setSector(sector === s.sector ? null : s.sector); }}>
+                <button type="button" disabled={!canFocus}
+                  title={`${s.sector} ${s.n}종목 · ${canFocus ? sector === s.sector ? "강조 해제" : "버블 강조" : "상위 20개 버블에 없음"}`}
+                  className={sector === s.sector ? "is-on" : ""} aria-pressed={sector === s.sector} onClick={() => { setTracking(null); setSector(sector === s.sector ? null : s.sector); }}>
                   <span>{s.sector}</span>
                   <i className={`is-${tone(s.move)}`} style={{ width: `${Math.max(6, s.share * 100)}%` }} />
                   <b className={`is-${tone(s.move)}`}>{signed(s.move, 1)}</b>
                 </button>
               </li>
-            ))}
+            );})}
           </ul>
         </aside>
       )}
@@ -581,15 +635,15 @@ export default function MarketBubblePage() {
         ))}
       </ul>
 
-      {panel !== null && items[panel] && (
+      {panelItem && (
         <>
-          <button className="bubble-panel-scrim ob-scrim" type="button" aria-label="종목토론 닫기" onClick={() => setPanelCode(null)} />
+          <button className="bubble-panel-scrim ob-scrim" type="button" aria-label="종목토론 닫기" onClick={() => setSelection(null)} />
           <MarketBubbleDiscussion
-            key={market + ":" + items[panel].code}
-            item={items[panel]}
+            key={market + ":" + panelItem.code}
+            item={panelItem}
             market={market}
-            colors={palettes[`${market}:${items[panel].code}`] ?? ["#a9bfd2", "#58748d"]}
-            onClose={() => setPanelCode(null)}
+            colors={palettes[`${market}:${panelItem.code}`] ?? ["#a9bfd2", "#58748d"]}
+            onClose={() => setSelection(null)}
           />
         </>
       )}
