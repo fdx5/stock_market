@@ -125,7 +125,9 @@ export class Droplets {
         }
         const score=Math.min(gap,1.28)-.052*distance+.055*Math.cos(angle-i*2.4);
         if(score>best){
-          a.set(x,y,half.z*(i===0?.17:i===1?.08:.22*Math.cos(i*2.87)));
+          // A shallow opening layer keeps small captions clear at the
+          // oblique home angle. The currents still use the full depth.
+          a.set(x,y,half.z*(i===0?.12:i===1?.08:.075*Math.cos(i*2.87)));
           best=score;
         }
       }

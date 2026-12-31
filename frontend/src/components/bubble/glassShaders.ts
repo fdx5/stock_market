@@ -11,7 +11,24 @@ void main(){
   gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
 }`;
 
-const OPTICS = /* glsl */ `
+// A pair of fixed overhead panels. Reflect the same lights from the glass
+// and each moving lens, with a footprint wide enough for subpixel glints.
+export const STUDIO_LIGHTS = /* glsl */ `
+const vec3 keyCenter=vec3(-1.5,2.25,-.2);
+vec3 studioLights(vec3 origin, vec3 ray, float roughness){
+  vec2 hit=origin.xz+ray.xz*((keyCenter.y-origin.y)/max(.08,ray.y));
+  vec2 blur=clamp(.55*fwidth(hit)+roughness,.02,.55);
+  vec2 q=hit-keyCenter.xz;
+  vec2 key=1.-smoothstep(vec2(.44,1.62)-blur,vec2(.44,1.62)+blur,abs(q));
+  vec2 strip=1.-smoothstep(vec2(.12,1.67)-blur,vec2(.12,1.67)+blur,abs(hit-vec2(2.08,.48)));
+  float seam=smoothstep(.035,.035+blur.y,abs(q.y));
+  float diffuser=exp(-2.8*q.x*q.x-.72*q.y*q.y);
+  return smoothstep(.08,.35,ray.y)*(vec3(.80,.92,1.)*key.x*key.y*(.12+.88*seam)*diffuser
+    +vec3(1.,.87,.72)*strip.x*strip.y*.47);
+}
+`;
+
+const OPTICS = STUDIO_LIGHTS + /* glsl */ `
 uniform vec3 uHalf;
 uniform vec2 uPixels,uPan,uCover;
 uniform sampler2D uSpace;
@@ -22,9 +39,7 @@ float fresnel(float f){return .042+.958*pow(1.-clamp(f,0.,1.),5.);}
 vec3 environment(vec3 ray){
   vec3 v=mat3(viewMatrix)*ray;
   vec3 env=texture2D(uSpace,.5+vec2(.63,.78)*v.xy+uPan).rgb;
-  // Long reflected illuminants in the curved polish.
-  float light=exp(-abs(.69*v.x+.53*v.y-.32)*57.)+.52*exp(-abs(v.y-.67)*87.);
-  return env*1.34+light*vec3(.83,.95,1.);
+  return env*1.12+studioLights(world/uHalf.y,ray,.05)*1.28;
 }
 float edgeDistance(){
   vec3 b=uHalf-abs(world);
@@ -81,6 +96,10 @@ void main(){
   vec4 wake=vec4(0.);
   float strength=0.;
   vec3 scatter=vec3(0.);
+  vec3 caustics=vec3(0.);
+  float shadow=0.;
+  vec3 keyDir=normalize(keyCenter-world/uHalf.y);
+  float incoming=max(0.,dot(N,keyDir));
   for(int j=0;j<20;j++){
       vec3 to=uCenters[j].xyz-world;
       float r=uCenters[j].w, z=dot(to,R);
@@ -96,6 +115,16 @@ void main(){
       wake.w+=weight*dot(-trail,I);
       strength+=weight;
       scatter+=weight*uColors[j]*(.014+.14*current.w);
+      // A nearby drop casts a soft shadow with a bright refracted boundary.
+      float along=dot(to,keyDir)/r;
+      if(incoming>0. && along>0. && along<4.){
+        vec3 lateral=to/r-along*keyDir;
+        float radial=dot(lateral,lateral);
+        float falloff=incoming*(1.-smoothstep(1.,4.,along));
+        shadow+=falloff*(1.-smoothstep(.18,1.+.36*along,radial));
+        float band=(radial-.58)/(.12+.16*along);
+        caustics+=mix(uColors[j],vec3(1.),.45)*falloff*exp(-band*band);
+      }
       if(side<.01) continue;
       vec3 off=to-R*z;
       float h=dot(off,off)/max(r*r,.01);
@@ -114,6 +143,7 @@ void main(){
   wake.w=1.-wake.w/max(.001,strength*travel);
   wake.xyz/=max(1.,strength);
   vec3 vapor=clouds(I,max(0.,travel),wake);
+  col=col/(1.+.64*shadow)+.16*caustics;
   col+=vapor*.93/(1.+.34*vapor)+scatter;
   col*=1.-.46*uFocus;
   col*=1.-.14*side;
@@ -156,7 +186,9 @@ void main(){
   float rake=dot(reflected,normalize(vec3(.84,.44,-.21)));
   light+=vec3(.47,.69,.86)*exp(-abs(rake-.29)*21.)*(.24+.76*bevel);
   float sheen=fresnel(f);
-  col=mix(col*vec3(.992,.998,1.),light,min(.94,sheen+.44*bevel+.34*tir));
+  // Extra travel through the thick rolled edge absorbs more red light.
+  vec3 transmission=exp(-vec3(.009,.003,.001)*(1.+13.*bevel)/max(.38,-dot(N,T)));
+  col=mix(col*transmission,light,min(.94,sheen+.44*bevel+.34*tir));
   // Two interfaces of the polished lip. The inner highlight slides
   // relative to the outer one with the optical path through the pane.
   float path=.014/max(.38,-dot(N,T));

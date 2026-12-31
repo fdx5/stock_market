@@ -1,3 +1,5 @@
+import { STUDIO_LIGHTS } from "./glassShaders";
+
 // A deforming droplet. The two transverse axes compensate for compression
 // along the impact normal. Lighting follows the displaced surface, while the
 // quote remains on a stable plane inside it.
@@ -74,7 +76,7 @@ void main(){
 }
 `;
 
-export const SPHERE_FRAG = /* glsl */ `
+export const SPHERE_FRAG = STUDIO_LIGHTS + /* glsl */ `
 uniform highp sampler3D uFog;
 uniform vec3 uHalf;
 uniform sampler2D uLogo,uCaption,uSurface,uSpace;
@@ -197,8 +199,14 @@ void main(){
   vec3 ray=refract(T,-exitNormal,1./eta);
   vec3 behind=texture2D(uSpace,.5+uPan+.61*ray.xy).rgb;
   vec3 reflected=texture2D(uSpace,.5+uPan+.63*R.xy).rgb;
-  col+=behind*behind*(.054+.61*veil)*(.45+nectar);
-  col+=reflected*reflected*(.09+1.3*pow(rim,2.));
+  // Beer-Lambert attenuation along the refracted chord. The polished
+  // surface and neighboring reflections sit outside the tinted liquid.
+  float chord=max(0.,-2.*dot(N,T));
+  vec3 absorption=vec3(.22)+.64*(1.-clamp(glass,0.,1.));
+  col=(col+behind*behind*(.054+.61*veil)*(.45+nectar))*exp(-chord*absorption);
+  float f0=sq((1.-eta)/(1.+eta));
+  float fresnel=f0+(1.-f0)*pow(rim,5.);
+  col+=reflected*reflected*(.06+1.34*fresnel);
   // Reflect adjacent drops as curved discs, using the deformed surface
   // as the origin of a view-space ray. Softer finishes blur their edges.
   for(int j=0;j<3;j++){
@@ -211,8 +219,11 @@ void main(){
     float litSide=smoothstep(0.,.45,projection);
     float disc=litSide*(1.-smoothstep(.82-blur,.98+blur,miss));
     float lipLight=litSide*exp(-sq((miss-.81)/blur));
-    float facing=max(0.,dot(N,normalize(other.xyz)));
-    col+=uNeighborColor[j]*(.33*disc+.85*lipLight+.69*pow(facing,16.));
+    float distanceToCenter=max(.001,length(toward));
+    float facing=max(0.,dot(N,toward)/distanceToCenter);
+    float contact=facing*(1.-smoothstep(.94,1.48,distanceToCenter));
+    col*=1.-.56*contact;
+    col+=uNeighborColor[j]*(.19*disc+.62*lipLight+.24*contact);
   }
   float caustic=.57+.43*sin(5.*a+t+.8*sin(8.*T.x+uTime*.43));
   float edge=f-.22-.21*gloss-.062*sin(3.*a+t)-.05*sugar;
@@ -234,22 +245,10 @@ void main(){
   col*=1.-.48*strength*(1.-smoothstep(.55,1.,bubble));
   col+=strength*vec3(.74,.92,1.)*(.28*exp(-sq((bubble-.83)*4.))+
        1.45*spot(delta-vec2(-.24,.39),vec2(3.8)));
-  // Reflected softbox, arched skylight and high-energy pin lights. Analytic
-  // lights avoid extra scene draws per company.
-  vec2 q=lit-vec2(-.39+.068*sin(t)+.09*V.x,.64+.05*V.y);
-  q.y+=.19*q.x*q.x;
-  q=mat2(.85,-.527,.527,.85)*q;
-  q*=vec2(.6+.45*grain,.39+gloss*1.1);
-  float shine=.38+.82*gloss;
-  col+=vec3(.58,.84,1.)*shine*(spot(q,vec2(3.4,11.))*.21+spot(q,vec2(6.,22.))*.64);
-  col+=vec3(.92,.99,1.)*shine*spot(q-vec2(.062,.017),vec2(7.,62.))*.69;
-  col+=vec3(.88,.96,1.)*shine*spot(q+vec2(.105,-.013),vec2(25.,31.))*2.4;
-  float clearcoat=spot(q+vec2(.018,.006),vec2(5.4,21.));
-  col+=vec3(.98,.99,1.)*smoothstep(.43,.75,clearcoat)*gloss*1.12;
-  col+=vec3(.97,1.,1.)*gloss*spot(q+vec2(.24,.04),vec2(42.,55.))*1.57;
-  col+=polar*spot(lit-vec2(.72,.31),vec2(18.,5.))*.32;
-  col+=vec3(.82,.98,1.)*gloss*spot(lit-vec2(.69,.408),vec2(39.,19.))*.98;
-  col+=vec3(.82,.98,1.)*gloss*spot(lit-vec2(.64,.494),vec2(67.,54.))*1.7;
+  vec3 positionWS=cameraPosition-transpose(mat3(viewMatrix))*vV;
+  vec3 reflectedWS=transpose(mat3(viewMatrix))*R;
+  vec3 panels=studioLights(positionWS/uHalf.y,reflectedWS,.04+.27*sq(1.-gloss));
+  col+=panels*(.40+1.8*gloss)*(.56+4.*fresnel);
   float arch=R.y-.57+.14*R.x+.05*sin(6.*R.x+t)+.18*V.y;
   col+=vec3(.56,.82,1.)*exp(-sq(arch*20.))*smoothstep(.24,.62,rim)*.66;
   float pool=lit.y+.79-.54*lit.x*lit.x+.018*cos(8.*lit.x+t);
@@ -258,23 +257,18 @@ void main(){
   col+=mix(glass,ink,.45)*hit*pow(rim,.8)*1.3;
   // Dark and bright sides of the meniscus, refracted smoke in front of the lens.
   col*=1.-.51*exp(-sq((f-.44)*14.));
-  vec3 positionWS=cameraPosition-transpose(mat3(viewMatrix))*vV;
   vec3 p=positionWS/uHalf;
   vec3 qFog=p*vec3(.55,.68,.47);
   float wind=uTime*.134;
   vec2 mist=texture(uFog,qFog+vec3(wind,-wind*.48,.31*wind)).rg;
-  float depth=clamp(.5-.5*p.z,0.,1.);
+  vec3 viewWS=transpose(mat3(viewMatrix))*V;
+  vec3 span=(uHalf-sign(viewWS)*positionWS)/max(abs(viewWS),vec3(.0001));
+  float depth=clamp(min(span.x,min(span.y,span.z))/(2.*uHalf.y),0.,1.);
   col+=(vec3(.58,.16,1.)*smoothstep(.57,.86,mist.r)+vec3(.01,.7,1.)*
     smoothstep(.54,.94,mist.g))*depth*veil*.27;
-  // The clear skin reflects a wide key and thin light strips over the
-  // darker fruit gel. The moving fluid has a separate focal plane.
-  vec2 key=orient*R.xy-vec2(-.65,.48);
-  key.y+=.46*key.x+.96*key.x*key.x;
-  float soft=spot(key,vec2(3.4,7.+11.*gloss));
+  // The moving fluid has a separate focal plane.
   vec3 spectral=texture2D(uSpace,.5+uPan+.64*ray.xy+.015*N.xy).rgb;
   col+=abs(spectral-behind)*(.32+vRipple)*veil;
-  col+=vec3(.82,.93,1.)*soft*(.21+smoothstep(.57,.78,soft)*gloss)*smoothstep(.5,.68,r);
-  col+=vec3(.7,.88,1.)*gloss*spot(key-vec2(.014,.12),vec2(5.,46.))*.82;
   float foc=R.x+.19*R.y+.04*sin(11.*R.y+t);
   col+=mix(polar,vec3(1.),.67)*exp(-abs(foc-.52)*53.)*pow(rim,1.9);
   col+=mix(brand,vec3(.92,.99,1.),.42)*vRipple*.59*veil;

@@ -287,8 +287,8 @@ export class BubbleEngine {
     if (atHome || (this.cinema && this.focusIndex === null && this.introDone)) this.resetCamera();
     this.camera.fov = frame.fov;
     this.camera.setViewOffset(w,h,frame.offsetX,frame.offsetY,w,h);
-    this.crystal.half.setScalar(HALF);
-    this.fluid.half.setScalar(HALF*.985);
+    this.crystal.half.copy(HALF);
+    this.fluid.half.copy(HALF).multiplyScalar(.985);
     this.sky.material.uniforms.uRes.value.set(w, h);
   };
 
@@ -455,7 +455,7 @@ export class BubbleEngine {
         if (this.disposed || !this.orbs.includes(o)) return;
         const tex = image
           ? new THREE.Texture(image)
-          : new THREE.CanvasTexture(monogramCanvas(d.name.slice(0, 2), "#1d2a3a"));
+          : new THREE.CanvasTexture(monogramCanvas(d.name.slice(0, 2), "#dcefff"));
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 4;
         tex.needsUpdate = true;

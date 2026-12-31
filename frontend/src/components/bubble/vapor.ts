@@ -36,20 +36,23 @@ void main(){
   if(rising>.5) p=vec3(-.49+.44*x+.76*across.x,x,.39+across.y);
   // Bend the current around solid glass drops. Their motion entrains gas
   // on the downstream side, and an impact briefly pushes it outwards.
+  // Measure distances in world space so round drops still deflect smoke
+  // equally in every direction inside the wider chamber.
+  vec3 world=p*uHalf;
   vec3 shift=vec3(0.);
   for(int i=0;i<20;i++){
-    float radius=uCenters[i].w/uHalf.x;
+    float radius=uCenters[i].w;
     if(radius<=0.)continue;
     vec3 current=uCurrents[i].xyz;
-    vec3 delta=p-uCenters[i].xyz/uHalf;
+    vec3 delta=world-uCenters[i].xyz;
     float gap=length(delta)/radius;
     float influence=1.-smoothstep(.6,2.15,gap);
-    vec3 outward=delta/max(.012,length(delta));
+    vec3 outward=delta/max(.012*uHalf.y,length(delta));
     vec3 slip=current-outward*dot(current,outward);
     shift+=outward*radius*(max(0.,1.17-gap)+.33*influence*uCurrents[i].w);
     shift+=influence*radius*.16*slip;
   }
-  p+=shift;
+  world+=shift;
   // Some very small, fast highlights make the direction of travel legible.
   mote=step(.948,seed);
   float radius=mix(.092+.149*seed,.007+.007*fract(177.*seed),mote);
@@ -58,8 +61,9 @@ void main(){
   local=position.xy;
   vec2 offset=spin*local*radius;
   vec3 billboard=transpose(mat3(viewMatrix))*vec3(offset,0.);
-  cube=p+billboard;
-  vec4 mv=viewMatrix*vec4(cube*uHalf,1.);
+  world+=billboard*uHalf.y;
+  cube=world/uHalf;
+  vec4 mv=viewMatrix*vec4(world,1.);
   gl_Position=projectionMatrix*mv;
   float surge=.5+.5*cos(4.6*born+.9*sin(2.*born)+lane);
   float envelope=smoothstep(.0,.1,age)*(1.-smoothstep(.82,1.,age));

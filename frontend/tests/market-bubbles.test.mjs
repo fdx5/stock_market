@@ -119,25 +119,27 @@ test("the curved price chart preserves sample order and suppresses missing data"
 
 test("an impact compresses and rebounds from each of the six glass planes", () => {
   const { Droplets, Skin } = moduleFor("droplets");
+  const { HALF } = moduleFor("framing");
   for (const axis of ["x", "y", "z"]) for (const sign of [-1, 1]) {
     const hits = [];
     const fluid = new Droplets((o, n, power, wall) => hits.push([n[axis], wall]));
-    fluid.half.setScalar(400);
+    fluid.half.copy(HALF).multiplyScalar(.985);
+    const limit = fluid.half[axis];
     const o = {
       r: 90, targetR: 90, seed: .42, age: 5, wobble: 0, skin: new Skin(),
       p: new THREE.Vector3(), v: new THREE.Vector3(), impact: new THREE.Vector3(),
     };
-    o.p[axis] = sign * 308;
+    o.p[axis] = sign * (limit - o.r - 2);
     o.v[axis] = sign * 220;
     let compressed = false;
     for (let i = 0; i < 36; i++) {
       fluid.advance([o], 1 / 120, null);
       compressed ||= o.skin.pads.some((pad) => pad.w > .02);
-      assert.ok(Math.abs(o.p[axis]) + .72 * o.r <= 400);
+      assert.ok(Math.abs(o.p[axis]) + .72 * o.r <= limit);
     }
     assert.deepEqual(hits, [[sign, true]]);
     assert.ok(compressed && sign * o.v[axis] < -65);
-    assert.ok(sign * o.p[axis] < 310);
+    assert.ok(sign * o.p[axis] < limit - o.r);
   }
 });
 
@@ -171,8 +173,10 @@ test("a head-on pair separates and transfers momentum without a phantom depth hi
   assert.ok(pair.every((o) => !o.skin.touching));
 });
 
-test("cinema frames the entire equal-sided cube through a seamless 360-degree pass", () => {
+test("cinema frames the entire wide glass chamber through a seamless 360-degree pass", () => {
   const { cubeView, cinemaView, HALF } = moduleFor("framing");
+  assert.equal(HALF.x / HALF.y, 1.25);
+  assert.equal(HALF.z, HALF.y);
   for (const [w,h] of [[1232,725],[1440,900],[393,570],[844,390],[320,465],[820,850]]) {
     const home = cubeView(w,h);
     const cam = new THREE.PerspectiveCamera(30,w/h,10,15000);
@@ -186,7 +190,7 @@ test("cinema frames the entire equal-sided cube through a seamless 360-degree pa
       cam.lookAt(0,0,0);
       cam.updateMatrixWorld();
       let left=w,right=0,top=h,bottom=0;
-      for (const x of [-HALF,HALF]) for (const y of [-HALF,HALF]) for (const z of [-HALF,HALF]) {
+      for (const x of [-HALF.x,HALF.x]) for (const y of [-HALF.y,HALF.y]) for (const z of [-HALF.z,HALF.z]) {
         const p=new THREE.Vector3(x,y,z).project(cam);
         left=Math.min(left,(1+p.x)*w/2);
         right=Math.max(right,(1+p.x)*w/2);

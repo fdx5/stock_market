@@ -2,7 +2,7 @@ import { MathUtils, Vector3 } from "three";
 
 // The world never stretches when the surrounding instruments change layout.
 // Fit the eight projected corners, including the nearer, larger face.
-export const HALF = 600;
+export const HALF = Object.freeze(new Vector3(750, 600, 600));
 export const DISTANCE = 5100;
 
 export function cubeView(w: number, h: number, azimuth?: number, elevation?: number, distance = DISTANCE) {
@@ -19,7 +19,7 @@ export function cubeView(w: number, h: number, azimuth?: number, elevation?: num
   const across = new Vector3(Math.cos(yaw),0,-Math.sin(yaw));
   const up = new Vector3().crossVectors(forward,across);
   let x0=Infinity, x1=-Infinity, y0=Infinity, y1=-Infinity;
-  for (const x of [-HALF,HALF]) for (const y of [-HALF,HALF]) for (const z of [-HALF,HALF]) {
+  for (const x of [-HALF.x,HALF.x]) for (const y of [-HALF.y,HALF.y]) for (const z of [-HALF.z,HALF.z]) {
     const point = new Vector3(x,y,z);
     const scale = 1 / (distance - point.dot(forward));
     const a = point.dot(across)*scale, b = point.dot(up)*scale;
