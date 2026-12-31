@@ -150,8 +150,11 @@ void main() {
   float aureole = 1. / (1. + 245.*separation*separation);
   vec3 key = mix(vec3(.68,.82,1.),vec3(1.,.61,.34),skyMood.y);
   col += key * (.16*aureole + .72*exp(-64.*separation));
-  col += vec3(.011,.021,.041)*exp(-5.*separation);
-  col += curtain(d, clock) * skyMood.x * .76;
+  float moonAzimuth = abs(a - atan(moon.x, -moon.z));
+  float horizonGlow = exp(-6.2 * altitude - 2.2 * min(moonAzimuth, 6.2831853-moonAzimuth));
+  col += vec3(.018,.062,.098)*exp(-4.*separation);
+  col += vec3(.012,.054,.084)*horizonGlow;
+  col += curtain(d, clock) * skyMood.x;
   // Short meteor with a fading trail, never painted into the static plate.
   float cycle = floor(clock / 23.);
   float age = mod(clock, 23.) - 6.;
@@ -700,8 +703,8 @@ void main() {
   bedSand += vec3(.02, .24, .36) * caustic * (.45 + .55 * smoothstep(.04, .32, depth));
 
   // Selective absorption: blue penetrates farther than red in deep water.
-  vec3 sigA = vec3(.68, .142, .079);
-  vec3 sigS = vec3(.005, .042, .053);
+  vec3 sigA = vec3(.78, .095, .072);
+  vec3 sigS = vec3(.004, .054, .072);
   vec3 sigT = sigA + sigS;
   vec3 Tview = exp(-sigT * pathLen);
 
@@ -717,6 +720,21 @@ void main() {
   vec3 deepFloor = vec3(.0014, .019, .034) + vec3(.0032, .018, .028) * currents.b;
   vec3 bodyColor = max(bedSand * Tview + inMoon + inAmb, deepFloor * (1. - Tview.b));
 
+  // Wave Zone's cyan currents run beneath the reflected sky. The wider
+  // bands move with the swell, while fine caustics follow the ripple slope.
+  float bayFade = 1. - smoothstep(85., 260., range);
+  float auraA = .5 + .5 * sin(p.x * .078 - clock * .38 + sin(p.y * .062 + clock * .20) * 1.9);
+  float auraB = .5 + .5 * sin(p.y * .086 + clock * .32 + cos(p.x * .070 - clock * .18) * 1.6);
+  float auraSilk = smoothstep(.18, .88, auraA * .55 + auraB * .45);
+  float veinA = .5 + .5 * sin(p.x * .26 - p.y * .14 - clock * .68 + gR.x * 16.);
+  float veinB = .5 + .5 * sin(p.x * .19 + p.y * .24 - clock * .54 + gR.y * 16.);
+  float causticVeins = pow(veinA * veinB, 2.2) * (1. - smoothstep(32., 145., range));
+  float rippleSlopeMag = clamp(length(gR) * 5.2 + length(slope) * 1.8, 0., 1.);
+  vec3 bayCyanGlow = vec3(.002, .110, .185) * (.08 + .82 * auraSilk)
+                   + vec3(.014, .48, .66) * causticVeins * .34 * (.50 + .70 * auraSilk)
+                   + vec3(.022, .56, .74) * smoothstep(.12, .85, rippleSlopeMag) * (.10 + .18 * auraSilk);
+  bodyColor += bayCyanGlow * bayFade * (.32 + .28 * smoothstep(.04, .45, depth));
+
   // Thin, backlit crests transmit skylight. Troughs are shielded by
   // the swell in front of them, even where the surface is rough.
   float bioBand = 1. - smoothstep(32., 62., shoreRange);
@@ -731,13 +749,19 @@ void main() {
   float flare = smoothstep(.28, .82, bloom * .70 + currents.b * .30);
   float pulse = .80 + .38 * flare;
   float heightGlow = .34 + .66 * smoothstep(-.88, -.18, point.y);
+  vec3 bioTeal = vec3(.003,.29,.37);
+  vec3 bioCyan = mix(vec3(.014,.59,1.04),vec3(.035,.97,.72),flare);
+  float glowDepth = .48 + .52 * smoothstep(.0,.65,thinPeak+crestGlow*.5);
+  vec3 surge = bioTeal * (swellTurbulence*.32 + concaveFace*.48) * (.70+.40*flare)*glowDepth
+             + bioCyan * (crestGlow*(.32+.62*backLight)+thinPeak*(.08+.20*backLight))*(.38+.62*bioBand)*pulse;
+  bodyColor += surge*heightGlow*(.18+.82*nearShore);
   float crest = clamp(.6*thinPeak + .68*crestGlow + .22*concaveFace,0.,1.);
   float through = (.15+.85*backLight) * crest * heightGlow;
   vec3 transmission = mix(vec3(.009,.21,.27),vec3(.064,.19,.21),skyMood.y);
   bodyColor += transmission * through * (1. + .42*swellTurbulence);
   float shelter = smoothstep(-1.36,-.54,point.y);
   bodyColor *= .55+.45*shelter;
-  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel, 0., .98));
+  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel*.82+.018, 0., .94));
 
   // Subtle sculptural crest/trough liquid contrast (enhances wet 3D wave texture across open bay & surf!)
   float liquidRelief = .88 + .24 * smoothstep(-.16, .22, gR.y + ripples.b * .25 - .12);
@@ -757,8 +781,9 @@ void main() {
   float starSparkle = pow(max(dot(N, normalize(vec3(-.28, .66, -.70) + V)), 0.), 260.) * fresnel * gust * (1. - .45 * farCalm);
   float visibility = mix(.38,1.,shelter)*smoothstep(.0,.08,ndv);
   col += key * min(specMicro * .105 + specBroad*.67, 2.65) * visibility;
-  col += key * (.093*liquidShoulder + broadPath*fresnel*.054*(1.-.40*farCalm));
-  col += vec3(.45,.65,.94) * (min(bayGlitter,.52)*.51 + starSparkle*.19);
+  col += vec3(.34,.84,1.08)*liquidShoulder*.46;
+  col += vec3(.22,.70,.92)*broadPath*fresnel*(.076+.062*currents.b)*smoothstep(.0,.18,ndv)*(1.-.40*farCalm);
+  col += vec3(.46,.98,1.22)*min(bayGlitter,.62) + vec3(.74,1.04,1.32)*starSparkle*.55;
 
   // Subtle warm architectural spill light from our panoramic glass lounge onto the nearest wet swash!
   float loungeDist = max(0., -p.y - 7.5);
@@ -846,7 +871,7 @@ void main() {
   // Under-surface glow: plankton light in the turbulent water beneath breaking foam.
   float submergedPlume = clamp(wake * .60 + smoothstep(.10, .72, carried) * .62 + foldLine * .50 + crestDetail.x * .30 * bioBand, 0., 1.)
                        * (.40 + .60 * macro) * nearDetail * (1. - smoothstep(34., 50., shoreRange));
-  vec3 plumeCol = (vec3(.016,.155,.222)*(.72+.46*ndl)+vec3(.02,.07,.088)*macro)*pulse*heightGlow;
+  vec3 plumeCol = (vec3(.012,.38,.62)*(.72+.46*ndl)+vec3(.02,.14,.22)*macro)*pulse*heightGlow;
   col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .50 * (.20 + .80 * nearShore));
 
   // Deep trough shadow under the curling lip.
@@ -881,19 +906,25 @@ void main() {
   // Water films in the lace transmit the dark sea underneath. Multiple
   // scattering in a thick breaker makes foam approach the sky's colour.
   vec3 skyFill = mix(vec3(.095,.17,.255),vec3(.21,.133,.16),skyMood.y);
-  vec3 thinTone = mix(bodyColor,skyFill,.65);
-  vec3 thickTone = skyFill + key*(.18+.49*foamMoon)*mix(.62,1.,shelter);
+  vec3 thinTone = mix(vec3(.012,.11,.19),vec3(.08,.39,.52),smoothstep(.10,.70,thick+.25*amount))*pulse;
+  vec3 thickTone = mix(vec3(.18,.48,.61),vec3(.65,.86,.94),smoothstep(.35,.95,thick))*(.90+.30*flare);
+  thickTone = mix(thickTone,skyFill+key*(.18+.49*foamMoon)*mix(.62,1.,shelter),.35+.35*skyMood.y);
   vec3 foamCol = mix(thinTone,thickTone,bubblePacking);
   foamCol *= (.78+.24*foamMoon+.13*foamRim)*(.84+.28*foamH);
   foamCol += vec3(.12,.08,.05)*warmSpill*(.3+.4*thick);
   foamCol += key * pow(max(.0001,dot(foamN,H)),58.) * (thick*.44+swashRim*.35);
   float foamAlpha = clamp(cover*(.36+.57*bubblePacking+.12*cellWall)+swashEdge*.85,0.,.96);
   col = mix(col,foamCol,foamAlpha*nearDetail);
-  // Sparse flashes in freshly aerated surf, never a uniform light source.
+  // The foam carries cyan light through the wash and into the trough.
+  vec3 plankton = mix(vec3(.027,.22,.66),vec3(.012,.59,.49),flare);
+  col += plankton*cover*(.25+.55*thick)*.80*nearDetail;
+  col += vec3(.005,.10,.19)*nearShore*smoothstep(.15,.6,amount)*nearDetail;
   float flash = fresh*cover*nearDetail*smoothstep(.47,.89,flare)*bioBand;
   col += vec3(.009,.18,.20)*flash;
   float irregularFine = foamH;
-  col += key*meniscusSpec*.62;
+  float distantShoreGlow = (1.-smoothstep(.02,.34,depth))*smoothstep(.02,.22,rawDepth+.04)
+                         * smoothstep(14.,42.,range)*(1.-smoothstep(65.,145.,range));
+  col += vec3(.10,.86,1.28)*(meniscusSpec*.58+distantShoreGlow*.82*pulse);
 
   float fog = smoothstep(95., 315., range);
   // Long, broken reflections of the warm fishing villages at grazing angles.
@@ -1248,9 +1279,9 @@ function rollingSurf(
         // Night-glow roller: dark translucent water and moonlit froth; plankton light only where it churns.
         // Patches along the crest flare and fade over a few seconds, so no two breakers glow alike.
         float flare = smoothstep(.30, .78, fastFbm(field, vec2(stripe.x * .085 - clock * .045, clock * .060 + phaseSeed)));
-        vec3 deepCavity = mix(vec3(.009,.052,.103),vec3(.058,.036,.089),skyMood.y);
-        vec3 moonFroth = mix(vec3(.085,.245,.30),vec3(.24,.152,.17),skyMood.y);
-        vec3 brightCrest = mix(vec3(.51,.72,.89),vec3(1.,.64,.44),skyMood.y);
+        vec3 deepCavity = vec3(.008,.19,.35);
+        vec3 moonFroth = vec3(.035,.76,1.16);
+        vec3 brightCrest = mix(vec3(.36,1.02,1.32),vec3(.91,.83,.72),skyMood.y);
 
         vec3 color = mix(deepCavity, moonFroth, smoothstep(.10, .58, threads * .72 + topExposure * .38));
         color = mix(color, brightCrest, smoothstep(.52, .95, threads * .58 + ndl * .36 + topExposure * .36));
