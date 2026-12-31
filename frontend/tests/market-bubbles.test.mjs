@@ -227,6 +227,25 @@ test("the three vapor streams share one instanced mesh and the simulation clock"
   mesh.material.dispose();
 });
 
+test("glass stays saturated and distinct with missing, grey and similar logos", () => {
+  const { glassTint } = moduleFor("finish");
+  const hsl = color => color.getHSL({}, THREE.SRGBColorSpace);
+  const blue = new THREE.Color("#1667db");
+  const swatches = new Set();
+  for (const seed of [0, 2, 4, 6, 8]) {
+    const fallback = glassTint(seed);
+    assert.equal(glassTint(seed, new THREE.Color("#a9bfd2")).getHex(), fallback.getHex());
+    assert.equal(glassTint(seed, new THREE.Color("#8c8c8c")).getHex(), fallback.getHex());
+    assert.ok(hsl(fallback).s > .9);
+    const dyed = glassTint(seed, blue);
+    assert.ok(hsl(dyed).s > .9);
+    assert.ok(Math.abs(hsl(dyed).h - hsl(blue).h) <= 15.01 / 360);
+    swatches.add(fallback.getHex());
+    swatches.add(dyed.getHex());
+  }
+  assert.equal(swatches.size, 10);
+});
+
 test("optical profiles survive sorting and distinguish symbols in the same market", () => {
   const { finishFor } = moduleFor("finish");
   const symbols = Array.from({ length: 150 }, (_, i) => "kospi:" + String(i).padStart(6, "0"));

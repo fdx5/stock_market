@@ -15,7 +15,7 @@ import { disposeControls } from "../../threeCleanup";
 import { isUsQuote } from "../../quoteTone";
 
 import { Droplets, Skin, type Drop } from "./droplets";
-import { finishFor } from "./finish";
+import { finishFor, glassTint } from "./finish";
 import { OpticalSurface } from "./opticalSurface";
 import { cubeView, cinemaView, DISTANCE, HALF } from "./framing";
 import { Crystal } from "./crystal";
@@ -388,7 +388,8 @@ export class BubbleEngine {
           uHover: { value: 0 },
           uLogo: { value: null },
           uHasLogo: { value: 0 },
-          uTint: { value: new THREE.Color("#8fa9c4") },
+          uTint: { value: glassTint(seed) },
+          uLogoTint: { value: new THREE.Color("#a9bfd2") },
           uGlow: { value: g.clone() },
           uGlowAmt: { value: a },
           uGhost: { value: 1 },
@@ -449,7 +450,8 @@ export class BubbleEngine {
 
       logoPalette(d.logoUrl, d.code).then((tint) => {
         if (this.disposed || !this.orbs.includes(o)) return;
-        mat.uniforms.uTint.value.set(tint[0]);
+        const logoTint = mat.uniforms.uLogoTint.value.set(tint[0]);
+        mat.uniforms.uTint.value.copy(glassTint(seed, logoTint));
       });
       loadBubbleLogo(d.logoUrl, d.code).then((image) => {
         if (this.disposed || !this.orbs.includes(o)) return;

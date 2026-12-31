@@ -1,3 +1,15 @@
+import { Color, SRGBColorSpace } from "three";
+
+// Keep the dye stable through reordering and quote changes. Monochrome
+// and unavailable marks have no useful hue, so use the symbol's seed.
+export function glassTint(seed: number, logo?: Color) {
+  const hue = seed / 10;
+  const hsl = logo?.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+  // Separate similar brand colours by at most 15 degrees.
+  const dye = hsl && hsl.s >= .45 ? hsl.h + (hue - .5) / 12 : hue;
+  return new Color().setHSL(dye, .96, .53, SRGBColorSpace);
+}
+
 // The material belongs to the symbol, independent of quote order or price.
 // x = optical family, y = orientation, z = polish, w = internal length scale.
 export function finishFor(symbol: string): [number, number, number, number] {

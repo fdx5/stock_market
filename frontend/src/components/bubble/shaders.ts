@@ -85,7 +85,7 @@ uniform vec4 uNeighbor[3], uFinish;
 uniform vec3 uNeighborColor[3];
 uniform float uSurfaceMix;
 uniform float uGhost,uHasLogo,uGlowAmt,uTime,uSeed,uHover,uPulse,uDim;
-uniform vec3 uTint,uGlow;
+uniform vec3 uTint,uLogoTint,uGlow;
 uniform mat4 modelMatrix;
 varying vec3 vN,vV,vD;
 varying float vRipple;
@@ -126,7 +126,8 @@ void main(){
   float r=length(d);
   vec3 ink=uGlow*uGlow;
   vec3 brand=uTint/max(.17,max(max(uTint.r,uTint.b),uTint.g));
-  vec3 glass=mix(mix(brand,vec3(.08,.37,.62),.22),ink,.27);
+  // Keep the body distinct from the quote-coloured rim.
+  vec3 glass=mix(brand,ink,.065);
   vec3 film=.54+.46*cos(vec3(.4,2.5,4.6)+8.4*f+1.6*sin(3.*a+t));
   vec3 polar=mix(vec3(.15,.9,1.),vec3(.64,.34,1.),.5+.5*cos(a*2.-t));
   // Light passing through the back shell is attenuated through the thick
@@ -143,8 +144,7 @@ void main(){
   float sugar=(pocket.r*.68+core.r*.32-.46)*uSurfaceMix;
   float zest=smoothstep(.53,.88,pocket.r)*uSurfaceMix;
   float juice=.5+.5*sin(5.2*d.y+2.7*d.x+3.*sugar+.75*sin(4.8*T.x+t));
-  vec3 fruit=mix(brand,brand*brand,.39);
-  vec3 nectar=mix(fruit,vec3(1.,.28,.052),smoothstep(.32,.95,brand.r)*.35);
+  vec3 nectar=mix(brand,sqrt(brand),.32);
   vec3 pulp=mix(nectar,glass,juice*.55);
   float shell=exp(-sq((r-.74)*5.));
   float effervescence=kind==2.?1.68:(kind==0.?.10:.45);
@@ -202,11 +202,15 @@ void main(){
   // Beer-Lambert attenuation along the refracted chord. The polished
   // surface and neighboring reflections sit outside the tinted liquid.
   float chord=max(0.,-2.*dot(N,T));
-  vec3 absorption=vec3(.22)+.64*(1.-clamp(glass,0.,1.));
+  // Carry the dye across the shoulders without lifting the text backdrop.
+  float shoulder=smoothstep(.30,.72,r)*(1.-smoothstep(.90,1.04,r));
+  col+=nectar*shoulder*(.17+.19*juice+.16*zest);
+  // Preserve secondary channels in amber and turquoise through thick glass.
+  vec3 absorption=vec3(.14)+1.22*(1.-sqrt(clamp(glass,0.,1.)));
   col=(col+behind*behind*(.054+.61*veil)*(.45+nectar))*exp(-chord*absorption);
   float f0=sq((1.-eta)/(1.+eta));
   float fresnel=f0+(1.-f0)*pow(rim,5.);
-  col+=reflected*reflected*(.06+1.34*fresnel);
+  col+=reflected*reflected*(.06+1.34*fresnel)*mix(vec3(1.),brand,.57*shoulder);
   // Reflect adjacent drops as curved discs, using the deformed surface
   // as the origin of a view-space ray. Softer finishes blur their edges.
   for(int j=0;j<3;j++){
@@ -227,7 +231,8 @@ void main(){
   }
   float caustic=.57+.43*sin(5.*a+t+.8*sin(8.*T.x+uTime*.43));
   float edge=f-.22-.21*gloss-.062*sin(3.*a+t)-.05*sugar;
-  col+=mix(brand,polar,.53)*exp(-sq(edge*11.))*(.08+.42*caustic);
+  vec3 accent=uSeed<5. ? brand.gbr : brand.brg;
+  col+=mix(brand,accent,.38*caustic)*exp(-sq(edge*11.))*(.12+.56*caustic);
   col+=film*.26*exp(-sq((edge+.042)*40.))*caustic;
   // Separate the inner lens from a thin, quote-colored outer rim.
   col*=1.-(.43+.25*gloss)*exp(-sq((f-.285)*13.));
@@ -252,7 +257,7 @@ void main(){
   float arch=R.y-.57+.14*R.x+.05*sin(6.*R.x+t)+.18*V.y;
   col+=vec3(.56,.82,1.)*exp(-sq(arch*20.))*smoothstep(.24,.62,rim)*.66;
   float pool=lit.y+.79-.54*lit.x*lit.x+.018*cos(8.*lit.x+t);
-  col+=mix(glass,polar,.55)*exp(-sq(pool*(11.+17.*gloss))-sq(lit.x*1.95))*.76;
+  col+=mix(glass,polar,.19)*exp(-sq(pool*(11.+17.*gloss))-sq(lit.x*1.95))*.76;
   col+=vec3(.91,.96,1.)*exp(-sq(pool*67.)-sq((lit.x-.25)*6.))*.84;
   col+=mix(glass,ink,.45)*hit*pow(rim,.8)*1.3;
   // Dark and bright sides of the meniscus, refracted smoke in front of the lens.
@@ -278,7 +283,7 @@ void main(){
   float aa=max(.005,fwidth(radius));
   float badge=1.-smoothstep(.221-aa,.221+aa,radius);
   vec4 logo=texture2D(uLogo,seal/.433+.5);
-  float luminance=dot(uTint,vec3(.2126,.7152,.0722));
+  float luminance=dot(uLogoTint,vec3(.2126,.7152,.0722));
   vec3 backing=luminance>.46 ? vec3(.006,.017,.038) : vec3(.84,.91,.99);
   col*=1.-.67*spot(seal+vec2(0.,.04),vec2(3.8));
   col=mix(col,mix(backing,logo.rgb,logo.a*uHasLogo),badge);
