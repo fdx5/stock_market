@@ -404,8 +404,21 @@ function onVisibility() {
 
 let warmListening = false;
 let unlockListening = false;
+// A touch on the 3D chamber starts a drag or orbit. Leave player startup
+// for the next gesture outside it, including the music controls themselves.
+function isDropGesture(event: Event) {
+  return event.type === "pointerdown" && (event as PointerEvent).pointerType === "touch"
+    && event.target instanceof Element && !!event.target.closest(".ob-stage");
+}
+function warmOnTouch(event: PointerEvent) {
+  if (isDropGesture(event)) return;
+  window.removeEventListener("pointerdown", warmOnTouch);
+  warmListening = false;
+  if (mounted) build();
+}
 function unlockPlayback(event: Event) {
   if (!event.isTrusted || !mounted || !state.on || !wantsPlayback || document.hidden) return;
+  if (isDropGesture(event) && !player) return;
   if (event.target instanceof Element && event.target.closest(".d2-bgm")) return;
   if (!player || !ready) { build(); return; }
   if (playerState() === YT_PLAYING) return;
@@ -443,14 +456,11 @@ export function attachDeskBgm(): () => void {
   }
   /* On a touch screen the player must already be built when the reader taps ON,
      because iOS only lets a play made inside that tap through — and building
-     takes a script and a frame. So the first touch anywhere on a desk page
+     takes a script and a frame. So the first non-chamber touch on a desk page
      builds it, paused and silent. A mouse has hover to warm it instead. */
   if (!warmListening && !player && window.matchMedia("(hover: none)").matches) {
     warmListening = true;
-    window.addEventListener("pointerdown", () => {
-      warmListening = false;
-      if (mounted) build();
-    }, { once: true, passive: true });
+    window.addEventListener("pointerdown", warmOnTouch, { passive: true });
   }
   return () => {
     mounted -= 1;
@@ -461,6 +471,8 @@ export function attachDeskBgm(): () => void {
         setDeskBgmOn(false, false);
         window.removeEventListener("pointerdown", unlockPlayback, true);
         window.removeEventListener("keydown", unlockPlayback, true);
+        window.removeEventListener("pointerdown", warmOnTouch);
+        warmListening = false;
         unlockListening = false;
       }
     }, 800);

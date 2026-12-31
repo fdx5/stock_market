@@ -132,6 +132,11 @@ test('music credits list every approved source with intact Korean text', () => {
 });
 
 async function playerRuntime(storage = memoryStorage(), enabled = true, random = () => .35) {
+  const pointers = new Set();
+  class Element {
+    constructor(selector) { this.selector = selector; }
+    closest(selector) { return this.selector === selector ? this : null; }
+  }
   const timers = new Map(), events = new Map(), frames = [], calls = [];
   let nextTimer = 0, options, player, actual = -1;
   const session = playlist.createBgmSession(storage, random);
@@ -150,7 +155,8 @@ async function playerRuntime(storage = memoryStorage(), enabled = true, random =
     localStorage:{getItem:() => enabled ? null : 'off', setItem() {}},
     setTimeout: fn => { timers.set(++nextTimer, fn); return nextTimer; }, clearTimeout:id=>timers.delete(id),
     setInterval: fn => { timers.set(++nextTimer, fn); return nextTimer; }, clearInterval:id=>timers.delete(id),
-    addEventListener() {},
+    addEventListener(name, fn) { if (name === 'pointerdown') pointers.add(fn); },
+    removeEventListener(name, fn) { if (name === 'pointerdown') pointers.delete(fn); },
   };
   const document = { createElement:element, body:element(), visibilityState:'visible', addEventListener:(name,fn)=>events.set(name,fn) };
   const dependencies = {
@@ -158,13 +164,33 @@ async function playerRuntime(storage = memoryStorage(), enabled = true, random =
     '../youtubePlayer':{loadApi:async()=>({Player})},
     '../bgmPlaylist':{...playlist,bgmSession:session},
   };
-  const store = load('desk2/deskBgmStore', {window,document,URLSearchParams}, name => dependencies[name]);
+  const store = load('desk2/deskBgmStore', {window,document,URLSearchParams,Element}, name => dependencies[name]);
   const entrance = load('useYouTubeBgm', {}, name => name === 'react' ? dependencies.react : store);
   const flush = async () => { for(let i=0;i<5;i++) await Promise.resolve(); };
   const emit = data => {actual=data;options.events.onStateChange({data,target:player});};
   return {store,entrance,storage,session,frames,calls,timers,events,document,flush,emit,
+    touchMode() { window.matchMedia = () => ({matches:true}); },
+    touch(selector) {
+      const event = { type:'pointerdown', pointerType:'touch', isTrusted:true, target:new Element(selector) };
+      for (const fn of [...pointers]) fn(event);
+    },
     ready:()=>options.events.onReady({target:player}), error:()=>options.events.onError()};
 }
+test('a drop gesture leaves audio startup for the next touch outside the chamber', async () => {
+  for (const enabled of [true, false]) {
+    const r = await playerRuntime(memoryStorage(), enabled);
+    r.touchMode();
+    r.store.attachDeskBgm();
+    r.touch('.ob-stage');
+    r.touch('.ob-stage');
+    await r.flush();
+    assert.equal(r.frames.length, 0);
+    r.touch('.d2-bgm');
+    await r.flush();
+    assert.equal(r.frames.length, 1);
+    assert.equal(r.store.getDeskBgmState().on, enabled);
+  }
+});
 test('entrance and desk use one iframe; warm-up is silent and pause/off never redraw the order', async () => {
   const r = await playerRuntime(memoryStorage(), false);
   const initial = r.store.getDeskBgmState().track.id;
