@@ -26,7 +26,8 @@ export class Crystal {
   private clock = { value: 0 };
   readonly fog = turbulence();
   private pixels = new THREE.Vector2(1,1);
-  private frame = { value: new THREE.FramebufferTexture(1,1) };
+  readonly frame = { value: new THREE.FramebufferTexture(1,1) };
+  private backdropReady = false;
   private vapor: ReturnType<typeof createVapor>;
   private front = new THREE.Scene();
   private inner: THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial>;
@@ -108,9 +109,10 @@ export class Crystal {
     return this.lenses.get(key) ?? fallback;
   }
 
-  update(renderer:THREE.WebGLRenderer,time:number,camera:THREE.PerspectiveCamera,drops:(Drop & {glow:THREE.Color})[],inspect:boolean,dt:number){
+  update(renderer:THREE.WebGLRenderer,time:number,camera:THREE.PerspectiveCamera,drops:(Drop & {glow:THREE.Color, tint:THREE.Color})[],inspect:boolean,dt:number){
     this.focus.value+=((inspect?1:0)-this.focus.value)*(1-Math.exp(-.12*dt));
     renderer.getDrawingBufferSize(this.pixels);
+    this.backdropReady=false;
     const smooth = 1-Math.exp(-5*Math.max(0,time-this.clock.value));
     this.clock.value=time;
     const look=camera.getWorldDirection(this.look);
@@ -127,13 +129,19 @@ export class Crystal {
       flow.y+=(o.v.y*scale-flow.y)*smooth;
       flow.z+=(o.v.z*scale-flow.z)*smooth;
       flow.w=o.wobble;
-      this.colors[i].copy(o.glow);
+      this.colors[i].copy(o.tint).lerp(o.glow,.15);
     }
   }
 
-  // Copy the live scene at drawing-buffer resolution, including MSAA resolve.
-  // The front bevel can then refract the actual moving drops and rear walls.
-  transmit(renderer:THREE.WebGLRenderer,camera:THREE.Camera) {
+  // Transparent lenses are depth sorted. Whichever draws first captures
+  // the lit chamber, before any labels are present in the framebuffer.
+  captureBackdrop = (renderer:THREE.WebGLRenderer) => {
+    if (this.backdropReady) return;
+    this.copyFrame(renderer);
+    this.backdropReady=true;
+  };
+
+  private copyFrame(renderer:THREE.WebGLRenderer) {
     const image=this.frame.value.image;
     if(image.width!==this.pixels.x || image.height!==this.pixels.y){
       this.frame.value.dispose();
@@ -141,6 +149,12 @@ export class Crystal {
       this.frame.value.minFilter=this.frame.value.magFilter=THREE.LinearFilter;
     }
     renderer.copyFramebufferToTexture(this.frame.value);
+  }
+
+  // All lenses have finished sampling. Reuse the same native-size texture
+  // for the front bevel, which must also refract the moving drops.
+  transmit(renderer:THREE.WebGLRenderer,camera:THREE.Camera) {
+    this.copyFrame(renderer);
     renderer.autoClear=false;
     renderer.render(this.front,camera);
     renderer.autoClear=true;

@@ -79,20 +79,24 @@ void main(){
 export const SPHERE_FRAG = STUDIO_LIGHTS + /* glsl */ `
 uniform highp sampler3D uFog;
 uniform vec3 uHalf;
-uniform sampler2D uLogo,uCaption,uSurface,uSpace;
+uniform sampler2D uLogo,uCaption,uSurface,uSpace,uFrame;
 uniform vec2 uPan;
 uniform vec4 uNeighbor[3], uFinish;
 uniform vec3 uNeighborColor[3];
 uniform float uSurfaceMix;
 uniform float uGhost,uHasLogo,uGlowAmt,uTime,uSeed,uHover,uPulse,uDim;
 uniform vec3 uTint,uLogoTint,uGlow;
-uniform mat4 modelMatrix;
+uniform mat4 modelMatrix,projectionMatrix;
 varying vec3 vN,vV,vD;
 varying float vRipple;
 float sq(float x){return x*x;}
 float spot(vec2 q,vec2 stretch){
   vec2 p=q*stretch;
   return exp(-dot(p,p));
+}
+float wallDistance(vec3 origin,vec3 dir){
+  vec3 span=(uHalf-sign(dir)*origin)/max(abs(dir),vec3(.0001));
+  return max(0.,min(span.x,min(span.y,span.z)));
 }
 void main(){
   // View-local tangent frame keeps the quote facing the observer as the
@@ -193,21 +197,55 @@ void main(){
   }
   col+=nectar*exp(-sq((r-.69)*5.5))*smoothstep(-.4,.85,flank)*.37;
   col+=mix(brand,vec3(1.,.81,.46),.2)*zest*shell*.31;
-  // Refract the nebula through the two interfaces of the drop. Internal
-  // light pools on the side opposite the dominant reflection.
-  vec3 exitNormal=normalize(N-2.*dot(N,T)*T);
+  // Follow the light through both interfaces to the chamber wall. Project
+  // the hit with the live camera, including the offset used by cinema mode.
+  float lensRadius=length(modelMatrix[0].xyz);
+  float chord=max(0.,-2.*dot(N,T));
+  vec3 exitNormal=normalize(N+chord*T);
   vec3 ray=refract(T,-exitNormal,1./eta);
-  vec3 behind=texture2D(uSpace,.5+uPan+.61*ray.xy).rgb;
+  mat3 toWorld=transpose(mat3(viewMatrix));
+  vec3 positionWS=cameraPosition-toWorld*vV;
+  vec3 path=T*(chord*lensRadius);
+  vec3 exitWS=positionWS+toWorld*path;
+  vec3 rayWS=toWorld*ray;
+  float travel=wallDistance(exitWS,rayWS);
+  vec4 clip=projectionMatrix*vec4(path-vV+travel*ray,1.);
+  vec2 uv=.5+.5*clip.xy/max(1.,clip.w);
+  vec2 border=min(uv,1.-uv);
+  float visible=smoothstep(0.,.065,min(border.x,border.y))*step(1.,clip.w);
+  // Slight dispersion at oblique angles. Fall back to the environment
+  // beyond the screen rather than stretching its last row of pixels.
+  vec2 split=ray.xy*(.001+.005*rim+.002*vRipple);
+  vec3 chamber=texture2D(uFrame,uv).rgb;
+  chamber.r=texture2D(uFrame,uv-split).r;
+  chamber.b=texture2D(uFrame,uv+split).b;
+  vec3 sky=texture2D(uSpace,.5+uPan+.61*ray.xy).rgb;
+  vec3 behind=mix(sky,chamber,visible*.94);
   vec3 reflected=texture2D(uSpace,.5+uPan+.63*R.xy).rgb;
+  // Nearby lenses refracted through the far surface have a tinted rim
+  // and a dim centre. Use the same three neighbours as the front reflection.
+  vec3 exitPoint=vD*lensRadius+path;
+  // A second, inverted image of the studio panels travels through the gel.
+  vec3 through=studioLights(exitWS/uHalf.y,rayWS,.09+.22*(1.-gloss))*1.85;
+  for(int j=0;j<3;j++){
+    vec4 other=uNeighbor[j];
+    if(other.w<=0.) continue;
+    vec3 delta=(other.xyz-exitPoint)/other.w;
+    float along=dot(delta,ray);
+    float miss=length(delta-ray*along);
+    float width=clamp(fwidth(miss)+.11-.08*gloss,.04,.65);
+    float disc=smoothstep(.0,.65,along)*(1.-smoothstep(1.-width,1.+width,miss));
+    float lip=exp(-sq((miss-.82)/(.08+width)));
+    through+=uNeighborColor[j]*disc*(.16+1.22*lip);
+  }
   // Beer-Lambert attenuation along the refracted chord. The polished
   // surface and neighboring reflections sit outside the tinted liquid.
-  float chord=max(0.,-2.*dot(N,T));
   // Carry the dye across the shoulders without lifting the text backdrop.
   float shoulder=smoothstep(.30,.72,r)*(1.-smoothstep(.90,1.04,r));
   col+=nectar*shoulder*(.17+.19*juice+.16*zest);
   // Preserve secondary channels in amber and turquoise through thick glass.
   vec3 absorption=vec3(.14)+1.22*(1.-sqrt(clamp(glass,0.,1.)));
-  col=(col+behind*behind*(.054+.61*veil)*(.45+nectar))*exp(-chord*absorption);
+  col=(col+(behind*behind+through)*(.054+.86*veil)*(.45+nectar))*exp(-chord*absorption);
   float f0=sq((1.-eta)/(1.+eta));
   float fresnel=f0+(1.-f0)*pow(rim,5.);
   col+=reflected*reflected*(.06+1.34*fresnel)*mix(vec3(1.),brand,.57*shoulder);
@@ -216,7 +254,7 @@ void main(){
   for(int j=0;j<3;j++){
     vec4 other=uNeighbor[j];
     if(other.w<=0.) continue;
-    vec3 toward=(other.xyz-vD*length(modelMatrix[0].xyz))/other.w;
+    vec3 toward=(other.xyz-vD*lensRadius)/other.w;
     float projection=dot(R,toward);
     float miss=length(toward-R*projection);
     float blur=.46-.35*gloss+min(.52,fwidth(miss));
@@ -250,15 +288,11 @@ void main(){
   col*=1.-.48*strength*(1.-smoothstep(.55,1.,bubble));
   col+=strength*vec3(.74,.92,1.)*(.28*exp(-sq((bubble-.83)*4.))+
        1.45*spot(delta-vec2(-.24,.39),vec2(3.8)));
-  vec3 positionWS=cameraPosition-transpose(mat3(viewMatrix))*vV;
-  vec3 reflectedWS=transpose(mat3(viewMatrix))*R;
+  vec3 reflectedWS=toWorld*R;
   vec3 panels=studioLights(positionWS/uHalf.y,reflectedWS,.04+.27*sq(1.-gloss));
   col+=panels*(.40+1.8*gloss)*(.56+4.*fresnel);
   float arch=R.y-.57+.14*R.x+.05*sin(6.*R.x+t)+.18*V.y;
   col+=vec3(.56,.82,1.)*exp(-sq(arch*20.))*smoothstep(.24,.62,rim)*.66;
-  float pool=lit.y+.79-.54*lit.x*lit.x+.018*cos(8.*lit.x+t);
-  col+=mix(glass,polar,.19)*exp(-sq(pool*(11.+17.*gloss))-sq(lit.x*1.95))*.76;
-  col+=vec3(.91,.96,1.)*exp(-sq(pool*67.)-sq((lit.x-.25)*6.))*.84;
   col+=mix(glass,ink,.45)*hit*pow(rim,.8)*1.3;
   // Dark and bright sides of the meniscus, refracted smoke in front of the lens.
   col*=1.-.51*exp(-sq((f-.44)*14.));
@@ -266,14 +300,9 @@ void main(){
   vec3 qFog=p*vec3(.55,.68,.47);
   float wind=uTime*.134;
   vec2 mist=texture(uFog,qFog+vec3(wind,-wind*.48,.31*wind)).rg;
-  vec3 viewWS=transpose(mat3(viewMatrix))*V;
-  vec3 span=(uHalf-sign(viewWS)*positionWS)/max(abs(viewWS),vec3(.0001));
-  float depth=clamp(min(span.x,min(span.y,span.z))/(2.*uHalf.y),0.,1.);
+  float depth=clamp(wallDistance(positionWS,toWorld*V)/(2.*uHalf.y),0.,1.);
   col+=(vec3(.58,.16,1.)*smoothstep(.57,.86,mist.r)+vec3(.01,.7,1.)*
     smoothstep(.54,.94,mist.g))*depth*veil*.27;
-  // The moving fluid has a separate focal plane.
-  vec3 spectral=texture2D(uSpace,.5+uPan+.64*ray.xy+.015*N.xy).rgb;
-  col+=abs(spectral-behind)*(.32+vRipple)*veil;
   float foc=R.x+.19*R.y+.04*sin(11.*R.y+t);
   col+=mix(polar,vec3(1.),.67)*exp(-abs(foc-.52)*53.)*pow(rim,1.9);
   col+=mix(brand,vec3(.92,.99,1.),.42)*vRipple*.59*veil;

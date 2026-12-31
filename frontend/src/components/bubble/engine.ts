@@ -59,6 +59,7 @@ interface Orb extends Drop {
   dim: number;
   dimTarget: number;
   seed: number;
+  tint: THREE.Color;
   glow: THREE.Color;
   glowTarget: THREE.Color;
   glowAmt: number;
@@ -364,6 +365,7 @@ export class BubbleEngine {
       let hash = 0;
       for (const c of d.key) hash = (Math.imul(31, hash) + c.charCodeAt(0)) | 0;
       const seed = ((Math.imul(hash, 2654435761) >>> 0) / 4294967296) * 10;
+      const tint = glassTint(seed);
       const mat = new THREE.ShaderMaterial({
         vertexShader: SPHERE_VERT,
         fragmentShader: SPHERE_FRAG,
@@ -373,7 +375,7 @@ export class BubbleEngine {
           uTime: { value: 0 },
           uSeed: { value: seed },
           uFinish: { value: new THREE.Vector4(...finishFor(d.key)) },
-          uSpace:this.crystal.space, uPan:this.crystal.pan,
+          uSpace:this.crystal.space, uPan:this.crystal.pan, uFrame:this.crystal.frame,
           uFog:{value:this.crystal.fog}, uHalf:{value:this.crystal.half},
           uNeighbor: { value: Array.from({ length: 3 }, () => new THREE.Vector4()) },
           uNeighborColor: { value: Array.from({ length: 3 }, () => new THREE.Color()) },
@@ -388,7 +390,7 @@ export class BubbleEngine {
           uHover: { value: 0 },
           uLogo: { value: null },
           uHasLogo: { value: 0 },
-          uTint: { value: glassTint(seed) },
+          uTint: { value: tint },
           uLogoTint: { value: new THREE.Color("#a9bfd2") },
           uGlow: { value: g.clone() },
           uGlowAmt: { value: a },
@@ -400,6 +402,7 @@ export class BubbleEngine {
       });
       const mesh = new THREE.Mesh(this.sphereGeo, mat);
       mesh.renderOrder = 1;
+      mesh.onBeforeRender = this.crystal.captureBackdrop;
       const halo = new THREE.Mesh(
         this.haloGeo,
         new THREE.ShaderMaterial({
@@ -440,6 +443,7 @@ export class BubbleEngine {
         dim: 0,
         dimTarget: 0,
         seed,
+        tint,
         glow: g.clone(),
         glowTarget: g.clone(),
         glowAmt: 0,
@@ -448,10 +452,10 @@ export class BubbleEngine {
       };
       this.orbs.push(o);
 
-      logoPalette(d.logoUrl, d.code).then((tint) => {
+      logoPalette(d.logoUrl, d.code).then((palette) => {
         if (this.disposed || !this.orbs.includes(o)) return;
-        const logoTint = mat.uniforms.uLogoTint.value.set(tint[0]);
-        mat.uniforms.uTint.value.copy(glassTint(seed, logoTint));
+        const logoTint = mat.uniforms.uLogoTint.value.set(palette[0]);
+        tint.copy(glassTint(seed, logoTint));
       });
       loadBubbleLogo(d.logoUrl, d.code).then((image) => {
         if (this.disposed || !this.orbs.includes(o)) return;
@@ -818,8 +822,8 @@ export class BubbleEngine {
         delta.transformDirection(this.camera.matrixWorldInverse).multiplyScalar(distance);
         position.set(delta.x, delta.y, delta.z, other.r);
         const fade = THREE.MathUtils.smoothstep(ranks[j] - ranks[3], 0, .18);
-        u.uNeighborColor.value[j].copy(other.mesh.material.uniforms.uTint.value)
-          .lerp(other.glow, .35).multiplyScalar(fade * ranks[j]);
+        u.uNeighborColor.value[j].copy(other.tint)
+          .lerp(other.glow, .15).multiplyScalar(fade * ranks[j]);
       }
       o.mesh.position.copy(o.p);
       o.mesh.scale.setScalar(o.r);

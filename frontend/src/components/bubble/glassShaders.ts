@@ -100,6 +100,8 @@ void main(){
   float shadow=0.;
   vec3 keyDir=normalize(keyCenter-world/uHalf.y);
   float incoming=max(0.,dot(N,keyDir));
+  vec3 lightAxis=normalize(cross(keyDir,vec3(0.,0.,1.)));
+  float nearest=1.e6;
   for(int j=0;j<20;j++){
       vec3 to=uCenters[j].xyz-world;
       float r=uCenters[j].w, z=dot(to,R);
@@ -115,35 +117,50 @@ void main(){
       wake.w+=weight*dot(-trail,I);
       strength+=weight;
       scatter+=weight*uColors[j]*(.014+.14*current.w);
-      // A nearby drop casts a soft shadow with a bright refracted boundary.
+      // Contact darkens the glass directly under the drop. The transmitted
+      // key light concentrates into a smaller pool a little farther away.
+      float clearance=max(0.,dot(to,N)/r-1.);
+      float nearWall=1.-smoothstep(0.,1.35,clearance);
+      float distance2=dot(to,to)/(r*r);
+      shadow+=nearWall*.86*(1.-smoothstep(1.,2.4,distance2));
       float along=dot(to,keyDir)/r;
-      if(incoming>0. && along>0. && along<4.){
+      if(incoming>0. && along>0. && along<5.){
         vec3 lateral=to/r-along*keyDir;
         float radial=dot(lateral,lateral);
-        float falloff=incoming*(1.-smoothstep(1.,4.,along));
-        shadow+=falloff*(1.-smoothstep(.18,1.+.36*along,radial));
-        float band=(radial-.58)/(.12+.16*along);
-        caustics+=mix(uColors[j],vec3(1.),.45)*falloff*exp(-band*band);
+        float falloff=incoming*(1.-smoothstep(1.,5.,along));
+        shadow+=falloff*(1.-smoothstep(.18,1.+.42*along,radial));
+        float focus=1./(1.+2.*(along-1.55)*(along-1.55));
+        float x=dot(lateral,lightAxis);
+        float ellipse=radial+1.65*x*x;
+        float pool=exp(-ellipse*(2.+9.*focus));
+        float band=(ellipse-.68+.49*focus)/(.09+.09*along);
+        caustics+=falloff*(uColors[j]*(.72*pool+.41*exp(-band*band))
+          +vec3(.84,.96,1.)*focus*pool*pool*.75);
       }
-      if(side<.01) continue;
+      if(z<=0. || z>=nearest) continue;
       vec3 off=to-R*z;
       float h=dot(off,off)/max(r*r,.01);
-      if(z>0. && h<1.22){
-        float bell=exp(-abs(h-.79)*7.);
+      // The reflection of a touching sphere is sharp. Distant reflections
+      // scatter across the polished plane and lose their crisp outline.
+      float blur=.06+.46*smoothstep(.0,5.,clearance);
+      if(h<1.+blur){
+        nearest=z;
+        float bell=exp(-abs(h-.74)/(.11+.52*blur));
         vec3 local=mat3(viewMatrix)*off/r;
-        float shine=exp(-24.*dot(local.xy-vec2(.31,-.53),local.xy-vec2(.31,-.53)));
-        vec3 echo=(.24+.48*bell)*uColors[j]+vec3(.62,.8,1.)*shine;
-        reflection=mix(reflection,echo,.68*(1.-smoothstep(.85,1.21,h)));
+        vec2 highlight=local.xy-vec2(.31,-.53);
+        float shine=exp(-dot(highlight,highlight)/(.023+.11*blur));
+        vec3 echo=(.36+.73*bell)*uColors[j]+vec3(.74,.9,1.)*shine;
+        reflection=mix(reflection,echo,(.82-.45*blur)*(1.-smoothstep(1.-blur,1.+blur,h)));
       }
   }
-  col=mix(col,reflection, .045+.13*side+.19*fresnel(cosine));
+  col=mix(col,reflection, .065+.21*side+.24*fresnel(cosine));
   vec3 ray=mix(I,vec3(.00001),lessThan(abs(I),vec3(.00001)));
   vec3 span=(-sign(ray)*uHalf-cameraPosition)/ray;
   float travel=length(world-cameraPosition)-max(0.,max(max(span.x,span.y),span.z));
   wake.w=1.-wake.w/max(.001,strength*travel);
   wake.xyz/=max(1.,strength);
   vec3 vapor=clouds(I,max(0.,travel),wake);
-  col=col/(1.+.64*shadow)+.16*caustics;
+  col=col/(1.+.84*shadow)+.46*caustics/(1.+.52*caustics);
   col+=vapor*.93/(1.+.34*vapor)+scatter;
   col*=1.-.46*uFocus;
   col*=1.-.14*side;
