@@ -10,7 +10,7 @@ spec.loader.exec_module(policy)
 
 
 def simulate(path="/market-bubbles", media=b"text/html; charset=utf-8", extra=(),
-             scheme="https", host=b"kospimap.com", enabled=True):
+             scheme="https", host=b"kospimap.com", enabled=True, render_tls=False):
     messages = []
 
     async def record(message):
@@ -22,7 +22,7 @@ def simulate(path="/market-bubbles", media=b"text/html; charset=utf-8", extra=()
         await send({"type": "http.response.body", "body": b"a", "more_body": True})
         await send({"type": "http.response.body", "body": b"b"})
 
-    app = policy.SecurityHeaders(sample) if enabled else sample
+    app = policy.SecurityHeaders(sample, render_tls=render_tls) if enabled else sample
     asyncio.run(app({"type": "http", "path": path, "scheme": scheme,
                      "headers": [(b"host", host)]}, None, record))
     return messages
@@ -51,6 +51,11 @@ class ResponseTests(unittest.TestCase):
         self.assertEqual(headers()[key], b"max-age=31536000")
         self.assertNotIn(key, headers(scheme="http"))
         self.assertNotIn(key, headers(host=b"localhost:5377"))
+
+    def test_render_tls_termination(self):
+        key = b"strict-transport-security"
+        self.assertEqual(headers(scheme="http", render_tls=True)[key], b"max-age=31536000")
+        self.assertNotIn(key, headers(scheme="http", render_tls=True, host=b"localhost"))
 
     def test_private_cache(self):
         for path in ("/admin", "/api/admin/example", "/api/support", "/api/my-heatmap/"):

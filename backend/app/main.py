@@ -1051,4 +1051,4 @@ app.add_middleware(RetiredRoutes)
 
 # Apply response defaults to the SPA, static files and API, including early replies.
 from app.security_headers import SecurityHeaders
-app.add_middleware(SecurityHeaders)
+app.add_middleware(SecurityHeaders, render_tls=os.environ.get("RENDER", "").lower() == "true")

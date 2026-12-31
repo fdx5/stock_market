@@ -5,8 +5,9 @@ _HOSTS = {b"kospimap.com", b"www.kospimap.com"}
 
 
 class SecurityHeaders:
-    def __init__(self, app):
+    def __init__(self, app, *, render_tls=False):
         self.app = app
+        self.render_tls = render_tls
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -26,7 +27,9 @@ class SecurityHeaders:
                 default(b"referrer-policy", b"strict-origin-when-cross-origin")
                 default(b"permissions-policy", b"camera=(), microphone=(), usb=(), geolocation=(self)")
                 host = next((v for k, v in scope.get("headers", ()) if k.lower() == b"host"), b"")
-                if scope.get("scheme") == "https" and host.lower().split(b":", 1)[0] in _HOSTS:
+                # Render terminates TLS and redirects HTTP on custom domains.
+                # The internal ASGI hop can be HTTP. Do not trust client proxy headers.
+                if (self.render_tls or scope.get("scheme") == "https") and host.lower().split(b":", 1)[0] in _HOSTS:
                     default(b"strict-transport-security", b"max-age=31536000")
 
                 media = next((v for k, v in headers if k.lower() == b"content-type"), b"")
