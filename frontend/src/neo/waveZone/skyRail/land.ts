@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { cdn } from "../../../staticCdn";
+import { gitSources } from "../../../gitAssets";
 import { Pass } from "./gpu";
 
 /** The baked ground: heights kept on the CPU (to stand things on it) and on the GPU (to draw it). */
@@ -8,10 +9,11 @@ export const near = { n: 2048, cell: 2.5, span: 5120 }, far = { n: 1024, cell: 2
 const folder = "/3d/wave-zone/rail/";
 export const railFile = (name: string) => cdn(folder + name);
 /** The deadline includes the response body. A stalled edge must not strand the
- * loading screen. Reuse the same relative path on the app origin on failure. */
+ * loading screen. Retry the exact same Git commit through a second edge. */
 async function download<T>(name: string, signal: AbortSignal, decode: (res: Response) => Promise<T>) {
   const path = name.startsWith("/") ? name : folder + name, remote = cdn(path);
-  for (const url of remote === path ? [path] : [remote, path]) {
+  const sources = gitSources(remote);
+  for (const url of sources) {
     if (signal.aborted) throw new DOMException("aborted", "AbortError");
     const controller = new AbortController();
     const cancel = () => controller.abort();
@@ -22,7 +24,7 @@ async function download<T>(name: string, signal: AbortSignal, decode: (res: Resp
       if (!response.ok) throw Error(`Sky Rail asset ${name}: ${response.status}`);
       return await decode(response);
     } catch (error) {
-      if (url === path || signal.aborted) throw error;
+      if (url === sources[sources.length-1] || signal.aborted) throw error;
     } finally {
       clearTimeout(deadline);
       signal.removeEventListener("abort", cancel);
@@ -43,7 +45,7 @@ export function loadRailTexture(loader: THREE.TextureLoader, name: string, signa
 }
 
 export async function inflate(nameOrPath: string, size: number, signal: AbortSignal) {
-  const response = nameOrPath.includes("/") ? await fetch(nameOrPath, { signal }) : await fetchRail(nameOrPath, signal);
+  const response = await fetchRail(nameOrPath, signal);
   if (!response.ok || !response.body) throw Error(`Sky Rail ground ${response.status}`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   // A server may already have undone the gzip (Content-Encoding); the magic number tells.

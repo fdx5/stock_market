@@ -210,16 +210,18 @@
     "alt": "K Stock Hub 나스닥 궤도 — NASDAQ orbit"
   },
   "/market-bubbles": {
-    "title": "증시 버블 | K Stock Hub",
-    "description": "기업의 규모와 가격 움직임을 버블의 크기와 색으로 비교하세요.",
-    "image": "/img/social/market-bubbles-672e0d68fa.png",
-    "alt": "K Stock Hub 증시 버블 — Market bubbles"
+    "title": "증시 물방울 | K Stock Hub",
+    "description": "기업의 규모와 가격 움직임을 물방울의 크기와 색으로 비교하세요.",
+    "image": "/img/social/market-bubbles-3703d449fe.png",
+    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/kospimap-assets@41cba9d5958c7c8cc3ccbb5f6cd594912594ebb5/frontend/public",
+    "alt": "K Stock Hub 증시 물방울 — Market Drops"
   },
   "/market-bubbles2": {
-    "title": "증시 버블 NEO | K Stock Hub",
-    "description": "네오 스타일의 시장 버블 공간에서 종목 간 규모와 움직임을 살펴보세요.",
-    "image": "/img/social/market-bubbles2-7171250393.png",
-    "alt": "K Stock Hub 증시 버블 NEO — Market bubbles NEO"
+    "title": "증시 물방울 NEO | K Stock Hub",
+    "description": "네오 스타일의 증시 물방울 화면에서 종목 간 규모와 움직임을 살펴보세요.",
+    "image": "/img/social/market-bubbles2-89307149f5.png",
+    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/kospimap-assets@41cba9d5958c7c8cc3ccbb5f6cd594912594ebb5/frontend/public",
+    "alt": "K Stock Hub 증시 물방울 NEO — Market Drops NEO"
   },
   "/hub": {
     "title": "태양계 입구 | K Stock Hub",
@@ -299,7 +301,7 @@
     "title": "Wave Zone · 밤바다 3D 라운지 | KOSPIMAP",
     "description": "달빛 아래 파도를 감상하며 3D 라운지를 탐험하세요. 투명 LED 창에서 코스피·코스닥 각 200종목과 나스닥100 100종목의 등락을 확인할 수 있습니다.",
     "image": "/img/social/wave-zone-og-v1.png",
-    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/stock_market@6b22ff287d9515013f0303dfe9a7c4f551be4491/frontend/public",
+    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/kospimap-assets@8e91646f7c67878ea9edd8e48e15c6615353a3c4/frontend/public",
     "alt": "달빛이 비치는 밤바다 파도와 투명 LED 시가총액 맵이 펼쳐진 KOSPIMAP Wave Zone 3D 라운지",
     "width": 1200,
     "height": 630
@@ -308,7 +310,7 @@
     "title": "Wave Zone 스카이 레일 · 6분 20초의 하늘과 바다 여행 | KOSPIMAP",
     "description": "설산과 미래 도시를 지나 유리 튜브를 타고 산호초와 빛의 동굴로 내려갑니다. 최고 시속 500km로 달리는 스카이 레일에서 객실과 열차 밖 풍경을 360°로 감상하세요.",
     "image": "/img/social/sky-rail-og-v1.jpg",
-    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/stock_market@aff72fbb4266270c471c28f7b73aaea305335be5/frontend/public",
+    "cdnRoot": "https://cdn.jsdelivr.net/gh/fdx5/kospimap-assets@dbabca1b9688b0188e3f98b91568750a94a26057/frontend/public",
     "alt": "고리 행성이 빛나는 밤하늘 아래 바다 위 고가 선로를 달리는 스카이 레일 열차",
     "width": 1200,
     "height": 630

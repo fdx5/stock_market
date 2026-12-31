@@ -6,6 +6,7 @@ import { useMarketTicker } from "../../useMarketTicker";
 import { tickerChangePct } from "../marketQuote";
 import PulseStockPanel from "../PulseStockPanel";
 import { cdn } from "../../staticCdn";
+import { fetchGitAsset, gitSources } from "../../gitAssets";
 import type { SkyMode } from "./ocean";
 import { enterRoom, type WaveLoadProgress, type WaveLoadStage } from "./scene";
 import { TIDE_SIGNALS, type TideEvent, type TideSignal } from "./tideSignals";
@@ -219,7 +220,7 @@ export default function WaveZone({ autoRail = false }: { autoRail?: boolean }) {
       void import("./skyRail/ride");
       void import("./skyRail/land").then(({ railFile }) => {
         for (const f of ["height-near.bin", "height-far.bin", "light-near.webp", "light-far.webp", "cover.webp", "trees.bin", "falls.json", "lamps.json", "facade-color-2048.webp", "facade-detail-2048.webp"]) {
-          fetch(railFile(f), { priority: "low" } as RequestInit).catch(() => {});
+          fetchGitAsset(railFile(f), { priority: "low" } as RequestInit).catch(() => {});
         }
       });
     }, 1400);
@@ -317,7 +318,10 @@ export default function WaveZone({ autoRail = false }: { autoRail?: boolean }) {
         aria-label={L("Wave Zone 3D 라운지 로딩 중", "Loading Wave Zone 3D lounge")}
       >
         <div className="wz-loader-bg" aria-hidden="true">
-          <img crossOrigin="anonymous" src={cdn("/3d/wave-zone/fjord.webp")} alt="" />
+          <img crossOrigin="anonymous" src={cdn("/3d/wave-zone/fjord.webp")} alt="" onError={event => {
+            const backup = gitSources(event.currentTarget.src)[1];
+            if (backup) event.currentTarget.src = backup;
+          }} />
           <i className="wz-loader-mullion is-l" />
           <i className="wz-loader-mullion is-r" />
           <span className="wz-loader-moon-glow" />

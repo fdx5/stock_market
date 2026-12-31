@@ -640,7 +640,7 @@ function drawLabel(orb: Orb, item: StockBoardItem, market: Market, palette: [str
 }
 
 export default function MarketBubbleType2() {
-  useDocumentTitle("증시버블 NEO · K-Stock Hub");
+  useDocumentTitle("증시 물방울 NEO · K-Stock Hub");
   const [market, setMarket] = useState<Market>(() => {
     const requested = new URLSearchParams(window.location.search).get("market")?.toLowerCase();
     return requested === "kosdaq" || requested === "nasdaq" || requested === "kospi" ? requested : "kospi";
@@ -1830,7 +1830,7 @@ export default function MarketBubbleType2() {
           <Link to="/desk" className="neo-brand">
             <span className="neo-brand-mark"><MarketBubbleIcon /></span>
             <span className="neo-brand-copy">
-              <strong>증시버블 <em>NEO</em></strong>
+              <strong>증시 물방울 <em>NEO</em></strong>
               <small>DEEP-SPACE GALAXY · TYPE 2</small>
             </span>
           </Link>
@@ -1969,7 +1969,7 @@ export default function MarketBubbleType2() {
         <div className={`neo-splash${board ? " is-done" : ""}`}>
           <div className="neo-splash-inner">
             <span className="neo-splash-mark"><MarketBubbleIcon /></span>
-            <strong>증시버블 <em>NEO</em></strong>
+            <strong>증시 물방울 <em>NEO</em></strong>
             <small>TYPE-2 · DEEP SPACE EDITION</small>
             <div className="neo-splash-bar"><i /></div>
             <span className="neo-splash-status">{loading ? "시장 데이터 수신 중" : "은하 진입 중"}</span>

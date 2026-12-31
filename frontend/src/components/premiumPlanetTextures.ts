@@ -20,7 +20,7 @@ export interface PremiumPlanetMaps {
   invertLandform: number;
 }
 
-const ROOT = cdn("/img/planet-surfaces/");
+
 const ROCK_MAPS = ["2k_mercury.jpg", "2k_moon.jpg", "2k_venus_surface.jpg"];
 const LANDFORM_MAPS = [
   "2k_mercury.jpg",
@@ -44,7 +44,7 @@ function loadTexture(file: string, anisotropy: number, color = true) {
   const key = `${file}:${color ? "color" : "data"}`;
   let pending = textureCache.get(key);
   if (!pending) {
-    pending = loader.loadAsync(`${ROOT}${file}`).then((texture) => {
+    pending = loader.loadAsync(cdn("/img/planet-surfaces/"+file)).then((texture) => {
       texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       texture.wrapS = THREE.RepeatWrapping;
       texture.wrapT = THREE.ClampToEdgeWrapping;

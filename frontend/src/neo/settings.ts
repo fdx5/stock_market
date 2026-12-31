@@ -1,3 +1,4 @@
+import { cdn } from "../staticCdn";
 import { useSyncExternalStore } from "react";
 
 export type FxLevel = "full" | "balanced" | "minimal";
@@ -27,7 +28,7 @@ function apply() {
   document.documentElement.style.colorScheme = tone;
   if (design === "neo" && !document.getElementById("neo-brand-icon")) {
     const icon = document.createElement("link");
-    icon.id = "neo-brand-icon"; icon.rel = "icon"; icon.type = "image/svg+xml"; icon.href = "/neo/kstock-favicon.svg?v=20261126";
+    icon.id = "neo-brand-icon"; icon.rel = "icon"; icon.type = "image/svg+xml"; icon.href = cdn("/neo/kstock-favicon.svg?v=20261126");
     document.head.appendChild(icon);
   } else if (design !== "neo") document.getElementById("neo-brand-icon")?.remove();
 }

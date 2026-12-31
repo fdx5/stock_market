@@ -16,7 +16,7 @@ import MarketBubbleDiscussion from "./MarketBubbleDiscussion";
 import "./marketBubble.css";
 import "./bubble/observatory.css";
 
-/* 증시버블 — the market as an observatory.
+/* 증시 물방울 — the market as an observatory.
  *
  * The top twenty names in a market float inside a glass chamber:
  * size is market value, the glass takes its colour from the company logo,
@@ -161,7 +161,7 @@ function FpsMeter() {
 }
 
 export default function MarketBubblePage() {
-  useDocumentTitle("증시버블 · K-Stock Hub");
+  useDocumentTitle("증시 물방울 · K-Stock Hub");
   const [market, setMarket] = useState<Market>(() => {
     const m = new URLSearchParams(window.location.search).get("market")?.toLowerCase();
     return m === "kosdaq" || m === "nasdaq" ? m : "kospi";
@@ -399,7 +399,7 @@ export default function MarketBubblePage() {
 
   return (
     <main className="ob" data-inspect={tracked ? true : undefined} data-expanded={expanded || undefined} data-mood={tone(pulse.weighted)} data-quote={market === "nasdaq" ? "us" : undefined}>
-      <div ref={stageRef} className="ob-stage" aria-label={`${title.label} 시가총액 상위 ${COUNT}개 종목 3D 버블`}>
+      <div ref={stageRef} className="ob-stage" aria-label={`${title.label} 시가총액 상위 ${COUNT}개 종목 3D 물방울`}>
         <canvas ref={canvasRef} className="ob-canvas" />
       </div>
 
@@ -409,8 +409,8 @@ export default function MarketBubblePage() {
             <svg viewBox="0 0 24 24" width="19" height="19" stroke="currentColor" strokeWidth="1.7" fill="none" aria-hidden="true"><path d="M20 12H4m7 7-7-7 7-7"/></svg>
           </Link>
           <span>
-            <b>증시 버블</b>
-            <small>MARKET BUBBLES</small>
+            <b>증시 물방울</b>
+            <small>MARKET DROPS</small>
           </span>
         </div>
         <nav className="ob-markets" role="tablist" aria-label="시장 선택">
@@ -497,7 +497,7 @@ export default function MarketBubblePage() {
               return (
               <li key={s.sector}>
                 <button type="button" disabled={!canFocus}
-                  title={`${s.sector} ${s.n}종목 · ${canFocus ? sector === s.sector ? "강조 해제" : "버블 강조" : "상위 20개 버블에 없음"}`}
+                  title={`${s.sector} ${s.n}종목 · ${canFocus ? sector === s.sector ? "강조 해제" : "물방울 강조" : "상위 20개 물방울에 없음"}`}
                   className={sector === s.sector ? "is-on" : ""} aria-pressed={sector === s.sector} onClick={() => { setTracking(null); setSector(sector === s.sector ? null : s.sector); }}>
                   <span>{s.sector}</span>
                   <i className={`is-${tone(s.move)}`} style={{ width: `${Math.max(6, s.share * 100)}%` }} />
@@ -581,7 +581,7 @@ export default function MarketBubblePage() {
       </div>
 
       <p className="ob-hint">
-        <b>버블 드래그</b> 튕기기 · <b>빈 공간</b> 회전 · <b>클릭</b> 토론 · <b>더블클릭</b> 상세
+        <b>물방울 드래그</b> 튕기기 · <b>빈 공간</b> 회전 · <b>클릭</b> 토론 · <b>더블클릭</b> 상세
       </p>
 
       {!tracked && hovered && hover !== null && (

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import paintAssetsPlugin from "./paintAssetsPlugin.mjs";
 import lightTone from "./lightTonePlugin.mjs";
+import { dropsAsset, dropsRoot, gitSources } from "./src/gitAssets";
 
 const planetAssets = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,9 +20,35 @@ export default defineConfig(({ mode }) => {
   // it into .vite/deps breaks both URLs on the mobile exchange in dev.
   optimizeDeps: { exclude: ["three/addons/loaders/KTX2Loader.js"] },
   build: { assetsDir: "assets/app-r2" },
+  experimental: {
+    renderBuiltUrl(filename, {type}) {
+      const path = "/" + filename;
+      // Keep the preferred SVG on a separate edge from the PNG icon set.
+      if (type === "public" && path.split("?")[0] === "/neo/kstock-favicon.svg") {
+        return gitSources(dropsRoot + path)[1];
+      }
+      if (type === "public" && dropsAsset(path)) return dropsRoot + path;
+      if (type === "public" && /^\/(?:favicon-(?:16|32|192)|apple-touch-icon)\.png(?:\?|$)/.test(path)) {
+        return "https://cdn.jsdelivr.net/gh/fdx5/kospimap-assets@8022003e9bf63157fa725e31dac8943cb48e8e86" + path;
+      }
+    },
+  },
   css: { postcss: { plugins: [lightTone({ include: fileURLToPath(new URL("./src", import.meta.url)) })] } },
   plugins: [
     react(),
+    {
+      name: "gold-cursor-cdn-fallback",
+      enforce: "pre",
+      apply: "build",
+      transform(source, id) {
+        if (!id.endsWith("/neo/goldCursor.css")) return;
+        // Keep the same hot spot on both edges and retain the native CSS fallback.
+        return source.replace(/url\("(\/neo\/[^"]+\.svg)"\) (\d+ \d+)/g,
+          (entry, path, hotspot) => dropsAsset(path)
+            ? gitSources(dropsRoot + path).map(url => `url("${url}") ${hotspot}`).join(", ")
+            : entry);
+      },
+    },
     paintAssetsPlugin(),
     {
       name: "public-market-widget-style",

@@ -1,6 +1,8 @@
 import { polarLight } from './polarLight';
 import * as THREE from 'three';
 import { cdn } from '../../staticCdn';
+import { fetchGitAsset, gitSources } from '../../gitAssets';
+import { GitTextureLoader } from './GitTextureLoader';
 import { beaconSeaGlsl, beaconUniforms } from './lighthouse';
 
 export type SkyMode = 'aurora' | 'moon' | 'dusk';
@@ -40,7 +42,7 @@ function loadFields(size: number, anisotropy: number, manager?: THREE.LoadingMan
   let disposed = false;
   const timer = window.setTimeout(() => controller.abort(), 9000);
   manager?.itemStart(path);
-  void fetch(cdn(path), { signal: controller.signal }).then(async response => {
+  void fetchGitAsset(cdn(path), { signal: controller.signal }).then(async response => {
     if (!response.ok) throw Error('Ocean field unavailable');
     const buffer = await response.arrayBuffer();
     if (buffer.byteLength !== 2 * bytes) throw Error('Invalid ocean field');
@@ -1513,7 +1515,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   const random = randomSequence();
   const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
   const { field, waveTile, cancel } = loadFields(mobile ? 256 : 512, maxAniso, manager);
-  const loader = new THREE.TextureLoader(manager).setCrossOrigin('anonymous');
+  const loader = new GitTextureLoader(manager).setCrossOrigin('anonymous');
 
   const lunarDisc = loader.load(cdn('/3d/moon.webp'));
   lunarDisc.colorSpace = THREE.SRGBColorSpace;
@@ -1566,16 +1568,22 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   };
   // WebKit refuses to upload frames of a cross-origin <video> to WebGL even with CORS
   // headers (a SecurityError on every frame), so play the same CDN file from a
-  // same-origin blob: URL. Our own server is the fallback, as before.
+  // same-origin blob: URL. Keep direct playback on the same pinned Git file.
   let foamBlob = '';
   const foamAbort = new AbortController();
   if (foamCdn !== foamPath) {
-    // No blob: media in this browser, or the CDN failed: our own server, as before.
-    foamVideo.addEventListener('error', () => { if (!foamAbort.signal.aborted) playFoam(foamPath); }, { once: true });
-    fetch(foamCdn, { signal: foamAbort.signal })
+    const direct = () => {
+      if (!foamAbort.signal.aborted) playFoam(gitSources(foamCdn)[1] ?? foamCdn);
+    };
+    fetchGitAsset(foamCdn, { signal: foamAbort.signal })
       .then(response => response.ok ? response.blob() : Promise.reject(new Error(String(response.status))))
-      .then(blob => { foamBlob = URL.createObjectURL(blob); playFoam(foamBlob); })
-      .catch(() => { if (!foamAbort.signal.aborted) playFoam(foamPath); });
+      .then(blob => {
+        if (foamAbort.signal.aborted) return;
+        foamVideo.addEventListener('error', direct, { once: true });
+        foamBlob = URL.createObjectURL(blob);
+        playFoam(foamBlob);
+      })
+      .catch(direct);
   } else {
     playFoam(foamPath);
   }

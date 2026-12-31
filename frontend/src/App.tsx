@@ -259,11 +259,11 @@ const PUBLIC_PAGE_SEO: Record<string, { title: string; description: string }> = 
     description: "국내외 주식과 ETF의 최근 게시글과 댓글을 3D 공간에서 탐색하고 종목별 투자자 의견을 확인하세요.",
   },
   "/market-bubbles": {
-    title: "증시버블 · 시가총액 TOP 20 | K-Stock Hub",
-    description: "코스피·코스닥·나스닥 시가총액 상위 20개 종목의 현재가와 등락률을 움직이는 버블로 확인하세요.",
+    title: "증시 물방울 · 시가총액 TOP 20 | K-Stock Hub",
+    description: "코스피·코스닥·나스닥 시가총액 상위 20개 종목의 현재가와 등락률을 움직이는 물방울로 확인하세요.",
   },
   "/market-bubbles2": {
-    title: "증시버블 NEO · 3D 은하 시가총액 | K-Stock Hub",
+    title: "증시 물방울 NEO · 3D 은하 시가총액 | K-Stock Hub",
     description: "코스피·코스닥·나스닥 시가총액 TOP 20을 심우주 은하에서 탐험하세요. 워프 이동, 시네마 투어, 레이더 탐색과 실시간 버스트 이펙트로 종목 흐름을 확인할 수 있습니다.",
   },
   "/kospi-orbit": {

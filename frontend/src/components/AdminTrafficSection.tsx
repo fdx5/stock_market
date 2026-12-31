@@ -1069,13 +1069,13 @@ export default function AdminTrafficSection() {
 
               <div className="admin-trend-topstocks admin-bubble-stats">
                 <h3 className="admin-trend-toppages-title">
-                  증시버블 종목 클릭 (7일 누적)
+                  증시 물방울 종목 클릭 (7일 누적)
                   <span className="admin-toppages-hint">페이지·시장·종목 이벤트</span>
                 </h3>
                 {bubbleStats === null ? (
                   <div className="admin-toppages-list">{[0, 1, 2, 3].map((i) => <div key={i} className="admin-toppages-row"><span className="admin-skeleton admin-skeleton--row" /></div>)}</div>
                 ) : bubbleStats.stocks.length === 0 ? (
-                  <p className="admin-empty">아직 증시버블 종목 클릭 기록이 없습니다.</p>
+                  <p className="admin-empty">아직 증시 물방울 종목 클릭 기록이 없습니다.</p>
                 ) : (
                   <>
                     <div className="admin-bubble-summary">

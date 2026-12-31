@@ -1,5 +1,7 @@
 import { NoColorSpace, RepeatWrapping, type Texture, type WebGLRenderer } from "three";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
+import { cdn } from "../../staticCdn";
+import { fetchGitAsset } from "../../gitAssets";
 
 // One shared, linear texture across the whole scene. Keep the analytic
 // glass active while Basis transcodes the mip chain in its worker.
@@ -29,7 +31,7 @@ export class OpticalSurface {
       for (const size of sizes) {
         if (signal.aborted) return;
         try {
-          const res = await fetch(`/3d/bubbles/gel-${size}-v1.ktx2`, { signal });
+          const res = await fetchGitAsset(cdn(`/3d/bubbles/gel-${size}-v1.ktx2`), { signal });
           if (!res.ok) continue;
           const bytes = await res.arrayBuffer();
           if (signal.aborted) return;

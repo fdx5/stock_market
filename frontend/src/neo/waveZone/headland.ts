@@ -1,6 +1,7 @@
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { cdn } from "../../staticCdn";
+import { GitTextureLoader } from "./GitTextureLoader";
 import { buildBeacon } from "./lighthouse";
 import { coastalStone, firCrown, firNeedles, granite, ridgeProfile, type RockMaps } from "./shoreMaterials";
 
@@ -69,7 +70,7 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
   }
   geometry.computeVertexNormals();
 
-  const canopyMap = new THREE.TextureLoader(manager).load(canopyUrl);
+  const canopyMap = new GitTextureLoader(manager).load(canopyUrl);
   canopyMap.colorSpace = THREE.SRGBColorSpace;
   canopyMap.wrapS = canopyMap.wrapT = THREE.MirroredRepeatWrapping;
   const material = new THREE.ShaderMaterial({

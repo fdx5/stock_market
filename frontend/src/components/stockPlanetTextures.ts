@@ -23,10 +23,56 @@ export interface StockPlanetMaps {
 }
 
 const LOCAL_ROOT = "/planet-assets/stock-planets-v3";
-const CDN_ROOT =
-  import.meta.env.VITE_PLANET_TEXTURE_CDN ||
-  "https://cdn.jsdelivr.net/gh/fdx5/stock_market@fbf59bc/planet-assets/stock-planets-v3";
-const ROOT = (import.meta.env.DEV ? LOCAL_ROOT : CDN_ROOT).replace(/\/$/, "");
+const packages = [
+  "d243513b0c87056172b36cd33a123e8f0303cf13",
+  "3d8439bd7393d151d377e4bca2738b1bef1c4c93",
+  "4062686007a255b1ed6ec86ec578b0d5e0ee5bbf"
+];
+const planetGroup: Record<string, number> = {
+  "csilla-4k": 1,
+  "desert-01": 1,
+  "desert-03": 0,
+  "desert-05": 1,
+  "desert-07": 0,
+  "desert-08": 2,
+  "exotic-01": 2,
+  "exotic-02": 0,
+  "exotic-03": 1,
+  "felucia": 1,
+  "gaseous-01": 0,
+  "gaseous-03": 2,
+  "ice-05": 2,
+  "ice-06": 0,
+  "korriban-4k": 1,
+  "mandalore-legends-4k": 0,
+  "nar-shaddaa": 2,
+  "oceanic-01": 1,
+  "oceanic-02": 1,
+  "oceanic-03": 1,
+  "oceanic-04": 2,
+  "oceanic-05": 0,
+  "taris": 1,
+  "terran-02": 2,
+  "terran-05": 0,
+  "terran-06": 1,
+  "terran-07": 0,
+  "terran-08": 2,
+  "terran-09": 0,
+  "terran-09-variant-2": 0,
+  "terran-10": 0,
+  "volcanic-02": 2,
+  "volcanic-03": 2,
+  "volcanic-04": 1,
+  "volcanic-05": 2,
+  "volcanic-06": 2
+};
+
+function stockPlanetPath(id: string) {
+  const sha = packages[planetGroup[id]];
+  const root = import.meta.env.DEV ? LOCAL_ROOT :
+    import.meta.env.VITE_PLANET_TEXTURE_CDN || `https://cdn.jsdelivr.net/gh/fdx5/kospimap-assets@${sha}${LOCAL_ROOT}`;
+  return root.replace(/\/$/, "") + "/" + id;
+}
 const ASSET_VERSION = "20260901-2k-v1";
 const C = (id: string, label: string, height: boolean, cloud: boolean, roughness: boolean, invertRoughness: boolean, emissive: boolean, atmosphere: number): PlanetCase =>
   ({ id, label, height, cloud, roughness, invertRoughness, emissive, atmosphere });
@@ -198,7 +244,7 @@ export async function loadStockPlanetPreview(
   systemKey = "market",
 ): Promise<StockPlanetMaps> {
   const spec = orderedCases(systemKey)[slot % CASES.length],
-    path = `${ROOT}/${spec.id}`,
+    path = stockPlanetPath(spec.id),
     surface = await texture(`${path}/surface-preview.webp`, anisotropy, true)
       .catch(() => texture(`${path}/surface.webp`, anisotropy, true));
   return baseMaps(code, spec, surface);
@@ -212,7 +258,7 @@ export async function loadStockPlanetMaps(
   onSurfaceReady?: (surface: THREE.Texture) => void,
 ): Promise<StockPlanetMaps> {
   const spec = orderedCases(systemKey)[slot % CASES.length];
-  const path = `${ROOT}/${spec.id}`;
+  const path = stockPlanetPath(spec.id);
   // Decode material maps serially. Parallel decoding is faster in wall-clock time
   // but causes a visible main-thread/GPU upload spike exactly during camera flight.
   const surface = await texture(`${path}/surface.webp`, anisotropy, true);

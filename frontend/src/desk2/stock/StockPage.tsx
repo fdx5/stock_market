@@ -432,7 +432,7 @@ export default function StockPage({ code: rawCode, isEtf = false }: { code: stri
                       {!us && <Link to={`/investor/${code}`}>{L("투자자 동향", "Investor trend")}</Link>}
                       {!us && !isEtf && <button type="button" onClick={() => document.getElementById("sk-breadth")?.scrollIntoView({ block: "start" })}>{L("상대 강도", "Relative returns")} ↓</button>}
                       {!us && !isEtf && <Link to={`/stock/${code}/outlook`}>{L("전망", "Outlook")}</Link>}
-                      {bubble && <Link to={`/market-bubbles?market=${bubble}`}>{L("증시버블", "Bubbles")}</Link>}
+                      {bubble && <Link to={`/market-bubbles?market=${bubble}`}>{L("증시 물방울", "Market Drops")}</Link>}
                       <button type="button" onClick={share}>
                         {copied ? L("링크 복사됨", "Link copied") : L("공유", "Share")}
                       </button>

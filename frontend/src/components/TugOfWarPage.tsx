@@ -34,7 +34,7 @@ const REFILL_MS = 9000;
 // jsDelivr caches @main for up to 7 days; after replacing the video, purge via
 // https://www.jsdelivr.com/tools/purge if the update needs to show up sooner.
 const BATTLE_VIDEO_URL =
-  "https://cdn.jsdelivr.net/gh/fdx5/stock_market@main/frontend/public/video/zzanggu.mp4";
+  "https://fdx5.github.io/kospimap-assets/video/zzanggu.mp4";
 const FX_POLL_MS = 3000;
 const FX_POP_MS = 2500;
 

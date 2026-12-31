@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import { transformSync, buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
 import { SharedTextures, sharedTexturesFor } from '../src/components/tidewater/sharedTextures.js';
 
 test('identical immutable pixels share one allocation until the last view releases them', () => {
@@ -27,25 +27,24 @@ test('a replaced device never reuses another device\'s GPU textures', () => {
   assert.notEqual(sharedTexturesFor(oldDevice), sharedTexturesFor(replacement));
 });
 
-const { code } = transformSync(readFileSync(new URL('../src/staticCdn.ts', import.meta.url), 'utf8'), {
-  loader: 'ts', format: 'esm', define: {
-    'import.meta.env.DEV': 'false', 'import.meta.env.VITE_STATIC_CDN': '"https://assets.invalid"',
-  },
-});
+const code = buildSync({
+  entryPoints: [fileURLToPath(new URL('../src/staticCdn.ts', import.meta.url))],
+  bundle: true, write: false, format: 'esm', define: { 'import.meta.env': '{"DEV":false}' },
+}).outputFiles[0].text;
 const { fetchCriticalStatic } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
 test('a CDN stalled before headers cannot hold the first GPU frame hostage', async () => {
   const original = globalThis.fetch;
   let remoteSignal;
   globalThis.fetch = async (url, { signal }) => {
-    if (url.startsWith('https:')) {
+    if (url.startsWith('https://cdn.jsdelivr.net/')) {
       remoteSignal = signal;
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('aborted')), { once: true }));
     }
     return new Response('original bytes');
   };
   try {
-    const response = await fetchCriticalStatic('/3d/detail.json');
+    const response = await fetchCriticalStatic('/3d/wave-zone/detail.json');
     assert.equal(await response.text(), 'original bytes');
     assert.equal(remoteSignal.aborted, true);
   } finally { globalThis.fetch = original; }
@@ -53,23 +52,24 @@ test('a CDN stalled before headers cannot hold the first GPU frame hostage', asy
 
 test('a stalled CDN body also falls back without losing or altering the origin bytes', async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = async (url, { signal }) => url.startsWith('https:') ? {
+  globalThis.fetch = async (url, { signal }) => url.startsWith('https://cdn.jsdelivr.net/') ? {
     ok: true, status: 200, headers: new Headers(),
     blob: () => new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('aborted')), { once: true })),
   } : new Response(new Uint8Array([0, 13, 255, 64]));
   try {
-    assert.deepEqual([...new Uint8Array(await (await fetchCriticalStatic('/3d/detail.webp')).arrayBuffer())], [0, 13, 255, 64]);
+    assert.deepEqual([...new Uint8Array(await (await fetchCriticalStatic('/3d/wave-zone/detail.webp')).arrayBuffer())], [0, 13, 255, 64]);
   } finally { globalThis.fetch = original; }
 });
 
-test('a fast CDN cancels the redundant origin request', async () => {
+test('a fast CDN cancels the redundant backup request', async () => {
   const original = globalThis.fetch;
   const urls = [];
   globalThis.fetch = async url => { urls.push(url); return new Response('same asset'); };
   try {
-    assert.equal(await (await fetchCriticalStatic('/3d/detail.json')).text(), 'same asset');
+    assert.equal(await (await fetchCriticalStatic('/3d/wave-zone/detail.json')).text(), 'same asset');
     await new Promise(resolve => setTimeout(resolve, 300));
-    assert.deepEqual(urls, ['https://assets.invalid/3d/detail.json']);
+    assert.equal(urls.length, 1);
+    assert.ok(urls[0].startsWith('https://cdn.jsdelivr.net/gh/fdx5/kospimap-assets@'));
   } finally { globalThis.fetch = original; }
 });
 

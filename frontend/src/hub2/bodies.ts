@@ -121,7 +121,7 @@ export interface PlanetSpec {
   moons?: MoonSpec[];
 }
 
-const TEX = cdn("/img/planets");
+
 
 /* ─────────────────────────── moons ─────────────────────────── */
 
@@ -131,7 +131,7 @@ const EARTH_MOONS: MoonSpec[] = [
     ko: "달",
     en: "Moon",
     to: "/map",
-    texture: `${TEX}/moon.webp`,
+    texture: cdn("/img/planets/moon.webp"),
     radius: 3.6,
     size: 0.55,
     period: 24,
@@ -176,7 +176,7 @@ const MARS_MOONS: MoonSpec[] = [
     en: "Phobos",
     // No page of its own; it echoes its host, like the outer moons do.
     to: "/map",
-    texture: `${TEX}/phobos.webp`,
+    texture: cdn("/img/planets/phobos.webp"),
     /* Close in, because the real one is: Phobos orbits nearer its planet than
        any other moon in the solar system, low enough that it crosses the
        Martian sky twice a day and rises in the west. */
@@ -233,10 +233,10 @@ const MARS_MOONS: MoonSpec[] = [
    which was inside the ring sheet before and stayed there after — see
    SATURN_MOONS. */
 const JUPITER_MOONS: MoonSpec[] = [
-  { key: "io", ko: "이오", en: "Io", to: "/sp500-map", texture: `${TEX}/io.webp`, radius: 14.4, size: 0.62, period: 16, phase: 0, spin: 16, glow: "#d9a85f", vent: "io" },
-  { key: "europa", ko: "유로파", en: "Europa", to: "/sp500-map", texture: `${TEX}/europa.webp`, radius: 18.0, size: 0.54, period: 26, phase: 0.35, spin: 26, glow: "#d8cfba" },
-  { key: "ganymede", ko: "가니메데", en: "Ganymede", to: "/sp500-map", texture: `${TEX}/ganymede.webp`, radius: 22.8, size: 0.92, period: 42, phase: 0.6, spin: 42, glow: "#9c9483" },
-  { key: "callisto", ko: "칼리스토", en: "Callisto", to: "/sp500-map", texture: `${TEX}/callisto.webp`, radius: 28.4, size: 0.85, period: 62, phase: 0.85, spin: 62, glow: "#5f5c56" },
+  { key: "io", ko: "이오", en: "Io", to: "/sp500-map", texture: cdn("/img/planets/io.webp"), radius: 14.4, size: 0.62, period: 16, phase: 0, spin: 16, glow: "#d9a85f", vent: "io" },
+  { key: "europa", ko: "유로파", en: "Europa", to: "/sp500-map", texture: cdn("/img/planets/europa.webp"), radius: 18.0, size: 0.54, period: 26, phase: 0.35, spin: 26, glow: "#d8cfba" },
+  { key: "ganymede", ko: "가니메데", en: "Ganymede", to: "/sp500-map", texture: cdn("/img/planets/ganymede.webp"), radius: 22.8, size: 0.92, period: 42, phase: 0.6, spin: 42, glow: "#9c9483" },
+  { key: "callisto", ko: "칼리스토", en: "Callisto", to: "/sp500-map", texture: cdn("/img/planets/callisto.webp"), radius: 28.4, size: 0.85, period: 62, phase: 0.85, spin: 62, glow: "#5f5c56" },
 ];
 
 /* The ring sheet ends at 2.35 × 5.85 = 13.75, and the moons orbit in the same
@@ -251,9 +251,9 @@ const JUPITER_MOONS: MoonSpec[] = [
    leaves 1.46 units between Mimas and Enceladus and 2.14 between Enceladus and
    Titan, once each pair's own radii are taken out. */
 const SATURN_MOONS: MoonSpec[] = [
-  { key: "mimas", ko: "미마스", en: "Mimas", to: "/ai-prediction", texture: `${TEX}/mimas.webp`, radius: 15, size: 0.34, period: 18, phase: 0.1, spin: 18, glow: "#d8d2c4" },
-  { key: "enceladus", ko: "엔셀라두스", en: "Enceladus", to: "/ai-prediction", texture: `${TEX}/enceladus.webp`, radius: 17.2, size: 0.4, period: 26, phase: 0.5, spin: 26, glow: "#eaf4ff", vent: "enceladus" },
-  { key: "titan", ko: "타이탄", en: "Titan", to: "/ai-prediction", texture: `${TEX}/titan.webp`, radius: 20.7, size: 0.96, period: 52, phase: 0.8, spin: 52, glow: "#e8a35c" },
+  { key: "mimas", ko: "미마스", en: "Mimas", to: "/ai-prediction", texture: cdn("/img/planets/mimas.webp"), radius: 15, size: 0.34, period: 18, phase: 0.1, spin: 18, glow: "#d8d2c4" },
+  { key: "enceladus", ko: "엔셀라두스", en: "Enceladus", to: "/ai-prediction", texture: cdn("/img/planets/enceladus.webp"), radius: 17.2, size: 0.4, period: 26, phase: 0.5, spin: 26, glow: "#eaf4ff", vent: "enceladus" },
+  { key: "titan", ko: "타이탄", en: "Titan", to: "/ai-prediction", texture: cdn("/img/planets/titan.webp"), radius: 20.7, size: 0.96, period: 52, phase: 0.8, spin: 52, glow: "#e8a35c" },
 ];
 
 /* The two outer moons, one each, both at half the Moon's size — an explicit
@@ -268,7 +268,7 @@ const URANUS_MOONS: MoonSpec[] = [
   // Uranus's equatorial plane is tipped ~98°, so this orbit stands almost
   // vertical — scene.ts hangs the moons off the same axis as the rings, which
   // is exactly where the real Titania goes.
-  { key: "titania", ko: "티타니아", en: "Titania", to: "/fight", texture: `${TEX}/titania.webp`, radius: 10, size: 0.275, period: 30, phase: 0.2, spin: 30, glow: "#c9c2b8" },
+  { key: "titania", ko: "티타니아", en: "Titania", to: "/fight", texture: cdn("/img/planets/titania.webp"), radius: 10, size: 0.275, period: 30, phase: 0.2, spin: 30, glow: "#c9c2b8" },
 ];
 
 const NEPTUNE_MOONS: MoonSpec[] = [
@@ -276,7 +276,7 @@ const NEPTUNE_MOONS: MoonSpec[] = [
   // solar system that orbits backwards, and it is tidally locked, so its day
   // runs backwards with its year. It is almost certainly a captured Kuiper
   // belt object, which is why it is the odd one out here.
-  { key: "triton", ko: "트리톤", en: "Triton", to: "/global-top100", texture: `${TEX}/triton.webp`, radius: 9.5, size: 0.275, period: -26, phase: 0.55, spin: -26, glow: "#d8d2b8" },
+  { key: "triton", ko: "트리톤", en: "Triton", to: "/global-top100", texture: cdn("/img/planets/triton.webp"), radius: 9.5, size: 0.275, period: -26, phase: 0.55, spin: -26, glow: "#d8d2b8" },
 ];
 
 /* ─────────────────────────── planets ─────────────────────────── */
@@ -289,7 +289,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "수성",
     bodyEn: "Mercury",
     to: "/news",
-    texture: `${TEX}/mercury.webp`,
+    texture: cdn("/img/planets/mercury.webp"),
     radius: 26,
     size: 1.05,
     period: 34,
@@ -308,7 +308,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "금성",
     bodyEn: "Venus",
     to: "/kosdaq-map",
-    texture: `${TEX}/venus.webp`,
+    texture: cdn("/img/planets/venus.webp"),
     radius: 37,
     size: 1.85,
     period: 40,
@@ -328,7 +328,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "지구",
     bodyEn: "Earth",
     to: "/map",
-    texture: `${TEX}/earth.webp`,
+    texture: cdn("/img/planets/earth.webp"),
     radius: 50,
     size: 1.95,
     period: 50,
@@ -349,7 +349,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "화성",
     bodyEn: "Mars",
     to: "/nasdaq100-map",
-    texture: `${TEX}/mars.webp`,
+    texture: cdn("/img/planets/mars.webp"),
     radius: 65,
     size: 1.4,
     period: 58,
@@ -370,7 +370,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "목성",
     bodyEn: "Jupiter",
     to: "/sp500-map",
-    texture: `${TEX}/jupiter.webp`,
+    texture: cdn("/img/planets/jupiter.webp"),
     /* Moved out from 96 to clear the asteroid belt, which runs 72–88.
        At the doubled size below the disc alone reached in to 86.8 and grazed
        the band; at 118 it reaches in to 108.8, and Callisto — the outermost
@@ -397,7 +397,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "토성",
     bodyEn: "Saturn",
     to: "/ai-prediction",
-    texture: `${TEX}/saturn.webp`,
+    texture: cdn("/img/planets/saturn.webp"),
     /* Out from 132 to keep its distance from Jupiter's new orbit. The ring
        sheet reaches 2.35 × size, so the disc here ends at 157.75 and Titan
        swings out to 164.7 — which is why Uranus had to move too rather than
@@ -427,7 +427,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "천왕성",
     bodyEn: "Uranus",
     to: "/fight",
-    texture: `${TEX}/uranus.webp`,
+    texture: cdn("/img/planets/uranus.webp"),
     /* Out from 164 to clear Saturn. Its own rings reach in to 170.5 from here,
        which is 12.75 units clear of Saturn's ringed disc and 5.8 clear of
        Titan at the top of its swing — a gap the eye can actually read as a
@@ -455,7 +455,7 @@ export const PLANETS: PlanetSpec[] = [
     bodyKo: "해왕성",
     bodyEn: "Neptune",
     to: "/global-top100",
-    texture: `${TEX}/neptune.webp`,
+    texture: cdn("/img/planets/neptune.webp"),
     /* Follows Uranus out, from 194, so the outermost pair keep their spacing
        rather than Neptune being left sitting on Uranus's rings. This is the
        edge of the system, and the resting camera sits ~283 units out with room
@@ -586,5 +586,5 @@ export const TOUR_ORDER: string[] = [
   BLACK_HOLE.key,
 ];
 
-export const PLUTO_TEXTURE = `${TEX}/pluto.webp`;
-export const SUN_TEXTURE = `${TEX}/sun.webp`;
+export const PLUTO_TEXTURE = cdn("/img/planets/pluto.webp");
+export const SUN_TEXTURE = cdn("/img/planets/sun.webp");

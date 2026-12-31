@@ -144,8 +144,8 @@ export function pageLabel(path: string): string {
   if (path === "/community/kr") return "국내 증시 커뮤니티";
   if (path === "/community/global") return "해외 증시 커뮤니티";
   if (path === "/community/property") return "부동산 커뮤니티";
-  if (path === "/market-bubbles") return "증시버블";
-  if (path === "/market-bubbles2") return "증시버블 NEO";
+  if (path === "/market-bubbles") return "증시 물방울";
+  if (path === "/market-bubbles2") return "증시 물방울 NEO";
   if (path === "/kospi-orbit") return "증시궤도 · KOSPI";
   if (path === "/kosdaq-orbit") return "증시궤도 · KOSDAQ";
   if (path === "/nasdaq100-orbit" || path === "/sp500-orbit") return "증시궤도 · NASDAQ100";
@@ -366,7 +366,7 @@ export function reportMarketBubbleEvent(options: {
 }): void {
   if (isAdminPath(window.location.pathname)) return;
   const actionLabels: Record<MarketBubbleAction, string> = {
-    bubble_click: "버블 클릭",
+    bubble_click: "물방울 클릭",
     discussion_post: "토론 게시글 클릭",
     market_switch: "시장 전환",
     stock_detail: "종목 상세 이동",

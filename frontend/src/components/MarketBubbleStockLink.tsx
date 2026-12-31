@@ -41,10 +41,10 @@ export default function MarketBubbleStockLink({ code, market }: { code: string; 
       <Link
         to={`/market-bubbles?market=${targetMarket}`}
         className="stock-bubble-detail-link"
-        aria-label={`${marketLabel} 증시버블로 이동`}
-        title={`${marketLabel} 증시버블에서 보기`}
+        aria-label={`${marketLabel} 증시 물방울로 이동`}
+        title={`${marketLabel} 증시 물방울에서 보기`}
       >
-        <MarketBubbleIcon /> 증시버블 보기
+        <MarketBubbleIcon /> 증시 물방울 보기
       </Link>
     </div>
   );

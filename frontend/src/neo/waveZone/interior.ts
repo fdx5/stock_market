@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { cdn, fetchStatic } from '../../staticCdn';
+import { cdn } from '../../staticCdn';
+import { fetchGitAsset } from '../../gitAssets';
+import { GitTextureLoader } from './GitTextureLoader';
 import { floorScale, heightScale } from './roomDimensions';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -249,7 +251,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   let batches = lounge;
   const shadowCasters = new Set<Material>();
   const shadowReceivers = new Set<Material>();
-  const textureLoader = new THREE.TextureLoader(manager).setCrossOrigin('anonymous');
+  const textureLoader = new GitTextureLoader(manager).setCrossOrigin('anonymous');
 
   const texture = (file: string, color: boolean) => {
     const t = textureLoader.load(cdn(assetRoot + file + '.webp'));
@@ -1424,7 +1426,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   function prop(file: string, place: (object: THREE.Group) => void) {
     const assetKey = '/3d/wave-zone/' + file + '.glb';
     manager?.itemStart(assetKey);
-    void fetchStatic(assetKey, { signal: controller.signal })
+    void fetchGitAsset(cdn(assetKey), { signal: controller.signal })
       .then(r => {
         if (!r.ok) throw new Error(file + ' unavailable');
         return r.arrayBuffer();

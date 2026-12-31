@@ -45,7 +45,7 @@ const DESTINATIONS: Destination[] = [
   { key: "wave-zone-rail", ko: "Wave Zone 스카이 레일", en: "Wave Zone Sky Rail", group: "3D", to: "/wave-zone/rail" },
   { key: "space", ko: "우주 힐링 갤러리", en: "Space gallery", group: "커뮤니티", to: "/space" },
   { key: "wreckfang", ko: "레크팽 레이싱 게임", en: "WRECKFANG racing game", group: "커뮤니티", to: "/wreckfang" },
-  { key: "bubbles", ko: "증시 버블", en: "Market bubbles", group: "지도", to: "/market-bubbles" },
+  { key: "bubbles", ko: "증시 물방울", en: "Market Drops", group: "지도", to: "/market-bubbles" },
   { key: "kospi-100", ko: "코스피 TOP 100", en: "KOSPI TOP 100", group: "순위", to: "/kospi-100" },
   { key: "kosdaq-100", ko: "코스닥 TOP 100", en: "KOSDAQ TOP 100", group: "순위", to: "/kosdaq-100" },
   { key: "nasdaq-100", ko: "나스닥 TOP 100", en: "NASDAQ TOP 100", group: "순위", to: "/nasdaq-100" },

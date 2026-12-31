@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { cdn, fetchStatic } from "../../staticCdn";
+import { cdn } from "../../staticCdn";
+import { fetchGitAsset } from "../../gitAssets";
+import { GitTextureLoader } from "./GitTextureLoader";
 import { plantDunes } from "./dunePlanting";
 import { roomHalfWidth, seaPush, seaScale, underResidence } from "./roomDimensions";
 
@@ -148,7 +150,7 @@ function createBoulderGeometry(seed: number, rx: number, ry: number, rz: number,
 }
 
 export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => void, manager?: THREE.LoadingManager) {
-  const textures = new THREE.TextureLoader(manager).setCrossOrigin("anonymous");
+  const textures = new GitTextureLoader(manager).setCrossOrigin("anonymous");
   function map(path: string, color: boolean, repeat = true) {
     const t = textures.load(cdn(path));
     if (color) t.colorSpace = THREE.SRGBColorSpace;
@@ -415,7 +417,7 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
     const assetKey = "/3d/wave-zone/" + species + ".glb";
     manager?.itemStart(assetKey);
     try {
-      const response = await fetchStatic(assetKey, { signal: controller.signal });
+      const response = await fetchGitAsset(cdn(assetKey), { signal: controller.signal });
       if (!response.ok) throw new Error("Missing mesh for " + species);
       const buffer = await response.arrayBuffer();
       if (controller.signal.aborted) return;

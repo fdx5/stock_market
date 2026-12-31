@@ -1,11 +1,13 @@
 import * as THREE from "three";
 import { usLogoUrl } from "../../prediction";
+import { cdn } from "../../staticCdn";
+import { gitSources } from "../../gitAssets";
 
 /* Logos, palettes and name labels for the 증시버블 spheres. Everything here is
  * drawn once per company (and redrawn only when its quote changes), then handed to
  * WebGL as a texture — nothing is laid out by the browser per frame. */
 
-// For the top Nasdaq names, use same-origin files even when the API is
+// For the top Nasdaq names, use the pinned Git files even when the API is
 // unavailable. Additional 128px marks use the app's existing logo provider:
 // https://companiesmarketcap.com/img/company-logos/128/{symbol}.webp
 const extraLogos = new Set(["AAPL", "AMZN", "WMT", "ASML", "COST", "CSCO", "PLTR", "PANW"]);
@@ -27,10 +29,13 @@ export function loadBubbleLogo(src: string, code: string): Promise<HTMLImageElem
     const image = new Image();
     const bundled = src.startsWith("/api/market/us-logo/") ? localLogo(code) : null;
     image.crossOrigin = "anonymous";
+    const asset = bundled || src;
+    const sources = asset.startsWith("/img/ticker/") ? gitSources(cdn(asset)) : [asset];
+    if (bundled) sources.push(src);
     image.onload = () => resolve(image);
     image.onerror = () => {
-      if (bundled && image.getAttribute("src") === bundled) {
-        image.src = src;
+      if (sources.length) {
+        image.src = sources.shift()!;
         return;
       }
       // Let a later market switch retry a transient failure.
@@ -38,7 +43,7 @@ export function loadBubbleLogo(src: string, code: string): Promise<HTMLImageElem
       logoPaletteCache.delete(src);
       resolve(null);
     };
-    image.src = bundled || src;
+    image.src = sources.shift()!;
   });
   logos.set(src, request);
   return request;

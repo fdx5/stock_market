@@ -7,7 +7,7 @@ export default function MarketBubbleNavLink() {
     <>
       <MarketOrbitNavLink />
       <Link to="/market-bubbles" className="kospi-map-nav-link kospi-map-nav-link--bubbles">
-        <MarketBubbleIcon /> 증시버블
+        <MarketBubbleIcon /> 증시 물방울
       </Link>
     </>
   );

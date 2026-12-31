@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { cdn } from "../../staticCdn";
+import { fetchGitAsset } from "../../gitAssets";
 import { createVapor, SMOKE_RATE } from "./vapor";
 import { DragSmoke } from "./dragSmoke";
 import { SmokeFlow } from "./smokeFlow";
@@ -71,7 +73,7 @@ export class Crystal {
   }
 
   private async bytes(name:string) {
-    const response=await fetch("/3d/bubbles/"+name,{signal:this.controller.signal});
+    const response=await fetchGitAsset(cdn("/3d/bubbles/"+name),{signal:this.controller.signal});
     if(!response.ok) throw Error("Missing glass asset");
     return response;
   }

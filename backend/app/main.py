@@ -1048,3 +1048,7 @@ if os.environ.get("RENDER", "").lower() == "true":
 # Retired deep links and stale clients must never reach the SPA or API handlers.
 from app.retired_routes import RetiredRoutes
 app.add_middleware(RetiredRoutes)
+
+# Apply response defaults to the SPA, static files and API, including early replies.
+from app.security_headers import SecurityHeaders
+app.add_middleware(SecurityHeaders)

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { cdn } from "../../staticCdn";
+import { fetchGitAsset } from "../../gitAssets";
 
 /**
  * The reef slam, rendered offline: a Blender (Mantaflow FLIP) simulation of a
@@ -211,7 +212,7 @@ export function reefFlipbook(mobile: boolean, moon: THREE.Vector3) {
     viaBlob = false;
     const direct = () => { if (source === url) { viaBlob = false; video.src = url; video.load(); } };
     if (!/^https?:/.test(url)) { direct(); return; }
-    fetch(url, { signal: fetches.signal })
+    fetchGitAsset(url, { signal: fetches.signal })
       .then(response => response.ok ? response.blob() : Promise.reject(new Error(String(response.status))))
       .then(blob => {
         if (source !== url) return;
