@@ -123,8 +123,10 @@ export function buildBeacon(scene: THREE.Scene, lamp: THREE.Vector3, clock: { va
         // Looking down the beam would stack its whole length into a glare: dim it instead.
         float facing = abs(dot(axis, normalize(cameraPosition - lamp)));
         float glare = 1. - .7 * smoothstep(.55, .97, facing);
-        float a = .40 * body * haze * fade * glare;
-        gl_FragColor = vec4(vec3(1., .80, .52) * a, a);
+        // Additive blending already applies alpha. Let the air carry the
+        // light through the edges of the beam without squaring its density.
+        float a = .059 * body * haze * fade * glare;
+        gl_FragColor = vec4(vec3(1., .80, .52), a);
       }`,
   });
   const beamMesh = new THREE.Mesh(beams, material);

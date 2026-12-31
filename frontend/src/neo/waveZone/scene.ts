@@ -11,6 +11,7 @@ import {
 import { onPageSeenChange, pageUnseen } from "../../pageCovered";
 import { courtFloorHeight, insideResidence, seaDrop, seaPush, seaScale, windowFace } from "./roomDimensions";
 import { floorReflection } from "./floorReflection";
+import { contactShade } from "./contactShade";
 import { buildInterior, furnitureBounds, seatedEye } from "./interior";
 import { buildOcean } from "./ocean";
 import { buildMarketPanorama, ringCenter } from "./marketPanorama";
@@ -118,6 +119,9 @@ export function enterRoom(
   // Track real Three.js texture + GLB loading progress and first GPU warmup frames for the entry loader.
   const loadingManager = new THREE.LoadingManager();
   let assetsDone = false, readyEmitted = false, warmupFrames = 0;
+  // Visit both side galleries too. Linking programs alone does not prepare
+  // instanced geometry, reflection passes and the first draw of each finish.
+  const warmupYaw = [Math.PI, -Math.PI/2, Math.PI/2, 0];
   let lastProgress = 0, loadedCount = 0, totalCount = 0;
   const activeFiles = new Map<string, WaveLoadFile>();
   const doneFiles: WaveLoadFile[] = [];
@@ -195,10 +199,12 @@ export function enterRoom(
   gardenGround.position.set(0, -seaDrop, -seaPush);
   gardenGround.scale.setScalar(seaScale);
   scene.add(gardenGround);
-  const stopGarden = buildCoastalGarden(gardenGround as unknown as THREE.Scene, markShadowDirty, loadingManager);
+  const garden = buildCoastalGarden(gardenGround as unknown as THREE.Scene, markShadowDirty, loadingManager);
   const headlandClock = { value: 0 };
-  const stopHeadland = buildHeadland(scene, -0.96 * seaScale - seaDrop, headlandClock, loadingManager);
-  const interior = buildInterior(scene, renderer, markShadowDirty, loadingManager);
+  const headland = buildHeadland(scene, -.96 * seaScale - seaDrop, headlandClock,
+    garden.rock, ocean.resources.mood, ocean.resources.field, loadingManager);
+  ocean.resources.ridge.value = headland.profile;
+  const interior = buildInterior(scene, renderer, camera, markShadowDirty, loadingManager);
   const disposeReflection = floorReflection(scene, renderer, interior.floorRoughness);
   const windows = buildMarketWindows(scene, status, "KOSPI", renderer);
   windows.setDisplayScale(LED_WINDOW_SCALE);
@@ -230,7 +236,7 @@ export function enterRoom(
       });
       const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
       const vignette = new VignetteEffect({ offset: 0.36, darkness: 0.38 });
-      comp.addPass(new EffectPass(camera, bloom, tone, vignette));
+      comp.addPass(new EffectPass(camera, contactShade(camera), bloom, tone, vignette));
 
       composer = comp;
       useComposer = true;
@@ -650,16 +656,16 @@ export function enterRoom(
     const tint = calm ? .5 : .5 + .5 * Math.sin(.17 * elapsed);
     skylight.color.copy(tealFill).lerp(violetFill, tint).lerp(moonFill, 1 - mood.x).lerp(duskFill, mood.y);
     headlandClock.value = elapsed;
-    interior.update(elapsed);
+    interior.update(elapsed, scenic);
     windows.update(elapsed);
     const close = gate.update(elapsed, camera) && !seated;
     if (close !== atGate) { atGate = close; onGate?.(close ? "near" : "away"); }
     atrium.update(elapsed, dt, camera.position, camera, cssHeight * renderer.getPixelRatio());
 
-    // Exercise the rear gallery's geometry/VAOs and real postprocessing
-    // pipeline once under the loader, before the user's first turn.
+    // Render one view per frame behind the loader, ending on the entry view.
     const entryYaw = camera.rotation.y;
-    if (warmupFrames === 0) camera.rotation.y += Math.PI;
+    const offset = warmupYaw[warmupFrames] ?? 0;
+    if (offset) camera.rotation.y += offset;
     if (useComposer && composer) {
       renderer.toneMapping = THREE.NoToneMapping;
       composer.render(dt);
@@ -667,15 +673,15 @@ export function enterRoom(
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.render(scene, camera);
     }
-    if (warmupFrames === 0) {
+    if (offset) {
       camera.rotation.y = entryYaw;
       camera.updateMatrixWorld();
     }
 
     if (!readyEmitted && assetsDone) {
       warmupFrames++;
-      if (warmupFrames === 1) emitLoad(0.96, "shaders");
-      if (warmupFrames >= 2) {
+      if (warmupFrames < warmupYaw.length) emitLoad(.95 + .01*warmupFrames, "shaders");
+      if (warmupFrames >= warmupYaw.length) {
         readyEmitted = true;
         clearTimeout(loadSafetyTimer);
         emitLoad(1, "ready");
@@ -871,8 +877,8 @@ export function enterRoom(
       gate.dispose();
       disposeReflection();
       interior.dispose();
-      stopGarden();
-      stopHeadland();
+      garden.dispose();
+      headland.dispose();
       if (composer) composer.dispose();
       const materials = new Set<THREE.Material>(), textures = new Set<THREE.Texture>(), geometries = new Set<THREE.BufferGeometry>();
       scene.traverse(object => {

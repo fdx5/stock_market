@@ -12,8 +12,8 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
   if (!renderer.extensions.has("EXT_color_buffer_float")) return () => {};
 
   const floor = new Reflector(new THREE.PlaneGeometry(2 * roomHalfWidth, 2 * roomHalfDepth), {
-    textureWidth: 512,
-    textureHeight: 320,
+    textureWidth: 1024,
+    textureHeight: 640,
     multisample: 0,
     clipBias: .0025,
     shader: {
@@ -61,7 +61,10 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
           // The grain controls polish and blur, never the projected position.
           vec2 scale = vec2(mix(.55, -.55, flip), -.46);
           float rough = textureGrad(tRoughness, stoneUV, dFdx(slabCoord) * scale, dFdy(slabCoord) * scale).g;
-          float radius = mix(.0014, .0058, smoothstep(.19, .83, rough));
+          // Scratches in the polish stretch reflections away from the eye.
+          // A fine return at the centre keeps narrow brass edges defined.
+          float ndv = clamp(normalize(cameraPosition - world).y, 0., 1.);
+          float radius = mix(.0013,.0055,smoothstep(.19,.83,rough))*(.74+.56*ndv);
           vec3 light = vec3(0.);
           float weightSum = 0.;
           const float GOLDEN = 2.3999632;
@@ -69,7 +72,7 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
             float fi = float(i);
             float r = sqrt((fi + .5) / 8.) * radius;
             float a = fi * GOLDEN;
-            vec2 off = vec2(cos(a), sin(a)) * vec2(r, r * 1.55);
+            vec2 off = vec2(cos(a), sin(a)) * vec2(r, r*(1.50+.7*(1.-ndv)));
             float w = 1. - .42 * (fi / 8.);
             vec3 tap = texture2D(tDiffuse, clamp(uv + off, .002, .998)).rgb;
             tap = tap / (1. + .28 * max(tap.r, max(tap.g, tap.b)));
@@ -78,11 +81,10 @@ export function floorReflection(scene: THREE.Scene, renderer: THREE.WebGLRendere
           }
           light /= weightSum;
 
-          float ndv = clamp(normalize(cameraPosition - world).y, 0., 1.);
-          float fresnel = pow(1. - ndv, 2.55);
-          float polish = mix(.42, .95, 1. - smoothstep(.30, .78, rough));
+          float fresnel = pow(1. - ndv, 4.);
+          float polish = mix(.36, .97, 1. - smoothstep(.30, .78, rough));
           // A polished grazing reflection softens into the grain underfoot.
-          float alpha = (.078 + .43 * fresnel) * polish * groutMask;
+          float alpha = (.066 + .58 * fresnel) * polish * groutMask;
 
           gl_FragColor = vec4(light, alpha);
           #include <tonemapping_fragment>

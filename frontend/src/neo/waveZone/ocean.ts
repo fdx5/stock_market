@@ -66,13 +66,15 @@ const finishColor = `
 
 const nightPhoto = `
   uniform vec2 skyMood; // auroral intensity, twilight
-  vec3 sampleNightSky(sampler2D pano, vec3 d){
+  float panoramaTurn(vec3 d){
     float a = atan(d.x, -d.z);
-    float latitude = asin(clamp(d.y, -1., 1.));
     // Two complete turns of the plate around the sphere. Both sides of
     // atan's rear cut now land on the same texel with the same derivative.
-    float turn = .5 + a * .31830988618 + .068 * sin(2.*a) + .026 * sin(a);
-    float u = fract(turn);
+    return fract(.5 + a * .31830988618 + .068 * sin(2.*a) + .026 * sin(a));
+  }
+  vec3 sampleNightSky(sampler2D pano, vec3 d){
+    float latitude = asin(clamp(d.y, -1., 1.));
+    float u = panoramaTurn(d);
     float v = .068 + latitude * 1.11;
     vec2 dx = dFdx(vec2(u,v)), dy = dFdy(vec2(u,v));
     // Remove the integer wrap before selecting a mip, including on rough water.
@@ -114,6 +116,16 @@ uniform float clock;
 varying vec3 bearing;
 
 ${polarLight}
+
+// Integrate a narrow slice of the luminous curtain along the line of sight.
+// Parallax between the layers softens the lower edge while keeping the rays.
+vec3 curtain(vec3 dir, float t) {
+  vec3 offset = vec3(.008, .003, .0) * (1. + .34*sin(11.*dir.x+t*.12));
+  vec3 centre = polarRibbon(field,dir,t);
+  vec3 farSide = polarRibbon(field,normalize(dir-offset),t-.42);
+  vec3 nearSide = polarRibbon(field,normalize(dir+offset),t+.38);
+  return .46*centre+.27*(farSide+nearSide);
+}
 // Living night clouds: a deck that drifts on the wind while its shapes slowly
 // re-form (wisps, puffy banks and clear gaps come and go), silver-rimmed on the side
 // facing the moon and thin enough to veil, never hide, the moon as they pass.
@@ -132,18 +144,14 @@ void main() {
   float sideBay = smoothstep(.18, .94, abs(a));
   vec3 col = sampleNightSky(panorama, d);
 
-  // Smooth Mie & Rayleigh moonlight halo with subtle nocturnal cyan atmosphere
+  // Forward scattering from the lunar disc falls off smoothly. Keeping
+  // the wide halo faint preserves the cloud silhouettes around the moon.
   float separation = length(d - moon);
-  float moonAzimuth = abs(a - atan(moon.x, -moon.z));
-  float horizonGlow = exp(-6.2 * altitude - 2.2 * min(moonAzimuth, 6.2831853-moonAzimuth));
-  col += vec3(.018, .062, .098) * exp(-4.0 * separation);
-  col += vec3(.076, .158, .235) * exp(-13.2 * separation);
-  col += vec3(.28, .42, .54) * exp(-50. * separation);
-  col += vec3(.012, .054, .084) * horizonGlow;
-  float halo = (separation - .091) * 36.;
-  col += mix(vec3(.063,.10,.14), vec3(.122,.052,.033), smoothstep(.06,.12,separation))
-       * exp(-halo*halo) * (.66 + .34*skyMood.y);
-  col += polarRibbon(field, d, clock) * skyMood.x;
+  float aureole = 1. / (1. + 245.*separation*separation);
+  vec3 key = mix(vec3(.68,.82,1.),vec3(1.,.61,.34),skyMood.y);
+  col += key * (.16*aureole + .72*exp(-64.*separation));
+  col += vec3(.011,.021,.041)*exp(-5.*separation);
+  col += curtain(d, clock) * skyMood.x * .76;
   // Short meteor with a fading trail, never painted into the static plate.
   float cycle = floor(clock / 23.);
   float age = mod(clock, 23.) - 6.;
@@ -166,26 +174,28 @@ void main() {
     float r = separation / .0214;
     float limb = sqrt(max(0., 1. - r * r * .72));
     float rim = 1. - smoothstep(.0198, .0216, separation);
-    vec3 lunarSurface = vec3(1.16, 1.30, 1.48) * (.24 + disc.r * 1.86) * (.74 + .26 * limb);
+    vec3 lunarSurface = mix(vec3(1.02,1.11,1.24),vec3(1.26,.98,.77),skyMood.y)
+                      * (.12 + disc.r * 1.84) * (.54 + .46 * limb);
     col = mix(col, lunarSurface, rim);
   }
 
-  // Clouds on a flat deck above the bay (perspective: smaller and denser toward the horizon),
-  // kept off the low band where the photographed ridges and coast lights sit.
-  float deck = smoothstep(.07 + .12 * sideBay, .20 + .16 * sideBay, altitude);
+  // Two wind layers have different parallax and optical thickness.
+  // Attenuate the background and sample towards the light for self-shadow.
+  float deck = smoothstep(.065 + .13*sideBay, .22 + .14*sideBay, altitude);
   if (deck > .001) {
     vec2 cuv = d.xz / (d.y + .06) * .42;
-    float dens = cloudDensity(cuv, clock);
-    if (dens > .002) {
-      vec2 toMoon = normalize(moon.xz / (moon.y + .06) * .42 - cuv);
-      float lit = clamp((dens - cloudDensity(cuv + toMoon * .07, clock)) * 2.6 + .18, 0., 1.);
-      float moonNear = exp(-3.2 * separation);
-      vec3 cloudCol = mix(vec3(.044,.072,.147),vec3(.22,.072,.138),skyMood.y) * (.70 + .45 * altitude)
-                    + mix(vec3(.24,.38,.58),vec3(.94,.38,.16),skyMood.y) * lit * (.38 + 1.4 * moonNear)
-                    + vec3(.26, .33, .42) * moonNear * (1. - .6 * dens) * (.55 + .45 * lit);
-      float alpha = dens * (.37 + .14 * skyMood.y) * deck * mix(1., .62, exp(-40. * separation));
-      col = mix(col, cloudCol, alpha);
-    }
+    float lower = cloudDensity(cuv, clock);
+    float upper = cloudDensity(cuv*.62 + vec2(.41,.27),clock*.63);
+    vec2 sunward = moon.xz / (moon.y + .06) * .42 - cuv;
+    vec2 stepUV = .062 * sunward * inversesqrt(dot(sunward,sunward)+.003);
+    float ahead = cloudDensity(cuv + stepUV, clock);
+    float edge = clamp((lower-ahead)*2.2+.2,0.,1.);
+    float optical = (.82*lower+.32*upper)*deck;
+    float transmission = exp(-optical);
+    float light = (.17 + .83*edge)*exp(-1.8*ahead-.55*upper);
+    vec3 scatter = mix(vec3(.018,.032,.068),vec3(.104,.041,.061),skyMood.y);
+    scatter += key * (light*(.23+1.2*exp(-5.*separation))+.26*aureole);
+    col = col*transmission + scatter*(1.-transmission);
   }
 
   float farCoast = smoothstep(.40, .75, abs(a));
@@ -521,6 +531,7 @@ uniform sampler2D density;
 uniform sampler2D foamLoop;
 uniform float foamReady;
 uniform sampler2D panorama;
+uniform sampler2D ridge;
 uniform sampler2D sandColor;
 uniform float clock;
 uniform vec3 moon;
@@ -642,23 +653,39 @@ void main() {
   float ndv = max(dot(N, V), 1e-4);
   float fresnel = waterFresnel(ndv, 1.333);
 
-  // Tidewater roughness-filtered reflection tilt: unresolved rough facets tilt reflection toward darker sky!
+  // Reflect the mean slope and widen the footprint for unresolved facets.
   vec3 Rraw = reflect(-V, N);
   float Rup = max(Rraw.y, .004) + sqrt(varAll) * 1.18 * (1. - max(Rraw.y, 0.));
   vec3 refl = normalize(vec3(Rraw.x, Rup, Rraw.z));
 
-  // Deep nocturnal obsidian-cyan marine sky reflection with mystical cyan horizon aura & lunar halo
+  // The water sees the same sky as the eye. At the grazing angle the
+  // distant mountains take the place of the sky in the reflection.
   float elevation = max(0., refl.y);
-  vec3 skyRefl = mix(vec3(.009, .056, .088), vec3(.0014, .010, .024), smoothstep(0., .56, elevation));
-  vec3 panoRefl = sampleNightSky(panorama, vec3(refl.x, max(.01, refl.y), refl.z));
-  skyRefl = mix(skyRefl, panoRefl * vec3(.74, .86, .94), .75);
-  skyRefl += polarRibbon(field, refl, clock) * skyMood.x * 1.14;
-  skyRefl += vec3(.005, .086, .128) * exp(-5.6 * elevation);
-  skyRefl += vec3(.085, .24, .34) * exp(-5.6 * length(refl - moon));
-  skyRefl += vec3(.34, .54, .68) * exp(-30. * length(refl - moon));
-  skyRefl = mix(vec3(.006, .034, .056) * .58, skyRefl, smoothstep(-.12, .08, Rraw.y));
+  vec3 panoRefl = sampleNightSky(panorama, refl);
+  vec3 skyRefl = mix(vec3(.007,.019,.038),panoRefl,.88);
+  skyRefl += polarRibbon(field, refl, clock) * skyMood.x * .74;
+  skyRefl += vec3(.015,.033,.049)*exp(-8.*elevation);
+  vec3 key = mix(vec3(.70,.84,1.),vec3(1.,.62,.36),skyMood.y);
+  skyRefl += key * (.052*exp(-6.*length(refl-moon))+.32*exp(-32.*length(refl-moon)));
+  skyRefl = mix(vec3(.003,.011,.024), skyRefl, smoothstep(-.12,.08,Rraw.y));
 
-  // ================= TIDEWATER VOLUMETRIC NEON-CYAN WATER OPTICS ALONG REFRACTED VIEW RAY =================
+  // Project the facet's reflected ray onto the distant headland. Test the
+  // skyline at the actual ridge distance, allowing for wave slope variance.
+  vec3 worldPoint = point * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH);
+  vec2 ray = Rraw.xz / max(.001,length(Rraw.xz));
+  float along = dot(worldPoint.xz,ray);
+  vec2 bearing = worldPoint.xz + ray*max(0.,380.-along);
+  float azimuth = atan(-bearing.x,-bearing.y)*.63661977;
+  vec2 hill = texture2D(ridge,vec2(azimuth,.5)).rg*vec2(127.5,1020.);
+  float travel = max(0.,hill.y-along);
+  float occlusion = smoothstep(0.,3.,hill.x)*smoothstep(0.,18.,travel);
+  float width = 2.5 + travel*(.012+.27*sqrt(varAll));
+  float rayHeight = (point.y+.96)*SEA_SCALE + travel*max(0.,Rraw.y)/max(.01,length(Rraw.xz));
+  float shade = occlusion * (1.-smoothstep(hill.x-width,hill.x+width,rayHeight));
+  vec3 forest = mix(vec3(.007,.017,.027),vec3(.061,.032,.044),skyMood.y);
+  skyRefl = mix(skyRefl,forest,.92*shade);
+
+  // Trace the refracted ray to the sand bed.
   vec3 Tr = refract(-V, N, 1. / 1.333);
   vec3 Tv = normalize(vec3(Tr.x, min(Tr.y, -.08), Tr.z));
   float worldDepth = depth * SEA_SCALE;
@@ -672,9 +699,9 @@ void main() {
   float caustic = pow(clamp(causticA * causticB * 3.1, 0., 1.), 1.7) * exp(-worldDepth * .58);
   bedSand += vec3(.02, .24, .36) * caustic * (.45 + .55 * smoothstep(.04, .32, depth));
 
-  // Spectral Beer-Lambert absorption tuned for mystical Neon-Cyan optical clarity (matches Exchange Neon Night!)
-  vec3 sigA = vec3(.78, .095, .072);
-  vec3 sigS = vec3(.004, .054, .072);
+  // Selective absorption: blue penetrates farther than red in deep water.
+  vec3 sigA = vec3(.68, .142, .079);
+  vec3 sigS = vec3(.005, .042, .053);
   vec3 sigT = sigA + sigS;
   vec3 Tview = exp(-sigT * pathLen);
 
@@ -690,23 +717,8 @@ void main() {
   vec3 deepFloor = vec3(.0014, .019, .034) + vec3(.0032, .018, .028) * currents.b;
   vec3 bodyColor = max(bedSand * Tview + inMoon + inAmb, deepFloor * (1. - Tview.b));
 
-  // ---- LAYERED MYSTICAL NEON-CYAN SUBSURFACE LUMINESCENCE & CAUSTIC VEINS ACROSS THE ENTIRE BAY ----
-  // 1) Ethereal flowing underwater cyan silk currents & delicate caustic veins spanning open bay -> shore!
-  float bayFade = 1. - smoothstep(85., 260., range);
-  float auraA = .5 + .5 * sin(p.x * .078 - clock * .38 + sin(p.y * .062 + clock * .20) * 1.9);
-  float auraB = .5 + .5 * sin(p.y * .086 + clock * .32 + cos(p.x * .070 - clock * .18) * 1.6);
-  float auraSilk = smoothstep(.18, .88, auraA * .55 + auraB * .45);
-  float veinA = .5 + .5 * sin(p.x * .26 - p.y * .14 - clock * .68 + gR.x * 16.);
-  float veinB = .5 + .5 * sin(p.x * .19 + p.y * .24 - clock * .54 + gR.y * 16.);
-  float causticVeins = pow(veinA * veinB, 2.2) * (1. - smoothstep(32., 145., range));
-  float rippleSlopeMag = clamp(length(gR) * 5.2 + length(slope) * 1.8, 0., 1.);
-
-  vec3 bayCyanGlow = vec3(.002, .110, .185) * (.08 + .82 * auraSilk)
-                   + vec3(.014, .48, .66) * causticVeins * .34 * (.50 + .70 * auraSilk)
-                   + vec3(.022, .56, .74) * smoothstep(.12, .85, rippleSlopeMag) * (.10 + .18 * auraSilk);
-  bodyColor += bayCyanGlow * bayFade * (.32 + .28 * smoothstep(.04, .45, depth));
-
-  // 2) Dramatic nearshore bioluminescent electric-cyan surge inside rolling swells & steep wave faces!
+  // Thin, backlit crests transmit skylight. Troughs are shielded by
+  // the swell in front of them, even where the surface is rough.
   float bioBand = 1. - smoothstep(32., 62., shoreRange);
   float nearShore = pow(1. - smoothstep(28., 68., shoreRange), 1.05);
   vec3 scatterDir = normalize(-moon + N * .44);
@@ -718,18 +730,14 @@ void main() {
   float bloom = texture2D(field, p * vec2(.038, .052) + vec2(clock * .014, -clock * .010)).b;
   float flare = smoothstep(.28, .82, bloom * .70 + currents.b * .30);
   float pulse = .80 + .38 * flare;
-  vec3 bioTeal = vec3(.003, .29, .37);
-  vec3 bioCyan = mix(vec3(.014,.59,1.04),vec3(.035,.97,.72),flare);
-  float glowDepth = .48 + .52 * smoothstep(.0, .65, thinPeak + crestGlow * .5);
-  vec3 sssColor = bioTeal * (swellTurbulence * .32 + concaveFace * .48) * (.70 + .40 * flare) * glowDepth
-                + bioCyan * (crestGlow * (.32 + .62 * backLight) + thinPeak * (.08 + .20 * backLight)) * (.38 + .62 * bioBand) * pulse;
   float heightGlow = .34 + .66 * smoothstep(-.88, -.18, point.y);
-  sssColor *= heightGlow * (.18 + .82 * nearShore);
-  bodyColor += sssColor;
-
-  // Balanced Fresnel lets the deep obsidian-cyan water & glowing silk shine through across the entire bay
-  // while crisp mirror reflections & lunar highlights dance over grazing wave facets!
-  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel * .82 + .018, 0., .94));
+  float crest = clamp(.6*thinPeak + .68*crestGlow + .22*concaveFace,0.,1.);
+  float through = (.15+.85*backLight) * crest * heightGlow;
+  vec3 transmission = mix(vec3(.009,.21,.27),vec3(.064,.19,.21),skyMood.y);
+  bodyColor += transmission * through * (1. + .42*swellTurbulence);
+  float shelter = smoothstep(-1.36,-.54,point.y);
+  bodyColor *= .55+.45*shelter;
+  vec3 col = mix(bodyColor, skyRefl, clamp(fresnel, 0., .98));
 
   // Subtle sculptural crest/trough liquid contrast (enhances wet 3D wave texture across open bay & surf!)
   float liquidRelief = .88 + .24 * smoothstep(-.16, .22, gR.y + ripples.b * .25 - .12);
@@ -747,10 +755,10 @@ void main() {
   vec3 Hsky = normalize(normalize(vec3(0., .55, -.84)) + V);
   float bayGlitter = waterDGGX(max(dot(N, Hsky), 0.), alpha2 * 1.05) * .017 * fresnel * gust * (1. - .38 * farCalm);
   float starSparkle = pow(max(dot(N, normalize(vec3(-.28, .66, -.70) + V)), 0.), 260.) * fresnel * gust * (1. - .45 * farCalm);
-  col += vec3(.80, 1.08, 1.26) * min(specMicro * .084 + specBroad, 2.30);
-  col += vec3(.34, .84, 1.08) * liquidShoulder * .46;
-  col += vec3(.22, .70, .92) * broadPath * fresnel * (.076 + .062 * currents.b) * smoothstep(.0, .18, ndv) * (1. - .40 * farCalm);
-  col += vec3(.46, .98, 1.22) * min(bayGlitter, .62) + vec3(.74, 1.04, 1.32) * starSparkle * .55;
+  float visibility = mix(.38,1.,shelter)*smoothstep(.0,.08,ndv);
+  col += key * min(specMicro * .105 + specBroad*.67, 2.65) * visibility;
+  col += key * (.093*liquidShoulder + broadPath*fresnel*.054*(1.-.40*farCalm));
+  col += vec3(.45,.65,.94) * (min(bayGlitter,.52)*.51 + starSparkle*.19);
 
   // Subtle warm architectural spill light from our panoramic glass lounge onto the nearest wet swash!
   float loungeDist = max(0., -p.y - 7.5);
@@ -759,7 +767,7 @@ void main() {
   col += vec3(.24, .14, .068) * warmSpill * (.18 + .58 * fresnel);
 
   // The headland lighthouse's turning beam sweeping a warm glitter path across the bay.
-  col += beaconOnSea(point * SEA_SCALE - vec3(0., SEA_DROP, SEA_PUSH), N, V, fresnel);
+  col += beaconOnSea(worldPoint, N, V, fresnel);
 
   // ================= HIGH-RES LIVING SURFACE FOAM: 3-layer shearing advection + bubbly relief =================
   float cycle = atan(sin(crestDetail.z), cos(crestDetail.z));
@@ -838,7 +846,7 @@ void main() {
   // Under-surface glow: plankton light in the turbulent water beneath breaking foam.
   float submergedPlume = clamp(wake * .60 + smoothstep(.10, .72, carried) * .62 + foldLine * .50 + crestDetail.x * .30 * bioBand, 0., 1.)
                        * (.40 + .60 * macro) * nearDetail * (1. - smoothstep(34., 50., shoreRange));
-  vec3 plumeCol = (vec3(.012, .38, .62) * (.72 + .46 * ndl) + vec3(.02, .14, .22) * macro) * pulse * heightGlow;
+  vec3 plumeCol = (vec3(.016,.155,.222)*(.72+.46*ndl)+vec3(.02,.07,.088)*macro)*pulse*heightGlow;
   col = mix(col, mix(plumeCol, skyRefl, fresnel * .42), submergedPlume * .50 * (.20 + .80 * nearShore));
 
   // Deep trough shadow under the curling lip.
@@ -870,34 +878,49 @@ void main() {
   float foamMoon = max(dot(foamN, normalize(moon + vec3(0., .38, 0.))), 0.);
   float foamRim = pow(max(0.0001, 1. - clamp(dot(foamN, V), 0., 1.)), 2.0);
   float bubblePacking = smoothstep(.12, .82, thick + fresh * .26);
-  // Thin foam is translucent and glows cyan; thick foam is bright icy white-cyan on top.
-  vec3 thinTone = mix(vec3(.012, .11, .19), vec3(.08, .39, .52), smoothstep(.10, .70, thick + .25 * amount)) * pulse;
-  vec3 thickTone = mix(vec3(.18, .48, .61), vec3(.65, .86, .94), smoothstep(.35, .95, thick)) * (.90 + .30 * flare);
-  vec3 foamCol = mix(thinTone, thickTone, bubblePacking);
-  foamCol *= (.70 + .34 * foamMoon + .22 * foamRim) * (.86 + .26 * foamH);
-  foamCol += vec3(.12, .08, .05) * warmSpill * (.30 + .40 * thick);
-  foamCol += vec3(.24, .76, 1.12) * pow(max(0.0001, dot(foamN, H)), 58.) * (thick * .38 + swashRim * .35);
-  float foamAlpha = clamp(cover * (.36 + .57 * bubblePacking + .12 * cellWall) + swashEdge * .85, 0., .96);
-  col = mix(col, foamCol, foamAlpha * nearDetail);
-  // Plankton light spilling from the foam into the water around it (feeds the bloom pass).
-  // The same advected field drives crest colour and the light under foam.
-  vec3 plankton = mix(vec3(.027,.22,.66),vec3(.012,.59,.49),flare);
-  col += plankton * cover * (.25 + .55 * thick) * .80 * nearDetail;
-  col += vec3(.005, .10, .19) * nearShore * smoothstep(.15, .6, amount) * nearDetail;
+  // Water films in the lace transmit the dark sea underneath. Multiple
+  // scattering in a thick breaker makes foam approach the sky's colour.
+  vec3 skyFill = mix(vec3(.095,.17,.255),vec3(.21,.133,.16),skyMood.y);
+  vec3 thinTone = mix(bodyColor,skyFill,.65);
+  vec3 thickTone = skyFill + key*(.18+.49*foamMoon)*mix(.62,1.,shelter);
+  vec3 foamCol = mix(thinTone,thickTone,bubblePacking);
+  foamCol *= (.78+.24*foamMoon+.13*foamRim)*(.84+.28*foamH);
+  foamCol += vec3(.12,.08,.05)*warmSpill*(.3+.4*thick);
+  foamCol += key * pow(max(.0001,dot(foamN,H)),58.) * (thick*.44+swashRim*.35);
+  float foamAlpha = clamp(cover*(.36+.57*bubblePacking+.12*cellWall)+swashEdge*.85,0.,.96);
+  col = mix(col,foamCol,foamAlpha*nearDetail);
+  // Sparse flashes in freshly aerated surf, never a uniform light source.
+  float flash = fresh*cover*nearDetail*smoothstep(.47,.89,flare)*bioBand;
+  col += vec3(.009,.18,.20)*flash;
   float irregularFine = foamH;
-  // Electric cyan-blue bioluminescent edge sparkle right along the shoreline & curving bay
-  float distantShoreGlow = (1. - smoothstep(.02, .34, depth)) * smoothstep(.02, .22, rawDepth + .04) * smoothstep(14., 42., range) * (1. - smoothstep(65., 145., range));
-  col += vec3(.10, .86, 1.28) * (meniscusSpec * .58 + distantShoreGlow * .82 * pulse);
+  col += key*meniscusSpec*.62;
 
   float fog = smoothstep(95., 315., range);
   // Long, broken reflections of the warm fishing villages at grazing angles.
-  float coastLight = texture2D(panorama, vec2(.5 + .42*atan(refl.x,-refl.z), .075)).r;
+  float coastLight = texture2D(panorama, vec2(.05+.90*panoramaTurn(refl), .075)).r;
   float glints = smoothstep(.18,.72,coastLight) * smoothstep(.3,.88,fresnel);
-  col += vec3(1.02,.42,.12)*glints;
+  col += vec3(1.02,.42,.12)*glints*.54*(1.-occlusion);
   col *= mix(vec3(.76,.76,.92),vec3(1.06,.65,.70),skyMood.y);
   col += vec3(.86,.26,.094) * skyMood.y * (liquidShoulder + .24*broadPath) * (.36+.64*flare);
   vec3 haze = mix(vec3(.014,.039,.075),vec3(.27,.093,.082),skyMood.y);
   col = mix(col, haze, fog * .80);
+
+  // At the headland the breaker follows the actual wet rock perimeter.
+  // The leading front climbs the shore faster than bubbles drain seaward.
+  if (worldPoint.x < -75. && worldPoint.z < -165.) {
+    float angle=atan(-worldPoint.x,-worldPoint.z)*.63661977;
+    vec4 packedRange=textureLod(ridge,vec2(angle,.5),0.);
+    float gap=dot(packedRange.ba,vec2(1020.,255./64.))-length(worldPoint.xz);
+    if (gap > -6. && gap < 17.) {
+      vec2 shore=worldPoint.xz;
+      float phase=.41*shore.x+.33*shore.y-clock*.96;
+      vec3 froth=textureLod(field,shore*.012+vec2(-.002,.006)*clock,1.).rgb;
+      float swell=.5+.5*sin(phase*.51+froth.g*3.);
+      float wetEdge=smoothstep(.0,.04,packedRange.r)*(1.-smoothstep(0.,5.+10.*swell,abs(gap+3.*(froth.b-.5))));
+      float wash=smoothstep(.38,.83,froth.r*.57+froth.b*.38+.19*swell);
+      col=mix(col,skyFill+key*(.12+.24*wash),wetEdge*(.09+.68*wash));
+    }
+  }
 
   // Crisp frothy shore-impact lip edge (stays bold & visible when slamming in, dissolves organically on retreat!)
   float edgeNoise = (fizzMicro - .5) * .022 + (irregularFine - .5) * .014;
@@ -1093,6 +1116,7 @@ function coast(
  */
 function rollingSurf(
   clock: { value: number },
+  skyMood: { value: THREE.Vector2 },
   field: THREE.DataTexture,
   foam: THREE.Texture,
   whitewater: THREE.Texture,
@@ -1105,7 +1129,7 @@ function rollingSurf(
   const geometry = new THREE.PlaneGeometry(42, 1, 192, 18);
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      clock,
+      clock, skyMood,
       field: { value: field },
       foam: { value: foam },
       whitewater: { value: whitewater },
@@ -1170,6 +1194,7 @@ function rollingSurf(
       uniform vec3 moon;
       uniform sampler2D field;
       uniform sampler2D foam;
+      uniform vec2 skyMood;
       varying vec3 point, surfNormal;
       varying vec2 stripe;
       varying float activeWave, barrelCavity;
@@ -1223,9 +1248,9 @@ function rollingSurf(
         // Night-glow roller: dark translucent water and moonlit froth; plankton light only where it churns.
         // Patches along the crest flare and fade over a few seconds, so no two breakers glow alike.
         float flare = smoothstep(.30, .78, fastFbm(field, vec2(stripe.x * .085 - clock * .045, clock * .060 + phaseSeed)));
-        vec3 deepCavity = vec3(.008, .19, .35);
-        vec3 moonFroth = vec3(.035, .76, 1.16);
-        vec3 brightCrest = vec3(.36, 1.02, 1.32);
+        vec3 deepCavity = mix(vec3(.009,.052,.103),vec3(.058,.036,.089),skyMood.y);
+        vec3 moonFroth = mix(vec3(.085,.245,.30),vec3(.24,.152,.17),skyMood.y);
+        vec3 brightCrest = mix(vec3(.51,.72,.89),vec3(1.,.64,.44),skyMood.y);
 
         vec3 color = mix(deepCavity, moonFroth, smoothstep(.10, .58, threads * .72 + topExposure * .38));
         color = mix(color, brightCrest, smoothstep(.52, .95, threads * .58 + ndl * .36 + topExposure * .36));
@@ -1233,8 +1258,8 @@ function rollingSurf(
 
         float agitation = smoothstep(.42, .90, threads * .55 + irregularBurst * .40 + fineLace.a * .25) * (1. - .55 * barrelCavity);
         float sparks = smoothstep(.80, .97, fineLace.a * .55 + breakup.b * .45 + film * .20) * agitation;
-        color += (vec3(.02, .30, .55) * agitation + vec3(.55, 1.05, 1.30) * sparks) * flare;
-        color += vec3(.16, .76, 1.14) * rimBacklight * (.38 + .56 * threads);
+        color += (moonFroth*.43*agitation+brightCrest*1.33*sparks)*flare;
+        color += brightCrest*.62*rimBacklight*(.38+.56*threads);
 
         gl_FragColor = vec4(color, opacity * .54);
         ${finishColor}
@@ -1444,6 +1469,7 @@ export type OceanHandle = {
   setActive(active: boolean): void;
   resources: {
     mood: THREE.Vector2;
+    ridge: THREE.IUniform<THREE.DataTexture | null>;
     field: THREE.DataTexture;
     shoreFoam: THREE.Texture;
     whitewater: THREE.Texture;
@@ -1559,11 +1585,13 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   const starField = stars(random, renderer.getPixelRatio());
   scene.add(dome, starField.points);
 
+  const ridge = { value: null };
   const sea = new THREE.Mesh(
     waterGrid(mobile ? 160 : 224),
     new THREE.ShaderMaterial({
       uniforms: {
         ...shared,
+        ridge,
         waterNormal: { value: waterNormal },
         waveTile: { value: waveTile },
         sandColor: { value: sandColor },
@@ -1582,9 +1610,9 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
 
   const beach = coast(field, sandColor, sandNormal, sandArm, shoreFoam, panorama, skyMood, carried.density);
   // Dramatic plunging 3D spray-lip curls: offshore breaker + mid breaker + dedicated SHORE-IMPACT crashing bore!
-  const breakerShore = rollingSurf(clock, field, shoreFoam, whitewater, -0.45, 0.72, 1.0, 0.60, true);
-  const breakerNear  = rollingSurf(clock, field, shoreFoam, whitewater, 0.0, 1.12, 1.0, 0.60, false);
-  const breakerMid   = rollingSurf(clock, field, shoreFoam, whitewater, 2.35, 0.92, 1.14, 0.72, false);
+  const breakerShore = rollingSurf(clock, skyMood, field, shoreFoam, whitewater, -0.45, 0.72, 1.0, 0.60, true);
+  const breakerNear  = rollingSurf(clock, skyMood, field, shoreFoam, whitewater, 0.0, 1.12, 1.0, 0.60, false);
+  const breakerMid   = rollingSurf(clock, skyMood, field, shoreFoam, whitewater, 2.35, 0.92, 1.14, 0.72, false);
   const spray = coastalMist(random, clock, field, mobile ? 1100 : 2200);
 
   scene.add(sea, beach, breakerShore, breakerNear, breakerMid, spray);
@@ -1602,6 +1630,7 @@ export function buildOcean(scene: THREE.Scene, renderer: THREE.WebGLRenderer, mo
   };
   update.resources = {
     mood: skyMood.value,
+    ridge,
     field,
     shoreFoam,
     whitewater,

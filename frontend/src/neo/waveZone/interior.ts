@@ -5,12 +5,13 @@ import { floorScale, heightScale } from './roomDimensions';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildLuxuryLoungeSuite } from './luxurySuite';
+import { frontGlazing, INTERIOR_LAYER } from './glazing';
 
 import { plantLounge, planterBounds } from './loungePlanting';
 import { buildGalleryArcade, buildWindowDrapes } from './galleryArchitecture';
 import { buildSalon, salonBounds } from './salon';
 import { buildDiningRoom, diningBounds } from './diningRoom';
-import { buildObservatory, observatorySeats } from './observatory';
+import { buildObservatory, observatorySeats, stairLighting } from './observatory';
 
 // Finish textures come from the CDN (WAVE_STATIC_PIN), like the rest of Wave Zone.
 const leafUrl = cdn('/3d/wave-zone/finishes/strelitzia-leaf.webp');
@@ -238,7 +239,7 @@ function bookPagesTexture() {
   return tex;
 }
 
-export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer, onShadowDirty?: () => void, manager?: THREE.LoadingManager) {
+export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer, viewer: THREE.PerspectiveCamera, onShadowDirty?: () => void, manager?: THREE.LoadingManager) {
   if (!scene.environment) scene.environment = buildArchitecturalEnvironment(renderer);
 
   // Shared finishes should not force an entire second room through the GPU
@@ -529,10 +530,10 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     roughnessMap: stoneRoughness,
     bumpMap: stoneRoughness,
     bumpScale: .0025,
-    roughness: .30,
+    roughness: .52,
     metalness: .02,
-    clearcoat: .36,
-    clearcoatRoughness: .16,
+    clearcoat: .23,
+    clearcoatRoughness: .32,
     envMapIntensity: 1.05,
   });
 
@@ -665,7 +666,8 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
         gl_FragColor = vec4(tint, alpha);
       }`,
   });
-  add(glass, new THREE.PlaneGeometry(19.94, top - .08), [0, top / 2, -6.009]);
+  const hasReflection = renderer.extensions.has("EXT_color_buffer_float");
+  if (!hasReflection) add(glass, new THREE.PlaneGeometry(19.94, top - .08), [0, top / 2, -6.009]);
   // The former west window is now an open structural arch between the halls.
   const portal = new THREE.Shape();
   portal.moveTo(-6,0); portal.lineTo(-5.32,0);
@@ -1016,14 +1018,26 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     box(darkBronze, [x, .34, 3.18], [.065, .60, .31], .014);
     box(bronze, [x, .045, 3.18], [.23, .036, .34], .012);
   }
-  box(bookCoverB, [3.09, .72, 3.19], [.59, .057, .31], .006, [0, -.07, 0]);
-  box(bookCoverA, [3.08, .774, 3.17], [.52, .051, .32], .006, [0, .05, 0]);
+  // Hardback jackets overhang the paper block. The spine, endpaper and
+  // turned-in edges catch separate highlights from the reading lights.
+  function volume(cover: Material, x: number, y: number, z: number, width: number, height: number, yaw: number) {
+    const rot: Vec = [0,yaw,0];
+    const board = .005;
+    for (const h of [y+board*.5, y+height-board*.5]) {
+      box(cover,[x,h,z],[width,board,.318],.002,rot);
+    }
+    const spine = width*.5-.006;
+    box(cover,[x-spine*Math.cos(yaw),y+height*.5,z+spine*Math.sin(yaw)],[.012,height,.318],.005,rot);
+    box(paperPages,[x,y+height*.5,z],[width-.022,height-board*2,.302],.003,rot);
+  }
+  volume(bookCoverB,3.09,.691,3.19,.59,.057,-.07);
+  volume(bookCoverA,3.08,.748,3.17,.52,.051,.05);
   const bowlProfile = [[.065, 0], [.13, .015], [.20, .085], [.22, .125], [.212, .13], [.17, .088], [.07, .045], [0, .045]];
   add(stoneware, new THREE.LatheGeometry(bowlProfile.map(([r, y]) => new THREE.Vector2(r, y)), 40), [5.12, .692, 3.16]);
 
   // Fluted bronze & marble side table with iconic glowing frosted-glass orb lamp (concept art signature!)
   const orbGlass = new THREE.MeshPhysicalMaterial({
-    color: '#ffe6c4',
+    color: '#b69c80',
     emissive: new THREE.Color(1.0, .66, .32),
     emissiveIntensity: 1.55,
     roughness: .28,
@@ -1032,6 +1046,17 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     clearcoatRoughness: .12,
     envMapIntensity: 1.1,
   });
+  // The bronze base shades the lower diffuser. At grazing angles the
+  // longer path through opal glass attenuates the warm inner source.
+  orbGlass.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      float facing=clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+      float up=inverseTransformDirection(normal,viewMatrix).y;
+      float socket=smoothstep(-.95,-.32,up);
+      totalEmissiveRadiance *= (.17+1.22*facing)*(.32+.68*socket);
+    `);
+  };
   cylinder(darkBronze, [7.38, .29, 1.45], .255, .31, .54, 40);
   for (let i = 0; i < 36; i++) {
     const a = (i * Math.PI) / 18;
@@ -1109,9 +1134,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     box(bronze,[x,.172,3.358],[.845,.019,.014]);
     lamp(x + Math.sign(x-4)*.23,.691,3.17,.82);
   }
-  for (let i=0;i<3;i++) {
-    box(i%2 ? paperPages : bookCoverB,[3.57,.221+i*.067,3.19],[.594,.064,.304],.006,[0,.06-i*.055,0]);
-  }
+  for (let i=0;i<3;i++) volume(i%2 ? bookCoverA : bookCoverB,3.57,.1865+i*.067,3.19,.594,.067,.06-i*.055);
   buildingSeating = false;
 
   // Suspended waveguide. The bronze spine and opal inserts follow parallel
@@ -1162,12 +1185,15 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   artMap.colorSpace = THREE.SRGBColorSpace;
   artMap.anisotropy = Math.min(12, renderer.capabilities.getMaxAnisotropy());
   const lightbox = new THREE.MeshBasicMaterial({ map: artMap, color: 0xebdfd5 });
-  const limestone = honedStone.clone();
+  const limestone = honedStone.clone(), courtMarble = floor.clone();
   limestone.color.set("#c2b6a2");
+  stairLighting(limestone);
+  stairLighting(courtMarble);
+  shadowReceivers.add(courtMarble);
   shadowReceivers.add(limestone);
   batches = west;
   buildObservatory({add, box, cylinder}, {
-    stone:limestone, marble:floor, bronze:bronze, wood:veneer,
+    stone:limestone, marble:courtMarble, bronze:bronze, wood:veneer,
     glass:observatoryGlass, light:opalEdge, quartz:quartzite,
     linen:velvetSlate, art:lightbox, amber,
   });
@@ -1329,7 +1355,26 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
   const chandelierSpot = new THREE.SpotLight(0xffc088, 48, 24, 0.94, 0.78, 1.55);
   chandelierSpot.position.set(pendantOriginX * floorScale, 8.2 * heightScale, pendantOriginZ * floorScale);
   chandelierSpot.target.position.copy(seatPoint(3.9, 0.45, 0.65));
+  // Cache the main pendant's shadow with the moon and reading lamp. Narrow
+  // the shadow frustum to the seating group to resolve the feet on the rug.
+  chandelierSpot.castShadow = true;
+  chandelierSpot.shadow.mapSize.set(1536,1536);
+  chandelierSpot.shadow.camera.near = 2;
+  chandelierSpot.shadow.camera.far = 17;
+  chandelierSpot.shadow.focus = .79;
+  chandelierSpot.shadow.bias = -.00028;
+  chandelierSpot.shadow.normalBias = .009;
+  chandelierSpot.shadow.radius = 3;
   scene.add(chandelierSpot, chandelierSpot.target);
+
+  // The bronze shades throw short, downward pools onto the console.
+  // Keep their reach below the LED and the window glass.
+  for (const x of [2.42,5.60]) {
+    const pool = new THREE.SpotLight(0xffce90,.49,1.35,1.32,.87,2);
+    pool.position.copy(seatPoint(x,.97,3.17));
+    pool.target.position.copy(seatPoint(x,.69,3.17));
+    scene.add(pool,pool.target);
+  }
 
   // 2. Right Gallery Museum Track Spot: grazes Starry Night, bronze wave relief, credenza & bronze whale
   const gallerySpot = new THREE.SpotLight(0xffcf98, 92, 24, 0.82, 0.74, 1.55);
@@ -1368,8 +1413,10 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
     if (shadowCasters.has(material)) mesh.castShadow = true;
     if (shadowReceivers.has(material)) mesh.receiveShadow = true;
     if (material === glass) mesh.renderOrder = 3;
+    if (!material.transparent) mesh.layers.enable(INTERIOR_LAYER);
     scene.add(mesh);
   }
+  const glazing = hasReflection ? frontGlazing(scene,viewer,top) : null;
 
   // ================= SCANNED CC0 HERO PROPS =================
   const controller = new AbortController();
@@ -1399,6 +1446,7 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
           if (!(node instanceof THREE.Mesh)) return;
           node.castShadow = true;
           node.receiveShadow = true;
+          node.layers.enable(INTERIOR_LAYER);
           for (const material of ([] as THREE.Material[]).concat(node.material)) {
             if (material instanceof THREE.MeshStandardMaterial) {
               material.envMapIntensity = Math.max(material.envMapIntensity, 0.95);
@@ -1430,16 +1478,21 @@ export function buildInterior(scene: THREE.Scene, renderer: THREE.WebGLRenderer,
 
   return {
     floorRoughness: stoneRoughness,
-    update(elapsed: number) {
+    update(elapsed: number, scenic: boolean) {
+      if (glazing) glazing.pane.visible = !scenic;
       // Gentle organic candle flame shimmer + ultra-subtle chandelier luxury warmth breathing
       const flicker = 0.92 + 0.08 * Math.sin(elapsed * 9.3) + 0.05 * Math.sin(elapsed * 17.7 + 1.2);
-      candleLight.intensity = 1.24 * flicker;
+      candleLight.intensity = .095 * flicker;
+      candleFlame.rotation.z = .11 * Math.sin(elapsed*5.2) + .047 * Math.sin(elapsed*11.4);
       candleFlame.scale.set(0.95 + 0.07 * Math.sin(elapsed * 12.1), 0.92 + 0.14 * flicker, 0.95 + 0.07 * Math.cos(elapsed * 11.4));
       frostedDiffuser.emissiveIntensity = 1.48 + 0.08 * Math.sin(elapsed * 0.85);
       beamMat.uniforms.uOpacity.value = 0.064 + 0.008 * Math.sin(elapsed * 0.65);
     },
     dispose() {
       controller.abort();
+      glazing?.dispose();
+      if (hasReflection) glass.dispose();
+      chandelierSpot.shadow.dispose();
       readingLight.shadow.dispose();
       brushedRough.dispose();
       stonewareDiff.dispose();

@@ -2,16 +2,18 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { cdn } from "../../staticCdn";
 import { buildBeacon } from "./lighthouse";
+import { coastalStone, firCrown, firNeedles, granite, ridgeProfile, type RockMaps } from "./shoreMaterials";
 
 // Finish textures come from the CDN (WAVE_STATIC_PIN), like the rest of Wave Zone.
 const canopyUrl = cdn("/3d/wave-zone/finishes/headland-canopy.webp");
 
 /**
  * Forested headland closing the bay on the left: a long dark ridge that runs down into the
- * sea, a ragged tree line against the sky, and a thin glowing cyan surf line along its foot.
+ * sea, a ragged tree line against the sky, and a broken surf line along its foot.
  * Built in world space (it is far away, so it sits outside the scaled coast frame).
  */
-export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value: number }, manager?: THREE.LoadingManager) {
+export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value: number },
+  rock: RockMaps, mood: THREE.Vector2, field: THREE.Texture, manager?: THREE.LoadingManager) {
   const segX = 220, segZ = 90;
   const geometry = new THREE.PlaneGeometry(1, 1, segX, segZ);
   geometry.rotateX(-Math.PI / 2);
@@ -57,10 +59,13 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
     h -= 4 + 30 * Math.pow(1 - shoulder, 2) + 26 * Math.pow(along, 3);
     return waterY + h;
   }
+  const { profile, sample } = ridgeProfile(waterY);
   for (let i = 0; i < pos.count; i++) {
     const x = inlandEnd + (x1 - inlandEnd) * (pos.getX(i) + .5);
     const z = z0 + (z1 - z0) * (pos.getZ(i) + .5);
-    pos.setXYZ(i, x, ridgeHeight(x, z), z);
+    const y = ridgeHeight(x, z);
+    pos.setXYZ(i, x, y, z);
+    sample(x,y,z,true);
   }
   geometry.computeVertexNormals();
 
@@ -68,7 +73,7 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
   canopyMap.colorSpace = THREE.SRGBColorSpace;
   canopyMap.wrapS = canopyMap.wrapT = THREE.MirroredRepeatWrapping;
   const material = new THREE.ShaderMaterial({
-    uniforms: { clock, canopyMap: { value: canopyMap }, waterY: { value: waterY } },
+    uniforms: { clock, canopyMap: { value: canopyMap }, waterY: { value: waterY }, mood: { value: mood } },
     vertexShader: `
       varying vec3 wp;
       varying vec3 nrm;
@@ -79,6 +84,7 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
       }`,
     fragmentShader: `
       uniform float clock, waterY;
+      uniform vec2 mood;
       uniform sampler2D canopyMap;
       varying vec3 wp;
       varying vec3 nrm;
@@ -101,14 +107,15 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
         vec3 crown = texture2D(canopyMap, forestUV + .12 * vnoise(wp.xz * .016)).rgb;
         col = mix(crown * (.42 + .31 * lit) + vec3(.002, .004, .007), col, .16 + .47 * face);
         float above = wp.y - waterY;
-        // Glowing surf line where the bay laps the foot of the headland
+        // Breaking water picks up the current sky colour.
         float flick = .55 + .45 * vnoise(vec2(wp.x * .05 - clock * .4, wp.z * .05 + clock * .3));
         float line = exp(-above * above / .81) * flick;
         float spray = exp(-max(0., above) / 2.6) * smoothstep(-.4, .4, above) * vnoise(wp.xz * .18 + clock * .2) * .45;
-        col += vec3(.06, .72, 1.15) * line * .64 + vec3(.04, .22, .39) * spray;
+        col += mix(vec3(.19,.29,.42),vec3(.53,.31,.24),mood.y)*(line*.62+spray);
         // Distance haze toward the night sky
         float d = distance(cameraPosition, wp);
-        col = mix(col, vec3(.020, .035, .060), smoothstep(250., 900., d) * .65);
+        col = mix(col, mix(vec3(.021,.052,.098),vec3(.31,.097,.067),mood.y),
+                  smoothstep(120.,850.,d)*.52);
         if (above < -.5) discard;
         gl_FragColor = vec4(col, 1.);
         #include <tonemapping_fragment>
@@ -120,14 +127,29 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
   scene.add(mesh);
   // Break the silhouette at actual terrain height. One instanced stand of
   // tiered firs and one of fractured granite share the ridge's light and haze.
-  const fir = mergeGeometries([0,1,2].map(i =>
-    new THREE.ConeGeometry(.24 - i*.042, .58, 7).translate(0, .24 + i*.23, 0)
-  ))!;
-  const crag = new THREE.DodecahedronGeometry(1);
+  const fir = firCrown();
+  const needles = firNeedles();
+  const crag = granite();
   function scatter(shape: THREE.BufferGeometry, trees: boolean, count: number) {
-    const finish = new THREE.MeshLambertMaterial({ flatShading: true, emissive: trees ? 0x0c1924 : 0x102031 });
+    const finish = trees ? new THREE.MeshLambertMaterial({
+      vertexColors:true, emissive:0x0a1820, side:THREE.DoubleSide, map:needles, alphaTest:.32,
+    }) : coastalStone(rock, waterY, clock, mood, field);
+    if (trees) {
+      // Match the air between the eye and the crowns to the neighbouring
+      // slopes, also when the upper sky changes during twilight.
+      finish.onBeforeCompile = shader => {
+        shader.uniforms.mood = { value: mood };
+        shader.fragmentShader = "uniform vec2 mood;\n" + shader.fragmentShader.replace(
+          "#include <opaque_fragment>", `
+            float mist=smoothstep(155.,850.,length(vViewPosition));
+            vec3 horizon=mix(vec3(.022,.052,.098),vec3(.31,.097,.092),mood.y);
+            outgoingLight=mix(outgoingLight,horizon,.34*mist+.055*mood.y);
+            #include <opaque_fragment>`);
+      };
+    }
     const patch = new THREE.InstancedMesh(shape, finish, count);
     const pose = new THREE.Object3D(), color = new THREE.Color();
+    const corner = new THREE.Vector3();
     let used = 0;
     for (let i = 0; i < count * 6 && used < count; i++) {
       const x = -770 + 660 * hash(i, 12);
@@ -137,10 +159,18 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
       const size = 3 + hash(i, 16) * 6;
       pose.position.set(x, y - (trees ? 1.4 : 1), z);
       pose.rotation.set(.12 * hash(i,18), i * 2.4, (hash(i,21) - .5) * (trees ? .18 : 1.2));
-      pose.scale.set(trees ? size : size*1.42, trees ? size*.78 : size*.62, size);
+      const width = .76 + .52*hash(i,24);
+      pose.scale.set(trees ? size*width : size*1.42, size*(trees ? .92 : .45+.40*hash(i,26)), size*width);
       pose.updateMatrix();
       patch.setMatrixAt(used, pose.matrix);
-      color.setHex(trees ? 0x203e4a : 0x536076).multiplyScalar(.65 + .72*hash(i,25));
+      if (!trees) {
+        const vertices = shape.attributes.position;
+        for (let j=0; j<vertices.count; j++) {
+          corner.fromBufferAttribute(vertices,j).applyMatrix4(pose.matrix);
+          sample(corner.x,corner.y,corner.z,false);
+        }
+      }
+      color.setHex(trees ? 0x346052 : 0xc2c6ce).multiplyScalar(.76 + .52*hash(i,25));
       patch.setColorAt(used++, color);
     }
     patch.count = used;
@@ -153,7 +183,9 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
   const station = new THREE.Group();
   const towerX = -206, towerZ = -325;
   station.position.set(towerX, ridgeHeight(towerX, towerZ) - .38, towerZ);
-  const masonry = new THREE.MeshStandardMaterial({ color: 0xc9c8b6, roughness: .88 });
+  const masonry = new THREE.MeshStandardMaterial({
+    color: 0xe3ddca, roughness: .88, bumpMap: rock.arm, bumpScale:.018, envMapIntensity:.57,
+  });
   const metal = new THREE.MeshStandardMaterial({ color: 0x343a3d, roughness: .52, metalness: .57 });
   const beacon = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.1, 2.25, 1.29) });
   function part(shape: THREE.BufferGeometry, finish: THREE.Material, x: number, y: number, z: number) {
@@ -161,16 +193,39 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
     object.position.set(x, y, z);
     station.add(object);
   }
-  part(new THREE.CylinderGeometry(1.45, 2.15, 12, 20), masonry, 0, 5.5, 0);
-  part(new THREE.CylinderGeometry(2.16, 1.72, .58, 20), metal, 0, 11.75, 0);
+  part(new THREE.CylinderGeometry(1.45, 2.15, 12, 32), masonry, 0, 5.5, 0);
+  part(new THREE.CylinderGeometry(2.24, 2.46, 1.1, 32), metal, 0, .24, 0);
+  part(new THREE.CylinderGeometry(2.16, 1.52, .76, 32), metal, 0, 11.64, 0);
+  // Narrow recessed lights follow the taper of the lighthouse.
+  for (const y of [3.6,6.6,9.6]) {
+    const radius = 2.15-(y+.5)*.70/12;
+    const front = .47;
+    const slit = new THREE.BoxGeometry(.44,.96,.18).rotateX(-.058).rotateY(front);
+    part(slit,metal,Math.sin(front)*radius,y,Math.cos(front)*radius);
+    const inner = new THREE.BoxGeometry(.23,.67,.08).rotateX(-.058).rotateY(front);
+    part(inner,beacon,Math.sin(front)*(radius+.074),y,Math.cos(front)*(radius+.074));
+  }
+  for (const y of [12.05,12.56,13.02]) {
+    part(new THREE.TorusGeometry(2.01,.04,5,36).rotateX(Math.PI/2),metal,0,y,0);
+  }
+  for (let i=0;i<16;i++) {
+    const a=i*Math.PI/8;
+    part(new THREE.CylinderGeometry(.034,.045,1.02,6),metal,2.01*Math.sin(a),12.52,2.01*Math.cos(a));
+  }
   part(new THREE.CylinderGeometry(1.04, 1.04, 1.62, 12), beacon, 0, 12.8, 0);
   for (let i = 0; i < 8; i++) {
     const angle = Math.PI * i / 4;
     part(new THREE.CylinderGeometry(.085, .085, 1.68, 6), metal, Math.cos(angle) * 1.07, 12.81, Math.sin(angle) * 1.07);
   }
   part(new THREE.ConeGeometry(1.62, 1.5, 12), metal, 0, 14.3, 0);
+  part(new THREE.CylinderGeometry(1.59,1.49,.16,24),metal,0,13.59,0);
+  part(new THREE.CylinderGeometry(.035,.087,1.3,8),metal,0,15.45,0);
   part(new THREE.BoxGeometry(6.7, 2.8, 3.7), masonry, -5, .8, -.8);
   part(new THREE.BoxGeometry(7.2, .36, 4.2), metal, -5, 2.36, -.8);
+  for (const x of [-7.1,-5.1,-3.1]) {
+    part(new THREE.BoxGeometry(.88,1.34,.14),metal,x,1.22,1.06);
+    part(new THREE.BoxGeometry(.60,.88,.10),beacon,x,1.22,1.11);
+  }
   // Batch by finish; the entire land station takes three draw calls.
   station.updateMatrixWorld();
   for (const finish of [masonry, metal, beacon]) {
@@ -183,14 +238,17 @@ export function buildHeadland(scene: THREE.Scene, waterY: number, clock: { value
   scene.add(station);
   // The lantern room's lamp turns: soft beams sweep the bay (see lighthouse.ts).
   const stopBeacon = buildBeacon(scene, station.position.clone().add(new THREE.Vector3(0, 12.8, 0)), clock);
-  return () => {
+  function dispose() {
     stopBeacon();
     stopFirs();
+    needles.dispose();
     stopCrags();
     scene.remove(mesh, station);
     for (const child of station.children) (child as THREE.Mesh).geometry.dispose();
     for (const finish of [masonry, metal, beacon, material]) finish.dispose();
     geometry.dispose();
     canopyMap.dispose();
-  };
+    profile.dispose();
+  }
+  return { profile, dispose };
 }

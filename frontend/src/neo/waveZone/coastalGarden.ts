@@ -479,5 +479,7 @@ export function buildCoastalGarden(scene: THREE.Scene, onShadowDirty?: () => voi
   for (const [name, points] of Object.entries(planting)) {
     void placePlants(name, points).catch(error => { if (!controller.signal.aborted) console.warn("Wave Zone garden", error); });
   }
-  return () => controller.abort();
+  // Both shores use the same physical stone maps. The garden's standard
+  // material owns these textures and the scene disposes them once.
+  return { dispose: () => controller.abort(), rock: { color: rockyDiff, normal: rockyNor, arm: rockyArm } };
 }

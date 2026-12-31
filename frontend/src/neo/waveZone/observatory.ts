@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { court, westRadius, westSpring } from './roomDimensions';
+import { court, floorScale, heightScale, westRadius, westSpring } from './roomDimensions';
 import type { LuxurySuiteContext, Vec3Tuple } from './luxurySuite';
 
 type Drawing = Pick<LuxurySuiteContext, 'add' | 'box' | 'cylinder'>;
@@ -56,6 +56,31 @@ function ribGeometry(points: THREE.Vector3[], halfWidth: number, depth: number) 
 // viewer faces +Z, so the first third is mounted in the easternmost bay.
 const galleryBays = [-17.75, -23.25, -28.5];
 export const observatorySeats = galleryBays.map(x => [x - 1.87, x + 1.87, 4.94, 5.74]);
+
+// Light from the recessed stair strips falls across the limestone and up
+// the risers. Distance comes from the same ellipses as the inlaid strips.
+export function stairLighting(material: THREE.Material) {
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 courtPosition;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>', `
+        courtPosition = transformed / vec3(${floorScale},${heightScale},${floorScale});
+        #include <project_vertex>`);
+    shader.fragmentShader = 'varying vec3 courtPosition;\n' + shader.fragmentShader.replace(
+      '#include <opaque_fragment>', `
+        if (courtPosition.y < -.0001) {
+          float stepIndex=clamp(ceil(-courtPosition.y/${court.rise}-.001),1.,${court.steps.toFixed(1)});
+          float height=courtPosition.y+stepIndex*${court.rise};
+          vec2 radii=vec2(${court.rx},${court.rz.toFixed(2)})*(1.-(stepIndex-1.)*${court.inset});
+          vec2 uvStep=(courtPosition.xz-vec2(${court.x},0.))/(radii-.0755);
+          float gap=(1.-length(uvStep))/max(.01,length(uvStep/(radii-.0755)));
+          float falloff=1./(1.+175.*gap*gap+65.*height*height);
+          vec3 strip=stepIndex>${(court.steps-.5).toFixed(1)} ? vec3(.29,.84,1.) : vec3(1.,.49,.19);
+          outgoingLight*=1.-.26*exp(-24.*abs(gap+.0755)-15.*abs(height));
+          outgoingLight+=strip*falloff*(.042+.69*diffuseColor.rgb);
+        }
+        #include <opaque_fragment>`);
+  };
+}
 
 export function buildObservatory({ add, box, cylinder }: Drawing, m: Finishes) {
   // Stone plate with a true opening. Each smaller plate is one tread lower.

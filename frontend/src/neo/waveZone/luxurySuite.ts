@@ -3,8 +3,7 @@
  *  - L-shaped ('ㄱ') Low-Profile Sculpted Italian Bouclé / Cashmere-Linen Sofa:
  *      * Warm Stone-Ivory / Cashmere-Greige woven Italian bouclé-linen upholstery (creates effortless
  *        architectural contrast against the dark walnut walls, dark-grey plush rug, and dark marble table!)
- *      * ZERO polar UV pinching: built from finely subdivided RoundedBoxGeometry with organic down-feather
- *        cushion crown & uniform metric box/triplanar UVs
+ *      * Subdivided cloth panels with a soft crown and metric weave UVs
  *      * ZERO artificial gimmicks (no gaudy gold stripes, no floating cylindrical headrest tubes, no glued trays)
  *      * Clean monolithic low-profile upholstered wrap-around frame resting on a subtle recessed dark-bronze
  *        floating shadow plinth
@@ -22,6 +21,7 @@
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { fabricPanel, welt } from './upholstery';
 
 export type Vec3Tuple = [number, number, number];
 
@@ -266,14 +266,14 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
 
   // 6. Smoked-Bronze Tempered Architectural Glass
   const smokedGlass = new THREE.MeshPhysicalMaterial({
-    color: '#251f1a',
-    roughness: 0.04,
-    metalness: 0.16,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.02,
+    color: '#231c18',
+    roughness: 0.15,
+    metalness: 0.08,
+    clearcoat: .4,
+    clearcoatRoughness: 0.11,
     transparent: true,
-    opacity: 0.66,
-    envMapIntensity: 2.15,
+    opacity: 0.50,
+    envMapIntensity: 1.2,
     depthWrite: false,
   });
 
@@ -305,11 +305,6 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   groundShadow(4.02, 2.08, 5.75, 2.02, rugY);
   groundShadow(6.02, 0.56, 1.62, 2.58, rugY);
 
-  /**
-   * Real-topology tailored down-filled cushion built from finely subdivided RoundedBoxGeometry
-   * (ZERO SphereGeometry poles! Smooth quad topology + gentle down-feather pillow crown +
-   * natural organic micro-relaxation + uniform metric triplanar weave UVs!).
-   */
   const yxzToXyz = (tilt: number, yaw: number, roll = 0): Vec3Tuple => {
     const e = new THREE.Euler().setFromQuaternion(
       new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, yaw, roll, 'YXZ')),
@@ -330,13 +325,9 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
     const { piping = false, seed = 0, roundness } = opts;
     const isBack = d < h;
     const r = roundness ?? Math.min(w, h, d) * (isBack ? 0.34 : 0.30);
-    // Finely subdivided RoundedBoxGeometry: true quad grid, ZERO polar starburst pinching!
-    const g = new RoundedBoxGeometry(w, h, d, 8, r);
-    const pos = g.getAttribute('position');
     const hw = w * 0.5, hh = h * 0.5, hd = d * 0.5;
-
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const { geometry, surface } = fabricPanel(size,r,.56,v => {
+      let { x, y, z } = v;
       const nx = x / hw, ny = y / hh, nz = z / hd;
       if (!isBack) {
         // Seat cushion: gentle plush down-feather loft on top, flat stable underside, soft subtle front overhang
@@ -357,30 +348,26 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
           const microWave = 0.005 * Math.sin(nx * 4.6 + seed * 1.3) * Math.cos(ny * 5.0 + seed);
           z -= (0.032 * Math.pow(faceEnv, 0.72) * (0.75 + 0.45 * lumbarBelly) + microWave) * Math.abs(nz);
         }
-        // Subtle natural top taper so back cushions look soft & inviting rather than boxy bricks
+        // Upper padding settles between stitched corners. Local tension
+        // pulls the outer cloth into a few shallow diagonal gathers.
+        const top = Math.max(0,ny);
+        const slack = (1-nx*nx)*(.018+.008*Math.sin(4.7*nx+seed));
+        const fold = Math.sin(nx*21+ny*4.1+seed) + .47*Math.sin(nx*34-ny*5.2+seed);
+        const gathering = Math.exp(-18*(Math.abs(nx)-.72)**2-4*(top-.84)**2);
+        y -= slack*top*top;
+        z += (.013*faceEnv + .0065*fold*gathering)*Math.max(0,nz);
         const topTaper = 1 - 0.14 * Math.max(0, ny) * Math.max(0, ny);
         z *= topTaper;
       }
-      pos.setXYZ(i, x, y, z);
-    }
-    g.computeVertexNormals();
-    applyUpholsteryUVs(g, 0.56);
-    add(mat, g, p, yxzToXyz(tilt, yaw, 0), [1, 1]);
+      v.set(x,y,z);
+    });
+    add(mat, geometry, p, yxzToXyz(tilt, yaw, 0), [1, 1]);
 
-    // Delicate recessed tonal fabric welt seam ONLY along upper perimeter (clean couture tailoring!)
-    if (piping && !isBack) {
+    if (piping) {
       const euler = new THREE.Euler(tilt, yaw, 0, 'YXZ');
       const origin = new THREE.Vector3(...p);
-      const pts: THREE.Vector3[] = [];
-      for (let i = 0; i < 48; i++) {
-        const a = (i / 48) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-        pts.push(new THREE.Vector3(
-          Math.sign(c) * Math.pow(Math.abs(c), 0.16) * (hw - 0.012),
-          hh * 0.48,
-          Math.sign(s) * Math.pow(Math.abs(s), 0.16) * (hd - 0.012),
-        ).applyEuler(euler).add(origin));
-      }
-      path(tonalPiping, pts, 0.0042, true, 6);
+      const pts = welt(size,isBack,surface).map(v => v.applyEuler(euler).add(origin));
+      path(tonalPiping, pts, .004, true, 5);
     }
   }
 
@@ -442,7 +429,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
     // Soft plush detached backrest cushion with subtle natural individual slouch
     const yawVar = (i - 1) * 0.025;
     tailoredCushion(stoneBoucle, [x, 0.785, 2.52], [w - 0.04, 0.56, 0.27], 0.21 + (i % 2) * 0.02, yawVar, {
-      piping: false, seed: i * 3.1 + 4.0, roundness: 0.11,
+      piping: true, seed: i * 3.1 + 4.0, roundness: 0.11,
     });
   });
 
@@ -452,7 +439,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   });
   for (const [idx, z] of [[0, 0.42], [1, 1.72]] as const) {
     tailoredCushion(stoneBoucle, [6.28, 0.785, z], [1.32, 0.56, 0.27], 0.21 + idx * 0.015, Math.PI / 2 + (idx ? -0.02 : 0.02), {
-      piping: false, seed: idx * 2.9 + 16.0, roundness: 0.11,
+      piping: true, seed: idx * 2.9 + 16.0, roundness: 0.11,
     });
   }
 
@@ -524,11 +511,9 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
     tilt = 0.28,
     seed = 0,
   ) {
-    const g = new RoundedBoxGeometry(w, h, d, 7, d * 0.46);
-    const pos = g.getAttribute('position');
     const hw = w * 0.5, hh = h * 0.5, hd = d * 0.5;
-    for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const { geometry } = fabricPanel([w,h,d],d*.46,.76,v => {
+      let { x, y, z } = v;
       const nx = x / hw, ny = y / hh, nz = z / hd;
       const env = Math.max(0, 1 - nx * nx * 0.85) * Math.max(0, 1 - ny * ny * 0.85);
       // Soft pillowy fullness + subtle corner pull-out + gentle gravity slouch at bottom
@@ -537,11 +522,9 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
       y *= 1 + 0.05 * cornerEar;
       z *= 0.45 + 0.85 * Math.pow(env, 0.55) + 0.08 * Math.max(0, -ny);
       z += 0.008 * Math.sin((nx - ny) * 9 + seed) * cornerEar * nz;
-      pos.setXYZ(i, x, y, z);
-    }
-    g.computeVertexNormals();
-    applyUpholsteryUVs(g, 0.76);
-    add(m, g, p, yxzToXyz(tilt, yaw, roll), [1, 1]);
+      v.set(x,y,z);
+    });
+    add(m, geometry, p, yxzToXyz(tilt, yaw, roll), [1, 1]);
   }
 
   designerPillow(jacquardPillow, [2.00, 0.78, 2.24], 0.54, 0.52, 0.18, -0.10, -0.26, 0.26, 0.7);
@@ -641,15 +624,25 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   add(alabaster, new THREE.LatheGeometry(candleProfile, 36), [3.16, tier1TopY, 0.02]);
   cylinder(smokedBronze, [3.16, tier1TopY + 0.008, 0.02], 0.066, 0.066, 0.016, 36);
   cylinder(materials.stoneware, [3.16, tier1TopY + 0.075, 0.02], 0.050, 0.050, 0.008, 24);
-  const flameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.8, 1.95, 0.60) });
-  const flameGeo = new THREE.SphereGeometry(0.008, 14, 12);
-  flameGeo.scale(0.72, 2.15, 0.72);
+  cylinder(materials.darkCeramic, [3.16, tier1TopY+.086, .02], .0014, .0017, .016, 8);
+  const flameMat = new THREE.MeshBasicMaterial({ vertexColors:true });
+  const flameGeo = new THREE.SphereGeometry(.008, 14, 12);
+  const flameVertices = flameGeo.getAttribute('position');
+  const heat = new THREE.BufferAttribute(new Float32Array(flameVertices.count*3),3);
+  for (let i=0; i<flameVertices.count; i++) {
+    const t = .5+.5*flameVertices.getY(i)/.008;
+    const width = 1.14-.92*t;
+    const core = Math.sin(Math.PI*t);
+    flameVertices.setXYZ(i,flameVertices.getX(i)*width+.003*t*t,.038*(t-.5),flameVertices.getZ(i)*width);
+    heat.setXYZ(i, .6+5*core, .27+2.3*core, .1+.54*core+.82*(1-t)**6);
+  }
+  flameGeo.setAttribute('color',heat);
   const candleFlame = new THREE.Mesh(flameGeo, flameMat);
-  const candleWorld = seatPoint(3.16, tier1TopY + 0.100, 0.02);
+  const candleWorld = seatPoint(3.16, tier1TopY + 0.109, 0.02);
   candleFlame.position.copy(candleWorld);
   scene.add(candleFlame);
 
-  const candleLight = new THREE.PointLight(0xffa452, 2.3, 3.8, 2);
+  const candleLight = new THREE.PointLight(0xffa452, .095, 1.3, 2);
   candleLight.position.set(candleWorld.x, candleWorld.y + 0.06, candleWorld.z);
   scene.add(candleLight);
   disposableMaterials.push(flameMat);
@@ -659,29 +652,47 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   add(materials.darkCeramic, createRoundedStadiumSlab(0.41, 0.25, 0.008, 0.045, 0.002), [4.38, tier2TopY + 0.013, -0.36]);
 
   const crystalGlass = new THREE.MeshPhysicalMaterial({
-    color: '#e4f0f8',
+    color: '#8494a2',
     roughness: 0.03,
     metalness: 0.08,
     clearcoat: 1.0,
     clearcoatRoughness: 0.02,
-    opacity: 0.28,
+    opacity: 0.16,
     transparent: true,
     depthWrite: false,
     envMapIntensity: 2.3,
     side: THREE.DoubleSide,
   });
+  // Preserve bright, narrow window reflections at the rim of the crystal
+  // while transmitting the colour underneath through the face.
+  crystalGlass.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float cosine=abs(dot(normal,normalize(vViewPosition)));
+      float edge=pow(1.-clamp(cosine,0.,1.),3.);
+      diffuseColor.a+=.66*edge;
+      outgoingLight+=vec3(.19,.23,.26)*edge;
+      #include <opaque_fragment>`);
+  };
   const whiskyMat = new THREE.MeshPhysicalMaterial({
-    color: '#bc4e12',
-    emissive: new THREE.Color('#421703'),
-    emissiveIntensity: 0.62,
-    roughness: 0.06,
+    color: '#893502',
+    emissive: new THREE.Color('#592101'),
+    emissiveIntensity: 0.39,
+    roughness: 0.10,
     metalness: 0.02,
     clearcoat: 1.0,
     clearcoatRoughness: 0.04,
     opacity: 0.88,
     transparent: true,
-    envMapIntensity: 1.45,
+    envMapIntensity: .74,
   });
+  whiskyMat.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float path=1./max(.16,abs(dot(normal,normalize(vViewPosition))));
+      vec3 transmitted=exp(-vec3(.21,.75,1.65)*path);
+      outgoingLight=outgoingLight*transmitted+vec3(.12,.064,.014)*transmitted;
+      diffuseColor.a=1.-.24*transmitted.r;
+      #include <opaque_fragment>`);
+  };
   const iceMat = new THREE.MeshPhysicalMaterial({
     color: '#eef8ff',
     roughness: 0.09,
@@ -714,8 +725,7 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
   scene.add(decNeck);
   cylinder(smokedBronze, [decX, trayTopY + 0.148, decZ], 0.028, 0.028, 0.009, 24);
 
-  const decStopper = new THREE.Mesh(new THREE.OctahedronGeometry(0.030, 0), crystalGlass);
-  decStopper.scale.set(1.0, 0.85, 1.0);
+  const decStopper = new THREE.Mesh(new RoundedBoxGeometry(.060,.04,.060,3,.007), crystalGlass);
   decStopper.position.copy(seatPoint(decX, trayTopY + 0.200, decZ));
   decStopper.rotation.y = 0.22;
   decStopper.renderOrder = 3;
@@ -723,7 +733,8 @@ export function buildLuxuryLoungeSuite(ctx: LuxurySuiteContext): LuxurySuiteHand
 
   const glX = 4.48, glZ = -0.33;
   const tumblerProfile = [
-    [0.0, 0.0], [0.048, 0.0], [0.052, 0.004], [0.058, 0.094], [0.058, 0.099],
+    [0.0, 0.0], [0.048, 0.0], [0.052, 0.004], [0.0525, 0.012],
+    [0.051, 0.014], [0.053, 0.016], [0.058, 0.094], [0.058, 0.099],
     [0.053, 0.100], [0.052, 0.093], [0.045, 0.022], [0.0, 0.020],
   ].map(([r, y]) => new THREE.Vector2(r, y));
   const glassMesh = new THREE.Mesh(new THREE.LatheGeometry(tumblerProfile, 40), crystalGlass);
