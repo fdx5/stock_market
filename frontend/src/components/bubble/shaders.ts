@@ -98,6 +98,52 @@ float wallDistance(vec3 origin,vec3 dir){
   vec3 span=(uHalf-sign(dir)*origin)/max(abs(dir),vec3(.0001));
   return max(0.,min(span.x,min(span.y,span.z)));
 }
+
+// Follow the refracted ray through the first 0.6 radii of gel. Each grid
+// cell contains at most one sphere, entirely inside it. Only visit cells
+// crossed by the ray, in order, so a close pocket occludes a deeper one.
+vec3 airPockets(vec3 col,vec3 origin,vec3 dir,vec3 light,float pixel,float amount,float eta){
+  if(amount<.01 || pixel>.055) return col;
+  float density=uFinish.x==2. ? .94 : (uFinish.x==0. ? .38 : .62);
+  const float cells=4.8;
+  vec3 drift=vec3(.08*sin(.42*uTime+uSeed),-.14*uTime,.06*cos(.51*uTime+uSeed));
+  vec3 start=origin*cells+drift+uSeed*vec3(1.31,3.67,2.23);
+  vec3 cell=floor(start);
+  vec3 stride=1./max(abs(dir),vec3(.00001));
+  vec3 next=mix(fract(start),1.-fract(start),step(vec3(0.),dir))*stride;
+  for(int i=0;i<8;i++){
+    vec4 h=fract(cell.xyzx*vec4(.1031,.1030,.0973,.1099));
+    h+=dot(h,h.wzxy+33.33);
+    vec4 rnd=fract((h.xxyz+h.yzzw)*h.zywx);
+    float radius=.035+.14*sq(rnd.w)*rnd.w;
+    vec3 centre=cell+.21+.58*rnd.xyz-start;
+    float along=dot(centre,dir);
+    vec3 offset=along*dir-centre;
+    float aa=clamp(pixel*cells*.52,.001,.035);
+    if(dot(offset,offset)<sq(radius+aa) && fract(h.w*17.3)<density && along>.16 && along<.6*cells){
+      float dist=length(offset);
+      float size=radius/(cells*max(pixel,.0001));
+      float depth=smoothstep(.16,.53,along)*(1.-smoothstep(.34,.6,along/cells));
+      float coverage=1.-smoothstep(radius-aa,radius+aa,dist);
+      float weight=amount*depth*coverage*smoothstep(.54,1.65,size);
+      // The glass-to-air boundary reflects beyond the critical angle.
+      float sine=min(1.,dist/radius);
+      vec3 normal=offset/radius-dir*sqrt(max(0.,1.-sine*sine));
+      float edge=smoothstep(eta-.11,eta+.08,sine);
+      float glint=pow(clamp(dot(reflect(dir,normal),light),0.,1.),16.);
+      float crescent=max(0.,-dot(normal,light))*edge;
+      vec3 gas=col*(.68-.59*edge)+vec3(.76,.92,1.)*(.045+.34*crescent+3.2*glint);
+      col=mix(col,gas,weight);
+      if(weight>.01) break;
+    }
+    float boundary=min(next.x,min(next.y,next.z));
+    if(boundary>.6*cells) break;
+    vec3 crossed=step(next,vec3(boundary));
+    next+=crossed*stride;
+    cell+=crossed*sign(dir);
+  }
+  return col;
+}
 void main(){
   // View-local tangent frame keeps the quote facing the observer as the
   // camera orbits. The refraction and the reflected light use the deformed skin.
@@ -276,23 +322,28 @@ void main(){
   col*=1.-(.43+.25*gloss)*exp(-sq((f-.285)*13.));
   col+=ink*(.31+1.35*uGlowAmt)*exp(-sq((f-.155)*14.));
   col+=mix(ink,polar,.38)*pow(rim,6.)*(1.14+hit);
-  // Pinpoint highlights on suspended pockets of air in the gel.
-  vec2 cell=samplePos*(kind==2.?53.:81.)+vec2(.0,-.16*uTime);
-  vec2 id=floor(cell);
-  vec2 rand=fract(sin(vec2(dot(id,vec2(17.,73.)),dot(id,vec2(67.,11.))))*415.3);
-  vec2 delta=(fract(cell)-.25-.5*rand)/(.06+.16*rand.x);
-  float bubble=length(delta);
-  float footprint=max(length(dFdx(cell)),length(dFdy(cell)));
-  float strength=smoothstep(kind==2.?.24:.56,.91,rand.y)*veil*effervescence
-    *(1.-smoothstep(.21,.65,footprint));
-  col*=1.-.48*strength*(1.-smoothstep(.55,1.,bubble));
-  col+=strength*vec3(.74,.92,1.)*(.28*exp(-sq((bubble-.83)*4.))+
-       1.45*spot(delta-vec2(-.24,.39),vec2(3.8)));
+  vec3 keyDir=normalize(keyCenter-positionWS/uHalf.y);
+  float pixel=max(length(dFdx(vD)),length(dFdy(vD)));
+  float air=smoothstep(.49,.67,r)*(1.-smoothstep(.85,.96,r));
+  col=airPockets(col,toWorld*vD,toWorld*T,keyDir,pixel,air*min(1.,.64+.31*effervescence),eta);
   vec3 reflectedWS=toWorld*R;
   vec3 panels=studioLights(positionWS/uHalf.y,reflectedWS,.04+.27*sq(1.-gloss));
   col+=panels*(.40+1.8*gloss)*(.56+4.*fresnel);
-  float arch=R.y-.57+.14*R.x+.05*sin(6.*R.x+t)+.18*V.y;
-  col+=vec3(.56,.82,1.)*exp(-sq(arch*20.))*smoothstep(.24,.62,rim)*.66;
+  // A narrow vertical strip reflected by the curved side of the drop.
+  // Its apparent width grows with roughness and the pixel footprint.
+  vec3 toStrip=vec3(-2.5,.18,-1.42)-positionWS/uHalf.y;
+  vec2 strip=reflectedWS.yz+toStrip.yz*(reflectedWS.x/max(.1,-toStrip.x));
+  float width=.024+.05*(1.-gloss)+min(.18,fwidth(strip.y));
+  float softbox=exp(-sq(strip.y/width)-sq(strip.x*2.3))*smoothstep(.24,.62,-reflectedWS.x);
+  col+=vec3(.76,.91,1.)*softbox*(.45+gloss)*(1.+1.8*fresnel);
+  // One internal reflection at the back produces a curved, tinted image
+  // of the overhead panels on the opposite side of the outer highlight.
+  vec3 bounce=reflect(T,exitNormal);
+  vec3 secondNormal=normalize(exitNormal+chord*bounce);
+  vec3 secondRay=refract(bounce,-secondNormal,1./eta);
+  vec3 secondExit=exitWS+toWorld*bounce*(chord*lensRadius);
+  vec3 echo=studioLights(secondExit/uHalf.y,toWorld*secondRay,.065+.18*(1.-gloss));
+  col+=echo*mix(glass,vec3(1.),.52)*shoulder*(.22+3.2*fresnel);
   col+=mix(glass,ink,.45)*hit*pow(rim,.8)*1.3;
   // Dark and bright sides of the meniscus, refracted smoke in front of the lens.
   col*=1.-.51*exp(-sq((f-.44)*14.));
@@ -314,9 +365,17 @@ void main(){
   vec4 logo=texture2D(uLogo,seal/.433+.5);
   float luminance=dot(uLogoTint,vec3(.2126,.7152,.0722));
   vec3 backing=luminance>.46 ? vec3(.006,.017,.038) : vec3(.84,.91,.99);
-  col*=1.-.67*spot(seal+vec2(0.,.04),vec2(3.8));
+  // A recessed bevel around the logo catches the key on one side and
+  // casts a short shadow into the dye on the other.
+  vec3 keyView=mat3(viewMatrix)*keyDir;
+  vec2 keyXY=vec2(dot(keyView,right),dot(keyView,cross(front,right)));
+  float facing=dot(seal/max(radius,.001),keyXY);
+  col*=1.-.76*spot(seal+.048*keyXY,vec2(3.8));
+  col*=1.-.57*exp(-sq((radius-.251)/max(aa,.015)));
   col=mix(col,mix(backing,logo.rgb,logo.a*uHasLogo),badge);
-  col+=mix(glass,vec3(.84,.95,1.),.36)*exp(-sq((radius-.239)/max(aa,.009)))*(.52+seal.y);
+  float edgeLight=exp(-sq((radius-.235)/max(aa,.009)));
+  col+=mix(glass,vec3(.84,.95,1.),.54)*edgeLight*(.26+.94*max(0.,facing));
+  col+=vec3(.78,.92,1.)*.32*max(0.,-facing)*exp(-sq((radius-.217)/max(aa,.006)));
   float shade=(1.-smoothstep(.38,.85,r))*(1.-smoothstep(.0,.14,d.y));
   col=mix(col,vec3(.001,.003,.012)+glass*.019,shade*.90);
   vec2 textUV=(d+vec2(0.,.272))/vec2(1.58,.79)+.5;
