@@ -50,6 +50,9 @@ with sync_playwright() as p:
             page.goto(base + path, wait_until="domcontentloaded")
             page.wait_for_selector('.kospi-map-tile')
             page.wait_for_timeout(1000)
+            if domestic:
+                assert page.locator(".kr-area").input_value() == "marcap", (path, width)
+                assert page.locator(".kr-limit").input_value() == ("30" if width < 900 else "0"), (path, width)
             # Entry stays in the page layout; only the Expand button opens the window-filling view.
             assert page.locator('[role="dialog"]').count() == 0 and page.locator('[inert]').count() == 0, (path, width)
             assert page.evaluate("document.body.style.overflow") != 'hidden'

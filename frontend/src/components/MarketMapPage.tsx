@@ -321,9 +321,8 @@ export default function MarketMapPage({
   const [moreOpen, setMoreOpen] = useState(false);
 
   const [basis, setBasis] = useState<PriceBasis>("latest");
-  const [chosenArea, setArea] = useState<MapArea | null>(null);
+  const [area, setArea] = useState<MapArea>("marcap");
   const [chosenLimit, setLimit] = useState<number | null>(null);
-  const area = chosenArea ?? (compact ? "equal" : "marcap");
   const limit = chosenLimit ?? (compact ? 30 : 0);
   const [period, setPeriod] = useState<MapPeriod>("d1");
   const [selectedCode, setSelectedCode] = useBrowsingChoice<string>("stock", "", (v): v is string => typeof v === "string" && /^[A-Za-z0-9.-]{0,16}$/.test(v));
