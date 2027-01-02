@@ -102,6 +102,10 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
     volume = int(data.get("accumulatedTradingVolumeRaw") or 0)
     turnover = int(data.get("accumulatedTradingValueRaw") or 0)
     traded_at = data.get("localTradedAt")
+    # Keep the regular leg before the NXT overlay. An after-hours-only
+    # KRX row cannot establish the regular session's volume or print time.
+    regular_turnover = None if single_price else turnover
+    regular_quote_time = None if single_price else _timestamp(traded_at)
 
     extended = {"session": "regular", "extended_price": None, "extended_change": None,
                 "extended_change_pct": None, "extended_time": None, "extended_venue": None,
@@ -177,6 +181,8 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
         "marcap": marcap,
         "volume": volume,
         "turnover": turnover,
+        "regular_turnover": regular_turnover,
+        "regular_quote_time": regular_quote_time,
         "quote_time": _timestamp(traded_at),
         "quote_source": quote_source,
         "regular_close": regular_close,

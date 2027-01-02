@@ -645,7 +645,7 @@ export default function App() {
     <>
       {/* Keep the explorer's warp alive while its keyed 3D destination rebuilds. */}
       <NeoShell path={mapHome ? "/map" : path}><Suspense key={path === '/map' || mapHome ? location.entry : location.url} fallback={<LoadingState />}>{path === "/admin" || path.startsWith("/admin/") ? <AdminWorkspace path={path}>{page}</AdminWorkspace> : page}<ReadingRestoration key={location.entry} {...location} url={restorationUrl} /></Suspense></NeoShell>
-      {(showRecentDock || isBrowsingPage(path) || stockMatch || stockReportMatch || path === "/stocks") && <ReadingTools route={location.url} />}
+      {!mapHome && path !== "/map" && path !== "/kosdaq-map" && (showRecentDock || isBrowsingPage(path) || stockMatch || stockReportMatch || path === "/stocks") && <ReadingTools route={location.url} />}
       <VoltarisIngressLink path={path} />
       <HeaderVisitorBadge path={path} />
       <HeaderBookmark path={path} />

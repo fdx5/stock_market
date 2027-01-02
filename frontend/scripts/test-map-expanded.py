@@ -41,6 +41,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome", args=["--mute-audio"])
     for width, height in [(1440, 900), (390, 844), (844, 390), (320, 568)]:
         for path in ["/map", "/kosdaq-map", "/sp500-map", "/nasdaq100-map"]:
+            domestic = path in ("/map", "/kosdaq-map")
             context = browser.new_context(viewport={"width": width, "height": height}, reduced_motion="reduce")
             context.route("**/api/**", mock)
             page = context.new_page()
@@ -68,8 +69,14 @@ with sync_playwright() as p:
             assert page.locator('.app-header-trailing').is_hidden()
             assert page.locator('.recent-dock').is_hidden()
             assert page.locator('.kospi-map-sector-filter select').input_value() == "Financials"
-            page.locator('input[name="map-period"][value="w1"]').check()
-            assert page.locator('input[value="w1"]').is_checked()
+            if domestic:
+                page.locator(".kr-period").select_option("w1")
+            else:
+                page.locator('input[name="map-period"][value="w1"]').check()
+            if domestic:
+                assert page.locator(".kr-period").input_value() == "w1"
+            else:
+                assert page.locator('input[value="w1"]').is_checked()
             # Resize while expanded: the map should fill the new available space.
             page.set_viewport_size({"width": width + 80, "height": height + 60})
             page.wait_for_timeout(200)
@@ -85,14 +92,18 @@ with sync_playwright() as p:
             page.locator('.ng-map-expand-button').click()
             page.wait_for_timeout(250)
             assert page.locator('[role="dialog"]').count() == 0
-            assert page.locator('.app-header-trailing').is_visible()
+            assert page.locator('.kr-tools' if domestic else '.app-header-trailing').is_visible()
             assert page.locator('.kospi-map-sector-filter select').input_value() == "Financials"
-            assert page.locator('input[value="w1"]').is_checked()
+            if domestic:
+                assert page.locator(".kr-period").input_value() == "w1"
+            else:
+                # US period choices collapse on exit; the toggle retains the selected period.
+                assert page.locator('.ng-map-period-toggle b').inner_text() in ('7일', '1W')
             assert abs(page.evaluate('scrollY') - before_y) < 3
             assert page.evaluate("document.body.style.overflow") != 'hidden'
             assert page.locator('[inert]').count() == 0
             # Expanding from the table temporarily shows the map and restores the table.
-            page.get_by_role('button', name='표로 보기', exact=True).click()
+            page.get_by_role('button', name='표' if domestic else '표로 보기', exact=True).click()
             page.locator('.ng-map-expand-button').click()
             page.wait_for_selector('.kospi-map-canvas')
             page.keyboard.press('Escape')

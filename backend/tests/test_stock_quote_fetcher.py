@@ -61,6 +61,7 @@ def test_regular_market_does_not_mix_in_nxt_fields():
 def test_after_market_headline_is_nxt_with_the_krx_close_kept_apart():
     payload = _payload("CLOSE")
     payload["localTradedAt"] = "2026-11-04T15:30:00+09:00"
+    payload["accumulatedTradingValueRaw"] = "9912345"
     payload["compareToPreviousClosePriceRaw"] = "5000"
     payload["fluctuationsRatioRaw"] = "2.04"
     payload["overMarketPriceInfo"].update({
@@ -69,6 +70,9 @@ def test_after_market_headline_is_nxt_with_the_krx_close_kept_apart():
     })
     quote = _quote_from_data(payload)
     # Headline: NXT 248,000 against the previous KRX close 245,500 (the whole day).
+    assert quote["regular_turnover"] == 9912345
+    assert quote["turnover"] == 335277000000
+    assert quote["regular_quote_time"] == fetcher.datetime.fromisoformat(payload["localTradedAt"]).timestamp()
     assert quote["close"] == 248000 and quote["change_pct"] == 1.02
     assert quote["regular_close"] == 250500 and quote["regular_change_pct"] == 2.04
     assert quote["quote_source"] == "naver_nxt" and quote["session"] == "post"
@@ -90,6 +94,7 @@ def test_krx_single_price_after_16_is_corrected_to_the_official_close(monkeypatc
     assert (quote["regular_close"], quote["regular_change_pct"]) == (201000.0, 2.81)
     assert quote["extended_venue"] == "KRX" and quote["extended_price"] == 200500
     assert quote["extended_change_pct"] == -0.25
+    assert quote["regular_turnover"] is None and quote["regular_quote_time"] is None
 
 
 def test_bad_row_does_not_discard_the_rest_of_a_quote_batch(monkeypatch):

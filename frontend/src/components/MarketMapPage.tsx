@@ -49,8 +49,12 @@ import {
 import "../neo/mapExpanded.css";
 import StockMapViewport, { MAP_MAX_SCALE, MAP_MIN_SCALE, type StockMapViewportHandle } from "./StockMapViewport";
 import "../neo/stockMap.css";
+import "../neo/krMap.css";
+import { useMediaQuery } from "../neo/AdZone";
+import { equalGrid, lastMapTrade, mapQuote, mapWeight, rankMapItems, type MapArea, type PriceBasis } from "../mapMetrics";
 import HotIssueTicker from "../neo/HotIssueTicker";
 import MarketQuoteRoller from "../neo/MarketQuoteRoller";
+import ReadingTools from "./ReadingTools";
 import StockLogo from "./StockLogo";
 import "../neo/treasuryHeader.css";
 
@@ -69,6 +73,7 @@ function formatMarcap(marcap: number, lang: Lang): string {
     return `${(eok / 10).toFixed(1)}B KRW`;
   }
   if (eok >= 10_000) return `${(eok / 10_000).toFixed(1)}조원`;
+  if (eok > 0 && eok < 1) return `${Math.round(marcap).toLocaleString()}원`;
   return `${Math.round(eok).toLocaleString()}억원`;
 }
 
@@ -311,6 +316,15 @@ export default function MarketMapPage({
   // 1-week return looked like today's change: 삼성전자 +5.42% on a −5% day). The sector filter
   // belongs to one visit (this history entry); a new visit opens the whole market.
   const [selectedSector, setSelectedSector] = useBrowsingChoice<string>(`sector:${navigationSnapshot().entry}`, ALL_SECTORS, (v): v is string => typeof v === "string" && v.length < 100);
+  const domestic = market === "kr" && !external && (filePrefix === "kospi" || filePrefix === "kosdaq");
+  const compact = useMediaQuery("(max-width: 899px)") && domestic;
+  const [moreOpen, setMoreOpen] = useState(false);
+
+  const [basis, setBasis] = useState<PriceBasis>("latest");
+  const [chosenArea, setArea] = useState<MapArea | null>(null);
+  const [chosenLimit, setLimit] = useState<number | null>(null);
+  const area = chosenArea ?? (compact ? "equal" : "marcap");
+  const limit = chosenLimit ?? (compact ? 30 : 0);
   const [period, setPeriod] = useState<MapPeriod>("d1");
   const [selectedCode, setSelectedCode] = useBrowsingChoice<string>("stock", "", (v): v is string => typeof v === "string" && /^[A-Za-z0-9.-]{0,16}$/.test(v));
   const [periodReturns, setPeriodReturns] = useState<Record<string, MarketReturns>>({});
@@ -335,7 +349,7 @@ export default function MarketMapPage({
     query.addEventListener("change", syncDesktopHover);
     return () => query.removeEventListener("change", syncDesktopHover);
   }, []);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const expandedFrom = useRef<{ height: number; scrollY: number } | null>(null);
@@ -345,6 +359,11 @@ export default function MarketMapPage({
   // The period options open from the header button only; the map gets their row by default.
   const [periodOpen, setPeriodOpen] = useState(false);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [canvas, setCanvas] = useState<HTMLDivElement | null>(null);
+  const trackCanvas = useCallback((node: HTMLDivElement | null) => {
+    containerRef.current = node;
+    setCanvas(node);
+  }, []);
 
   useLayoutEffect(() => {
     if (!mapExpanded) {
@@ -503,7 +522,7 @@ export default function MarketMapPage({
   }, [external, fetchMap, tier1Limit, tier2Limit, fullLimit, market]);
 
   useLayoutEffect(() => {
-    const el = containerRef.current;
+    const el = canvas;
     if (!el) return;
     const update = () => {
       const w = el.clientWidth;
@@ -517,11 +536,7 @@ export default function MarketMapPage({
     const ro = new ResizeObserver(() => flushSync(update));
     ro.observe(el);
     return () => ro.disconnect();
-    // The canvas div now mounts immediately (see render below) instead of only after
-    // data arrives, so size is already known by the time the real treemap is ready to
-    // draw - no extra measure-then-render round trip standing between "data landed"
-    // and "tiles visible".
-  }, [view, mapExpanded, error, showEmpty]);
+  }, [canvas]);
 
   // Sector options are derived from the loaded data (not the fixed backend keyword
   // list) so the dropdown only ever offers sectors that actually have stocks in the
@@ -565,22 +580,42 @@ export default function MarketMapPage({
     return () => { cancelled = true; };
   }, [codesKey, enhancedSectorView, market, period]);
 
-  const periodItems = useMemo(() => items.map((item) => {
+  // Multi-day returns are derived from regular-session closes by the history API.
+  const priceBasis = period === "d1" ? basis : "regular";
+  const quotes = useMemo(() => domestic
+    ? items.map(item => mapQuote(item, priceBasis)).filter((item): item is MarketMapItem => item !== null)
+    : items, [items, domestic, priceBasis]);
+  const periodItems = useMemo(() => quotes.map((item) => {
     if (period === "d1") return item;
     const value = periodReturns[item.code]?.[period];
     return { ...item, change_pct: value ?? NaN };
-  }), [items, period, periodReturns]);
+  }), [quotes, period, periodReturns]);
 
-  const visibleItems = useMemo(
+  const sectorItems = useMemo(
     () => (selectedSector === ALL_SECTORS ? periodItems : periodItems.filter((it) => it.sector === selectedSector)),
     [periodItems, selectedSector]
   );
 
+  const { rows: visibleItems, excluded } = useMemo(() => domestic
+    ? rankMapItems(sectorItems, area, limit)
+    : { rows: sectorItems, excluded: 0 }, [sectorItems, area, limit, domestic]);
+  const missingPrices = useMemo(() => domestic && items.length !== quotes.length
+    ? items.filter(item => (selectedSector === ALL_SECTORS || selectedSector === item.sector) && !mapQuote(item, priceBasis)).length
+    : 0, [items, quotes, domestic, selectedSector, priceBasis]);
+  const quoteStamp = useMemo(() => domestic ? lastMapTrade(visibleItems) : "", [domestic, visibleItems]);
+  const L = (ko: string, en: string) => lang === "ko" ? ko : en;
+  const areaName = area === "equal" ? L("동일 면적", "Equal") : area === "turnover" ? L("거래대금", "Turnover") : L("시가총액", "Market cap");
+  const basisName = priceBasis === "regular" ? L("정규장","Regular") : L("시간외 포함","Extended incl.");
+  const byAmount = area === "turnover";
+  const hoverList = domestic ? visibleItems : periodItems;
+  const sectorRowLimit = domestic
+    ? Math.max(1, Math.min(SECTOR_LAYER_LIMIT, Math.floor((size.h - 164) / SECTOR_LAYER_ROW_PX)))
+    : SECTOR_LAYER_LIMIT;
   const hoveredSectorItems = useMemo(
     () => hoveredSector
-      ? periodItems.filter((item) => item.sector === hoveredSector).sort((a, b) => b.marcap - a.marcap).slice(0, SECTOR_LAYER_LIMIT)
+      ? hoverList.filter((item) => item.sector === hoveredSector).sort((a, b) => mapWeight(b,area) - mapWeight(a,area)).slice(0, sectorRowLimit)
       : [],
-    [hoveredSector, periodItems]
+    [hoveredSector, hoverList, area, sectorRowLimit]
   );
 
   useEffect(() => {
@@ -598,9 +633,23 @@ export default function MarketMapPage({
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [desktopHoverEnabled, enhancedSectorView, hoveredSectorItems, market, sectorSparklines]);
 
+  useEffect(() => {
+    setHovered(null);
+    setHoveredSector(null);
+    setHoveredSectorRect(null);
+  }, [area, limit, selectedSector, basis, period, view, mapExpanded]);
+
   const sectorZones = useMemo<SectorZone[]>(() => {
     if (visibleItems.length === 0 || size.w === 0 || size.h === 0) return [];
 
+    if (area === "equal") {
+      return [{
+        sector: "equal", headerH: 0, avgChangePct: NaN,
+        rect: { id: "equal", value: visibleItems.length, x: 0, y: 0, w: size.w, h: size.h },
+        tiles: equalGrid(visibleItems, size.w, size.h),
+      }];
+    }
+    const weight = (item: MarketMapItem) => mapWeight(item, area);
     const bySector = new Map<string, MarketMapItem[]>();
     for (const item of visibleItems) {
       const list = bySector.get(item.sector) ?? [];
@@ -611,13 +660,13 @@ export default function MarketMapPage({
     const sectorInputs = Array.from(bySector.entries())
       .map(([sector, list]) => ({
         sector,
-        stocks: list.sort((a, b) => b.marcap - a.marcap),
-        totalMarcap: list.reduce((sum, it) => sum + it.marcap, 0),
+        stocks: list.sort((a, b) => weight(b) - weight(a)),
+        totalWeight: list.reduce((sum, it) => sum + weight(it), 0),
       }))
-      .sort((a, b) => b.totalMarcap - a.totalMarcap);
+      .sort((a, b) => b.totalWeight - a.totalWeight);
 
     const sectorRects = squarify(
-      sectorInputs.map((s) => ({ id: s.sector, value: s.totalMarcap })),
+      sectorInputs.map((s) => ({ id: s.sector, value: s.totalWeight })),
       0,
       0,
       size.w,
@@ -626,10 +675,10 @@ export default function MarketMapPage({
 
     return sectorRects.map((rect) => {
       const group = sectorInputs.find((s) => s.sector === rect.id)!;
-      const headerH = rect.h > 46 ? 20 : 0;
+      const headerH = rect.h > 46 && (!domestic || rect.w >= 86) ? 20 : 0;
       const pad = rect.w > 6 && rect.h - headerH > 6 ? 1 : 0;
       const innerRects = squarify(
-        group.stocks.map((s) => ({ id: s.code, value: s.marcap })),
+        group.stocks.map((s) => ({ id: s.code, value: weight(s) })),
         rect.x + pad,
         rect.y + headerH,
         Math.max(rect.w - pad * 2, 0),
@@ -637,8 +686,8 @@ export default function MarketMapPage({
       );
       const byCode = new Map(group.stocks.map((s) => [s.code, s]));
       const known = group.stocks.filter(s => Number.isFinite(s.change_pct));
-      const knownCap = known.reduce((sum, s) => sum + s.marcap, 0);
-      const weightedChange = known.reduce((sum, s) => sum + s.change_pct * s.marcap, 0);
+      const knownCap = known.reduce((sum, s) => sum + weight(s), 0);
+      const weightedChange = known.reduce((sum, s) => sum + s.change_pct * weight(s), 0);
       return {
         sector: rect.id,
         rect,
@@ -647,9 +696,9 @@ export default function MarketMapPage({
         tiles: innerRects.map((t) => ({ ...t, item: byCode.get(t.id)! })),
       };
     });
-  }, [visibleItems, size]);
+  }, [visibleItems, size, area, domestic]);
 
-  const totalMarcap = useMemo(() => visibleItems.reduce((sum, it) => sum + it.marcap, 0), [visibleItems]);
+  const totalWeight = useMemo(() => visibleItems.reduce((sum, it) => sum + mapWeight(it, area), 0), [visibleItems, area]);
 
   // Placeholder blocks shown in place of the real sector zones while the first
   // response is still in flight — run through the same squarify layout with made-up
@@ -722,7 +771,8 @@ export default function MarketMapPage({
     const scale = Math.min(window.devicePixelRatio || 1, 2);
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(width * scale);
-    canvas.height = Math.round((height + MAP_EXPORT_FOOTER_HEIGHT) * scale);
+    const captionHeight = domestic ? 24 : 0;
+    canvas.height = Math.round((height + captionHeight + MAP_EXPORT_FOOTER_HEIGHT) * scale);
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     ctx.scale(scale, scale);
@@ -801,7 +851,16 @@ export default function MarketMapPage({
     }
 
     ctx.restore();
-    drawMapExportFooter(ctx, width, height, cardBg, textPrimary, TILE_FONT_FAMILY);
+    if (domestic) {
+      ctx.fillStyle = cardBg;
+      ctx.fillRect(0,height,width,captionHeight);
+      ctx.fillStyle = textPrimary;
+      ctx.font = `600 12px ${TILE_FONT_FAMILY}`;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText([filePrefix.toUpperCase(), quoteStamp && quoteStamp + " KST", basisName, areaName, periodText, visibleItems.length].filter(Boolean).join(" · "), 10, height+14, width-20);
+    }
+    drawMapExportFooter(ctx, width, height + captionHeight, cardBg, textPrimary, TILE_FONT_FAMILY);
     // Blob (rather than a data: URL) is required for the mobile save path below:
     // iOS Safari and in-app browsers (KakaoTalk, Naver, etc.) silently ignore
     // <a download> on data: URLs, so the "download" never actually saves a file there.
@@ -819,7 +878,8 @@ export default function MarketMapPage({
     const r = el.getBoundingClientRect();
     const vw = document.documentElement.clientWidth;
     const vh = window.innerHeight;
-    if (r.bottom > vh - edge) el.style.top = `${Math.max(edge, vh - edge - r.height)}px`;
+    const topEdge = domestic ? Math.max(edge, (containerRef.current?.closest(".stock-map-pan")?.getBoundingClientRect().top ?? 0) + 2) : edge;
+    if (r.bottom > vh - edge || r.top < topEdge) el.style.top = `${Math.min(vh-edge-r.height, Math.max(topEdge, r.top))}px`;
     if (r.right > vw - edge) el.style.left = `${Math.max(edge, vw - edge - r.width)}px`;
   });
 
@@ -827,7 +887,7 @@ export default function MarketMapPage({
     render: renderMapPng,
     filePrefix,
     shareTitle: `${pageTitle} | K-Stock Hub`,
-    shareText: `${t(subtitlePrefix)} ${t("종목 MAP")}`,
+    shareText: domestic ? [pageTitle, areaName, basisName, quoteStamp].filter(Boolean).join(" · ") : `${t(subtitlePrefix)} ${t("종목 MAP")}`,
   });
 
   const legendInfo = (
@@ -868,16 +928,16 @@ export default function MarketMapPage({
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
           <path d={mapExpanded ? "M6 6l12 12M18 6L6 18" : "M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"} />
         </svg>
-        {lang === "ko" ? (mapExpanded ? "닫기" : "화면 확대") : (mapExpanded ? "Close" : "Expand")}
+        {!domestic && (lang === "ko" ? (mapExpanded ? "닫기" : "화면 확대") : (mapExpanded ? "Close" : "Expand"))}
       </button>
     <label className="kospi-map-sector-filter">
-      <span className="kospi-map-sector-filter-label">{t("업종")}</span>
+      {!domestic && <span className="kospi-map-sector-filter-label">{t("업종")}</span>}
       <select
         value={selectedSector}
         onChange={(e) => setSelectedSector(e.target.value)}
         aria-label={t("업종")}
       >
-        <option value={ALL_SECTORS}>{t("전체")}</option>
+        <option value={ALL_SECTORS}>{domestic ? L("전체 업종",compact ? "Sector" : "All sectors") : t("전체")}</option>
         {sectorOptions.map((sector) => (
           <option key={sector} value={sector}>
             {t(sector)}
@@ -890,13 +950,75 @@ export default function MarketMapPage({
   const periodOption = MAP_PERIODS.find((option) => option.key === period);
   const periodName = (key: string, label: string) => lang === "ko" ? label : ({d1:"Today",w1:"1W",d20:"1M",d60:"3M",d120:"6M",d240:"1Y"} as Record<string, string>)[key];
 
+  const periodText = period === "d1" && domestic ? L("1일","1D") : periodName(period, periodOption!.label);
+  const skipped = excluded + missingPrices;
+  const afterHours = useMemo(() => domestic ? visibleItems.filter(item => item.extended_headline).length : 0, [domestic, visibleItems]);
+  const extras = domestic && !mapExpanded && (
+    <div className="kr-links" id="kr-map-links">
+      <ReadingTools route={filePrefix === "kospi" ? "/map" : "/kosdaq-map"} />
+      {view === "map" && <MapExportButtons exp={mapExport} disabled={!sectorZones.length || periodLoading} />}
+      <CommunityShortcut board="kr" />
+    </div>
+  );
+  const krToolbar = domestic && (
+    <header className="kr-tools" data-scroll-start="map" data-scroll-ready={!loading}>
+      <div className="kr-heading">
+        <div className="kr-title">
+          <h1>{L(section?.ko || pageTitle, section?.en || pageTitle)}</h1>
+          <time title={L("표시 종목 중 가장 최근 시세 · 한국 시각","Latest quote among displayed stocks · KST")}>
+            {quoteStamp ? quoteStamp + " KST" : L("시각 미제공","Time unavailable")}
+          </time>
+        </div>
+        <div className="kr-switch" role="group" aria-label={L("가격 기준","Price basis")}>
+          {(["regular","latest"] as const).map(key =>
+            <button key={key} type="button" aria-pressed={priceBasis === key}
+              disabled={period !== "d1" && key === "latest"}
+              onClick={() => setBasis(key)}>
+              {key === "regular" ? L("정규장","Regular") : L("시간외 포함","Extended")}
+            </button>)}
+        </div>
+        {!compact && <div className="kr-aux">{legendInfo}{extras}</div>}
+      </div>
+      <div className="kr-filters">
+        {!mapExpanded && <div className="kr-switch kr-view" role="group" aria-label={L("보기 방식","View")}>
+          <button type="button" aria-pressed={view === "map"} onClick={() => setView("map")}>{L("지도","Map")}</button>
+          <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}>{L("표","List")}</button>
+        </div>}
+        <select className="kr-area" aria-label={L("면적 기준","Size by")} value={area} onChange={e => setArea(e.target.value as MapArea)}>
+          <option value="marcap">{L("시가총액",compact ? "Cap" : "Market cap")}</option>
+          <option value="turnover">{L("거래대금","Turnover")}</option>
+          <option value="equal">{L("동일 면적",compact ? "Equal" : "Equal size")}</option>
+        </select>
+        <select className="kr-limit" aria-label={L("종목 수","Stocks")} value={limit} onChange={e => setLimit(Number(e.target.value))}>
+          {[30,50,100,0].map(n => <option key={n} value={n}>{n ? L("상위 "+n,"Top "+n) : L("전체 종목","All stocks")}</option>)}
+        </select>
+        <select className="kr-period" aria-label={L("조회기간","Period")} value={period} onChange={e => setPeriod(e.target.value as MapPeriod)}>
+          {MAP_PERIODS.map(p => <option key={p.key} value={p.key}>{p.key === "d1" ? L("1일","1D") : p.key === "w1" ? L("1주","1W") : periodName(p.key,p.label)}</option>)}
+        </select>
+        {mapActions}
+        {compact && !mapExpanded && <button className="kr-more" type="button" aria-label={L("지도 도구 더보기","More map tools")}
+          aria-expanded={moreOpen} aria-controls="kr-map-links" onClick={() => setMoreOpen(!moreOpen)}>•••</button>}
+      </div>
+      {compact && moreOpen && extras}
+      <div className="kr-info" role="status">
+        <span>{byAmount ? L("거래대금순","By turnover") : L("시총순","By cap")} · {visibleItems.length}{L("종목"," stocks")}</span>
+        <span>{period !== "d1" ? L("기간 수익률 · 일봉 종가 기준","Daily closing returns") : priceBasis === "latest"
+          ? L("시간외 "+afterHours+" · 정규장 "+(visibleItems.length-afterHours),"Extended "+afterHours+" · regular "+(visibleItems.length-afterHours))
+          : L("정규장 · 전일 종가 대비","Regular · vs prior close")}</span>
+        {selectedSector !== ALL_SECTORS && <span>{t(selectedSector)}</span>}
+        {skipped > 0 && <span>{L("미제공·0 제외 ","Missing/zero excluded ")}{skipped}</span>}
+        {(periodLoading || periodError) && <span>{periodLoading ? L("수익률 계산 중…","Loading…") : t(periodError!)}</span>}
+      </div>
+    </header>
+  );
+
   const page = (
-    <div ref={pageRef} data-quote={market === "us" ? "us" : undefined} className={`d2 mm app kospi-map-page${enhancedSectorView ? " kospi-map-page--expanded" : ""}${mapExpanded ? " kospi-map-page--viewport" : ""}`} lang={lang}>
+    <div ref={pageRef} data-quote={market === "us" ? "us" : undefined} className={`d2 mm app kospi-map-page${domestic ? " kr-map" : ""}${enhancedSectorView ? " kospi-map-page--expanded" : ""}${mapExpanded ? " kospi-map-page--viewport" : ""}`} lang={lang}>
       <Tape />
 
       <main className="d2-main mm-main">
 
-      <header className="app-header-trailing ng-map-heading">
+      {!domestic && <header className="app-header-trailing ng-map-heading">
         <div className="kospi-map-titlebar">
           <div>
             <div className="app-title-row">
@@ -934,8 +1056,7 @@ export default function MarketMapPage({
             </div>
           </div>
         </div>
-      </header>
-
+      </header>}
 
       {workbench}
 
@@ -948,7 +1069,8 @@ export default function MarketMapPage({
 
       {(!error || mapExpanded) && (
         <div className="kospi-map-workspace" ref={workspaceRef} role={mapExpanded ? "dialog" : undefined} aria-modal={mapExpanded ? true : undefined} aria-label={mapExpanded ? `${pageTitle} ${lang === "ko" ? "확대 보기" : "expanded view"}` : undefined}>
-          {enhancedSectorView && (periodOpen || mapExpanded) && (
+          {domestic && krToolbar}
+          {!domestic && enhancedSectorView && (periodOpen || mapExpanded) && (
             <aside id="map-period-rail" className="kospi-map-period-rail" aria-label="조회 기간">
               <strong className="stock-map-period-title">{lang === "ko" ? "조회기간" : "Period"}</strong>
               <div className="kospi-map-period-options">
@@ -972,12 +1094,16 @@ export default function MarketMapPage({
             </aside>
           )}
           <div className="kospi-map-workspace-main">
-            {mapExpanded && <div className="kospi-map-legend">{legendInfo}{mapActions}</div>}
+            {!domestic && mapExpanded && <div className="kospi-map-legend">{legendInfo}{mapActions}</div>}
 
           {(view === "map" || mapExpanded) && showEmpty && <div className="kospi-map-empty">{emptyContent}</div>}
-          {(view === "map" || mapExpanded) && !showEmpty && (
+          {domestic && !loading && !visibleItems.length && <div className="kr-empty" role="status">
+            {L("표시할 데이터가 없습니다. 업종이나 면적 기준을 바꿔 주세요.", "No data. Try another sector or size.")}
+            <button onClick={() => { setSelectedSector(ALL_SECTORS); setArea("marcap"); setBasis("latest"); setPeriod("d1"); }}>{L("전체 시총 보기","Show all sectors")}</button>
+          </div>}
+          {(view === "map" || mapExpanded) && !showEmpty && (!domestic || loading || visibleItems.length > 0) && (
             <StockMapViewport ref={zoomRef} scale={zoomScale} setScale={commitZoom} label={lang === "ko" ? "종목 지도 · 휠로 확대 및 축소, 확대 후 드래그로 이동" : "Stock map · scroll to zoom, drag to pan"}>
-            <div className="card kospi-map-canvas map-canvas-night" ref={containerRef} data-scroll-start="map" data-scroll-ready={!loading}>
+            <div className="card kospi-map-canvas map-canvas-night" ref={trackCanvas} data-scroll-start={domestic ? undefined : "map"} data-scroll-ready={!loading}>
               {loading &&
                 skeletonRects.map((rect, i) => (
                   <div
@@ -993,7 +1119,7 @@ export default function MarketMapPage({
                   style={{ left: zone.rect.x, top: zone.rect.y, width: zone.rect.w, height: zone.rect.h }}
                   onMouseEnter={(event) => {
                     if (mapZooming()) return;
-                    if (enhancedSectorView && desktopHoverEnabled) {
+                    if (enhancedSectorView && desktopHoverEnabled && area !== "equal") {
                       const rect = event.currentTarget.getBoundingClientRect();
                       setHoveredSector(zone.sector);
                       setHoveredSectorRect({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom });
@@ -1049,12 +1175,12 @@ export default function MarketMapPage({
                         onClick={() => handleTileClick(tile.item.code)}
                         onMouseEnter={(e) => {
                           if (mapZooming()) return;
-                          if (!enhancedSectorView) setHovered(tile.item);
+                          if (!enhancedSectorView || (area === "equal" && desktopHoverEnabled)) setHovered(tile.item);
                           setHoverPos({ x: e.clientX, y: e.clientY });
                         }}
                         onMouseMove={(e) => { if (!mapZooming()) setHoverPos({ x: e.clientX, y: e.clientY }); }}
                         onMouseLeave={() => {
-                          if (!mapZooming() && !enhancedSectorView) setHovered(null);
+                          if (!mapZooming() && (!enhancedSectorView || area === "equal")) setHovered(null);
                         }}
                       >
                         {label.showName && label.nameLines.length > 1 && (
@@ -1077,17 +1203,17 @@ export default function MarketMapPage({
             </StockMapViewport>
           )}
 
-          {view === "table" && !mapExpanded && (
-            <div className="card kospi-map-table-wrap" data-scroll-start="map" data-scroll-ready={!loading}>
+          {view === "table" && !mapExpanded && (!domestic || loading || visibleItems.length > 0) && (
+            <div className="card kospi-map-table-wrap" data-scroll-start={domestic ? undefined : "map"} data-scroll-ready={!loading}>
               <table className="kospi-map-table">
                 <thead>
                   <tr>
                     <th>#</th>
                     <th>{t("종목명")}</th>
                     <th>{t("업종")}</th>
-                    <th>{t(marcapLabel)}</th>
+                    <th>{byAmount ? areaName : t(marcapLabel)}</th>
                     <th>{t("현재가")}</th>
-                    <th>{t("등락률")}</th>
+                    <th>{domestic && period !== "d1" ? periodText : t("등락률")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1110,12 +1236,14 @@ export default function MarketMapPage({
                             {market === "kr" && <span className="top100-code">{item.code}</span>}
                           </td>
                           <td>{t(item.sector)}</td>
-                          <td>{formatMarcapOrWeight(item.marcap, market, lang)}</td>
-                          <td>{formatPrice(item.close, market, lang)}</td>
+                          <td>{formatMarcapOrWeight(byAmount ? item.turnover! : item.marcap, market, lang)}</td>
+                          <td>{formatPrice(item.close, market, lang)}
+                            {compact && byAmount && <small className="kr-amount">{formatMarcap(item.turnover!,lang)}</small>}
+                          </td>
                           <td style={{ color: item.change_pct >= 0 ? "var(--up-color)" : "var(--down-color)" }}>
                             {pct(item.change_pct)}
                             {/* Same extended line as the map tooltip. */}
-                            <SessionSplit quote={item} className="kospi-map-table-session" />
+                            {(!domestic || (priceBasis === "latest" && item.extended_headline)) && <SessionSplit quote={item} className="kospi-map-table-session" />}
                           </td>
                         </tr>
                       ))}
@@ -1144,14 +1272,14 @@ export default function MarketMapPage({
             </strong>
           </header>
           <div className="kospi-sector-layer-meta">
-            <time>{generatedAt?.replace("T", " ") || new Date().toLocaleString("ko-KR")} 기준</time>
+            <time>{domestic ? [quoteStamp, "KST", basisName].join(" ") : generatedAt?.replace("T", " ")} 기준</time>
             <span>{MAP_PERIODS.find((option) => option.key === period)?.label} 성과</span>
           </div>
           <p className="kospi-sector-layer-summary">
             {SECTOR_SUMMARIES[hoveredSector] || SECTOR_SUMMARIES["기타"]}
           </p>
           <div className="kospi-sector-layer-columns" aria-hidden="true">
-            <span>종목 · 시가총액순</span><span>최근 차트</span><span>현재가</span><span>변동률</span>
+            <span>종목 · {byAmount ? "거래대금순" : "시가총액순"}</span><span>최근 차트</span><span>현재가</span><span>변동률</span>
           </div>
           <div className="kospi-sector-layer-list">
             {hoveredSectorItems.map((item, index) => (
@@ -1165,7 +1293,7 @@ export default function MarketMapPage({
               </div>
             ))}
           </div>
-          <footer>시가총액 상위 {hoveredSectorItems.length}개 · 면적은 시가총액, 색상은 선택 기간 수익률 기준</footer>
+          <footer>{domestic ? `${areaName} 상위 ${hoveredSectorItems.length}개 · ${areaName} 가중 · ${periodText}` : `시가총액 상위 ${hoveredSectorItems.length}개 · 면적은 시가총액, 색상은 선택 기간 수익률 기준`}</footer>
         </section>
       )}
 
@@ -1187,13 +1315,13 @@ export default function MarketMapPage({
             className="kospi-map-tooltip-row"
             style={{ color: hovered.change_pct >= 0 ? "var(--up-color)" : "var(--down-color)" }}
           >
-            {t("등락")} {formatChangeAmount(hovered.change, market, lang)} ({pct(hovered.change_pct)})
+            {domestic && period !== "d1" ? periodText : t("등락") + " " + formatChangeAmount(hovered.change, market, lang)} ({pct(hovered.change_pct)})
           </div>
           {/* The pre/post or NXT print, against the regular close above. Renders
               nothing when there is none. */}
-          <SessionSplit quote={hovered} className="kospi-map-tooltip-row" />
+          {(!domestic || priceBasis === "latest") && <SessionSplit quote={hovered} className="kospi-map-tooltip-row" />}
           <div className="kospi-map-tooltip-row">
-            {t("맵 면적 비중")} {totalMarcap > 0 ? ((hovered.marcap / totalMarcap) * 100).toFixed(2) : "0.00"}%
+            {t("맵 면적 비중")} {totalWeight > 0 ? ((mapWeight(hovered,area) / totalWeight) * 100).toFixed(2) : "0.00"}%
           </div>
         </FloatingTip>
       )}
