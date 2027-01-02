@@ -118,6 +118,7 @@ const Sp500MapPage = lazy(() => import("./components/Sp500MapPage"));
 const Nasdaq100MapPage = lazy(() => import("./components/Nasdaq100MapPage"));
 const NasdaqMapPage = lazy(() => import("./components/NasdaqMapPage"));
 const DowMapPage = lazy(() => import("./components/DowMapPage"));
+const InvestmentPage = lazy(() => import("./invest/InvestmentPage"));
 const MyHeatmapPage = lazy(() => import("./components/MyHeatmapPage"));
 const TugOfWarPage = lazy(() => import("./components/TugOfWarPage"));
 const GlobalStockPage = lazy(() => import("./components/GlobalStockPage"));
@@ -218,6 +219,7 @@ const PUBLIC_PAGE_SEO: Record<string, { title: string; description: string }> = 
     title: "다우 30 맵 · 다우존스 구성 종목 히트맵 | K-Stock Hub",
     description: "다우존스 산업평균지수 30개 구성 종목의 지수 내 가격 비중과 등락률을 히트맵으로 확인하세요.",
   },
+  "/my-invest": { title: "내투자 · 국내·미국 주식과 ETF 평가손익 | 코스피맵", description: "평균단가와 수량을 입력하고 내 주식과 ETF의 현재 평가액, 수익률, 자산 비중을 확인하세요." },
   "/my-heatmap": {
     title: "나만의 히트맵 · 내 종목으로 만드는 주식 히트맵 | K-Stock Hub",
     description: "코스피·코스닥·S&P 500·나스닥·다우 30에서 원하는 종목만 골라 나만의 주식 히트맵을 만들고, 여러 개를 탭으로 저장해 PC와 모바일에서 함께 쓰세요.",
@@ -552,6 +554,8 @@ export default function App() {
     page = <NasdaqMapPage />;
   } else if (path === "/dow-map") {
     page = <DowMapPage />;
+  } else if (path === "/my-invest" || path === "/my-invest/") {
+    page = <InvestmentPage />;
   } else if (path === "/my-heatmap") {
     page = <MyHeatmapPage />;
   } else if (/^\/global\/treasuries\/(2|5|10)\/?$/.test(path)) {

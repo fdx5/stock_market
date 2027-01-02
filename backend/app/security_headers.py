@@ -1,6 +1,6 @@
 """Response defaults without reading request bodies, credentials or response streams."""
 
-_PRIVATE = ("/admin", "/api/admin", "/api/auth", "/api/member", "/api/my-heatmap", "/api/support")
+_PRIVATE = ("/admin", "/api/admin", "/api/auth", "/api/member", "/api/my-heatmap", "/api/my-invest", "/api/support")
 _HOSTS = {b"kospimap.com", b"www.kospimap.com"}
 
 

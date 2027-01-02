@@ -25,7 +25,11 @@ export default function MobileMenuTree({ path, filter, onFilter, onNavigate, onS
       <div role="group" aria-label={L("화면 테마", "Colour theme")}><button type="button" aria-pressed={tone === "dark"} onClick={() => setTone("dark")}>{L("다크", "Dark")}</button><button type="button" aria-pressed={tone === "light"} onClick={() => setTone("light")}>{L("화이트", "Light")}</button></div>
     </div>
     <label className="ng-phone-search"><NeoIcon name="search" /><input type="search" value={filter} onChange={event => onFilter(event.target.value)} placeholder={L("페이지 이름 검색", "Find a page")} aria-label={L("메뉴에서 페이지 검색", "Search menu pages")} /></label>
-    {!filter.trim() && <nav className="ng-phone-shortcuts" aria-label={L("자주 찾는 페이지", "Quick destinations")}>{MOBILE_SHORTCUTS.map(link => <Link key={link.to} to={link.to} onClick={onNavigate} aria-current={path === link.to ? "page" : undefined}><NeoIcon name={link.icon} /><span>{L(link.ko, link.en)}</span><NeoIcon name="arrow" /></Link>)}</nav>}
+    {!filter.trim() && <nav className="ng-phone-shortcuts" aria-label={L("자주 찾는 페이지", "Quick destinations")}>
+      <Link to="/my-invest" className="ng-invest-link" style={{gridColumn:"1 / -1"}} onClick={onNavigate} aria-current={path==="/my-invest"?"page":undefined}>
+        <NeoIcon name="chart"/><span className="ng-invest-shine">{L("내투자","Portfolio")}</span><RainbowStar/><b className="ng-new-badge" aria-label={L("새 메뉴","New")}>N</b><NeoIcon name="arrow"/>
+      </Link>
+      {MOBILE_SHORTCUTS.map(link => <Link key={link.to} to={link.to} onClick={onNavigate} aria-current={path === link.to ? "page" : undefined}><NeoIcon name={link.icon} /><span>{L(link.ko, link.en)}</span><NeoIcon name="arrow" /></Link>)}</nav>}
     <p className="ng-phone-menu-label">{filter.trim() ? L("검색 결과", "Search results") : L("페이지 둘러보기", "Browse pages")}<span>{groups.reduce((sum, group) => sum + group.links.length, 0)}</span></p>
     <nav className="ng-phone-tree" aria-label={L("주요 페이지 메뉴 트리", "Main page directory")}>
       {groups.map(group => {
@@ -33,7 +37,7 @@ export default function MobileMenuTree({ path, filter, onFilter, onNavigate, onS
         const active = group.links.some(([to]) => menuLinkActive(to, path));
         return <section className={active ? "is-current" : ""} key={group.id}>
           <button type="button" className="ng-phone-branch" aria-expanded={open} aria-controls={`phone-menu-${group.id}`} onClick={() => toggle(group.id)}><NeoIcon name={group.icon} /><span>{L(group.ko, group.en)}</span><small>{group.links.length}</small><NeoIcon name="chevron" /></button>
-          <ul id={`phone-menu-${group.id}`} hidden={!open}>{group.links.map(([to, ko, en]) => <li key={to}><Link to={to} className={NEO_FEATURED.has(to) ? "ng-gold-link" : undefined} onClick={() => { if (to === "/exchange") reportExchange("entry:menu", "모바일 메뉴"); onNavigate(); }} aria-current={menuLinkActive(to, path) ? "page" : undefined}><span>{NEO_FEATURED.has(to) ? <GoldLabel text={L(ko, en)} /> : L(ko, en)}{NEO_EMBLEM.has(to) && <RainbowStar />}{NEO_NEW.has(to) && <b className="ng-new-badge" aria-label={L("새 메뉴", "New")}>N</b>}</span>{menuLinkActive(to, path) ? <small>{L("현재", "Here")}</small> : <NeoIcon name="chevron" />}</Link></li>)}</ul>
+          <ul id={`phone-menu-${group.id}`} hidden={!open}>{group.links.map(([to, ko, en]) => <li key={to}><Link to={to} className={to === "/my-invest" ? "ng-invest-link" : NEO_FEATURED.has(to) ? "ng-gold-link" : undefined} onClick={() => { if (to === "/exchange") reportExchange("entry:menu", "모바일 메뉴"); onNavigate(); }} aria-current={menuLinkActive(to, path) ? "page" : undefined}><span>{to === "/my-invest" ? <span className="ng-invest-shine">{L(ko, en)}</span> : NEO_FEATURED.has(to) ? <GoldLabel text={L(ko, en)} /> : L(ko, en)}{NEO_EMBLEM.has(to) && <RainbowStar />}{NEO_NEW.has(to) && <b className="ng-new-badge" aria-label={L("새 메뉴", "New")}>N</b>}</span>{menuLinkActive(to, path) ? <small>{L("현재", "Here")}</small> : <NeoIcon name="chevron" />}</Link></li>)}</ul>
         </section>;
       })}
     </nav>

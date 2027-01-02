@@ -111,6 +111,7 @@ def _read(row: dict) -> dict | None:
         "change": round(regular_close - previous_close, 4),
         "change_pct": change_pct,
         "previous_close": round(previous_close, 4),
+        "previous_confirmed": row.get("regularMarketPreviousClose") is not None or row.get("regularMarketChange") is not None,
         # Absent for a name Yahoo doesn't carry fundamentals for; every existing caller
         # already ignores unrecognized keys, so this is free to add for the one caller
         # (the US maps' synthetic SK Hynix tile) that needs a real market cap rather

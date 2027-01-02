@@ -253,3 +253,25 @@ a:hover>span>.ng-rainbow-star>.ng-rainbow-star__glow{filter:drop-shadow(0 0 4px 
 @keyframes ng-rainbow-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.08)}}
 @keyframes ng-rainbow-glint{0%,55%,100%{opacity:0;transform:scale(.3) rotate(0)}70%{opacity:1;transform:scale(1) rotate(45deg)}85%{opacity:0;transform:scale(.4) rotate(90deg)}}
 @media (prefers-reduced-motion:reduce){.ng-rainbow-star,.ng-rainbow-star__body,.ng-rainbow-star__glint{animation:none}.ng-rainbow-star__glint{opacity:.9}}
+
+/* Keep the highlight on the label so badge and star retain their own contrast. */
+.ng-shell .ng-invest-link .ng-invest-shine {
+  display:inline-block;font-size:1.09em;font-weight:850;white-space:nowrap;
+  color:#9bfddd;letter-spacing:.02em;vertical-align:middle;
+  filter:drop-shadow(0 0 5px #53ffeb77) drop-shadow(0 0 9px #dd68ff4a);
+}
+@supports (background-clip:text) or (-webkit-background-clip:text) {
+ .ng-shell .ng-invest-link .ng-invest-shine {
+  background:linear-gradient(105deg,#ff9fbd,#ffe88a,#b5ff96,#76ffe5,#8bdfff,#cfadff,#ff9fbd) 0 50%/130% 100%;
+  background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  animation:iv-prism 4s linear infinite;
+ }
+ html[data-tone=light] .ng-shell .ng-invest-link .ng-invest-shine {
+  background-image:linear-gradient(105deg,#be154e,#98460a,#387900,#007267,#0054b5,#7715ad,#be154e);filter:none;
+ }
+}
+@keyframes iv-prism{to{background-position:-433.33333% 50%}}
+.ng-shell .ng-phone-shortcuts .ng-invest-link {background:linear-gradient(100deg,#65ffd914,#9c88ff18),var(--bg-panel);border-color:#72eace77}
+@media(prefers-reduced-motion:reduce),(forced-colors:active){.ng-shell .ng-invest-link .ng-invest-shine{animation:none}}
+html[data-fx=minimal] .ng-shell .ng-invest-link .ng-invest-shine{animation:none}
+@media(forced-colors:active){.ng-shell .ng-invest-link .ng-invest-shine{-webkit-text-fill-color:currentColor;filter:none}}

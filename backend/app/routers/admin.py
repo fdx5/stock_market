@@ -191,6 +191,12 @@ def research_stats(days: int = Query(7, ge=1, le=30), path: str = Query("", max_
     return {"days": days, "path": path, **page_view_store.research_stats(since, path)}
 
 
+@router.get("/my-invest/stats", dependencies=[Depends(require_admin)])
+def investment_stats(days: int = Query(7, ge=1, le=90)):
+    from app.services import investment_history
+    return investment_history.stats(days)
+
+
 @router.get("/my-heatmap/stats", dependencies=[Depends(require_admin)])
 def my_heatmap_stats(days: int = Query(7, ge=1, le=90)):
     from app.services import my_heatmap_store
