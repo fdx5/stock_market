@@ -102,10 +102,23 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
     volume = int(data.get("accumulatedTradingVolumeRaw") or 0)
     turnover = int(data.get("accumulatedTradingValueRaw") or 0)
     traded_at = data.get("localTradedAt")
-    # Keep the regular leg before the NXT overlay. An after-hours-only
-    # KRX row cannot establish the regular session's volume or print time.
-    regular_turnover = None if single_price else turnover
-    regular_quote_time = None if single_price else _timestamp(traded_at)
+    # A matching after-hours price does not make the 20:00 print a KRX
+    # session timestamp. Keep the date alone when the time isn't known.
+    clock = str(traded_at or "")[11:16]
+    regular_print = not single_price and "09:00" <= clock <= "15:30" and data.get("marketSessionType") != "afterMarket"
+    regular_turnover = turnover if regular_print else None
+    regular_quote_time = _timestamp(traded_at) if regular_print else None
+    regular_trade_date = str(traded_at)[:10] if clock >= "09:00" and _timestamp(traded_at) else None
+
+    # Size the map by daily KRX + NXT value, independent of the price
+    # toggle. The NXT leg alone would underweight dual-listed names.
+    combined = (data.get("integratedPriceInfo") or {}).get("accumulatedTradingValueRaw")
+    if combined in ("", None) and not data.get("overMarketPriceInfo"):
+        combined = turnover
+    try:
+        integrated_turnover = int(combined) if combined else None
+    except (TypeError, ValueError):
+        integrated_turnover = None
 
     extended = {"session": "regular", "extended_price": None, "extended_change": None,
                 "extended_change_pct": None, "extended_time": None, "extended_venue": None,
@@ -182,6 +195,8 @@ def _quote_from_data(data: dict, *, regular_only: bool = False, official_close: 
         "volume": volume,
         "turnover": turnover,
         "regular_turnover": regular_turnover,
+        "integrated_turnover": integrated_turnover,
+        "regular_trade_date": regular_trade_date,
         "regular_quote_time": regular_quote_time,
         "quote_time": _timestamp(traded_at),
         "quote_source": quote_source,

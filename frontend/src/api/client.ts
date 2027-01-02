@@ -189,6 +189,8 @@ export interface MarketMapItem extends ExtendedHours {
    * few dozen names even on the KR side — a company with no earnings has no
    * ratio, which is a fact about the company and not a gap in the data. */
   volume?: number;
+  integrated_turnover?: number | null;
+  regular_trade_date?: string | null;
   regular_turnover?: number | null;
   regular_quote_time?: number | null;
   /** Session-consistent accumulated trading value. On KR maps this is Naver's

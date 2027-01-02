@@ -128,3 +128,18 @@ def test_overnight_preopen_keeps_previous_nxt_close(monkeypatch):
     assert q["extended_venue"] == "NXT"
     assert q["extended_headline"] is True
     assert q["volume"] == 26062392
+
+
+def test_equal_after_hours_price_never_supplies_a_regular_timestamp():
+    data = _payload("CLOSE")
+    data.update(localTradedAt="2026-12-30T20:00:00+09:00", marketSessionType="afterMarket",
+                accumulatedTradingValueRaw="1800", integratedPriceInfo={"accumulatedTradingValueRaw": "2130"})
+    data["overMarketPriceInfo"].update(tradingSessionType="AFTER_MARKET", accumulatedTradingValueRaw="330")
+    q = _quote_from_data(data, official_close=250500)
+    assert q["regular_trade_date"] == "2026-12-30"
+    assert q["regular_quote_time"] is None and q["regular_turnover"] is None
+    assert q["integrated_turnover"] == 2130 and q["turnover"] == 330
+    del data["integratedPriceInfo"]
+    assert _quote_from_data(data)["integrated_turnover"] is None
+    data["overMarketPriceInfo"] = None
+    assert _quote_from_data(data)["integrated_turnover"] == 1800

@@ -5,7 +5,11 @@ export type PriceBasis = "latest" | "regular";
 
 // Session changes must not affect the source snapshot (also used by polling).
 export function mapQuote(item: MarketMapItem, basis: PriceBasis): MarketMapItem | null {
-  if (basis === "latest" || !item.extended_headline) return item;
+  if (basis === "latest") return item;
+  if (!item.extended_headline) {
+    return item.regular_quote_time === undefined || item.regular_quote_time === item.quote_time
+      ? item : { ...item, quote_time: item.regular_quote_time };
+  }
   const { regular_close, regular_change_pct } = item;
   if (!regular_close || !Number.isFinite(regular_close) || regular_close <= 0 || !Number.isFinite(regular_change_pct) || !(item.close > 0)) return null;
   return {
@@ -17,7 +21,7 @@ export function mapQuote(item: MarketMapItem, basis: PriceBasis): MarketMapItem 
 }
 
 export function mapWeight(item: MarketMapItem, area: MapArea) {
-  return area === "equal" ? 1 : area === "turnover" ? item.turnover ?? 0 : item.marcap;
+  return area === "equal" ? 1 : area === "turnover" ? item.integrated_turnover ?? 0 : item.marcap;
 }
 
 export function rankMapItems(items: MarketMapItem[], area: MapArea, limit: number) {
@@ -45,9 +49,12 @@ export function equalGrid(items: MarketMapItem[], width: number, height: number)
   return items.map((item,i) => ({ id:item.code, value:1, x:(i%cols)*w, y:Math.floor(i/cols)*h, w,h,item }));
 }
 
-export function lastMapTrade(items: MarketMapItem[]) {
+export function lastMapTrade(items: MarketMapItem[], basis: PriceBasis = "latest") {
   const seconds = items.reduce((max,item) => Math.max(max, item.quote_time || 0),0);
-  if (!seconds || !Number.isFinite(seconds) || seconds < 0 || seconds > 253402214399) return "";
+  const day = basis === "regular" ? items.reduce((latest, item) =>
+    item.regular_trade_date && !item.quote_time && item.regular_trade_date > latest ? item.regular_trade_date : latest, "") : "";
+  if (!seconds || !Number.isFinite(seconds) || seconds < 0 || seconds > 253402214399) return day;
   // quote_time is Unix seconds. A response generated during a holiday is not a new trade.
-  return new Date((seconds+9*3600)*1000).toISOString().slice(0,16).replace("T"," ");
+  const stamp = new Date((seconds+9*3600)*1000).toISOString().slice(0,16).replace("T"," ");
+  return day >= stamp.slice(0, 10) ? day : stamp;
 }

@@ -602,9 +602,9 @@ export default function MarketMapPage({
   const missingPrices = useMemo(() => domestic && items.length !== quotes.length
     ? items.filter(item => (selectedSector === ALL_SECTORS || selectedSector === item.sector) && !mapQuote(item, priceBasis)).length
     : 0, [items, quotes, domestic, selectedSector, priceBasis]);
-  const quoteStamp = useMemo(() => domestic ? lastMapTrade(visibleItems) : "", [domestic, visibleItems]);
+  const quoteStamp = useMemo(() => domestic ? lastMapTrade(visibleItems, priceBasis) : "", [domestic, visibleItems, priceBasis]);
   const L = (ko: string, en: string) => lang === "ko" ? ko : en;
-  const areaName = area === "equal" ? L("동일 면적", "Equal") : area === "turnover" ? L("거래대금", "Turnover") : L("시가총액", "Market cap");
+  const areaName = area === "equal" ? L("동일 면적", "Equal") : area === "turnover" ? L("통합 거래대금", "Combined turnover") : L("시가총액", "Market cap");
   const basisName = priceBasis === "regular" ? L("정규장","Regular") : L("시간외 포함","Extended incl.");
   const byAmount = area === "turnover";
   const hoverList = domestic ? visibleItems : periodItems;
@@ -1001,7 +1001,7 @@ export default function MarketMapPage({
       </div>
       {compact && moreOpen && extras}
       <div className="kr-info" role="status">
-        <span>{byAmount ? L("거래대금순","By turnover") : L("시총순","By cap")} · {visibleItems.length}{L("종목"," stocks")}</span>
+        <span>{byAmount ? L("KRX+NXT 누적 거래대금순","KRX+NXT daily turnover") : L("시총순","By cap")} · {visibleItems.length}{L("종목"," stocks")}</span>
         <span>{period !== "d1" ? L("기간 수익률 · 일봉 종가 기준","Daily closing returns") : priceBasis === "latest"
           ? L("시간외 "+afterHours+" · 정규장 "+(visibleItems.length-afterHours),"Extended "+afterHours+" · regular "+(visibleItems.length-afterHours))
           : L("정규장 · 전일 종가 대비","Regular · vs prior close")}</span>
@@ -1236,9 +1236,9 @@ export default function MarketMapPage({
                             {market === "kr" && <span className="top100-code">{item.code}</span>}
                           </td>
                           <td>{t(item.sector)}</td>
-                          <td>{formatMarcapOrWeight(byAmount ? item.turnover! : item.marcap, market, lang)}</td>
+                          <td>{formatMarcapOrWeight(byAmount ? item.integrated_turnover! : item.marcap, market, lang)}</td>
                           <td>{formatPrice(item.close, market, lang)}
-                            {compact && byAmount && <small className="kr-amount">{formatMarcap(item.turnover!,lang)}</small>}
+                            {compact && byAmount && <small className="kr-amount">{formatMarcap(item.integrated_turnover!,lang)}</small>}
                           </td>
                           <td style={{ color: item.change_pct >= 0 ? "var(--up-color)" : "var(--down-color)" }}>
                             {pct(item.change_pct)}
@@ -1307,6 +1307,7 @@ export default function MarketMapPage({
             <span className="top100-code">{hovered.code}</span>
           </div>
           <div className="kospi-map-tooltip-row">{t("업종")} {t(hovered.sector)}</div>
+          {byAmount && <div className="kospi-map-tooltip-row">{areaName} {formatMarcap(hovered.integrated_turnover!,lang)}</div>}
           <div className="kospi-map-tooltip-row">{t(marcapLabel)} {formatMarcapOrWeight(hovered.marcap, market, lang)}</div>
           <div className="kospi-map-tooltip-row">
             {t(hovered.extended_headline ? extendedLabel(hovered) : hovered.extended_price != null ? "정규장 종가" : "현재가")} {formatPrice(hovered.close, market, lang)}
