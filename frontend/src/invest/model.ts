@@ -4,11 +4,31 @@ export type Holding = SymbolInfo & { avg: string; qty: string };
 export type Print = { price: number; previous: number | null; at: number; phase: string; source: string };
 export type Feed = { quotes: Record<string,Print>; checked: number; fx: {rate:number;at:number}|null; sessions: Record<Market,string> };
 export type Bar = { bucket:number; open:number; close:number; at:number };
-export type Book = { format: "kospimap.portfolio"; version: 1; items: Holding[] };
+export type Book = { format: "kospimap.portfolio"; version: 1|2; items: Holding[]; cash?:Cash };
 export const KEY = "kospimap.invest.v1";
 export const MAX = 100;
 export const id = (x: Pick<SymbolInfo,"market"|"code">) => x.market+":"+x.code;
-export const book = (items: Holding[]): Book => ({ format:"kospimap.portfolio", version:1, items });
+export type Cash={krw:string;usd:string};
+export const ZERO:Cash={krw:"0",usd:"0"};
+export const hasCash=(cash:Cash)=>cash.krw!=="0"||cash.usd!=="0";
+export const book = (items: Holding[],cash:Cash=ZERO): Book => hasCash(cash)
+  ? {format:"kospimap.portfolio",version:2,items,cash}
+  : {format:"kospimap.portfolio",version:1,items};
+export function parseCash(c:Cash):Cash {
+  function amount(text:string, dollars:boolean){
+    if(typeof text!=="string" || !/^(?:\d{1,15}|\d{1,3}(?:,\d{3}){1,4})(?:\.\d{1,2})?$/.test(text.trim()) || (!dollars && text.includes(".")))
+      throw Error(dollars?"달러는 소수 둘째 자리까지 입력하세요.":"원화는 0원 이상 정수로 입력하세요.");
+    const [whole,part=""]=text.replace(/,/g,"").trim().split(".");
+    const tail=part.replace(/0+$/,"");
+    return BigInt(whole).toString()+(tail?"."+tail:"");
+  }
+  return {krw:amount(c?.krw,false),usd:amount(c?.usd,true)};
+}
+export function cashValue(c:Cash,fx:number|null){
+  const missing=c.usd!=="0" && !(fx && Number.isFinite(fx) && fx>0);
+  const value=fixed(c.krw)*UNIT*UNIT+(!missing&&fx&&c.usd!=="0"?fixed(c.usd)*fixed(fx)*UNIT:0n);
+  return {value,missing};
+}
 export function decimal(value: unknown): string {
   if (typeof value !== "string" || !/^(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})(?:\.\d{1,8})?$/.test(value.trim())) throw new Error("숫자는 정수 12자리, 소수 8자리까지 입력하세요.");
   const [raw, part] = value.trim().replace(/,/g, "").split(".");
@@ -16,13 +36,15 @@ export function decimal(value: unknown): string {
   if (whole === "0" && !tail) throw new Error("평균단가와 수량은 0보다 커야 합니다.");
   return tail ? whole+"."+tail : whole;
 }
-export function decode(raw: string): Holding[] {
+export const decode=(raw:string)=>readBook(raw).items;
+export function readBook(raw:string) {
   if (raw.length>262144) throw new Error("파일은 256KB 이하여야 합니다.");
   const data = JSON.parse(raw.replace(/^\uFEFF/, ""));
-  if (!data || data.format!=="kospimap.portfolio" || data.version!==1 || !Array.isArray(data.items) || data.items.length>MAX)
+  if (!data || data.format!=="kospimap.portfolio" || ![1,2].includes(data.version) || !Array.isArray(data.items) || data.items.length>MAX)
     throw new Error("내투자에서 저장한 백업 파일을 선택하세요. 최대 100종목입니다.");
   const seen = new Set<string>();
-  return data.items.map((v: Holding, i:number) => {
+  const cash=data.version===2?parseCash(data.cash):ZERO;
+  const items:Holding[]=data.items.map((v: Holding, i:number) => {
     if (!v || (v.market!=="KR" && v.market!=="US") || typeof v.code!=="string" ||
       !(v.market==="KR" ? /^[0-9][0-9A-Z]{5}$/ : /^[A-Z](?:[A-Z0-9.-]{0,8}[A-Z0-9])?$/).test(v.code) ||
       v.code.includes("..") || typeof v.name!=="string" || !v.name.trim() || v.name.length>180 ||
@@ -31,6 +53,7 @@ export function decode(raw: string): Holding[] {
     seen.add(id(v));
     return {market:v.market,code:v.code,name:v.name.trim(),etf:v.etf,avg:decimal(v.avg),qty:decimal(v.qty)};
   });
+  return {items,cash};
 }
 export function merge(local: Holding[], incoming: Holding[], overwrite: boolean) {
   const rows=new Map(local.map(x=>[id(x),x]));

@@ -36,7 +36,14 @@ class Symbol(Strict):
 
 
 class Symbols(Strict):
-    items: list[Symbol] = Field(min_length=1, max_length=100)
+    items: list[Symbol] = Field(max_length=100)
+    fx: bool = False
+
+    @model_validator(mode="after")
+    def require_request(self):
+        if not self.items and not self.fx:
+            raise ValueError("Provide symbols or request an exchange rate")
+        return self
 
 
 def sessions(now):
@@ -115,7 +122,7 @@ def quotes(payload: Symbols):
     markets = {s.market for s in payload.items}
     jobs = {m: _workers.submit(_prices, m, sorted({s.code for s in payload.items if s.market == m}))
             for m in markets}
-    if "US" in markets:
+    if "US" in markets or payload.fx:
         jobs["fx"] = _workers.submit(_fx)
     wait(jobs.values(), timeout=8)
     result = {"quotes": {}, "fx": None, "sessions": sessions(datetime.now(timezone.utc)),

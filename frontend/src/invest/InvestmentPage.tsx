@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import {book, evaluate, id, KEY, MAX, money, decimalText, priceText, ratio, totals, type Holding, type Row, type Bar} from "./model";
+import {book,hasCash,cashValue,type Cash, evaluate, id, KEY, MAX, money, decimalText, priceText, ratio, totals, type Holding, type Row, type Bar} from "./model";
 import {consentKey, loadBook, persist, report, storage, usePrices} from "./data";
-import {Editor, Importer, Sheet, Mark} from "./Editor";
+import {Editor,CashEditor, Importer, Sheet, Mark} from "./Editor";
 import "./investment.css";
 
 const palette=["#75e4c2","#ffcb72","#91aaff","#dd9eed","#6cd4ff","#91a6ac"];
@@ -51,13 +51,14 @@ function Ring({segments,center}:{segments:{name:string;share:number}[];center:st
     {!segments.length&&<small>평가액 확인 중</small>}</div>
   </div>
 }
-const jsonWarning="파일에는 종목명과 평균단가, 보유 수량이 그대로 들어 있습니다. 개인 기기에만 보관하세요.";
-type Mode="add"|"import"|"edit"|"export"|"privacy"|null;
-const titles={add:"종목 추가",import:"백업 복원",edit:"보유 종목 수정",export:"백업 저장",privacy:"저장 및 분석 설정"};
+const jsonWarning="파일에는 종목명과 평균단가, 보유 수량, 예수금이 그대로 들어 있습니다. 개인 기기에만 보관하세요.";
+type Mode="cash"|"add"|"import"|"edit"|"export"|"privacy"|null;
+const titles={cash:"예수금 관리",add:"종목 추가",import:"백업 복원",edit:"보유 종목 수정",export:"백업 저장",privacy:"저장 및 분석 설정"};
 export default function InvestmentPage(){
   const [state,set]=useState(loadBook);
-  const {items,raw,problem}=state;
-  const {feed,bars,offline,pending,refresh}=usePrices(items);
+  const {items,cash,raw,problem}=state;
+  const cashSet=hasCash(cash), started=items.length>0||cashSet, usd=cash.usd!=="0";
+  const {feed,bars,offline,pending,refresh}=usePrices(items,usd);
   const [mode,dialog]=useState<Mode>(null),[selected,select]=useState<Holding>();
   const [allocation,breakdown]=useState<"stocks"|"types">("stocks");
   const [hide,mask]=useState(()=>storage(KEY+".mask")==="1");
@@ -70,12 +71,19 @@ export default function InvestmentPage(){
   const fx=feed?.fx?.rate||null;
   const total=totals(rows,fx);
   const known=items.length-total.missing;
-  const parts=rows.map((r,i)=>({name:r.h.name,share:ratio(total.parts[i],total.value)??0})).filter(r=>r.share>0).sort((a,b)=>b.share-a.share);
-  const segments=parts.length>6?[...parts.slice(0,5),{name:"기타 "+(parts.length-5)+"종목",share:parts.slice(5).reduce((n,x)=>x.share+n,0)}]:parts;
+  const funds=cashValue(cash,fx);
+  const assets=total.value+funds.value;
+  const partial=known!==items.length||funds.missing;
+  const portion={name:"예수금",share:ratio(funds.value,assets)??0};
+  const parts=rows.map((r,i)=>({name:r.h.name,share:ratio(total.parts[i],assets)??0})).filter(r=>r.share>0).sort((a,b)=>b.share-a.share);
+  const limit=portion.share?4:5;
+  const segments=parts.length>limit+1?[...parts.slice(0,limit),{name:"기타 "+(parts.length-limit)+"종목",share:parts.slice(limit).reduce((n,x)=>x.share+n,0)}]:parts;
+  if(portion.share)segments.push(portion);
   const byType=["국내 주식","국내 ETF","미국 주식","미국 ETF"].map((name,i)=>{
     const amount=rows.reduce((sum,r,j)=>sum+((r.h.market==="US"?2:0)+Number(r.h.etf)===i?total.parts[j]:0n),0n);
-    return {name,share:ratio(amount,total.value)??0};
+    return {name,share:ratio(amount,assets)??0};
   }).filter(x=>x.share>0);
+  if(portion.share)byType.push(portion);
   const shown=rows.filter(({h})=>filter==="전체"|| (filter==="ETF"?h.etf:filter===h.market));
   const comparable=(r:Row)=>{
     if(!r.quote)return -Infinity;
@@ -102,7 +110,7 @@ export default function InvestmentPage(){
   useEffect(()=>{
     // Snapshot on entry or change, never on every price tick.
     if(!consent||offline||pending||!feed||!items.length||!rows.some(r=>r.quote))return;
-    const key=raw+"|"+Math.floor((feed.checked+32400)/86400)+"|"+known;
+    const key=JSON.stringify(items)+"|"+Math.floor((feed.checked+32400)/86400)+"|"+known;
     if(sent.current===key)return;
     const timer=setTimeout(()=>{
       sent.current=key;
@@ -110,19 +118,21 @@ export default function InvestmentPage(){
     },650);
     return ()=>clearTimeout(timer);
   },[raw,feed,offline,pending,consent]);
-  function commit(next:Holding[],action:"add"|"edit"|"remove"|"import"){
+  function commit(next:Holding[],action:"add"|"edit"|"remove"|"import"|"cash",balance:Cash=cash){
     if(problem)throw Error(problem);
     if(next.length>MAX)throw Error("최대 100종목까지 등록할 수 있습니다.");
     let saved;
-    try{saved=persist(next,raw)}catch(err){throw Error(err instanceof DOMException?"기기 저장 공간과 권한을 확인해 주세요.":(err as Error).message)}
-    sent.current="";
-    set({items:next,raw:saved,problem:""});
-    void report(action,next);
+    try{saved=persist(next,raw,balance)}catch(err){throw Error(err instanceof DOMException?"기기 저장 공간과 권한을 확인해 주세요.":(err as Error).message)}
+    if(action!=="cash"){
+      sent.current="";
+      void report(action,next);
+    }
+    set({items:next,cash:balance,raw:saved,problem:""});
     scope("전체");open(null);
-    tell(action==="import"?"이 브라우저에 목록을 불러왔습니다.":action==="remove"?"보유 목록에서 제외했습니다.":"이 브라우저에 저장했습니다.");
+    tell(action==="cash"?"예수금을 저장했습니다.":action==="import"?"이 브라우저에 목록을 불러왔습니다.":action==="remove"?"보유 목록에서 제외했습니다.":"이 브라우저에 저장했습니다.");
   }
   function download(){
-    const url=URL.createObjectURL(new Blob([JSON.stringify(book(items),null,2)],{type:"application/json"}));
+    const url=URL.createObjectURL(new Blob([JSON.stringify(book(items,cash),null,2)],{type:"application/json"}));
     const a=document.createElement("a");
     a.download="kospimap-"+new Date().toISOString().slice(0,10)+".json";a.href=url;
     document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -140,15 +150,16 @@ export default function InvestmentPage(){
     <div className="iv-top">
       <div className="iv-name"><svg className="iv-sign" width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true"><rect width="36" height="36" rx="11" fill="currentColor" opacity=".12"/><path d="M9 25v-6m8 6V14m8 11V9" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/></svg><h1>내투자</h1><span> {items.length}종목</span></div>
       <div className="iv-actions">
-        {!!items.length&&<button onClick={()=>{mask(!hide);try{localStorage.setItem(KEY+".mask",hide?"0":"1")}catch{}}} aria-pressed={hide}>{hide?"금액 보기":"금액 숨김"}</button>}
-        {!!items.length&&<button onClick={()=>open("export")}>백업 저장</button>}
+        {started&&<button onClick={()=>{mask(!hide);try{localStorage.setItem(KEY+".mask",hide?"0":"1")}catch{}}} aria-pressed={hide}>{hide?"금액 보기":"금액 숨김"}</button>}
+        {started&&<button onClick={()=>open("export")}>백업 저장</button>}
         <button onClick={()=>open("import")}>백업 복원</button>
-        {!!items.length&&<button className="iv-main" onClick={()=>open("add")}>＋ 종목 추가</button>}
+        {!started&&<button onClick={()=>open("cash")}>＋ 예수금</button>}
+        {started&&<button className="iv-main" onClick={()=>open("add")}>＋ 종목 추가</button>}
       </div>
     </div>
     {problem&&<p className="iv-error" role="alert">{problem}</p>}
     {notice&&<div role="status" className="iv-toast">{notice}</div>}
-    {!items.length?<div className="iv-empty iv-box">
+    {!started?<div className="iv-empty iv-box">
       <div className="iv-start"><span className="iv-tag">주식 · ETF　/　한국 · 미국</span>
         <h2>내 투자, 지금 얼마일까요?</h2>
         <p>종목을 찾고 평균단가와 보유 수량을 입력하세요.</p>
@@ -162,30 +173,40 @@ export default function InvestmentPage(){
         <small>등록하면 내 종목의 실제 평가 비중으로 바뀝니다.</small>
       </div>
     </div>:<>
-      <div className="iv-status">
-        <div><i className={active&&!offline?"iv-on":""}/>{offline?"시세 연결 지연":!feed?"시세 확인 중":active?"10초 갱신":"장 마감"}
+      {(!!items.length||usd)&&<div className="iv-status">
+        <div><i className={active&&!offline?"iv-on":""}/>{offline?"시세 연결 지연":!feed?"시세 확인 중":!items.length?"환율 조회":active?"10초 갱신":"장 마감"}
         {feed&&<small>{kst(feed.checked)} KST 조회</small>}</div>
         <button onClick={refresh} disabled={pending}>↻ {pending?"조회 중":"새로고침"}</button>
-      </div>
+      </div>}
+      {funds.missing&&<p className="iv-warning">환율 확인 전까지 달러 예수금은 총자산과 비중에서 제외됩니다.</p>}
       {offline&&<p className="iv-error" role="alert">갱신에 실패했습니다. 마지막 조회값이며 현재 시세와 다를 수 있습니다.</p>}
       {feed&&total.missing>0&&<p className="iv-warning">시세{backed&&!fx?" 또는 환율":""} 미확인 {total.missing}종목은 합계와 비중에서 제외했습니다.</p>}
       <div className="iv-overview">
         <section className="iv-summary iv-box">
-          <div className="iv-between"><h2>{known!==items.length?"확인된 평가액":"총 평가액"}</h2><small>원화 기준 · {known}/{items.length}종목</small></div>
-          <div className="iv-total"><Animated hide={hide} value={stats(total.value,false)}/></div>
-          <div className="iv-return"><span>평가손익</span><b className={tone(total.gain)}><Animated hide={hide} value={stats(total.gain)}/></b><Change pct={total.pct} label={total.pctText}/></div>
+          <div className="iv-between"><h2>{partial?"확인된 자산":"총자산"}</h2><small>원화 기준{items.length?" · "+known+"/"+items.length+"종목":""}</small></div>
+          <div className="iv-total"><Animated hide={hide} value={known||funds.value?money(assets):"—"}/></div>
+          <div className="iv-balances">
+            <div><small>주식 · ETF 평가액</small><b><Animated hide={hide} value={items.length?stats(total.value,false):"0원"}/></b></div>
+            <button className="iv-funds" onClick={()=>open("cash")} aria-label="예수금 관리">
+              <span><small>예수금</small><em>{cashSet?"수정":"＋ 입력"}</em></span>
+              <b>{!cashSet?"0원":hide?"••••":funds.missing?(cash.krw==="0"?"환율 대기":money(funds.value)+"만 반영"):money(funds.value)}</b>
+              {usd&&!hide&&<small>{priceText(cash.krw,"KR")} + {priceText(cash.usd,"US")}</small>}
+            </button>
+          </div>
+          {!!items.length&&<><div className="iv-return"><span>투자손익</span><b className={tone(total.gain)}><Animated hide={hide} value={stats(total.gain)}/></b><Change pct={total.pct} label={total.pctText}/></div>
           <div className="iv-metrics">{([["매입금액",total.cost],["전일 대비",total.day],["수익 합계",total.profits],["손실 합계",total.losses]] as const).map(([name,v],i)=>
-            <div key={name}><small>{name}</small><b className={i?tone(v):""}><Animated value={stats(v,!!i)} hide={hide}/></b></div>)}</div>
+            <div key={name}><small>{name}</small><b className={i?tone(v):""}><Animated value={stats(v,!!i)} hide={hide}/></b></div>)}</div></>}
         </section>
         <section className="iv-box iv-mix"><div className="iv-between"><h2>자산 비중</h2><div className="iv-tabs iv-segment"><button aria-pressed={allocation==="stocks"} onClick={()=>breakdown("stocks")}>종목별</button><button aria-pressed={allocation==="types"} onClick={()=>breakdown("types")}>유형별</button></div></div>
-          <Ring center={known+"종목"} segments={allocation==="stocks"?segments:byType}/>
+          <Ring center={known?known+"종목":funds.value?"예수금":"대기"} segments={allocation==="stocks"?segments:byType}/>
         </section>
       </div>
       <div className="iv-sessions">
         {hasKR&&<span>한국　{feed?phase[feed.sessions.KR]:"—"}</span>}
         {backed&&<span>미국　{feed?phase[feed.sessions.US]:"—"}</span>}
-        {backed&&<span>USD/KRW　{fx?priceText(fx,"KR"):"미확인"}</span>}
+        {(backed||usd)&&<span>USD/KRW　{fx?priceText(fx,"KR"):"미확인"}</span>}
       </div>
+      {!items.length?<div className="iv-blank iv-box">보유한 주식이나 ETF도 추가해 보세요. <button onClick={()=>open("add")}>종목 추가</button></div>:<>
       <div className="iv-list iv-box">
         <div className="iv-controls"><h2>보유 종목</h2>
           <div className="iv-tabs">{[["전체","전체"],["KR","국내"],["US","미국"],["ETF","ETF"]].map(([k,v])=>
@@ -214,24 +235,25 @@ export default function InvestmentPage(){
           </article>
         })}
       </div>
-      <p className="iv-note">30초마다 새 막대가 시작되고 10초마다 갱신됩니다. 각 막대는 직전 구간의 마지막 관측가 대비 변동이며 최대 6분간 표시됩니다. 체결이 없거나 장이 닫히면 막대를 만들지 않습니다.</p>
+      <p className="iv-note">30초마다 새 막대가 시작되고 10초마다 갱신됩니다. 각 막대는 직전 구간의 마지막 관측가 대비 변동이며 최대 6분간 표시됩니다. 체결이 없거나 장이 닫히면 막대를 만들지 않습니다.</p></>}
     </>}
     <div className="iv-foot">
-      <p>보유 목록은 이 브라우저에 저장됩니다. 기기 간 자동 동기화는 지원하지 않습니다. 브라우저 데이터를 지우기 전에 ‘백업 저장’으로 파일을 받아 두세요.</p>
+      <p>보유 목록과 예수금은 이 브라우저에 저장됩니다. 기기 간 자동 동기화는 지원하지 않습니다. 브라우저 데이터를 지우기 전에 ‘백업 저장’으로 파일을 받아 두세요.</p>
       <button onClick={()=>open("privacy")}>저장 및 분석 설정 {consent?"· 동의 중":""}</button>
     </div>
     {historyError&&consent&&<p className="iv-warning">분석 이력을 전송하지 못했습니다. 기기의 보유 목록은 그대로 유지됩니다.</p>}
     <details className="iv-notes"><summary>시세 출처와 수익률 계산 기준</summary>
+      <p>총자산은 주식·ETF 평가액에 원화와 달러 예수금을 더한 금액입니다. 예수금은 손익과 수익률에서 제외합니다.</p>
       <p>평가손익은 (현재가 − 평균단가) × 보유 수량입니다. 수익률은 평가손익을 매입금액으로 나눈 값입니다. 배당·수수료·세금·실현손익은 포함하지 않습니다.</p>
       <p>한국은 네이버 금융의 정규장과 NXT 등 시간외 시세, 미국은 Yahoo Finance의 정규장과 더 최근의 시간외 체결을 사용합니다. 빨간색 ▲는 상승, 파란색 ▼는 하락, 회색은 보합이나 값 없음입니다. 등락 폭이 2%, 5%에 도달하면 색이 진해집니다. 전일 대비는 공급사 기준 전일 종가와 비교하며 미국 프리·야간은 최근 정규장 종가와 비교합니다.</p>
       <p>미국 종목의 평가액과 매입금액을 모두 조회 시점의 하나은행 고시환율로 환산합니다. 매수 당시 환율을 적용한 실제 환차손익은 포함하지 않습니다. 총수익률은 합산 매입금액 기준입니다.</p>
       <p>체결 시각은 한국 시간입니다. 화면이 열린 동안 시세를 요청하며 휴장·거래 정지·공급사 지연에 따라 마지막 체결 가격이 표시될 수 있습니다.</p>
     </details>
     {mode&&<Sheet title={titles[mode]} close={()=>open(null)}>
-      {mode==="import"?<Importer items={items} save={next=>commit(next,"import")}/>:mode==="export"?<>
-        <p>{items.length}종목을 파일로 저장합니다. 휴대폰이나 PC로 파일을 옮긴 다음, 내투자에서 ‘백업 복원’을 누르고 파일을 선택하세요.</p><p className="iv-warning">{jsonWarning}</p>
+      {mode==="cash"?<CashEditor cash={cash} fx={fx} save={balance=>commit(items,"cash",balance)}/>:mode==="import"?<Importer items={items} cash={cash} save={(next,balance)=>commit(next,"import",balance)}/>:mode==="export"?<>
+        <p>{cashSet?(items.length?items.length+"종목과 예수금을":"예수금을"):items.length+"종목을"} 파일로 저장합니다. 휴대폰이나 PC로 파일을 옮긴 다음, 내투자에서 ‘백업 복원’을 누르고 파일을 선택하세요.</p><p className="iv-warning">{jsonWarning}</p>
         <button className="iv-wide iv-main" onClick={download}>백업 파일 저장하기</button></>:mode==="privacy"?<>
-        <p>보유 수량은 서버에 보내지 않습니다. 시세 조회 시 시장과 종목코드를 전송합니다. 방문·등록·수정·파일 이동과 자산 유형별 종목 수는 무작위 브라우저 식별자로 집계합니다.</p>
+        <p>예수금과 보유 수량은 서버에 보내지 않습니다. 시세 조회 시 시장과 종목코드를 전송합니다. 방문·등록·수정·파일 이동과 자산 유형별 종목 수는 무작위 브라우저 식별자로 집계합니다.</p>
         <label className="iv-check"><input type="checkbox" checked={consent} onChange={e=>{
           const v=e.target.checked;
           try{localStorage.setItem(consentKey,v?"1":"0");allow(v);sent.current="";historyFail(false)}catch{fail("브라우저 저장 권한을 확인하세요.")}

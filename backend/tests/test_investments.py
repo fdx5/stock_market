@@ -70,3 +70,12 @@ def test_anonymous_history(monkeypatch):
     monkeypatch.delenv("INVESTMENT_HISTORY_KEY")
     monkeypatch.delenv("AUDIENCE_HMAC_KEY",raising=False)
     assert not store.record(e,"")["ok"]
+
+def test_fx_without_symbols(monkeypatch):
+    with pytest.raises(ValidationError):
+        api.Symbols(items=[])
+    with pytest.raises(ValidationError):
+        api.Symbols(items=[], fx=True, cash="100")
+    monkeypatch.setattr(api, "_fx", lambda: {"rate": 1350.25, "at": 123})
+    reply = api.quotes(api.Symbols(items=[], fx=True))
+    assert reply["quotes"] == {} and reply["fx"]["rate"] == 1350.25

@@ -275,3 +275,21 @@ html[data-tone=light] .iv .iv-flat{color:#51636a}
  .iv .iv-return .iv-change{font-size:13px;padding:4px 6px}
  .iv .iv-quote .iv-change{padding-inline:4px}
 }
+
+.iv-balances{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:start;gap:12px;margin:14px 0}
+.iv-balances>div{padding:10px 0}
+.iv-balances b{display:block;font-size:clamp(15px,1.6cqw,21px);letter-spacing:-.03em;margin-top:3px}
+.iv .iv-funds{display:block;min-width:0;text-align:left;background:var(--layer);border:1px solid var(--edge);border-radius:13px;padding:9px 12px;white-space:normal;line-height:1.4}
+.iv .iv-funds:hover,.iv .iv-funds:focus-visible{border-color:var(--mint)}
+.iv-funds>span{display:flex;justify-content:space-between;align-items:center;gap:3px}
+.iv-funds em{font-size:12px;font-style:normal;color:var(--mint);font-weight:700}
+.iv-funds small{font-weight:500}
+.iv-funds b+small{margin-top:3px}
+.iv-cash-form input{font-variant-numeric:tabular-nums}
+.iv:has(.iv-summary)>.iv-overview{margin-top:10px}
+@container portfolio (max-width:480px){
+ .iv .iv-balances{gap:8px;margin:10px 0 13px}
+ .iv .iv-funds{padding:8px}
+ .iv .iv-balances b{font-size:clamp(13px,4.4cqw,17px)}
+ .iv .iv-funds b+small{font-size:11px}
+}

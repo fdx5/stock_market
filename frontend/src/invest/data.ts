@@ -2,20 +2,20 @@ import {useEffect,useState} from "react";
 import {getSessionId} from "../session";
 import {sessionAttribution} from "../useActivityTracking";
 import {previousInternalPath} from "../router";
-import {KEY,book,decode,id,sample,type Bar,type Feed,type Holding,type Row} from "./model";
+import {KEY,book,readBook,ZERO,type Cash,id,sample,type Bar,type Feed,type Holding,type Row} from "./model";
 
 export const consentKey=KEY+".history";
 export const storage=(key:string)=>{try{return localStorage.getItem(key)}catch{return null}};
 export function loadBook(){
   try{
     const raw=localStorage.getItem(KEY);
-    return {raw,items:raw===null?[]:decode(raw),problem:""};
+    return {raw,...(raw===null?{items:[] as Holding[],cash:ZERO}:readBook(raw)),problem:""};
   }catch{
-    return {raw:null,items:[] as Holding[],problem:"기존 목록을 읽을 수 없습니다. 브라우저 저장 권한과 백업을 확인하세요. 기존 자료를 보호하기 위해 저장을 중지했습니다."};
+    return {raw:null,cash:ZERO,items:[] as Holding[],problem:"기존 목록을 읽을 수 없습니다. 브라우저 저장 권한과 백업을 확인하세요. 기존 자료를 보호하기 위해 저장을 중지했습니다."};
   }
 }
-export function persist(items:Holding[],before:string|null){
-  const raw=JSON.stringify(book(items));
+export function persist(items:Holding[],before:string|null,cash:Cash){
+  const raw=JSON.stringify(book(items,cash));
   if(localStorage.getItem(KEY)!==before)throw new Error("다른 탭에서 목록이 변경됐습니다. 새로고침 후 다시 시도하세요.");
   localStorage.setItem(KEY,raw);
   return raw;
@@ -47,12 +47,12 @@ export async function report(action:Action,items: Holding[],rows?:Row[]){
 }
 
 type Prices={feed:Feed|null; bars:Record<string,Bar[]>; offline:boolean; pending:boolean};
-export function usePrices(items:Holding[]){
-  const request=JSON.stringify({items:items.map(({code,market})=>({code,market}))});
+export function usePrices(items:Holding[],needFx:boolean){
+  const request=JSON.stringify({...(needFx?{fx:true}:{}),items:items.map(({code,market})=>({code,market}))});
   const [state,set]=useState<Prices>({feed:null,bars:{},offline:false,pending:false});
   const [nonce,bump]=useState(0);
   useEffect(()=>{
-    if(!items.length){set({feed:null,bars:{},offline:false,pending:false});return}
+    if(!items.length&&!needFx){set({feed:null,bars:{},offline:false,pending:false});return}
     let dead=false,busy=false,controller:AbortController|undefined,timer:number|undefined;
     let closedUntil=0;
     async function refresh(){
@@ -67,7 +67,7 @@ export function usePrices(items:Holding[]){
         const feed:Feed=await response.json();
         if(!feed.checked||!feed.quotes||!feed.sessions)throw Error();
         if(dead)return;
-        if(items.every(h=>["closed","pause"].includes(feed.sessions[h.market]) && feed.quotes[id(h)]) && (!items.some(h=>h.market==="US") || feed.fx)){
+        if(items.every(h=>["closed","pause"].includes(feed.sessions[h.market]) && feed.quotes[id(h)]) && ((!needFx&&!items.some(h=>h.market==="US")) || feed.fx)){
           closedUntil=(Math.floor(Date.now()/60000)+1)*60000;
         }
         set(s=>{

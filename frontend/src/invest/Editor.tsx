@@ -1,7 +1,7 @@
 import StockLogo from "../components/StockLogo";
 import {useEffect,useRef,useState, type ReactNode} from "react";
 import {api} from "../api/client";
-import {decimal,decode,evaluate,id,merge,money,priceText, type Holding,type SymbolInfo} from "./model";
+import {decimal,decode,readBook,parseCash,cashValue,hasCash,ZERO,type Cash,evaluate,id,merge,money,priceText, type Holding,type SymbolInfo} from "./model";
 
 export function Mark({item}:{item:SymbolInfo}){
   return <StockLogo code={item.code} name={item.name} assetType={item.etf?"etf":"stock"} className="iv-mark"/>;
@@ -96,17 +96,40 @@ export function Editor({items,selected,save,remove}:Props){
     </form>}
   </div>
 }
-export function Importer({items,save}:{items:Holding[];save:(h:Holding[])=>void}){
+export function CashEditor({cash,fx,save}:{cash:Cash;fx:number|null;save:(next:Cash)=>void}){
+  const [krw,setKRW]=useState(cash.krw==="0"?"":cash.krw);
+  const [usd,setUSD]=useState(cash.usd==="0"?"":cash.usd);
+  const [error,warn]=useState("");
+  const balance=()=>parseCash({krw:krw||"0",usd:usd||"0"});
+  let preview;
+  try{preview=cashValue(balance(),fx)}catch{/* show a message on submit */}
+  return <form className="iv-cash-form" onSubmit={e=>{
+    e.preventDefault();
+    try{save(balance())}catch(err){warn((err as Error).message)}
+  }}>
+    <p>증권 계좌에 남아 있는 현금을 입력하세요. 여러 계좌가 있다면 통화별로 합산한 잔액을 입력하세요.</p>
+    <div className="iv-fields">
+      <label>원화 예수금 (원)<input inputMode="numeric" autoComplete="off" maxLength={19} placeholder="0" value={krw} onChange={e=>{setKRW(e.target.value);warn("")}}/></label>
+      <label>달러 예수금 (USD)<input inputMode="decimal" autoComplete="off" maxLength={22} placeholder="0.00" value={usd} onChange={e=>{setUSD(e.target.value);warn("")}}/></label>
+    </div>
+    <div className="iv-calc"><span>예수금 합계</span><b>{!preview?"—":preview.missing?"환율 확인 후 환산":money(preview.value)}</b></div>
+    <p>예수금은 총자산에만 더하고 투자 수익률 계산에서 제외합니다. 빈칸은 0으로 저장됩니다.</p>
+    {error&&<p role="alert" className="iv-error">{error}</p>}
+    <button type="submit" className="iv-wide iv-main">예수금 저장</button>
+  </form>
+}
+export function Importer({items,cash,save}:{items:Holding[];cash:Cash;save:(h:Holding[],cash:Cash)=>void}){
+  const [balance,receive]=useState(ZERO),[useBalance,accept]=useState(false);
   const [incoming,set]=useState<Holding[]>([]),[error,warn]=useState(""),[replace,toggle]=useState(false);
   const generation=useRef(0);
   async function read(file?:File){
     const token=++generation.current;
-    set([]);warn("");toggle(false);if(!file)return;
+    set([]);receive(ZERO);accept(false);warn("");toggle(false);if(!file)return;
     try{
       if(file.size>262144)throw Error("파일 크기는 256KB 이하여야 합니다.");
-      const rows=decode(await file.text());
-      if(!rows.length)throw Error("파일에 종목이 없습니다.");
-      if(token===generation.current)set(rows);
+      const {items:rows,cash:other}=readBook(await file.text());
+      if(!rows.length&&!hasCash(other))throw Error("파일에 종목이나 예수금이 없습니다.");
+      if(token===generation.current){set(rows);receive(other);accept(hasCash(other)&&!hasCash(cash))}
     }catch(ex){if(token===generation.current)warn(ex instanceof SyntaxError?"백업 파일을 읽을 수 없습니다. 내투자에서 저장한 파일을 선택하세요.":(ex as Error).message)}
   }
   const existing=new Map(items.map(r=>[id(r),r]));
@@ -114,13 +137,16 @@ export function Importer({items,save}:{items:Holding[];save:(h:Holding[])=>void}
   return <div className="iv-import">
     <p>다른 기기에서 ‘백업 저장’으로 받은 파일을 선택하세요. 기존 목록을 유지하고 새 종목을 추가합니다.</p>
     <input type="file" aria-label="내투자 백업 파일" accept=".json,application/json" onChange={e=>void read(e.target.files?.[0])}/>
-    {incoming.length>0&&<>
+    {(incoming.length>0||hasCash(balance))&&<>
+      {hasCash(balance)&&<label className="iv-check"><input type="checkbox" checked={useBalance} onChange={e=>accept(e.target.checked)}/>
+        <span>예수금 {priceText(balance.krw,"KR")} · {priceText(balance.usd,"US")} 복원
+        <small>{hasCash(cash)?"선택하면 기존 예수금을 파일의 잔액으로 교체합니다.":"이 기기에 예수금도 함께 저장합니다."}</small></span></label>}
       <h3>신규 {incoming.length-duplicates}개 · 중복 {duplicates}개</h3>
       <div className="iv-preview">{incoming.map(h=><div key={id(h)}><Mark item={h}/><span>{existing.has(id(h))?"중복 · ":""}{h.name}<small>{h.market} · {h.code}</small></span><b>{priceText(h.avg,h.market)} × {h.qty}주</b></div>)}</div>
       {duplicates>0&&<label className="iv-check"><input type="checkbox" checked={replace} onChange={e=>toggle(e.target.checked)}/>중복된 종목은 파일의 단가와 수량으로 변경</label>}
-      <button className="iv-wide iv-main" disabled={!replace&&duplicates===incoming.length} onClick={()=>{
-        try{save(merge(items,incoming,replace))}catch(e){warn((e as Error).message)}
-      }}>{incoming.length-(replace?0:duplicates)}개 적용하기</button>
+      <button className="iv-wide iv-main" disabled={!useBalance&&!replace&&duplicates===incoming.length} onClick={()=>{
+        try{save(merge(items,incoming,replace),useBalance?balance:cash)}catch(e){warn((e as Error).message)}
+      }}>{useBalance?"선택한 자산 복원하기":(incoming.length-(replace?0:duplicates))+"개 적용하기"}</button>
     </>}
     {error&&<p className="iv-error" role="alert">{error}</p>}
   </div>

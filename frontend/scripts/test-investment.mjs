@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {book,decode,decimal,evaluate,merge,money,totals,sample,percentOf,decimalText} from '../src/invest/model.ts';
+import {parseCash,cashValue,readBook,ZERO,book,decode,decimal,evaluate,merge,money,totals,sample,percentOf,decimalText} from '../src/invest/model.ts';
 const kr={name:'국내',avg:"10000",qty:"3",market:"KR",code:"005930",etf:false};
 const us={name:'미국 ETF',avg:"150.25",qty:"0.125",market:"US",code:"VOO",etf:true};
 const q={price:11000,previous:12000,at:1};
@@ -49,4 +49,23 @@ test('percentage midpoint rounding, small losses and large fractional balances',
  assert.equal(percentOf(0n,0n),"—");
  assert.equal(percentOf(0n,123n),"0.00%");
  assert.equal(decimalText("123456789123.12345678"),"123,456,789,123.12345678");
+});
+
+test('cash backup, legacy portfolios, precision and invalid balances',()=>{
+ const cash=parseCash({krw:"1,200,000",usd:"107.50"});
+ assert.deepEqual(cash,{krw:"1200000",usd:"107.5"});
+ assert.deepEqual(readBook(JSON.stringify(book([],cash))),{items:[],cash});
+ assert.deepEqual(readBook(JSON.stringify(book([kr]))).cash,ZERO);
+ for(const krw of ["-1","1,0","1.2","1e9","NaN",null])assert.throws(()=>parseCash({krw,usd:"0"}));
+ assert.throws(()=>readBook(JSON.stringify({...book([],cash),cash:{krw:"0",usd:"0.001"}})));
+});
+test('cash affects only total assets with full precision, missing FX preserves KRW',()=>{
+ const cash={krw:"50000",usd:"10.25"};
+ const assets=totals([evaluate(kr,q)],null);
+ assert.equal(money(assets.value+cashValue(cash,1320.25).value),"96,533원");
+ assert.equal(assets.pctText,"+10.00%");
+ assert.equal(money(assets.gain),"3,000원");
+ assert.equal(cashValue(cash,null).missing,true);
+ assert.equal(money(cashValue(cash,null).value),"50,000원");
+ assert.equal(money(cashValue({krw:"0",usd:"0.01"},1350).value),"14원");
 });
