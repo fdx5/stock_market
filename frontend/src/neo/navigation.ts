@@ -28,11 +28,11 @@ const BASE_NEO_GROUPS = [
   ] },
  ] as const;
 /** Menu destinations we want people to visit most: rendered in glowing gold. */
-export const NEO_FEATURED = new Set(["/", "/desk", "/themes", "/hot-issues", "/map", "/sp500-map", "/my-heatmap", "/ai-prediction", "/wave-zone/rail", "/wreckfang"]);
+export const NEO_FEATURED = new Set(["/", "/desk", "/themes", "/hot-issues", "/map", "/sp500-map", "/my-heatmap", "/ai-prediction", "/wreckfang"]);
 /** Menu labels that carry the rainbow-star emblem. */
 export const NEO_EMBLEM = new Set(["/", "/desk", "/hot-issues", "/map", "/sp500-map", "/my-heatmap", "/ai-prediction"]);
 /** Menu labels that carry the "N" (new) badge. */
-export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wave-zone/rail", "/wreckfang"]);
+export const NEO_NEW = new Set(["/pulse-board", "/my-heatmap", "/wreckfang"]);
 const RESEARCH_SECTION: Record<string,string> = {};
 export const NEO_GROUPS = BASE_NEO_GROUPS.map(group => ({...group, links:[...group.links, ...SERVICES.filter(s => (RESEARCH_SECTION[s.path] ?? "intelligence") === group.id).map(s => [s.path,s.name,s.name] as const)]}));
 /** Pages kept reachable by address but no longer listed in the menu; titles and admin statistics still name them. */
